@@ -1,0 +1,26 @@
+# Architecture Decision Records
+
+MADR format. Source: [design plan](../design/karu-design-plan.md).
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-feature-file-layout.md) | One YAML file per layer per feature | Accepted |
+| [0002](0002-structured-conditions.md) | Structured conditions in YAML, named C# rules for anything more | Accepted |
+| [0003](0003-data-access-sqlkata-dapper.md) | SqlKata compiles SQL, Dapper executes it, behind a query-compiler interface | Accepted |
+| [0004](0004-extension-model-data-access.md) | Untyped record API first, typed C# from a Roslyn source generator in Phase 3 | Accepted |
+| [0005](0005-in-process-extensions.md) | Run extension code in-process behind one invoker interface | Accepted |
+| [0006](0006-generated-sql-migrations.md) | Generate SQL migrations from the model diff; people or agents review | Accepted |
+| [0007](0007-computed-default-ui.md) | Compute the default UI at runtime; UI YAML holds overrides only | Accepted |
+| [0008](0008-template-delivery.md) | Layout templates as compiled Angular components; colours and typography as runtime CSS variables | Accepted |
+| [0009](0009-domain-in-application-model.md) | Domain concepts live inside the application model | Accepted |
+| [0010](0010-applying-model-changes.md) | Hot reload in development; restart with migrations in production | Accepted |
+| [0011](0011-ba-authoring-vscode.md) | BAs author in VS Code with JSON Schemas and Git for the MVP | Accepted |
+| [0012](0012-identity-oidc.md) | External OpenID Connect provider plus a development-only fake identity | Accepted |
+| [0013](0013-job-scheduler-quartz.md) | Use Quartz.NET as the job scheduler | Accepted |
+| [0014](0014-dotnet-10-lts.md) | Target .NET 10 LTS | Accepted |
+| [0015](0015-references-by-name.md) | Reference model elements by name, qualified as Feature.Element across features | Accepted |
+| [0016](0016-model-format-versioning.md) | Schema version field from day one; upgrade tooling at the first breaking change | Accepted |
+| [0017](0017-testing-model-logic.md) | YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template | Accepted |
+| [0018](0018-cross-cutting-scope.md) | MVP cross-cutting scope: audit trail, localisation-ready labels, row-level filter hook | Accepted |
+| [0019](0019-scale-performance-targets.md) | Scale and performance targets | Proposed |
+| [0020](0020-pilot-app-exit-criteria.md) | Pilot app and MVP exit criteria | Accepted |

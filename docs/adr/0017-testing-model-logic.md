@@ -1,0 +1,52 @@
+---
+status: accepted
+date: 2026-10-27
+decision-makers: Karthick
+---
+
+# YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template
+
+## Context and Problem Statement
+
+BAs own the model and need to test it without code (question 21). Developers test extensions. Templates need browser coverage.
+
+## Decision Drivers
+
+* BAs write tests without code
+* Tests express intent
+* Run in CI
+
+## Considered Options
+
+* YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template
+* Generated tests
+* External tests only
+
+## Decision Outcome
+
+Chosen option: "YAML scenario tests, C# unit tests, Playwright smoke tests". A given/when/expect scenario is data, not logic. The runtime runs scenarios against a fresh SQLite database in CI; Playwright smoke tests cover each page template.
+
+### Consequences
+
+* Good, because BAs own their tests
+* Good, because each layer has a fitting test type
+* Bad, because the scenario format and runner must be built
+
+## Pros and Cons of the Options
+
+### YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template
+
+* Good, because BAs test without code
+* Good, because scenarios are data, not logic
+
+### Generated tests
+
+* Bad, because they test the generator, not the intent
+
+### External tests only
+
+* Bad, because developers would own every test
+
+## More Information
+
+* Source: design plan decision D17, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 2.
