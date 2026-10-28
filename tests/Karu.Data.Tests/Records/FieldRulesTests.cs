@@ -1,0 +1,173 @@
+using System.Text.Json;
+using Karu.Data.Records;
+using Karu.Metamodel;
+
+namespace Karu.Data.Tests.Records;
+
+public class FieldRulesTests
+{
+    private static FieldDef F(string name, FieldType type, bool required = true, bool unique = false, decimal? min = null,
+        decimal? max = null, string[]? values = null, int precision = 12, int scale = 2) =>
+        new(name, type, Naming.Column(name), Label.ForField("catalogue", "Product", name), required: required, unique: unique,
+            min: min, max: max, enumValues: values, precision: precision, scale: scale);
+
+    internal static EntityDef Product() => new("catalogue", "Product",
+    [
+        F("sku", FieldType.String, unique: true, max: 8),
+        F("name", FieldType.String, min: 2),
+        F("category", FieldType.Enum, values: ["Phones", "Audio"]),
+        F("price", FieldType.Decimal, min: 0, max: 100000),
+        F("warrantyMonths", FieldType.Int, required: false, min: 0, max: 120),
+        F("active", FieldType.Bool, required: false),
+        F("released", FieldType.Date, required: false),
+        F("updated", FieldType.DateTime, required: false),
+    ]);
+
+    private static ValidationResult Run(string json) => FieldRules.Validate(Product(), JsonDocument.Parse(json).RootElement);
+
+    private const string Valid = """{"sku":"A-1","name":"Phone","category":"Audio","price":"10.50"}""";
+
+    private static string With(string extra) => Valid.TrimEnd('}') + "," + extra + "}";
+
+    private static FieldError Single(ValidationResult r, string field)
+    {
+        Assert.False(r.IsValid);
+        return Assert.Single(r.Errors, e => e.Field == field);
+    }
+
+    [Fact]
+    public void Valid_input_gives_typed_values()
+    {
+        var r = Run(With("""
+            "warrantyMonths":24,"active":true,"released":"2026-03-01","updated":"2026-03-01T10:00:00Z"
+            """));
+        Assert.True(r.IsValid);
+        Assert.Equal(10.50m, r.Values["price"]);
+        Assert.Equal(24, r.Values["warrantyMonths"]);
+        Assert.Equal(new DateOnly(2026, 3, 1), r.Values["released"]);
+        Assert.Equal(new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc), r.Values["updated"]);
+        Assert.Equal(true, r.Values["active"]);
+    }
+
+    [Fact]
+    public void Decimal_accepted_as_json_number_or_string()
+    {
+        Assert.Equal(12.5m, Run("""{"sku":"a","name":"nn","category":"Audio","price":12.5}""").Values["price"]);
+        Assert.Equal(12.5m, Run("""{"sku":"a","name":"nn","category":"Audio","price":"12.5"}""").Values["price"]);
+    }
+
+    [Fact]
+    public void Missing_required_field_has_label_message()
+    {
+        var r = Run("""{"sku":"a","category":"Audio","price":"1"}""");
+        Assert.Equal(new FieldError("name", "required", "Name is required."), Single(r, "name"));
+    }
+
+    [Fact]
+    public void Several_invalid_fields_report_one_error_each()
+    {
+        var r = Run("""{"price":"-1","category":"Toys","name":"nn"}""");
+        Assert.Equal(3, r.Errors.Count);
+        Assert.Equal("required", Single(r, "sku").Code);
+        Assert.Equal("min", Single(r, "price").Code);
+        Assert.Equal("enum", Single(r, "category").Code);
+    }
+
+    [Fact]
+    public void Too_many_decimal_places_is_rejected_not_rounded()
+    {
+        var r = Run("""{"sku":"a","name":"nn","category":"Audio","price":"9.999"}""");
+        var e = Single(r, "price");
+        Assert.Equal("scale", e.Code);
+        Assert.Contains("at most 2 decimal places", e.Message);
+    }
+
+    [Fact]
+    public void Trailing_zeros_do_not_count_as_scale()
+    {
+        Assert.True(Run("""{"sku":"a","name":"nn","category":"Audio","price":"9.990"}""").IsValid);
+    }
+
+    [Fact]
+    public void Too_many_integer_digits_is_a_precision_error()
+    {
+        var r = Run("""{"sku":"a","name":"nn","category":"Audio","price":"12345678901.00"}""");
+        Assert.Equal("precision", Single(r, "price").Code);
+    }
+
+    [Fact]
+    public void Decimal_above_max_is_max_error()
+    {
+        Assert.Equal("max", Single(Run("""{"sku":"a","name":"nn","category":"Audio","price":"100000.01"}"""), "price").Code);
+    }
+
+    [Fact]
+    public void Unknown_field_is_rejected()
+    {
+        var e = Single(Run(With("\"colour\":\"red\"")), "colour");
+        Assert.Equal("unknownField", e.Code);
+        Assert.Contains("no field", e.Message);
+    }
+
+    [Fact]
+    public void Client_sent_id_is_rejected()
+    {
+        Assert.Equal("readOnly", Single(Run(With("\"id\":5")), "id").Code);
+    }
+
+    [Fact]
+    public void String_length_rules()
+    {
+        Assert.Equal("maxLength", Single(Run("""{"sku":"123456789","name":"nn","category":"Audio","price":"1"}"""), "sku").Code);
+        Assert.Equal("minLength", Single(Run("""{"sku":"a","name":"n","category":"Audio","price":"1"}"""), "name").Code);
+    }
+
+    [Fact]
+    public void Empty_required_string_is_required()
+    {
+        Assert.Equal("required", Single(Run("""{"sku":"","name":"nn","category":"Audio","price":"1"}"""), "sku").Code);
+    }
+
+    [Fact]
+    public void Wrong_json_types_are_type_errors()
+    {
+        Assert.Equal("type", Single(Run("""{"sku":5,"name":"nn","category":"Audio","price":"1"}"""), "sku").Code);
+        Assert.Equal("type", Single(Run(With("\"warrantyMonths\":1.5")), "warrantyMonths").Code);
+        Assert.Equal("type", Single(Run(With("\"active\":\"yes\"")), "active").Code);
+        Assert.Equal("type", Single(Run(With("\"released\":\"01/03/2026\"")), "released").Code);
+        Assert.Equal("type", Single(Run("""{"sku":"a","name":"nn","category":"Audio","price":"abc"}"""), "price").Code);
+        Assert.Equal("type", Single(Run("""{"sku":"a","name":"nn","category":"Audio","price":true}"""), "price").Code);
+    }
+
+    [Fact]
+    public void Int_range_rules()
+    {
+        Assert.Equal("max", Single(Run(With("\"warrantyMonths\":121")), "warrantyMonths").Code);
+        Assert.Equal("min", Single(Run(With("\"warrantyMonths\":-1")), "warrantyMonths").Code);
+    }
+
+    [Fact]
+    public void Optional_null_is_allowed()
+    {
+        var r = Run(With("\"warrantyMonths\":null"));
+        Assert.True(r.IsValid);
+        Assert.Null(r.Values["warrantyMonths"]);
+    }
+
+    [Fact]
+    public void Non_object_body_is_an_error_without_field()
+    {
+        var r = Run("[1]");
+        Assert.Null(Assert.Single(r.Errors).Field);
+    }
+
+    [Fact]
+    public void Json_formats()
+    {
+        var p = Product();
+        Assert.Equal("1299.00", RecordJson.Format(p.Field("price")!, 1299m));
+        Assert.Equal("2026-03-01", RecordJson.Format(p.Field("released")!, new DateOnly(2026, 3, 1)));
+        Assert.Equal("2026-03-01T10:00:00.000Z", RecordJson.Format(p.Field("updated")!, new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(7L, RecordJson.Format(p.Id, 7L));
+    }
+}

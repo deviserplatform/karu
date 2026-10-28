@@ -1,0 +1,154 @@
+using System.Globalization;
+using System.Text.Json;
+using Karu.Metamodel;
+
+namespace Karu.Data.Records;
+
+/// <summary>Outcome of validation: typed values keyed by field name when valid, else every error found.</summary>
+public sealed record ValidationResult(IReadOnlyDictionary<string, object?> Values, IReadOnlyList<FieldError> Errors)
+{
+    public bool IsValid => Errors.Count == 0;
+}
+
+/// <summary>
+/// Server-side field rules (design §8). Collects all errors; messages use field label text, codes are stable:
+/// required, type, minLength, maxLength, min, max, enum, scale, precision, unknownField, readOnly (and unique, from the database).
+/// </summary>
+public static class FieldRules
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public static ValidationResult Validate(EntityDef entity, JsonElement body)
+    {
+        var errors = new List<FieldError>();
+        var values = new Dictionary<string, object?>();
+
+        if (body.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add(new FieldError(null, "type", "The request body must be a JSON object of field values."));
+            return new ValidationResult(values, errors);
+        }
+
+        var sent = new Dictionary<string, JsonElement>();
+        foreach (var p in body.EnumerateObject()) sent[p.Name] = p.Value;
+
+        foreach (var field in entity.Fields)
+        {
+            var present = sent.TryGetValue(field.Name, out var json);
+            if (field.ReadOnly)
+            {
+                if (present) errors.Add(new(field.Name, "readOnly", $"{field.Label.Text} is generated and cannot be set."));
+                continue;
+            }
+            if (!present || json.ValueKind == JsonValueKind.Null || IsBlankString(field, json))
+            {
+                if (field.Required) errors.Add(new(field.Name, "required", $"{field.Label.Text} is required."));
+                else values[field.Name] = null;
+                continue;
+            }
+            var before = errors.Count;
+            var value = Check(field, json, errors);
+            if (errors.Count == before) values[field.Name] = value;
+        }
+
+        foreach (var name in sent.Keys)
+            if (entity.Field(name) is null)
+                errors.Add(new(name, "unknownField", $"{entity.Label.Text} has no field '{name}'."));
+
+        return new ValidationResult(values, errors);
+    }
+
+    private static bool IsBlankString(FieldDef f, JsonElement j) =>
+        f.Type == FieldType.String && j.ValueKind == JsonValueKind.String && j.GetString()!.Length == 0;
+
+    private static object? Check(FieldDef f, JsonElement j, List<FieldError> errors)
+    {
+        var label = f.Label.Text;
+        switch (f.Type)
+        {
+            case FieldType.String:
+            {
+                if (j.ValueKind != JsonValueKind.String) return Type(f, "text", errors);
+                var s = j.GetString()!;
+                var len = new StringInfo(s).LengthInTextElements;
+                if (f.Min is { } mn && len < mn) errors.Add(new(f.Name, "minLength", $"{label} must be at least {Fmt(mn)} characters."));
+                if (f.Max is { } mx && len > mx) errors.Add(new(f.Name, "maxLength", $"{label} must be at most {Fmt(mx)} characters."));
+                return s;
+            }
+            case FieldType.Int:
+            {
+                if (j.ValueKind != JsonValueKind.Number || !j.TryGetInt32(out var i)) return Type(f, "a whole number", errors);
+                CheckRange(f, i, errors);
+                return i;
+            }
+            case FieldType.Decimal:
+            {
+                var text = j.ValueKind switch
+                {
+                    JsonValueKind.Number => j.GetRawText(),
+                    JsonValueKind.String => j.GetString()!.Trim(),
+                    _ => null,
+                };
+                const NumberStyles styles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+                if (text is null || !decimal.TryParse(text, styles, Inv, out var d)) return Type(f, "a decimal number", errors);
+                var scale = ScaleOf(d);
+                var ok = true;
+                if (scale > f.Scale)
+                {
+                    errors.Add(new(f.Name, "scale", $"{label} allows at most {f.Scale} decimal places."));
+                    ok = false;
+                }
+                if (IntegerDigits(d) > f.Precision - f.Scale)
+                {
+                    errors.Add(new(f.Name, "precision", $"{label} allows at most {f.Precision - f.Scale} digits before the decimal point."));
+                    ok = false;
+                }
+                if (ok) CheckRange(f, d, errors);
+                return d;
+            }
+            case FieldType.Bool:
+                return j.ValueKind is JsonValueKind.True or JsonValueKind.False ? j.GetBoolean() : Type(f, "true or false", errors);
+            case FieldType.Date:
+                if (j.ValueKind == JsonValueKind.String &&
+                    DateOnly.TryParseExact(j.GetString(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out var date)) return date;
+                return Type(f, "a date as yyyy-MM-dd", errors);
+            case FieldType.DateTime:
+                if (j.ValueKind == JsonValueKind.String &&
+                    DateTimeOffset.TryParse(j.GetString(), Inv, DateTimeStyles.AssumeUniversal, out var dto)) return dto.UtcDateTime;
+                return Type(f, "an ISO 8601 date and time", errors);
+            case FieldType.Enum:
+            {
+                if (j.ValueKind != JsonValueKind.String) return Type(f, "text", errors);
+                var s = j.GetString()!;
+                if (!f.EnumValues.Contains(s, StringComparer.Ordinal))
+                    errors.Add(new(f.Name, "enum", $"{label} must be one of: {string.Join(", ", f.EnumValues)}."));
+                return s;
+            }
+            default:
+                throw new NotSupportedException(f.Type.ToString());
+        }
+    }
+
+    private static void CheckRange(FieldDef f, decimal v, List<FieldError> errors)
+    {
+        if (f.Min is { } mn && v < mn) errors.Add(new(f.Name, "min", $"{f.Label.Text} must be at least {Fmt(mn)}."));
+        if (f.Max is { } mx && v > mx) errors.Add(new(f.Name, "max", $"{f.Label.Text} must be at most {Fmt(mx)}."));
+    }
+
+    private static object? Type(FieldDef f, string expected, List<FieldError> errors)
+    {
+        errors.Add(new(f.Name, "type", $"{f.Label.Text} must be {expected}."));
+        return null;
+    }
+
+    private static string Fmt(decimal d) => d.ToString("0.############################", Inv);
+
+    /// <summary>Decimal places actually needed (trailing zeros do not count: 9.990 has scale 2).</summary>
+    private static int ScaleOf(decimal d) => (decimal.GetBits(d / 1.0000000000000000000000000000m)[3] >> 16) & 0xFF;
+
+    private static int IntegerDigits(decimal d)
+    {
+        var t = Math.Truncate(Math.Abs(d));
+        return t == 0 ? 0 : t.ToString("0", Inv).Length;
+    }
+}
