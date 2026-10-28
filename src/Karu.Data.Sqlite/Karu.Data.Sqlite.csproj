@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SqlKata" Version="4.0.1" PrivateAssets="compile" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" PrivateAssets="compile" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />
+  </ItemGroup>
+
+</Project>

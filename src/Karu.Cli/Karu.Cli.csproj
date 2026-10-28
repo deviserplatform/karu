@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>karu</AssemblyName>
+    <RootNamespace>Karu.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Model\Karu.Model.csproj" />
+    <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />
+    <ProjectReference Include="..\Karu.Data.Sqlite\Karu.Data.Sqlite.csproj" />
+  </ItemGroup>
+
+</Project>

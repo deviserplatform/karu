@@ -1,10 +1,11 @@
 # AGENTS.md
 
 ## Build and test
-- Backend build: <command>
-- Backend tests: <command>
-- Frontend tests: <command>
-- Model validation: <platform CLI validate command>
+- Backend build: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx`
+- Backend tests: `export PATH=$HOME/.dotnet:$PATH && dotnet test Karu.slnx`
+- Frontend tests: `cd web && npm ci && npm run build && npx playwright test`
+- Model validation: `export PATH=$HOME/.dotnet:$PATH && dotnet run --project src/Karu.Cli -- validate samples/backoffice`
+- Host notes: the dotnet SDK lives in `$HOME/.dotnet` (export PATH as above); on WSL without sudo Playwright's Chromium libs come from `web/.pw-libs/` (loaded by `playwright.config.ts`, git-ignored).
 
 ## Architecture rules
 - The application model never references the UI or infrastructure models.
