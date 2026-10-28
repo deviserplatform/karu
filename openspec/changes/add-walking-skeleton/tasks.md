@@ -55,9 +55,9 @@ Specs: model-loading (field declarations, names, datasource, dialect limits), me
 Files: `src/Karu.Model/Rules/*.cs`, `src/Karu.Model/DialectLimits.cs`, `src/Karu.Model/MetamodelBuilder.cs`, `samples/backoffice/app.yaml`, `samples/backoffice/features/catalogue/catalogue.app.yaml`, `samples/backoffice/infra/datasources.yaml`, `tests/Karu.Model.Tests/**`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests`
 
-- [ ] 4.1 Implement rules: precision/scale on non-decimal, enum without values, scale > precision, field named `id`, name casing, duplicate entity names, reserved `karu_` table names, dialect not sqlite, precision above `DialectLimits.MaxDecimalPrecision`; verify one fixture per rule with exact location and no other codes
-- [ ] 4.2 Implement `MetamodelBuilder` (defaults: required/unique false, precision 15, scale 2) returning a metamodel only when there are no errors; verify a test that a model with one error yields diagnostics and no metamodel
-- [ ] 4.3 Add the pilot model files from design §2; verify a test loads `samples/backoffice` with no diagnostics and asserts `Catalogue.Product` fields in order, `price` precision 12 scale 2, table `catalogue_product`
+- [x] 4.1 Implement rules: precision/scale on non-decimal, enum without values, scale > precision, field named `id`, name casing, duplicate entity names, reserved `karu_` table names, dialect not sqlite, precision above `DialectLimits.MaxDecimalPrecision`; verify one fixture per rule with exact location and no other codes
+- [x] 4.2 Implement `MetamodelBuilder` (defaults: required/unique false, precision 15, scale 2) returning a metamodel only when there are no errors; verify a test that a model with one error yields diagnostics and no metamodel
+- [x] 4.3 Add the pilot model files from design §2; verify a test loads `samples/backoffice` with no diagnostics and asserts `Catalogue.Product` fields in order, `price` precision 12 scale 2, table `catalogue_product`
 
 ## 5. Data engine contracts and list query resolver
 
@@ -77,12 +77,12 @@ Specs: sqlite-dialect (storage form, decimals read back, column types, connectio
 Files: `src/Karu.Data.Sqlite/{SqliteProvider,SqliteConnectionFactory,SqliteValueConverter,SqliteTypeMapper,SqliteDdlGenerator,SqliteJournalSql,TypeHandlers}.cs`, `tests/Karu.Data.Sqlite.Tests/**` (golden DDL under `golden/`), `docs/adr/0021-database-dialect-provider.md` (note only).
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests`
 
-- [ ] 6.1 Implement the connection factory (new connection per call, foreign keys on, pooling off) and `RegisterTypeHandlers()` (Guid and UTC DateTime handlers ported from `spikes/data-access/src/Karu.DataAccess/Audit.cs`, idempotent); verify a test that after a unit of work the file opens for writing from a second connection immediately
-- [ ] 6.2 Port `SqliteValueConverter` with REAL decimals, `"R"` round-trip reads, rejection (not rounding) of values beyond precision or scale, fixed-width UTC datetime; verify tests for 1234567890123.45 round-trip, integer 150 read as 150.00, price sort 9.99 < 50.00 < 129.00, and the datetime scenario from the spec
-- [ ] 6.3 Implement the type mapper and DDL generator for `CreateTable` and `CreateUniqueIndex` with quoted identifiers; verify `golden/create_product.sqlite.sql` matches byte for byte and the DDL executes on a temp database
-- [ ] 6.4 Implement journal SQL for `karu_migrations` (name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL); verify create, insert and select run on a temp database
-- [ ] 6.5 Add `ProjectBoundaryTests` parsing `src/*/*.csproj` as in design §5; verify it passes, and fails when a SqlKata reference is temporarily added to `Karu.Data`
-- [ ] 6.6 Add a line under "Open points" in ADR-0021 recording that SQLite decimals are stored as REAL (decided in change add-walking-skeleton); verify the ADR still renders and only that line changed
+- [x] 6.1 Implement the connection factory (new connection per call, foreign keys on, pooling off) and `RegisterTypeHandlers()` (Guid and UTC DateTime handlers ported from `spikes/data-access/src/Karu.DataAccess/Audit.cs`, idempotent); verify a test that after a unit of work the file opens for writing from a second connection immediately
+- [x] 6.2 Port `SqliteValueConverter` with REAL decimals, `"R"` round-trip reads, rejection (not rounding) of values beyond precision or scale, fixed-width UTC datetime; verify tests for 1234567890123.45 round-trip, integer 150 read as 150.00, price sort 9.99 < 50.00 < 129.00, and the datetime scenario from the spec
+- [x] 6.3 Implement the type mapper and DDL generator for `CreateTable` and `CreateUniqueIndex` with quoted identifiers; verify `golden/create_product.sqlite.sql` matches byte for byte and the DDL executes on a temp database
+- [x] 6.4 Implement journal SQL for `karu_migrations` (name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL); verify create, insert and select run on a temp database
+- [x] 6.5 Add `ProjectBoundaryTests` parsing `src/*/*.csproj` as in design §5; verify it passes, and fails when a SqlKata reference is temporarily added to `Karu.Data`
+- [x] 6.6 Add a line under "Open points" in ADR-0021 recording that SQLite decimals are stored as REAL (decided in change add-walking-skeleton); verify the ADR still renders and only that line changed
 
 ## 7. SQLite provider: query compiler, write builder, error mapping, golden SQL
 
