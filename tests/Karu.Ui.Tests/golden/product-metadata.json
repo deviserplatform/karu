@@ -1,0 +1,274 @@
+{
+  "app": {
+    "name": "backoffice",
+    "label": {
+      "key": "app.label",
+      "text": "Backoffice"
+    }
+  },
+  "modelCommit": "",
+  "startRoute": "catalogue/product",
+  "navigation": [
+    {
+      "label": {
+        "key": "catalogue.label",
+        "text": "Catalogue"
+      },
+      "items": [
+        {
+          "label": {
+            "key": "catalogue.pages.ProductList",
+            "text": "Products"
+          },
+          "page": "ProductList"
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "ProductList",
+      "template": "list",
+      "route": "catalogue/product",
+      "title": {
+        "key": "catalogue.pages.ProductList",
+        "text": "Products"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Product",
+      "dataEndpoint": "/api/data/catalogue/Product",
+      "columns": [
+        {
+          "field": "sku",
+          "label": {
+            "key": "catalogue.Product.sku",
+            "text": "Sku"
+          },
+          "type": "string",
+          "sortable": true
+        },
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Product.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "sortable": true
+        },
+        {
+          "field": "brand",
+          "label": {
+            "key": "catalogue.Product.brand",
+            "text": "Brand"
+          },
+          "type": "string",
+          "sortable": true
+        },
+        {
+          "field": "category",
+          "label": {
+            "key": "catalogue.Product.category",
+            "text": "Category"
+          },
+          "type": "enum",
+          "values": [
+            {
+              "value": "Televisions",
+              "label": {
+                "key": "catalogue.Product.category.Televisions",
+                "text": "Televisions"
+              }
+            },
+            {
+              "value": "Audio",
+              "label": {
+                "key": "catalogue.Product.category.Audio",
+                "text": "Audio"
+              }
+            },
+            {
+              "value": "Phones",
+              "label": {
+                "key": "catalogue.Product.category.Phones",
+                "text": "Phones"
+              }
+            },
+            {
+              "value": "Laptops",
+              "label": {
+                "key": "catalogue.Product.category.Laptops",
+                "text": "Laptops"
+              }
+            },
+            {
+              "value": "Tablets",
+              "label": {
+                "key": "catalogue.Product.category.Tablets",
+                "text": "Tablets"
+              }
+            },
+            {
+              "value": "Accessories",
+              "label": {
+                "key": "catalogue.Product.category.Accessories",
+                "text": "Accessories"
+              }
+            }
+          ],
+          "sortable": true
+        },
+        {
+          "field": "price",
+          "label": {
+            "key": "catalogue.Product.price",
+            "text": "Price"
+          },
+          "type": "decimal",
+          "scale": 2,
+          "sortable": true
+        },
+        {
+          "field": "warrantyMonths",
+          "label": {
+            "key": "catalogue.Product.warrantyMonths",
+            "text": "Warranty months"
+          },
+          "type": "int",
+          "sortable": true
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "label": {
+            "key": "catalogue.actions.create",
+            "text": "New product"
+          },
+          "page": "ProductCreate"
+        }
+      ],
+      "defaultSort": {
+        "field": "id",
+        "dir": "asc"
+      }
+    },
+    {
+      "name": "ProductCreate",
+      "template": "form",
+      "route": "catalogue/product/new",
+      "title": {
+        "key": "catalogue.pages.ProductCreate",
+        "text": "New product"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Product",
+      "dataEndpoint": "/api/data/catalogue/Product",
+      "fields": [
+        {
+          "field": "sku",
+          "label": {
+            "key": "catalogue.Product.sku",
+            "text": "Sku"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 32
+        },
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Product.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 120
+        },
+        {
+          "field": "brand",
+          "label": {
+            "key": "catalogue.Product.brand",
+            "text": "Brand"
+          },
+          "type": "string",
+          "maxLength": 60
+        },
+        {
+          "field": "category",
+          "label": {
+            "key": "catalogue.Product.category",
+            "text": "Category"
+          },
+          "type": "enum",
+          "required": true,
+          "values": [
+            {
+              "value": "Televisions",
+              "label": {
+                "key": "catalogue.Product.category.Televisions",
+                "text": "Televisions"
+              }
+            },
+            {
+              "value": "Audio",
+              "label": {
+                "key": "catalogue.Product.category.Audio",
+                "text": "Audio"
+              }
+            },
+            {
+              "value": "Phones",
+              "label": {
+                "key": "catalogue.Product.category.Phones",
+                "text": "Phones"
+              }
+            },
+            {
+              "value": "Laptops",
+              "label": {
+                "key": "catalogue.Product.category.Laptops",
+                "text": "Laptops"
+              }
+            },
+            {
+              "value": "Tablets",
+              "label": {
+                "key": "catalogue.Product.category.Tablets",
+                "text": "Tablets"
+              }
+            },
+            {
+              "value": "Accessories",
+              "label": {
+                "key": "catalogue.Product.category.Accessories",
+                "text": "Accessories"
+              }
+            }
+          ]
+        },
+        {
+          "field": "price",
+          "label": {
+            "key": "catalogue.Product.price",
+            "text": "Price"
+          },
+          "type": "decimal",
+          "required": true,
+          "min": "0",
+          "scale": 2
+        },
+        {
+          "field": "warrantyMonths",
+          "label": {
+            "key": "catalogue.Product.warrantyMonths",
+            "text": "Warranty months"
+          },
+          "type": "int",
+          "min": 0,
+          "max": 120
+        }
+      ]
+    }
+  ]
+}
