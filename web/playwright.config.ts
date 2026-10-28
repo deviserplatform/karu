@@ -9,7 +9,7 @@ if (fs.existsSync(libs)) {
   process.env['LD_LIBRARY_PATH'] = [libs, process.env['LD_LIBRARY_PATH']].filter(Boolean).join(':');
 }
 
-const port = 4310;
+const port = 5180; // serve.sh: the real runtime serving web/dist/karu-web/browser
 
 export default defineConfig({
   testDir: './e2e',
@@ -22,9 +22,9 @@ export default defineConfig({
     { name: 'phone', use: { browserName: 'chromium', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
   ],
   webServer: {
-    command: `npx ng serve --port ${port}`,
+    command: 'bash e2e/serve.sh',
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
-    timeout: 120_000,
+    timeout: 180_000,
   },
 });

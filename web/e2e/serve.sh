@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Serves the built web app from the real runtime over a freshly migrated copy of samples/backoffice.
+# Needs `npm run build` first (web/dist/karu-web/browser); builds the .NET projects itself.
+set -euo pipefail
+export PATH="$HOME/.dotnet:$PATH"
+WEB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$WEB/.." && pwd)"
+PORT="${KARU_E2E_PORT:-5180}"
+
+[ -f "$WEB/dist/karu-web/browser/index.html" ] || { echo "serve.sh: run 'npm run build' in web/ first" >&2; exit 1; }
+
+dotnet build "$ROOT/src/Karu.Cli" -nologo -v q
+dotnet build "$ROOT/src/Karu.Runtime" -nologo -v q
+
+TMP="$(mktemp -d)"
+trap 'kill "${PID:-}" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+cp -r "$ROOT/samples/backoffice" "$TMP/backoffice"
+rm -rf "$TMP/backoffice/data"
+dotnet "$ROOT/src/Karu.Cli/bin/Debug/net10.0/karu.dll" migrate "$TMP/backoffice"
+
+# The copy lives outside Git, so give the runtime the repository's commit for the footer stamp.
+export KARU_MODEL_COMMIT="${KARU_MODEL_COMMIT:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}"
+dotnet "$ROOT/src/Karu.Runtime/bin/Debug/net10.0/Karu.Runtime.dll" \
+  --model "$TMP/backoffice" --web-root "$WEB/dist/karu-web/browser" --urls "http://localhost:$PORT" &
+PID=$!
+wait "$PID"

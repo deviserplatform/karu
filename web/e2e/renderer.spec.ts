@@ -1,18 +1,11 @@
+// Mock-only cases: failures and data shapes the real runtime cannot be made to produce on demand.
+// The happy paths run against the real runtime in smoke.spec.ts.
 import { expect } from '@playwright/test';
 import { COMMIT, mockApi, product, test } from './fixtures';
 
 const isPhone = (ti: { project: { name: string } }) => ti.project.name === 'phone';
 
 test.describe('start and metadata', () => {
-  test('start page shows Products and navigation', async ({ page }) => {
-    await mockApi(page, [product(1, 'Alpha')]);
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/catalogue\/product$/);
-    await expect(page.getByTestId('page-title')).toHaveText('Products');
-    await expect(page.getByTestId('nav-group')).toHaveText('Catalogue');
-    await expect(page.getByTestId('nav').getByRole('link', { name: 'Products' })).toBeVisible();
-  });
-
   test('metadata 500 shows a load error, not a blank page', async ({ page }) => {
     await mockApi(page, [], { metadataStatus: 500 });
     await page.goto('/');
@@ -29,13 +22,6 @@ test.describe('start and metadata', () => {
 });
 
 test.describe('footer stamp', () => {
-  test('shows 12 characters with the full value as tooltip', async ({ page }) => {
-    await mockApi(page, []);
-    await page.goto('/');
-    const f = page.getByTestId('footer-commit');
-    await expect(f).toHaveText('model 3f9c2a1b7d4e');
-    await expect(f).toHaveAttribute('title', COMMIT);
-  });
   test('keeps the -dirty suffix', async ({ page }) => {
     await mockApi(page, [], { commit: COMMIT + '-dirty' });
     await page.goto('/');
@@ -93,18 +79,6 @@ test.describe('form template', () => {
     await page.getByTestId('field-warrantyMonths').fill('24');
   }
 
-  test('valid create posts and returns to the list with the new product', async ({ page }) => {
-    const mock = await mockApi(page, []);
-    await page.goto('/');
-    await page.getByTestId('action-create').click();
-    await expect(page).toHaveURL(/\/catalogue\/product\/new$/);
-    await fill(page, 'TV-55-OLED');
-    await page.getByTestId('save').click();
-    await expect(page).toHaveURL(/\/catalogue\/product$/);
-    await expect(page.getByTestId('row-count')).toHaveText('1 rows');
-    expect(mock.posts[0]).toMatchObject({ sku: 'TV-55-OLED', price: '1299.00', warrantyMonths: 24 });
-  });
-
   test('empty Sku shows a message and sends no request', async ({ page }) => {
     const mock = await mockApi(page, []);
     await page.goto('/catalogue/product/new');
@@ -124,13 +98,4 @@ test.describe('form template', () => {
     expect(mock.posts).toHaveLength(0);
   });
 
-  test('duplicate SKU from the server shows under Sku and clears on edit', async ({ page }) => {
-    await mockApi(page, [product(1, 'Existing', '10.00', 'TV-55-OLED')]);
-    await page.goto('/catalogue/product/new');
-    await fill(page, 'TV-55-OLED');
-    await page.getByTestId('save').click();
-    await expect(page.getByTestId('error-sku')).toHaveText('Sku is already used.');
-    await page.getByTestId('field-sku').fill('TV-55-OLED2');
-    await expect(page.getByTestId('error-sku')).toBeHidden();
-  });
 });

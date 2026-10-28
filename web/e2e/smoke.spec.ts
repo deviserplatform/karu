@@ -1,0 +1,74 @@
+import { expect, test } from '@playwright/test';
+
+// Real runtime, freshly migrated pilot database (see serve.sh). Both projects share the database,
+// so every test uses its own SKU.
+const sku = (ti: { project: { name: string } }, tag: string) => `${tag}-${ti.project.name}-${Date.now()}`;
+
+async function fill(page: import('@playwright/test').Page, sku: string, name = '55" OLED TV') {
+  await page.getByTestId('field-sku').fill(sku);
+  await page.getByTestId('field-name').fill(name);
+  await page.getByTestId('field-brand').fill('Lumina');
+  await page.getByTestId('field-category').selectOption('Televisions');
+  await page.getByTestId('field-price').fill('1299.00');
+  await page.getByTestId('field-warrantyMonths').fill('24');
+}
+
+test('start page shows Products and navigation', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/catalogue\/product$/);
+  await expect(page.getByTestId('page-title')).toHaveText('Products');
+  await expect(page.getByTestId('nav-group')).toHaveText('Catalogue');
+  await expect(page.getByTestId('nav').getByRole('link', { name: 'Products' })).toBeVisible();
+});
+
+test('create a product and see it in the list', async ({ page }, ti) => {
+  const s = sku(ti, 'NEW');
+  await page.goto('/');
+  await page.getByTestId('action-create').click();
+  await expect(page).toHaveURL(/\/catalogue\/product\/new$/);
+  await fill(page, s);
+  await page.getByTestId('save').click();
+  await expect(page).toHaveURL(/\/catalogue\/product$/);
+  const row = ti.project.name === 'phone' ? page.getByTestId('card') : page.getByTestId('grid-row');
+  await expect(row.filter({ hasText: s })).toBeVisible();
+  await expect(row.filter({ hasText: s })).toContainText('1,299.00');
+});
+
+test('duplicate SKU shows the server message under Sku and clears on edit', async ({ page }, ti) => {
+  const s = sku(ti, 'DUP');
+  for (const attempt of [1, 2]) {
+    await page.goto('/catalogue/product/new');
+    await fill(page, s);
+    await page.getByTestId('save').click();
+    if (attempt === 1) await expect(page).toHaveURL(/\/catalogue\/product$/);
+  }
+  await expect(page).toHaveURL(/\/catalogue\/product\/new$/);
+  await expect(page.getByTestId('error-sku')).toBeVisible();
+  await expect(page.getByTestId('error-sku')).toContainText(/Sku/i);
+  await page.getByTestId('field-sku').fill(s + '-2');
+  await expect(page.getByTestId('error-sku')).toBeHidden();
+});
+
+test('empty Sku is rejected in the browser', async ({ page }) => {
+  await page.goto('/catalogue/product/new');
+  await page.getByTestId('save').click();
+  await expect(page.getByTestId('error-sku')).toHaveText('Sku is required.');
+});
+
+test('footer stamp equals the X-Karu-Model-Commit header', async ({ page, request }) => {
+  const res = await request.get('/api/metadata');
+  expect(res.status()).toBe(200);
+  const commit = res.headers()['x-karu-model-commit'];
+  expect(commit).toBeTruthy();
+  await page.goto('/');
+  const footer = page.getByTestId('footer-commit');
+  await expect(footer).toHaveText(`model ${commit.slice(0, 12)}`);
+  await expect(footer).toHaveAttribute('title', commit);
+});
+
+test('phone layout has no horizontal scroll', async ({ page }, ti) => {
+  test.skip(ti.project.name !== 'phone', 'phone only');
+  await page.goto('/');
+  await expect(page.getByTestId('grid')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
