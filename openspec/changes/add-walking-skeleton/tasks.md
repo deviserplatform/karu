@@ -91,10 +91,10 @@ Specs: sqlite-dialect (identifiers quoted and values parameterised, insert retur
 Files: `src/Karu.Data.Sqlite/{SqlKataQueryCompiler,SqliteWriteBuilder,SqliteErrorMapper}.cs`, `tests/Karu.Data.Sqlite.Tests/**` (golden SQL under `golden/`).
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests`
 
-- [ ] 7.1 Port `SqlKataQueryCompiler` (internal, `caseSensitive: true`, data and count statements, LIMIT/OFFSET as parameters); verify the paged-sorted scenario from the spec and a test that no value literal appears in compiled SQL
-- [ ] 7.2 Implement the write builder (`INSERT ... RETURNING "id"`) and run it in a transaction; verify two inserts get increasing ids and the injection-name scenario stores the exact text with the table intact
-- [ ] 7.3 Implement the unique-violation mapper; verify a duplicate SKU insert maps to field `sku`
-- [ ] 7.4 Add `GoldenSqlTests` compiling the default and paged-sorted Product list with SqlKata's SQLite, PostgreSQL and SQL Server compilers against `golden/*.sql`, with `KARU_UPDATE_GOLDEN=1` to rewrite; verify it passes and fails with a readable diff after a deliberate change to one golden file
+- [x] 7.1 Port `SqlKataQueryCompiler` (internal, `caseSensitive: true`, data and count statements, LIMIT/OFFSET as parameters); verify the paged-sorted scenario from the spec and a test that no value literal appears in compiled SQL
+- [x] 7.2 Implement the write builder (`INSERT ... RETURNING "id"`) and run it in a transaction; verify two inserts get increasing ids and the injection-name scenario stores the exact text with the table intact
+- [x] 7.3 Implement the unique-violation mapper; verify a duplicate SKU insert maps to field `sku`
+- [x] 7.4 Add `GoldenSqlTests` compiling the default and paged-sorted Product list with SqlKata's SQLite, PostgreSQL and SQL Server compilers against `golden/*.sql`, with `KARU_UPDATE_GOLDEN=1` to rewrite; verify it passes and fails with a readable diff after a deliberate change to one golden file
 
 ## 8. Migrations engine
 
@@ -103,11 +103,11 @@ Specs: schema-migrations (snapshot, generate, unsupported changes, plain SQL, ap
 Files: `src/Karu.Data/Migrations/{ModelSnapshot,SnapshotDiff,ScriptWriter,MigrationRunner,MigrationStatus,Checksum}.cs`, `tests/Karu.Data.Tests/Migrations/**`, `tests/Karu.Data.Sqlite.Tests/Migrations/**`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Data.Sqlite.Tests`
 
-- [ ] 8.1 Implement `ModelSnapshot` (format from design §7, stable order, LF, 2-space indent); verify computing it twice gives identical bytes
-- [ ] 8.2 Implement `SnapshotDiff` (new tables supported; removed entities and added, removed or changed fields reported as unsupported with qualified names); verify unit tests for empty → Product, no change, and field added
-- [ ] 8.3 Implement `ScriptWriter` (next number, default name `create_<entity snake>`, header comment, provider DDL); verify against a golden `0001_create_product.sql`
-- [ ] 8.4 Implement `MigrationRunner` (numeric order, one transaction per script with its journal row, LF-normalised SHA-256, stop on failure); verify with temp databases: fresh migrate, second run applies nothing, hand-appended INSERT applied, syntax error rolled back and not journalled
-- [ ] 8.5 Implement `MigrationStatus.Check` (pending scripts, changed checksums, snapshot mismatch, missing database file); verify one test per startup scenario in the spec
+- [x] 8.1 Implement `ModelSnapshot` (format from design §7, stable order, LF, 2-space indent); verify computing it twice gives identical bytes
+- [x] 8.2 Implement `SnapshotDiff` (new tables supported; removed entities and added, removed or changed fields reported as unsupported with qualified names); verify unit tests for empty → Product, no change, and field added
+- [x] 8.3 Implement `ScriptWriter` (next number, default name `create_<entity snake>`, header comment, provider DDL); verify against a golden `0001_create_product.sql`
+- [x] 8.4 Implement `MigrationRunner` (numeric order, one transaction per script with its journal row, LF-normalised SHA-256, stop on failure); verify with temp databases: fresh migrate, second run applies nothing, hand-appended INSERT applied, syntax error rolled back and not journalled
+- [x] 8.5 Implement `MigrationStatus.Check` (pending scripts, changed checksums, snapshot mismatch, missing database file); verify one test per startup scenario in the spec
 
 ## 9. CLI and the pilot migration
 
