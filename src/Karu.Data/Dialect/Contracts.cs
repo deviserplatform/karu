@@ -1,0 +1,73 @@
+using System.Data.Common;
+using Karu.Data.Query;
+using Karu.Data.Schema;
+using Karu.Metamodel;
+
+namespace Karu.Data.Dialect;
+
+/// <summary>Opens a new connection for each unit of work; callers dispose it.</summary>
+public interface IConnectionFactory
+{
+    DbConnection Open();
+}
+
+/// <summary>Platform-owned seam (ADR-0003): platform types in and out, no query-library type.</summary>
+public interface IQueryCompiler
+{
+    CompiledQuery Compile(ResolvedQuery query);
+}
+
+/// <summary>Converts between field values and their storage form.</summary>
+public interface IValueConverter
+{
+    object? ToDb(FieldDef field, object? value);
+    object? FromDb(FieldDef field, object? stored);
+}
+
+public interface ITypeMapper
+{
+    string ColumnType(FieldDef field);
+}
+
+public interface IDdlGenerator
+{
+    string Render(SchemaOperation operation);
+}
+
+public interface IWriteBuilder
+{
+    /// <summary>One INSERT statement returning the generated id; values are keyed by field name and already in storage form.</summary>
+    CompiledSql Insert(EntityDef entity, IReadOnlyDictionary<string, object?> values);
+}
+
+public interface IDbErrorMapper
+{
+    /// <summary>The field name whose unique index the exception violated, or null if it is not a unique violation.</summary>
+    string? TryMapUnique(DbException exception, EntityDef entity);
+}
+
+/// <summary>SQL for the karu_migrations journal.</summary>
+public interface IJournalSql
+{
+    string Create { get; }
+    string SelectApplied { get; }
+    string Insert { get; }
+}
+
+/// <summary>Bundles the dialect parts. Selected by datasource dialect name.</summary>
+public interface IDialectProvider
+{
+    string Name { get; }
+    DialectLimits Limits { get; }
+    IConnectionFactory Connections { get; }
+    IQueryCompiler QueryCompiler { get; }
+    IValueConverter Values { get; }
+    ITypeMapper Types { get; }
+    IDdlGenerator Ddl { get; }
+    IWriteBuilder Writes { get; }
+    IDbErrorMapper Errors { get; }
+    IJournalSql Journal { get; }
+
+    /// <summary>Idempotent; Dapper type handlers are process-wide, so call once at process start.</summary>
+    void RegisterTypeHandlers();
+}
