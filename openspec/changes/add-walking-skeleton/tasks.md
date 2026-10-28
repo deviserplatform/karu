@@ -43,10 +43,10 @@ Specs: model-loading (layout, UI files, schema version, YAML syntax, schema vali
 Files: `schemas/manifest.schema.json`, `schemas/app.schema.json`, `schemas/datasources.schema.json`, `src/Karu.Model/Yaml/*.cs`, `src/Karu.Model/Schema/*.cs`, `src/Karu.Model/Diagnostics/*.cs`, `src/Karu.Model/ModelLoader.cs`, `src/Karu.Model/Karu.Model.csproj` (embedded schemas), `tests/Karu.Model.Tests/**` (fixtures under `fixtures/`).
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests`
 
-- [ ] 3.1 Port `YamlTree.cs` from `spikes/yaml-validator/src/Karu.Validator/` with its position, duplicate-key, anchor and tab handling; verify ported position tests and new tests for duplicate key and anchor rejection pass
-- [ ] 3.2 Write the three schemas for this change (manifest: schemaVersion, name, label, features; app: entities → fields with type, required, unique, min, max, values, precision, scale; datasources: `default` with dialect and file) and embed them; port `SchemaKeywordTests`; verify the guard fails when `const` is inserted into a schema and passes otherwise
-- [ ] 3.3 Port `SchemaCheck.cs` without the condition `oneOf` post-processing, and `Diagnostic`/code list (`Diagnostics/Codes.cs`) with the format from the spec; verify fixtures for unknown key, unknown type, wrong value type and missing required each yield exactly one diagnostic at the expected `file:line:col`
-- [ ] 3.4 Implement `ModelLoader` file discovery: schemaVersion first (missing, quoted, unsupported each one error), listed feature missing (error), unlisted folder and stray file (warnings), `*.ui.yaml` rejected, `infra/datasources.yaml` required; verify one fixture per scenario in the model-loading spec
+- [x] 3.1 Port `YamlTree.cs` from `spikes/yaml-validator/src/Karu.Validator/` with its position, duplicate-key, anchor and tab handling; verify ported position tests and new tests for duplicate key and anchor rejection pass
+- [x] 3.2 Write the three schemas for this change (manifest: schemaVersion, name, label, features; app: entities → fields with type, required, unique, min, max, values, precision, scale; datasources: `default` with dialect and file) and embed them; port `SchemaKeywordTests`; verify the guard fails when `const` is inserted into a schema and passes otherwise
+- [x] 3.3 Port `SchemaCheck.cs` without the condition `oneOf` post-processing, and `Diagnostic`/code list (`Diagnostics/Codes.cs`) with the format from the spec; verify fixtures for unknown key, unknown type, wrong value type and missing required each yield exactly one diagnostic at the expected `file:line:col`
+- [x] 3.4 Implement `ModelLoader` file discovery: schemaVersion first (missing, quoted, unsupported each one error), listed feature missing (error), unlisted folder and stray file (warnings), `*.ui.yaml` rejected, `infra/datasources.yaml` required; verify one fixture per scenario in the model-loading spec
 
 ## 4. Model rules, metamodel build and the pilot model
 
@@ -66,9 +66,9 @@ Specs: sqlite-dialect (query compilation, identifiers and values), data-api (lis
 Files: `src/Karu.Data/Dialect/*.cs` (IDialectProvider and its parts from design §5, DialectLimits mirror if needed, CompiledSql, CompiledQuery), `src/Karu.Data/Query/*.cs` (ResolvedQuery, conditions, ListRequest, QueryResolver), `src/Karu.Data/Schema/SchemaOperation.cs`, `tests/Karu.Data.Tests/**`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Tests`
 
-- [ ] 5.1 Declare the provider contracts from design §5 with platform types only; verify the project builds with only Dapper and Karu.Metamodel referenced
-- [ ] 5.2 Port `ResolvedQuery`, the condition tree and `QueryResolver` from `spikes/data-access/src/Karu.DataAccess/` reduced to the list case: all non-id columns plus id, sort allow-list, `id` tie-break, size default 20 and cap 100, page ≥ 1; verify unit tests for default list, sorted page, unknown sort field, `dir=up` and `size=500` rejected with the parameter named
-- [ ] 5.3 Define `SchemaOperation` (`CreateTable`, `CreateUniqueIndex`) built from an `EntityDef`; verify a test that Product yields one create-table and one unique index for `sku`
+- [x] 5.1 Declare the provider contracts from design §5 with platform types only; verify the project builds with only Dapper and Karu.Metamodel referenced
+- [x] 5.2 Port `ResolvedQuery`, the condition tree and `QueryResolver` from `spikes/data-access/src/Karu.DataAccess/` reduced to the list case: all non-id columns plus id, sort allow-list, `id` tie-break, size default 20 and cap 100, page ≥ 1; verify unit tests for default list, sorted page, unknown sort field, `dir=up` and `size=500` rejected with the parameter named
+- [x] 5.3 Define `SchemaOperation` (`CreateTable`, `CreateUniqueIndex`) built from an `EntityDef`; verify a test that Product yields one create-table and one unique index for `sku`
 
 ## 6. SQLite provider: connection, values, types, DDL
 
@@ -128,8 +128,8 @@ Specs: ui-metadata (pages, list content, form content, navigation, envelope shap
 Files: `src/Karu.Ui/**`, `tests/Karu.Ui.Tests/**`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Ui.Tests`
 
-- [ ] 10.1 Define the `UiMetadata` record tree from design §11 (decimal bounds as strings, labels `{key, text}`, `isDefault`); verify serialising a sample with System.Text.Json camelCase matches a golden JSON file
-- [ ] 10.2 Implement `DefaultUi.Compute(AppModel)`: list and create pages per entity, routes, columns, form fields with mapped rules, enum labels, navigation and start route; verify tests for each ui-metadata scenario using a hand-built Product metamodel, plus one with an extra `ean` field appearing last
+- [x] 10.1 Define the `UiMetadata` record tree from design §11 (decimal bounds as strings, labels `{key, text}`, `isDefault`); verify serialising a sample with System.Text.Json camelCase matches a golden JSON file
+- [x] 10.2 Implement `DefaultUi.Compute(AppModel)`: list and create pages per entity, routes, columns, form fields with mapped rules, enum labels, navigation and start route; verify tests for each ui-metadata scenario using a hand-built Product metamodel, plus one with an extra `ean` field appearing last
 
 ## 11. Record service and field rules
 
