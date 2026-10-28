@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu data sources (infra/datasources.yaml)",
+  "type": "object",
+  "properties": {
+    "default": {
+      "type": "object",
+      "description": "The one data source of this release.",
+      "properties": {
+        "dialect": {
+          "type": "string",
+          "description": "Database dialect. Only sqlite is supported."
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Database file path, relative to the model root."
+        }
+      },
+      "required": ["dialect", "file"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["default"],
+  "additionalProperties": false
+}

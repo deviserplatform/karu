@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu feature application model (*.app.yaml)",
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "object",
+      "description": "Entities by name (PascalCase).",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A domain entity.",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "Fields by name (camelCase).",
+            "additionalProperties": {
+              "type": "object",
+              "description": "A field.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"],
+                  "description": "Data type."
+                },
+                "required": { "type": "boolean" },
+                "unique": { "type": "boolean" },
+                "min": {
+                  "type": "number",
+                  "description": "Minimum length (string) or value (number)."
+                },
+                "max": {
+                  "type": "number",
+                  "description": "Maximum length (string) or value (number)."
+                },
+                "values": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" },
+                  "description": "Allowed values for type: enum."
+                },
+                "precision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 28,
+                  "description": "Decimal fields only: total digits, 1 to 28 (default 15)."
+                },
+                "scale": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 28,
+                  "description": "Decimal fields only: digits after the point, 0 to precision (default 2)."
+                }
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["fields"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
