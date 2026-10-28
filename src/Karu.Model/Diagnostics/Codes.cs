@@ -1,0 +1,56 @@
+namespace Karu.Model.Diagnostics;
+
+/// <summary>Every diagnostic code with its meaning. Ranges: 1xx YAML, 2xx schema, 3xx values, 5xx duplicates,
+/// 6xx layout and version, 7xx infrastructure and dialect limits.</summary>
+public static class Codes
+{
+    // 1xx YAML syntax and safety
+    /// <summary>The file is not valid YAML (syntax error, tab indentation, unclosed bracket).</summary>
+    public const string YamlSyntax = "KARU101";
+    /// <summary>The file holds more than one YAML document.</summary>
+    public const string MultipleDocuments = "KARU103";
+    /// <summary>A mapping key is a list or mapping instead of a name.</summary>
+    public const string KeyNotName = "KARU104";
+    /// <summary>Anchors, aliases and merge keys are not allowed in models.</summary>
+    public const string AnchorOrMerge = "KARU105";
+
+    // 2xx schema validation
+    /// <summary>A key is not allowed here.</summary>
+    public const string UnknownKey = "KARU201";
+    /// <summary>A required key is missing.</summary>
+    public const string MissingRequired = "KARU202";
+    /// <summary>A value has the wrong type.</summary>
+    public const string WrongType = "KARU203";
+    /// <summary>A value is not one of the allowed values.</summary>
+    public const string NotAllowedValue = "KARU204";
+    /// <summary>A name or value does not match the required pattern.</summary>
+    public const string BadPattern = "KARU205";
+    /// <summary>A list or block that must not be empty (or a number out of range) is invalid.</summary>
+    public const string OutOfRange = "KARU206";
+    /// <summary>Any other schema violation.</summary>
+    public const string SchemaOther = "KARU299";
+
+    // 5xx duplicates
+    /// <summary>A key is defined twice in the same block.</summary>
+    public const string DuplicateKey = "KARU501";
+    /// <summary>A feature is listed twice in app.yaml.</summary>
+    public const string DuplicateFeature = "KARU503";
+
+    // 6xx layout and version
+    /// <summary>A feature listed in app.yaml has no folder or no app file.</summary>
+    public const string FeatureMissing = "KARU601";
+    /// <summary>A feature folder exists but app.yaml does not list it (warning).</summary>
+    public const string UnlistedFeature = "KARU602";
+    /// <summary>schemaVersion is missing, quoted, not a number or unsupported.</summary>
+    public const string SchemaVersion = "KARU603";
+    /// <summary>A file in a feature folder is not part of the layout (warning).</summary>
+    public const string StrayFile = "KARU604";
+    /// <summary>UI model files (*.ui.yaml) are not supported yet.</summary>
+    public const string UiNotSupported = "KARU605";
+    /// <summary>The model folder has no app.yaml.</summary>
+    public const string ManifestMissing = "KARU606";
+
+    // 7xx infrastructure and dialect limits
+    /// <summary>infra/datasources.yaml is missing.</summary>
+    public const string DatasourcesMissing = "KARU701";
+}
