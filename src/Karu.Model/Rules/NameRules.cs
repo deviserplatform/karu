@@ -1,0 +1,80 @@
+using System.Text.RegularExpressions;
+using Karu.Metamodel;
+using Karu.Model.Diagnostics;
+using Karu.Model.Yaml;
+
+namespace Karu.Model.Rules;
+
+/// <summary>Name casing, reserved names and storage-name collisions.</summary>
+static partial class NameRules
+{
+    [GeneratedRegex("^[a-z][a-z0-9]*(-[a-z0-9]+)*$")] private static partial Regex FolderRx();
+    [GeneratedRegex("^[A-Z][a-zA-Z0-9]*$")] private static partial Regex PascalRx();
+    [GeneratedRegex("^[a-z][a-zA-Z0-9]*$")] private static partial Regex CamelRx();
+
+    public static void CheckFeatureFolder(YScalar item, List<Diagnostic> diags)
+    {
+        if (!FolderRx().IsMatch(item.Value))
+            diags.Add(Diagnostic.Error(item, Codes.NameCasing,
+                $"feature folder '{item.Value}' must be lowercase letters and digits (words may be joined with '-'), e.g. order-management"));
+    }
+
+    public static void CheckEntity(string feature, YScalar key, Dictionary<string, string> tables, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(key.Value))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"entity name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
+            return;
+        }
+        var table = $"{Naming.SnakeCase(feature)}_{Naming.SnakeCase(key.Value)}";
+        if (table.StartsWith(Naming.ReservedPrefix, StringComparison.Ordinal))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.ReservedTable,
+                $"entity {key.Value} would use table '{table}', but the '{Naming.ReservedPrefix}' table prefix is reserved for the platform; rename the feature or the entity"));
+            return;
+        }
+        var qualified = $"{feature}.{key.Value}";
+        if (tables.TryGetValue(table, out var other))
+            diags.Add(Diagnostic.Error(key, Codes.StorageCollision,
+                $"entity {qualified} maps to table '{table}', which {other} already uses; rename one of them"));
+        else tables[table] = qualified;
+    }
+
+    public static void CheckField(YScalar key, Dictionary<string, string> columns, List<Diagnostic> diags)
+    {
+        if (key.Value == "id")
+        {
+            diags.Add(Diagnostic.Error(key, Codes.ReservedFieldId,
+                "the platform provides the id field; remove 'id' from the declared fields"));
+            return;
+        }
+        if (!CamelRx().IsMatch(key.Value))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"field names are camelCase, e.g. {Suggest(key.Value, pascal: false)}; '{key.Value}' is not"));
+            return;
+        }
+        var column = Naming.SnakeCase(key.Value);
+        if (columns.TryGetValue(column, out var other))
+            diags.Add(Diagnostic.Error(key, Codes.StorageCollision,
+                $"field '{key.Value}' maps to column '{column}', which field '{other}' already uses; rename one of them"));
+        else columns[column] = key.Value;
+    }
+
+    public static void CheckEnumValue(YScalar value, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(value.Value))
+            diags.Add(Diagnostic.Error(value, Codes.NameCasing,
+                $"enum value '{value.Value}' must be PascalCase, e.g. {Suggest(value.Value, pascal: true)}"));
+    }
+
+    static string Suggest(string name, bool pascal)
+    {
+        var words = Regex.Split(name, "[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])").Where(w => w.Length > 0).ToArray();
+        if (words.Length == 0) return pascal ? "Name" : "name";
+        var s = string.Concat(words.Select(w => char.ToUpperInvariant(w[0]) + (w.All(char.IsUpper) ? w[1..].ToLowerInvariant() : w[1..])));
+        if (!char.IsLetter(s[0])) return pascal ? "Name" : "name";
+        return pascal ? s : char.ToLowerInvariant(s[0]) + s[1..];
+    }
+}
