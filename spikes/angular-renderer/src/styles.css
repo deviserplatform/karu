@@ -1,0 +1,41 @@
+/* Karu renderer: Tailwind v4 theme.
+ *
+ * source(none) + @source "./app": Tailwind scans ONLY the compiled renderer templates.
+ * In the real product the metadata JSON comes from the .NET runtime and is never on disk
+ * next to the Angular sources, so this mirrors production. (With automatic detection,
+ * Tailwind v4 would also scan stub/*.mjs and generate the metadata-only classes, which
+ * hides the failure mode; see FINDINGS.md.)
+ */
+@import 'tailwindcss' source(none);
+@source "./app";
+
+/* Safelist: the only way to style a class that appears only in metadata. */
+@source inline("bg-lime-200");
+
+/* Design tokens. Every utility built from these compiles to var(--token), so a
+ * runtime theme file that redefines the variables re-brands without a rebuild.
+ * `static` emits every variable even if no utility uses it, so themes can rely on them. */
+@theme static {
+  --color-primary-50: oklch(0.97 0.02 265);
+  --color-primary-100: oklch(0.93 0.04 265);
+  --color-primary-500: oklch(0.58 0.2 265);
+  --color-primary-600: oklch(0.51 0.22 265);
+  --color-primary-700: oklch(0.45 0.2 265);
+  --color-on-primary: #ffffff;
+
+  --color-surface: #ffffff;
+  --color-canvas: oklch(0.975 0.005 265);
+  --color-ink: oklch(0.25 0.02 265);
+  --color-muted: oklch(0.5 0.02 265);
+  --color-line: oklch(0.9 0.01 265);
+  --color-danger: oklch(0.55 0.2 25);
+  --color-danger-soft: oklch(0.96 0.03 25);
+
+  --font-sans: 'Ubuntu Sans', 'Ubuntu', system-ui, sans-serif;
+  --radius-card: 0.5rem;
+}
+
+html {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}

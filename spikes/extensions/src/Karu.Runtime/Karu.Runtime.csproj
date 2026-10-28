@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Karu.Runtime</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Sdk\Karu.Sdk.csproj" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\shared\ModelYaml.cs" Link="Shared\ModelYaml.cs" />
+  </ItemGroup>
+</Project>

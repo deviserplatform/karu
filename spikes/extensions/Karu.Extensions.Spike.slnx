@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/extensions/">
+    <Project Path="extensions/Orders.Typed/Orders.Typed.csproj" />
+    <Project Path="extensions/Orders.Untyped/Orders.Untyped.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Karu.ExtensionHost/Karu.ExtensionHost.csproj" />
+    <Project Path="src/Karu.Runtime/Karu.Runtime.csproj" />
+    <Project Path="src/Karu.Sdk.Generator/Karu.Sdk.Generator.csproj" />
+    <Project Path="src/Karu.Sdk/Karu.Sdk.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Karu.Extensions.Tests/Karu.Extensions.Tests.csproj" />
+  </Folder>
+</Solution>

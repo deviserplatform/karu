@@ -1,0 +1,36 @@
+# Illustrative query definitions for the pilot slice (syntax is a Phase 1 deliverable).
+queries:
+  # The design plan's example, using the shorthand form.
+  OpenOrders:
+    from: Order
+    fields: [number, customer.name, status, total]
+    where: { status: [Submitted] }
+    orderBy: [number]
+    userFilters: [number, customer.name, status, total]
+
+  # Explicit grammar: nested all / any / not, a reference field through a join, a declared parameter.
+  OrderReview:
+    from: Order
+    fields: [id, number, customer, customer.name, customer.vip, status, total, orderedAt, deliveryDate, priority, note]
+    parameters: { minTotal: decimal }
+    where:
+      all:
+        - { field: status, op: in, value: [Submitted, Approved] }
+        - any:
+            - { field: total, op: ge, value: { param: minTotal } }
+            - { field: customer.name, op: startsWith, value: "O'" }
+        - not: { field: number, op: contains, value: TEST }
+    orderBy: [total desc]
+    userFilters: [number, customer.name, status, total, orderedAt, deliveryDate, note, priority]
+
+  # Two-level reference path: OrderLine -> Order -> Customer.
+  LinesWithCustomer:
+    from: OrderLine
+    fields: [id, order.number, order.customer.name, product.name, product.active, product.launchedOn, quantity, unitPrice]
+    orderBy: [id]
+    userFilters: [order.customer.name, product.active, quantity]
+
+  CustomerRevenue:
+    sql: sql/customer_revenue.sql
+    parameters: { since: datetime, minRevenue: decimal }
+    columns: { customerId: id, name: string, revenue: decimal, orderCount: int, lastOrderAt: datetime, vip: bool }

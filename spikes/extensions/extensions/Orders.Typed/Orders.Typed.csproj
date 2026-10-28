@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Orders.Typed</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Karu.Sdk\Karu.Sdk.csproj" />
+    <!-- The generator runs inside the compiler; nothing it emits is referenced at runtime. -->
+    <ProjectReference Include="..\..\src\Karu.Sdk.Generator\Karu.Sdk.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The model is the input; a rename here must break this build. -->
+    <AdditionalFiles Include="$(KaruModelRoot)\**\*.app.yaml" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,22 @@
+entities:
+  Customer:
+    aggregate: true
+    fields:
+      name:   { type: string, required: true, max: 100 }
+      region: { type: enum, values: [North, South] }
+      vip:    { type: bool }
+  Product:
+    aggregate: true
+    fields:
+      name:   { type: string, required: true }
+      active: { type: bool }
+
+queries:
+  ActiveProducts:
+    from: Product
+    where: { active: true }
+    orderBy: [name]
+
+permissions:
+  Customer: { read: [Sales, Manager], create: [Manager] }
+  Product: { read: [Sales, Manager] }

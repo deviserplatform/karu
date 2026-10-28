@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Karu.Sdk</RootNamespace>
+  </PropertyGroup>
+</Project>

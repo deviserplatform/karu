@@ -1,0 +1,20 @@
+navigation:
+  - { label: Orders, page: OrderList }
+pages:
+  OrderList:
+    template: list
+    grid:
+      query: OpenOrders
+      columns: [number, customer, status, totl]
+      userFilters: [number, customer, status]
+      actions: [SubmitOrder]
+  OrderDetail:
+    template: detail
+    form:
+      entity: Order
+      sections:
+        - { title: Header, fields: [number, customer, status] }
+        - title: Review
+          fields: [note]
+          visibleWhen: { field: status, op: ne, value: Draft }
+        - { title: Lines, grid: lines }

@@ -1,0 +1,69 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Karu: validate model",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "src/Karu.Validator",
+        "--",
+        "validate",
+        "${input:appFolder}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "clear": true
+      },
+      "problemMatcher": {
+        "owner": "karu",
+        "source": "karu",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+):(\\d+):(\\d+): (error|warning) (KARU\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      },
+      "linux": {
+        "options": {
+          "cwd": "${workspaceFolder}",
+          "env": {
+            "PATH": "${env:HOME}/.dotnet:${env:PATH}"
+          }
+        }
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "appFolder",
+      "type": "pickString",
+      "description": "App folder to validate",
+      "default": "sample-app",
+      "options": [
+        "sample-app",
+        "tests/Karu.Validator.Tests/fixtures/layer-app-references-ui",
+        "tests/Karu.Validator.Tests/fixtures/ui-unknown-column",
+        "tests/Karu.Validator.Tests/fixtures/ref-unknown-feature",
+        "tests/Karu.Validator.Tests/fixtures/manifest-missing-feature"
+      ]
+    }
+  ]
+}
