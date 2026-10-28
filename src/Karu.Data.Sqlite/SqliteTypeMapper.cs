@@ -1,0 +1,18 @@
+using Karu.Data.Dialect;
+using Karu.Metamodel;
+
+namespace Karu.Data.Sqlite;
+
+public sealed class SqliteTypeMapper : ITypeMapper
+{
+    public string ColumnType(FieldDef field) => field.Type switch
+    {
+        FieldType.Id => "INTEGER PRIMARY KEY",
+        FieldType.Int or FieldType.Bool => Constrain(field, "INTEGER"),
+        FieldType.Decimal => Constrain(field, "REAL"),
+        FieldType.String or FieldType.Enum or FieldType.Date or FieldType.DateTime => Constrain(field, "TEXT"),
+        _ => throw new NotSupportedException(field.Type.ToString()),
+    };
+
+    private static string Constrain(FieldDef field, string type) => field.Required ? type + " NOT NULL" : type;
+}
