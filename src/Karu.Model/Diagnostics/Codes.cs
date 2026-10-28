@@ -30,11 +30,27 @@ public static class Codes
     /// <summary>Any other schema violation.</summary>
     public const string SchemaOther = "KARU299";
 
+    // 3xx values and names
+    /// <summary>precision or scale on a field that is not decimal.</summary>
+    public const string DecimalOnly = "KARU301";
+    /// <summary>An enum field has no values.</summary>
+    public const string EnumNeedsValues = "KARU302";
+    /// <summary>A decimal scale is larger than its precision.</summary>
+    public const string ScaleExceedsPrecision = "KARU303";
+    /// <summary>A field is named id, which the platform provides.</summary>
+    public const string ReservedFieldId = "KARU304";
+    /// <summary>A feature, entity, field or enum value name has the wrong casing.</summary>
+    public const string NameCasing = "KARU305";
+    /// <summary>A table name would start with the reserved karu_ prefix.</summary>
+    public const string ReservedTable = "KARU306";
+
     // 5xx duplicates
     /// <summary>A key is defined twice in the same block.</summary>
     public const string DuplicateKey = "KARU501";
     /// <summary>A feature is listed twice in app.yaml.</summary>
     public const string DuplicateFeature = "KARU503";
+    /// <summary>Two entities map to the same table, or two fields of an entity to the same column.</summary>
+    public const string StorageCollision = "KARU504";
 
     // 6xx layout and version
     /// <summary>A feature listed in app.yaml has no folder or no app file.</summary>
@@ -53,4 +69,8 @@ public static class Codes
     // 7xx infrastructure and dialect limits
     /// <summary>infra/datasources.yaml is missing.</summary>
     public const string DatasourcesMissing = "KARU701";
+    /// <summary>The data source dialect is not sqlite.</summary>
+    public const string UnsupportedDialect = "KARU702";
+    /// <summary>A decimal precision is above what the dialect stores exactly.</summary>
+    public const string PrecisionAboveDialect = "KARU703";
 }

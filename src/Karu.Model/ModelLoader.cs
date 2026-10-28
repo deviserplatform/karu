@@ -25,7 +25,7 @@ public static class ModelLoader
     public const int SupportedSchemaVersion = 1;
     static readonly Lazy<SchemaCheck> Schemas = new(() => new SchemaCheck());
 
-    public static LoadedModel Load(string folder)
+    public static LoadedModel Load(string folder, DialectLimits? limits = null)
     {
         folder = Path.GetFullPath(folder);
         var model = new LoadedModel { Root = folder };
@@ -111,6 +111,9 @@ public static class ModelLoader
             model.Datasources = YamlTreeLoader.Load(dsPath, "infra/datasources.yaml", diags);
             ValidateFile(model.Datasources, SchemaCheck.Datasources, diags);
         }
+
+        // 4. Rules the schemas cannot express.
+        Rules.ModelRules.Apply(model, limits ?? DialectLimits.Sqlite);
         return Finish(model);
     }
 

@@ -1,0 +1,10 @@
+entities:
+  Product:
+    fields:
+      sku:            { type: string, required: true, unique: true, max: 32 }
+      name:           { type: string, required: true, max: 200 }
+      brand:          { type: string, required: true, max: 100 }
+      category:       { type: enum, required: true,
+                        values: [Phones, Laptops, Tablets, Televisions, Audio, Accessories] }
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }

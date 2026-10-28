@@ -1,0 +1,7 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, max: 32 }
+  Product:
+    fields:
+      sku: { type: string }

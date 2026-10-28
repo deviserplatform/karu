@@ -1,0 +1,5 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, max: 32 }
+      price: { type: decimal, precision: 18 }
