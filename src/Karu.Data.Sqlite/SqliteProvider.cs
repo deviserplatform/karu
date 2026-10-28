@@ -2,7 +2,7 @@ using Karu.Data.Dialect;
 
 namespace Karu.Data.Sqlite;
 
-/// <summary>SQLite dialect provider (ADR-0021). Query compiler, write builder and error mapper arrive in group 7.</summary>
+/// <summary>SQLite dialect provider (ADR-0021).</summary>
 public sealed class SqliteProvider : IDialectProvider
 {
     public const string DialectName = "sqlite";
@@ -25,9 +25,9 @@ public sealed class SqliteProvider : IDialectProvider
     public IDdlGenerator Ddl { get; }
     public IJournalSql Journal { get; } = new SqliteJournalSql();
 
-    public IQueryCompiler QueryCompiler => throw new NotImplementedException("Query compiler: task group 7");
-    public IWriteBuilder Writes => throw new NotImplementedException("Write builder: task group 7");
-    public IDbErrorMapper Errors => throw new NotImplementedException("Error mapper: task group 7");
+    public IQueryCompiler QueryCompiler { get; } = new SqlKataQueryCompiler();
+    public IWriteBuilder Writes { get; } = new SqliteWriteBuilder();
+    public IDbErrorMapper Errors { get; } = new SqliteErrorMapper();
 
     public void RegisterTypeHandlers() => TypeHandlers.Register();
 }
