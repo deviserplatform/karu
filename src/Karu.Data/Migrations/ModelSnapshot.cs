@@ -1,0 +1,83 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Karu.Metamodel;
+
+namespace Karu.Data.Migrations;
+
+public sealed record SnapshotColumn(string Name, string FieldType, bool Required, bool Unique, int Precision, int Scale);
+
+public sealed record SnapshotTable(string Entity, string Table, IReadOnlyList<SnapshotColumn> Columns)
+{
+    /// <summary>The source entity when the snapshot was computed from a metamodel (not when parsed from JSON).</summary>
+    public EntityDef? Source { get; init; }
+}
+
+/// <summary>Dialect-neutral record of the storage-relevant metamodel (design §7). Records field types, not SQL types.</summary>
+public sealed record ModelSnapshot(IReadOnlyList<SnapshotTable> Tables)
+{
+    public const int FormatVersion = 1;
+    public const string FileName = "model-snapshot.json";
+
+    public static ModelSnapshot Empty { get; } = new([]);
+
+    public static ModelSnapshot From(IEnumerable<EntityDef> entities) =>
+        new([.. entities.Select(e => new SnapshotTable(
+            e.QualifiedName, e.Table,
+            [.. e.Fields.Select(f => new SnapshotColumn(
+                f.Name, TypeName(f.Type), f.Required, f.Unique,
+                f.Type == FieldType.Decimal ? f.Precision : 0,
+                f.Type == FieldType.Decimal ? f.Scale : 0))]) { Source = e })]);
+
+    private static string TypeName(FieldType t) => char.ToLowerInvariant(t.ToString()[0]) + t.ToString()[1..];
+
+    /// <summary>Stable text: declaration order, 2-space indent, LF, one trailing newline.</summary>
+    public string ToJson()
+    {
+        var sb = new StringBuilder();
+        sb.Append("{\n  \"formatVersion\": ").Append(FormatVersion).Append(",\n  \"tables\": [");
+        for (var i = 0; i < Tables.Count; i++)
+        {
+            var t = Tables[i];
+            sb.Append(i == 0 ? "\n" : ",\n").Append("    {\n");
+            sb.Append("      \"entity\": ").Append(Str(t.Entity)).Append(",\n");
+            sb.Append("      \"table\": ").Append(Str(t.Table)).Append(",\n");
+            sb.Append("      \"columns\": [");
+            for (var j = 0; j < t.Columns.Count; j++)
+            {
+                var c = t.Columns[j];
+                sb.Append(j == 0 ? "\n" : ",\n");
+                sb.Append("        { \"name\": ").Append(Str(c.Name))
+                  .Append(", \"fieldType\": ").Append(Str(c.FieldType))
+                  .Append(", \"required\": ").Append(c.Required ? "true" : "false")
+                  .Append(", \"unique\": ").Append(c.Unique ? "true" : "false")
+                  .Append(", \"precision\": ").Append(c.Precision.ToString(CultureInfo.InvariantCulture))
+                  .Append(", \"scale\": ").Append(c.Scale.ToString(CultureInfo.InvariantCulture))
+                  .Append(" }");
+            }
+            sb.Append(t.Columns.Count == 0 ? "]\n" : "\n      ]\n").Append("    }");
+        }
+        sb.Append(Tables.Count == 0 ? "]\n}\n" : "\n  ]\n}\n");
+        return sb.ToString();
+    }
+
+    private static string Str(string s) => JsonSerializer.Serialize(s);
+
+    public static ModelSnapshot Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var version = root.GetProperty("formatVersion").GetInt32();
+        if (version != FormatVersion) throw new FormatException($"Unsupported model snapshot formatVersion {version}");
+        return new([.. root.GetProperty("tables").EnumerateArray().Select(t => new SnapshotTable(
+            t.GetProperty("entity").GetString()!, t.GetProperty("table").GetString()!,
+            [.. t.GetProperty("columns").EnumerateArray().Select(c => new SnapshotColumn(
+                c.GetProperty("name").GetString()!, c.GetProperty("fieldType").GetString()!,
+                c.GetProperty("required").GetBoolean(), c.GetProperty("unique").GetBoolean(),
+                c.GetProperty("precision").GetInt32(), c.GetProperty("scale").GetInt32()))]))]);
+    }
+
+    /// <summary>Reads the snapshot file; a missing file is the empty schema.</summary>
+    public static ModelSnapshot Load(string path) =>
+        File.Exists(path) ? Parse(File.ReadAllText(path)) : Empty;
+}
