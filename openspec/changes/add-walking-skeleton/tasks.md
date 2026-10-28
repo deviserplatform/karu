@@ -149,12 +149,12 @@ Specs: data-api (addressing, HTTP codes, malformed JSON), ui-metadata (envelope)
 Files: `src/Karu.Runtime/**` (Program, RuntimeHost, RuntimeOptions, endpoints, ModelCommitMiddleware, ModelCommitResolver, SPA fallback), `tests/Karu.Runtime.Tests/**`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Runtime.Tests`
 
-- [ ] 12.1 Implement `ModelCommitResolver` (env override, git HEAD, `-dirty`, `unknown`, 5-second timeout); verify tests with a temp `git init` repo for clean, dirty, env override and non-repo cases
-- [ ] 12.2 Implement `RuntimeHost.Build(options)` with the startup order from design §9, exit code 2 on model errors and 3 on migration status problems, startup log line with model name, commit and dialect; verify tests for invalid model, unapplied script, model changed without migration and edited applied script
-- [ ] 12.3 Map `GET /api/metadata` and `GET|POST /api/data/{feature}/{entity}` over the record service and default UI, with the error body shape, 404 for unknown entities and `/api/*`, 400 for bad list parameters and malformed JSON; verify `WebApplicationFactory` tests for every data-api and ui-metadata scenario
-- [ ] 12.4 Add the commit middleware (header on every `/api/` response including errors, logging scope `ModelCommit`) and `modelCommit` in metadata; verify tests that 200, 404 and 422 responses carry the header and that metadata's `modelCommit` equals it
-- [ ] 12.5 Serve static files from `--web-root` with SPA fallback for non-API paths; verify a test with a temp web root that `/catalogue/product` returns its `index.html` and `/api/nope` returns the 404 error body
-- [ ] 12.6 Run the runtime against `samples/backoffice` after `karu migrate`; verify by hand with `curl` that `/api/metadata` and a POST then GET of a product work, and note the commands in `src/Karu.Runtime/README.md`
+- [x] 12.1 Implement `ModelCommitResolver` (env override, git HEAD, `-dirty`, `unknown`, 5-second timeout); verify tests with a temp `git init` repo for clean, dirty, env override and non-repo cases
+- [x] 12.2 Implement `RuntimeHost.Build(options)` with the startup order from design §9, exit code 2 on model errors and 3 on migration status problems, startup log line with model name, commit and dialect; verify tests for invalid model, unapplied script, model changed without migration and edited applied script
+- [x] 12.3 Map `GET /api/metadata` and `GET|POST /api/data/{feature}/{entity}` over the record service and default UI, with the error body shape, 404 for unknown entities and `/api/*`, 400 for bad list parameters and malformed JSON; verify `WebApplicationFactory` tests for every data-api and ui-metadata scenario
+- [x] 12.4 Add the commit middleware (header on every `/api/` response including errors, logging scope `ModelCommit`) and `modelCommit` in metadata; verify tests that 200, 404 and 422 responses carry the header and that metadata's `modelCommit` equals it
+- [x] 12.5 Serve static files from `--web-root` with SPA fallback for non-API paths; verify a test with a temp web root that `/catalogue/product` returns its `index.html` and `/api/nope` returns the 404 error body
+- [x] 12.6 Run the runtime against `samples/backoffice` after `karu migrate`; verify by hand with `curl` that `/api/metadata` and a POST then GET of a product work, and note the commands in `src/Karu.Runtime/README.md`
 
 ## 13. Angular renderer with list and form templates
 
