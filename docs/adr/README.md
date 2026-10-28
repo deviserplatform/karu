@@ -24,3 +24,4 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0018](0018-cross-cutting-scope.md) | MVP cross-cutting scope: audit trail, localisation-ready labels, row-level filter hook | Accepted |
 | [0019](0019-scale-performance-targets.md) | Scale and performance targets | Proposed |
 | [0020](0020-pilot-app-exit-criteria.md) | Pilot app and MVP exit criteria | Accepted |
+| [0021](0021-database-dialect-provider.md) | One dialect provider per database; engines stay database-neutral | Proposed |
