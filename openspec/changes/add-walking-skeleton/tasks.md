@@ -116,10 +116,10 @@ Specs: model-loading (diagnostic format and validate command), schema-migrations
 Files: `src/Karu.Cli/**`, `tests/Karu.Cli.Tests/**`, `samples/backoffice/migrations/model-snapshot.json`, `samples/backoffice/migrations/sqlite/0001_create_product.sql`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Cli.Tests && dotnet run --project src/Karu.Cli -- validate samples/backoffice`
 
-- [ ] 9.1 Implement `karu validate <folder>` with the output and exit codes from the spec, passing the SQLite provider's limits; verify CLI tests (in-process `Program` entry, temp model copies) for valid (0), invalid (1, summary line) and missing argument (2)
-- [ ] 9.2 Implement `karu migrations add <folder> [name]` and `karu migrate <folder> [--database <file>]`, validating the model first; verify CLI tests for first migration, `no schema changes`, unsupported change (exit 1, no files), migrate fresh and migrate twice
-- [ ] 9.3 Run `karu migrations add samples/backoffice` and commit the generated snapshot and `0001_create_product.sql` unedited; verify `karu migrate samples/backoffice` then a second `karu migrations add` prints `no schema changes`
-- [ ] 9.4 Make usage text list the three commands with one-line descriptions; verify `karu` with no arguments prints it and exits 2
+- [x] 9.1 Implement `karu validate <folder>` with the output and exit codes from the spec, passing the SQLite provider's limits; verify CLI tests (in-process `Program` entry, temp model copies) for valid (0), invalid (1, summary line) and missing argument (2)
+- [x] 9.2 Implement `karu migrations add <folder> [name]` and `karu migrate <folder> [--database <file>]`, validating the model first; verify CLI tests for first migration, `no schema changes`, unsupported change (exit 1, no files), migrate fresh and migrate twice
+- [x] 9.3 Run `karu migrations add samples/backoffice` and commit the generated snapshot and `0001_create_product.sql` unedited; verify `karu migrate samples/backoffice` then a second `karu migrations add` prints `no schema changes`
+- [x] 9.4 Make usage text list the three commands with one-line descriptions; verify `karu` with no arguments prints it and exits 2
 
 ## 10. Default UI metadata
 
@@ -138,9 +138,9 @@ Specs: data-api (list, value formats, create, field rules, error shape apart fro
 Files: `src/Karu.Data/Records/{RecordService,FieldRules,FieldError,ListResult,RecordJson}.cs`, `tests/Karu.Data.Tests/Records/**`, `tests/Karu.Data.Sqlite.Tests/Records/**`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Data.Sqlite.Tests`
 
-- [ ] 11.1 Implement `FieldRules.Validate` collecting all errors with the codes and label-based messages from design §8 (decimals as string or number, no rounding, unknown field, client `id`); verify unit tests for each data-api rule scenario
-- [ ] 11.2 Implement `RecordService.List` (resolver → compiler → Dapper → conversion) and the JSON value formats (decimal string with scale digits, ISO dates); verify integration tests on a migrated temp database: 25 products default page, sorted second page, price `"1299.00"`
-- [ ] 11.3 Implement `RecordService.Create` (validate, insert in a transaction, map unique violation, read back); verify integration tests for a valid create, duplicate SKU (error on `sku`, nothing inserted) and invalid input (nothing inserted)
+- [x] 11.1 Implement `FieldRules.Validate` collecting all errors with the codes and label-based messages from design §8 (decimals as string or number, no rounding, unknown field, client `id`); verify unit tests for each data-api rule scenario
+- [x] 11.2 Implement `RecordService.List` (resolver → compiler → Dapper → conversion) and the JSON value formats (decimal string with scale digits, ISO dates); verify integration tests on a migrated temp database: 25 products default page, sorted second page, price `"1299.00"`
+- [x] 11.3 Implement `RecordService.Create` (validate, insert in a transaction, map unique violation, read back); verify integration tests for a valid create, duplicate SKU (error on `sku`, nothing inserted) and invalid input (nothing inserted)
 
 ## 12. Runtime host, data and metadata endpoints, commit stamp
 
