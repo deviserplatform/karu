@@ -1,0 +1,13 @@
+# Visual Studio / IDE local state
+.vs/
+.idea/
+
+# Build output
+bin/
+obj/
+dist/
+node_modules/
+TestResults/
+
+# Local databases
+*.db
