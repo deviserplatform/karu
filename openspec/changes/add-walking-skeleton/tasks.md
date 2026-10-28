@@ -32,9 +32,9 @@ Specs: metamodel.
 Files: `src/Karu.Metamodel/*.cs` (AppModel, FeatureDef, EntityDef, FieldDef, FieldType, Label, DataSourceDef, Naming), `tests/Karu.Metamodel.Tests/*.cs`.
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Metamodel.Tests`
 
-- [ ] 2.1 Implement the immutable records from design §4, including the platform `id` field placed first and the safe-identifier check ported from `spikes/data-access/src/Karu.DataAccess/Metamodel.cs`; verify tests that an unsafe table or column name throws and that `id` is first and read-only
-- [ ] 2.2 Implement `Naming`: snake_case columns, `<feature>_<entity>` tables, kebab-case routes, PascalCase feature qualifier, label text word-splitting, English plural, and rejection of the `karu_` prefix; verify unit tests for `warrantyMonths` → `warranty_months`, `Product` → `catalogue_product`, label `Warranty months`, plurals `Product`→`Products`, `Category`→`Categories`, `Box`→`Boxes`
-- [ ] 2.3 Implement labels for entities, fields and enum values with the keys from the metamodel spec; verify a test asserting key `catalogue.Product.warrantyMonths` and enum key `catalogue.Product.category.Televisions`
+- [x] 2.1 Implement the immutable records from design §4, including the platform `id` field placed first and the safe-identifier check ported from `spikes/data-access/src/Karu.DataAccess/Metamodel.cs`; verify tests that an unsafe table or column name throws and that `id` is first and read-only
+- [x] 2.2 Implement `Naming`: snake_case columns, `<feature>_<entity>` tables, kebab-case routes, PascalCase feature qualifier, label text word-splitting, English plural, and rejection of the `karu_` prefix; verify unit tests for `warrantyMonths` → `warranty_months`, `Product` → `catalogue_product`, label `Warranty months`, plurals `Product`→`Products`, `Category`→`Categories`, `Box`→`Boxes`
+- [x] 2.3 Implement labels for entities, fields and enum values with the keys from the metamodel spec; verify a test asserting key `catalogue.Product.warrantyMonths` and enum key `catalogue.Product.category.Televisions`
 
 ## 3. YAML loading, schemas and diagnostics
 
@@ -163,10 +163,10 @@ Specs: web-renderer (routes, list, form, browser rules, server errors, layout an
 Files: `web/src/app/**` (app.config.ts, app.ts, core/metadata.ts, core/decimal.ts, core/format.ts, templates/registry.ts, templates/list-template.ts, templates/form-template.ts, templates/unknown-template.ts), `web/src/styles.css`, `web/proxy.conf.json`, `web/angular.json`, `web/e2e/**` (fixtures with mocked `/api/*`).
 Test command: `cd web && npm run build && npx playwright test`
 
-- [ ] 13.1 Port the metadata types and loader from `spikes/angular-renderer/src/app/core/metadata.ts` and `app.config.ts` (inject before `await`, `Router.resetConfig`, start route, load-failure message); verify Playwright tests for the start page and the metadata-500 scenario with mocked responses
-- [ ] 13.2 Port and trim the list template (CDK table from `md`, cards below, server sort and paging via `httpResource`, total, empty state, create action) and `decimal.ts`/`format.ts`; verify tests for sort by Name twice, large price `1,234,567,890,123.45`, empty list and phone cards without horizontal scroll
-- [ ] 13.3 Port and trim the form template for create (controls by type, required marks, browser rules incl. decimal scale, POST, return to list on 201, 422 mapping and clearing); verify tests for a valid create, `Sku is required.` with no request sent, and the duplicate-SKU server error
-- [ ] 13.4 Add the shell with navigation from metadata and the footer stamp (12 characters plus `-dirty`, full value as tooltip), the default theme's semantic tokens in `styles.css`, and `proxy.conf.json` to `http://localhost:5180`; verify the footer scenario test and that `npm run build` reports no Tailwind warnings
+- [x] 13.1 Port the metadata types and loader from `spikes/angular-renderer/src/app/core/metadata.ts` and `app.config.ts` (inject before `await`, `Router.resetConfig`, start route, load-failure message); verify Playwright tests for the start page and the metadata-500 scenario with mocked responses
+- [x] 13.2 Port and trim the list template (CDK table from `md`, cards below, server sort and paging via `httpResource`, total, empty state, create action) and `decimal.ts`/`format.ts`; verify tests for sort by Name twice, large price `1,234,567,890,123.45`, empty list and phone cards without horizontal scroll
+- [x] 13.3 Port and trim the form template for create (controls by type, required marks, browser rules incl. decimal scale, POST, return to list on 201, 422 mapping and clearing); verify tests for a valid create, `Sku is required.` with no request sent, and the duplicate-SKU server error
+- [x] 13.4 Add the shell with navigation from metadata and the footer stamp (12 characters plus `-dirty`, full value as tooltip), the default theme's semantic tokens in `styles.css`, and `proxy.conf.json` to `http://localhost:5180`; verify the footer scenario test and that `npm run build` reports no Tailwind warnings
 
 ## 14. End-to-end against the real runtime
 
