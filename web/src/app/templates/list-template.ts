@@ -1,0 +1,149 @@
+import { CdkTableModule } from '@angular/cdk/table';
+import { HttpErrorResponse, httpResource } from '@angular/common/http';
+import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { displayValue, isNumeric } from '../core/format';
+import { FieldError, FieldMeta, MetadataService, PageMeta } from '../core/metadata';
+
+type Row = { id: number } & Record<string, unknown>;
+interface QueryResult {
+  items: Row[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+const PAGE_SIZE = 20;
+
+@Component({
+  selector: 'karu-list-template',
+  imports: [CdkTableModule],
+  template: `
+    @let p = page();
+    <div class="flex flex-wrap items-center gap-2">
+      <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+      <span class="text-sm text-muted" data-testid="row-count">{{ total() }} rows</span>
+      <span class="ml-auto flex gap-2">
+        @for (a of p.actions ?? []; track a.name) {
+          <button type="button" [attr.data-testid]="'action-' + a.name" class="rounded bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700" (click)="open(a.page)">{{ a.label.text }}</button>
+        }
+      </span>
+    </div>
+
+    @if (errors().length) {
+      <ul role="alert" data-testid="list-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+        @for (e of errors(); track $index) {
+          <li>{{ e.message }}</li>
+        }
+      </ul>
+    }
+
+    @if (empty()) {
+      <p data-testid="empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">No records yet. Use the create action to add the first one.</p>
+    }
+
+    <!-- md and up: CDK table -->
+    <div class="mt-4 hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
+      <table cdk-table [dataSource]="rows()" [trackBy]="trackById" data-testid="grid" class="w-full text-left text-sm">
+        @for (c of p.columns; track c.field) {
+          <ng-container [cdkColumnDef]="c.field">
+            <th cdk-header-cell *cdkHeaderCellDef class="border-b border-line px-3 py-2 font-semibold text-muted" [class.text-right]="num(c)" [attr.aria-sort]="ariaSort(c.field)">
+              @if (c.sortable) {
+                <button type="button" class="inline-flex items-center gap-1 hover:text-primary-700" [attr.data-testid]="'sort-' + c.field" (click)="toggleSort(c.field)">
+                  {{ c.label.text }}
+                  <span aria-hidden="true">{{ sortField() === c.field ? (sortDir() === 'asc' ? '▲' : '▼') : '↕' }}</span>
+                </button>
+              } @else {
+                {{ c.label.text }}
+              }
+            </th>
+            <td cdk-cell *cdkCellDef="let r" class="border-b border-line px-3 py-2" [class.text-right]="num(c)" [class.tabular-nums]="num(c)" [attr.data-col]="c.field">{{ show(c, r[c.field]) }}</td>
+          </ng-container>
+        }
+        <tr cdk-header-row *cdkHeaderRowDef="displayed()"></tr>
+        <tr cdk-row *cdkRowDef="let r; columns: displayed()" class="hover:bg-primary-50" data-testid="grid-row"></tr>
+      </table>
+    </div>
+
+    <!-- below md: the same rows as cards -->
+    <ul class="mt-4 flex flex-col gap-2 md:hidden" data-testid="cards">
+      @for (r of rows(); track r.id) {
+        <li class="rounded-card border border-line bg-surface p-3" data-testid="card">
+          @for (c of p.columns; track c.field; let first = $first) {
+            @if (first) {
+              <div class="font-semibold break-words">{{ show(c, r[c.field]) }}</div>
+            } @else {
+              <div class="mt-1 flex justify-between gap-4 text-sm">
+                <span class="text-muted">{{ c.label.text }}</span>
+                <span class="min-w-0 text-right break-words" [class.tabular-nums]="num(c)">{{ show(c, r[c.field]) }}</span>
+              </div>
+            }
+          }
+        </li>
+      }
+    </ul>
+
+    @if (data.isLoading()) {
+      <p class="mt-2 text-sm text-muted">Loading…</p>
+    }
+
+    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="pager">
+      <span data-testid="pager-status">{{ rangeText() }}</span>
+      <span class="flex items-center gap-2">
+        <button type="button" data-testid="prev" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() <= 1" (click)="pageNo.set(pageNo() - 1)">Previous</button>
+        <button type="button" data-testid="next" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() * pageSize >= total()" (click)="pageNo.set(pageNo() + 1)">Next</button>
+      </span>
+    </div>
+  `,
+})
+export class ListTemplate {
+  private router = inject(Router);
+  private md = inject(MetadataService);
+
+  readonly page = input.required<PageMeta>();
+
+  protected readonly pageSize = PAGE_SIZE;
+  protected sortField = linkedSignal(() => this.page().defaultSort?.field ?? 'id');
+  protected sortDir = linkedSignal<'asc' | 'desc'>(() => this.page().defaultSort?.dir ?? 'asc');
+  protected pageNo = signal(1);
+
+  /** Server-side sort and paging; re-fetches whenever a signal changes. */
+  protected data = httpResource<QueryResult>(() => ({
+    url: this.page().dataEndpoint,
+    params: { sort: this.sortField(), dir: this.sortDir(), page: this.pageNo(), size: PAGE_SIZE },
+  }));
+
+  protected rows = computed(() => (this.data.hasValue() ? this.data.value().items : []));
+  protected total = computed(() => (this.data.hasValue() ? this.data.value().total : 0));
+  protected empty = computed(() => this.data.hasValue() && this.total() === 0);
+  protected errors = computed<FieldError[]>(() => {
+    const e = this.data.error() as HttpErrorResponse | undefined;
+    return e ? (e.error?.errors ?? [{ field: null, message: e.message }]) : [];
+  });
+  protected displayed = computed(() => (this.page().columns ?? []).map((c) => c.field));
+  protected rangeText = computed(() => {
+    const t = this.total();
+    if (!t) return 'No rows';
+    const from = (this.pageNo() - 1) * PAGE_SIZE + 1;
+    return `Rows ${from}–${Math.min(t, from + PAGE_SIZE - 1)} of ${t}`;
+  });
+
+  protected trackById = (_: number, r: Row) => r.id;
+  protected show = (c: FieldMeta, v: unknown) => displayValue(c, v);
+  protected num = isNumeric;
+  protected ariaSort = (f: string) => (this.sortField() === f ? (this.sortDir() === 'asc' ? 'ascending' : 'descending') : 'none');
+
+  protected toggleSort(f: string) {
+    if (this.sortField() === f) this.sortDir.set(this.sortDir() === 'asc' ? 'desc' : 'asc');
+    else {
+      this.sortField.set(f);
+      this.sortDir.set('asc');
+    }
+    this.pageNo.set(1);
+  }
+
+  protected open(pageName: string) {
+    const target = this.md.page(pageName);
+    if (target) this.router.navigateByUrl('/' + target.route);
+  }
+}
