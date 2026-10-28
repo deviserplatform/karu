@@ -1,0 +1,69 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Karu.Ui;
+
+/// <summary>Translatable text as served to the renderer.</summary>
+public sealed record UiLabel(string Key, string Text);
+
+public sealed record UiApp(string Name, UiLabel Label);
+
+public sealed record UiEnumValue(string Value, UiLabel Label);
+
+/// <summary>
+/// A column or a form field. Min/max are a string for decimals, a number for ints, absent for strings
+/// (which use MinLength/MaxLength).
+/// </summary>
+public sealed record UiField
+{
+    public required string Field { get; init; }
+    public required UiLabel Label { get; init; }
+    public required string Type { get; init; }
+    public bool? Required { get; init; }
+    public object? Min { get; init; }
+    public object? Max { get; init; }
+    public int? MinLength { get; init; }
+    public int? MaxLength { get; init; }
+    public int? Scale { get; init; }
+    public IReadOnlyList<UiEnumValue>? Values { get; init; }
+    public bool? Sortable { get; init; }
+}
+
+public sealed record UiAction(string Name, UiLabel Label, string Page);
+
+public sealed record UiSort(string Field, string Dir);
+
+public sealed record UiPage
+{
+    public required string Name { get; init; }
+    public required string Template { get; init; }
+    public required string Route { get; init; }
+    public required UiLabel Title { get; init; }
+    public bool IsDefault { get; init; }
+    public required string Entity { get; init; }
+    public required string DataEndpoint { get; init; }
+    public IReadOnlyList<UiField>? Columns { get; init; }
+    public IReadOnlyList<UiAction>? Actions { get; init; }
+    public UiSort? DefaultSort { get; init; }
+    public IReadOnlyList<UiField>? Fields { get; init; }
+}
+
+public sealed record UiNavItem(UiLabel Label, string Page);
+
+public sealed record UiNavGroup(UiLabel Label, IReadOnlyList<UiNavItem> Items);
+
+/// <summary>Body of GET /api/metadata. ModelCommit is filled in by the runtime (empty from DefaultUi.Compute).</summary>
+public sealed record UiMetadata(
+    UiApp App,
+    string ModelCommit,
+    string StartRoute,
+    IReadOnlyList<UiNavGroup> Navigation,
+    IReadOnlyList<UiPage> Pages)
+{
+    public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
+}
