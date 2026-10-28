@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "tables": [
+    {
+      "entity": "Catalogue.Product",
+      "table": "catalogue_product",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0 },
+        { "name": "sku", "fieldType": "string", "required": true, "unique": true, "precision": 0, "scale": 0 },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0 },
+        { "name": "brand", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0 },
+        { "name": "category", "fieldType": "enum", "required": true, "unique": false, "precision": 0, "scale": 0 },
+        { "name": "price", "fieldType": "decimal", "required": true, "unique": false, "precision": 12, "scale": 2 },
+        { "name": "warrantyMonths", "fieldType": "int", "required": true, "unique": false, "precision": 0, "scale": 0 }
+      ]
+    }
+  ]
+}
