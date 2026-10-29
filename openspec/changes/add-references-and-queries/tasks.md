@@ -90,11 +90,11 @@ Group 6 runs in parallel and owns `src/Karu.Ui/` and `tests/Karu.Ui.Tests/`.
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Data.Sqlite.Tests`, then the backend gate.
 
-- [ ] 4.1 Port `ResolvedField(Path, TableAlias, Column, Field, OutputName)`, `ResolvedJoin` and `RootAlias` from `spikes/data-access/src/Karu.DataAccess/QueryResolver.cs`; output names `c0, c1, ...`; `CompiledQuery.Select` maps them back to paths (design D3); verify resolver tests for one join per distinct prefix and aliases `t0`, `j_brand`, `j_category_parent`
-- [ ] 4.2 The resolver ANDs `t0.deleted_at IS NULL` first into every query and count; verify a resolver test and a Data.Sqlite test where one of three products deleted by SQL leaves `total` 2
-- [ ] 4.3 Translate `ConditionDef` into resolved conditions with paths, with LIKE escaping ported from the spike; verify with Data.Sqlite tests for `startsWith` on `brand.name` (ASCII case-insensitive) and a literal `%` in a value
-- [ ] 4.4 `ListQuery`: display joins for reference fields and `sort=<ref>` ordering by display text then id; `NamedQuery`: select paths plus id and display joins, `sort` limited to select paths (400 listing them), `orderBy` with `dir`, id tie-break; `Lookup(entity, q, size)` and `Exists(target, id)` (design D3); verify resolver tests for each named-queries sort scenario and lookup id-display rule
-- [ ] 4.5 SqlKata compiler: `from ... as t0`, LEFT JOINs, qualified columns; update the product-list goldens and add goldens for a join query and a lookup query for SQLite, PostgreSQL and SQL Server; verify `GoldenSqlTests` and the sqlite-dialect "Reference path join" scenario
+- [x] 4.1 Port `ResolvedField(Path, TableAlias, Column, Field, OutputName)`, `ResolvedJoin` and `RootAlias` from `spikes/data-access/src/Karu.DataAccess/QueryResolver.cs`; output names `c0, c1, ...`; `CompiledQuery.Select` maps them back to paths (design D3); verify resolver tests for one join per distinct prefix and aliases `t0`, `j_brand`, `j_category_parent`
+- [x] 4.2 The resolver ANDs `t0.deleted_at IS NULL` first into every query and count; verify a resolver test and a Data.Sqlite test where one of three products deleted by SQL leaves `total` 2
+- [x] 4.3 Translate `ConditionDef` into resolved conditions with paths, with LIKE escaping ported from the spike; verify with Data.Sqlite tests for `startsWith` on `brand.name` (ASCII case-insensitive) and a literal `%` in a value
+- [x] 4.4 `ListQuery`: display joins for reference fields and `sort=<ref>` ordering by display text then id; `NamedQuery`: select paths plus id and display joins, `sort` limited to select paths (400 listing them), `orderBy` with `dir`, id tie-break; `Lookup(entity, q, size)` and `Exists(target, id)` (design D3); verify resolver tests for each named-queries sort scenario and lookup id-display rule
+- [x] 4.5 SqlKata compiler: `from ... as t0`, LEFT JOINs, qualified columns; update the product-list goldens and add goldens for a join query and a lookup query for SQLite, PostgreSQL and SQL Server; verify `GoldenSqlTests` and the sqlite-dialect "Reference path join" scenario
 
 ## 5. Records, query and lookup endpoints (after group 4)
 
@@ -120,8 +120,8 @@ Files: `src/Karu.Ui/{UiMetadata,DefaultUi}.cs`, `tests/Karu.Ui.Tests/**` (models
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Ui.Tests`, then the backend gate.
 
-- [ ] 6.1 Map reference fields to type `ref` with `Lookup` = `/api/lookup/<feature>/<Entity>` of the target on form fields and as sortable `ref` columns on lists; verify Ui tests for the ui-metadata "Product list columns" and "Product form fields" scenarios against a code-built Product/Brand/Category model
-- [ ] 6.2 Verify navigation and pages for three entities: a Ui test asserting the "Pilot navigation" scenario (Products, Brands, Categories; start route `catalogue/product`) on the code-built model, and that no page contains `deletedAt`
+- [x] 6.1 Map reference fields to type `ref` with `Lookup` = `/api/lookup/<feature>/<Entity>` of the target on form fields and as sortable `ref` columns on lists; verify Ui tests for the ui-metadata "Product list columns" and "Product form fields" scenarios against a code-built Product/Brand/Category model
+- [x] 6.2 Verify navigation and pages for three entities: a Ui test asserting the "Pilot navigation" scenario (Products, Brands, Categories; start route `catalogue/product`) on the code-built model, and that no page contains `deletedAt`
 
 ## 7. Renderer: reference cells and lookup control (after group 6)
 
