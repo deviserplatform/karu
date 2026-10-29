@@ -49,7 +49,20 @@ Seven rules turn your requirements into checks every later design choice must pa
 
 The application model is the core of the onion: the runtime interprets it, the UI layer renders it and the infrastructure layer serves it.
 
-&#91;embedded content: onion mapping · 3 models, 1 runtime\]
+```mermaid
+flowchart LR
+    UI["<b>UI layer</b><br/>UI model (YAML)<br/>Pages and navigation<br/>Grids and forms<br/>Angular renderer<br/>Themes and templates"]
+    INFRA["<b>Infrastructure layer</b><br/>Infrastructure model<br/>SQLite persistence<br/>Identity provider<br/>External API connectors<br/>Scheduled jobs<br/>SQL migrations<br/>C# adapters"]
+    subgraph RT[".NET platform runtime: loader and validator, execution engines, metadata and data API, extension host"]
+        CORE["<b>Application core</b><br/>Application model (YAML)<br/>Entities, aggregates, value objects<br/>Commands, queries, business rules<br/>Workflows and approvals, domain events, permissions<br/>Extension contracts + C# business logic"]
+    end
+    UI -- references --> CORE
+    INFRA -- binds named ports --> CORE
+    classDef core fill:#e8f1fb,stroke:#2b6cb0,stroke-width:2px
+    class CORE core
+```
+
+*Every layer points inward to the application model.*
 
 The application model references nothing outside the core. The UI model references it, the infrastructure model binds its named ports, and the runtime interprets all three.
 
@@ -291,7 +304,28 @@ Decided (D11): BAs work in VS Code with JSON Schemas and Git for the MVP; a web 
 
 The MVP lands after phase 5, and each earlier phase ends in a runnable app with a gate you can check.
 
-&#91;embedded content: MVP roadmap · 6 phases, 6 gates\]
+```mermaid
+flowchart TB
+    subgraph ROW1[" "]
+        direction LR
+        P0["<b>0 · Decide and spike</b><br/>Close Phase 0 decisions<br/>Spike data access, typing,<br/>templates and rendering<br/><i>Gate: decisions recorded as ADRs</i>"]
+        P1["<b>1 · Walking skeleton</b><br/>One entity from YAML to SQLite,<br/>CRUD API and a default<br/>list and form<br/><i>Gate: a feature runs from YAML with no new code</i>"]
+        P2["<b>2 · Application core</b><br/>Aggregates, value objects,<br/>queries, user filters,<br/>rules, commands, roles<br/><i>Gate: the pilot's main feature works end to end</i>"]
+        P0 --> P1 --> P2
+    end
+    subgraph ROW2[" "]
+        direction LR
+        P3["<b>3 · Logic and workflows</b><br/>C# SDK: calculations, rules,<br/>command and event handlers,<br/>state machines, approvals<br/><i>Gate: logic added without changing the platform</i>"]
+        P4["<b>4 · Infrastructure</b><br/>Identity provider, API connectors,<br/>data providers, jobs,<br/>custom SQL queries<br/><i>Gate: real sign-in and integrations work</i>"]
+        P5["<b>5 · MVP hardening</b><br/>UI overrides, themes and templates,<br/>CLI, schemas, CI,<br/>traceability rules<br/><i>Gate: MVP exit criteria met (agreed under D20)</i>"]
+        P3 --> P4 --> P5
+    end
+    ROW1 --> ROW2
+    classDef mvp fill:#e8f1fb,stroke:#2b6cb0,stroke-width:2px
+    class P5 mvp
+```
+
+*Each phase ends in a runnable app; the MVP lands after phase 5.*
 
 Answer 8 makes every concept MVP scope, so phases 1 to 4 are internal milestones. The gates are proposals for you to adjust. A pilot app (D20) should run from Phase 1 so each gate is tested against real requirements.
 
