@@ -41,12 +41,19 @@ static partial class NameRules
         else tables[table] = qualified;
     }
 
-    public static void CheckField(YScalar key, Dictionary<string, string> columns, List<Diagnostic> diags)
+    /// <param name="reference">The field declares <c>ref</c>, so its column is <see cref="Naming.ReferenceColumn"/>.</param>
+    public static void CheckField(YScalar key, Dictionary<string, string> columns, List<Diagnostic> diags, bool reference = false)
     {
         if (key.Value == "id")
         {
             diags.Add(Diagnostic.Error(key, Codes.ReservedFieldId,
                 "the platform provides the id field; remove 'id' from the declared fields"));
+            return;
+        }
+        if (key.Value == "deletedAt")
+        {
+            diags.Add(Diagnostic.Error(key, Codes.ReservedFieldDeletedAt,
+                "the platform provides the deletedAt field (soft delete); remove 'deletedAt' from the declared fields"));
             return;
         }
         if (!CamelRx().IsMatch(key.Value))
@@ -55,11 +62,18 @@ static partial class NameRules
                 $"field names are camelCase, e.g. {Suggest(key.Value, pascal: false)}; '{key.Value}' is not"));
             return;
         }
-        var column = Naming.SnakeCase(key.Value);
+        var column = reference ? Naming.SnakeCase(key.Value) + "_id" : Naming.SnakeCase(key.Value);
         if (columns.TryGetValue(column, out var other))
             diags.Add(Diagnostic.Error(key, Codes.StorageCollision,
                 $"field '{key.Value}' maps to column '{column}', which field '{other}' already uses; rename one of them"));
         else columns[column] = key.Value;
+    }
+
+    public static void CheckQuery(YScalar key, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(key.Value))
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"query name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
     }
 
     public static void CheckEnumValue(YScalar value, List<Diagnostic> diags)

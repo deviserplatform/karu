@@ -1,3 +1,12 @@
 namespace Karu.Metamodel;
 
-public sealed record FeatureDef(string Name, string Qualifier, IReadOnlyList<EntityDef> Entities);
+/// <param name="Name">Feature folder name, e.g. catalogue.</param>
+/// <param name="Qualifier">PascalCase qualifier, e.g. Catalogue.</param>
+public sealed record FeatureDef(string Name, string Qualifier, IReadOnlyList<EntityDef> Entities)
+{
+    public FeatureDef(string name, string qualifier, IReadOnlyList<EntityDef> entities, IReadOnlyList<QueryDef> queries)
+        : this(name, qualifier, entities) => Queries = queries;
+
+    /// <summary>Named queries in declaration order.</summary>
+    public IReadOnlyList<QueryDef> Queries { get; init; } = [];
+}

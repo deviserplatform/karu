@@ -47,7 +47,7 @@ public class ModelLoaderTests
         Assert.Contains("without quotes", Msg("schema-version-quoted"));
         Assert.Contains("reads schemaVersion 1", Msg("schema-version-unsupported"));
         Assert.Contains("maxLength", Msg("schema-unknown-key"));
-        Assert.Contains("type, required, unique, min, max, values, precision, scale", Msg("schema-unknown-key"));
+        Assert.Contains("type, ref, required, unique, min, max, values, precision, scale", Msg("schema-unknown-key"));
         foreach (var t in new[] { "string", "int", "decimal", "bool", "date", "datetime", "enum" })
             Assert.Contains(t, Msg("schema-unknown-type"));
         Assert.Contains("not supported yet", Msg("ui-file-present"));

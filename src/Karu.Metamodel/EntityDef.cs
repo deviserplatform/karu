@@ -16,6 +16,9 @@ public sealed record EntityDef
         Label = Label.ForEntity(feature, name);
         Fields = [FieldDef.PlatformId, .. declared];
         Id = Fields[0];
+        DisplayField = declared.FirstOrDefault(f => f is { Name: "name", Type: FieldType.String })
+            ?? declared.FirstOrDefault(f => f.Type == FieldType.String)
+            ?? Id;
     }
 
     public string Feature { get; }
@@ -25,6 +28,10 @@ public sealed record EntityDef
     public Label Label { get; }
     public IReadOnlyList<FieldDef> Fields { get; }
     public FieldDef Id { get; }
+
+    /// <summary>The field whose value is a record's display text: the declared string field <c>name</c>, else the
+    /// first declared string field, else <see cref="Id"/>.</summary>
+    public FieldDef DisplayField { get; }
 
     public FieldDef? Field(string name) => Fields.FirstOrDefault(f => f.Name == name);
 }

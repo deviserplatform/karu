@@ -43,6 +43,14 @@ public static partial class Naming
         return column;
     }
 
+    /// <summary>Column of a reference field: brand → brand_id.</summary>
+    public static string ReferenceColumn(string field)
+    {
+        var column = SnakeCase(field) + "_id";
+        EnsureStorageName(column, "column");
+        return column;
+    }
+
     /// <summary>Valid storage names match ^[a-z][a-z0-9_]*$ and do not start with karu_.</summary>
     public static void EnsureStorageName(string name, string kind)
     {

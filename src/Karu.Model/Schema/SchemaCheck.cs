@@ -44,15 +44,58 @@ public sealed class SchemaCheck
         }
     }
 
+    // ---- oneOf / anyOf reduction: report only the branch that came closest to matching ----
+
     static IEnumerable<ValidationError> Flatten(IEnumerable<ValidationError> errors)
     {
         foreach (var e in errors)
         {
-            if (e is ChildSchemaValidationError c && c.Errors.Count > 0)
-                foreach (var b in Flatten(c.Errors.Values.SelectMany(v => v))) yield return b;
+            if (e is ChildSchemaValidationError c && e.Kind is ValidationErrorKind.NotOneOf or ValidationErrorKind.NotAnyOf)
+            {
+                var branches = c.Errors.Values.Select(v => Flatten(v).ToList()).ToList();
+                if (branches.Count == 0 || branches.Any(b => b.Count == 0))
+                {
+                    // Either no branch information, or several branches matched (oneOf ambiguity).
+                    yield return e;
+                    continue;
+                }
+                var best = branches.OrderBy(br => Score(br, e.Token)).First();
+                foreach (var b in best) yield return b;
+            }
+            else if (e is ChildSchemaValidationError c2 && c2.Errors.Count > 0)
+            {
+                foreach (var b in Flatten(c2.Errors.Values.SelectMany(v => v))) yield return b;
+            }
             else yield return e;
         }
     }
+
+    // Lower is closer. Only errors on the instance itself or its direct keys say "wrong form"; an error deeper down means
+    // the form matched and something inside it is wrong, so it costs little. Without this, a typo inside 'all: [...]'
+    // would make the shorthand form look closest.
+    static int Score(List<ValidationError> branch, JToken? instance) =>
+        branch.Sum(err => Depth(err.Token, instance) > 1 ? 1 : err.Kind switch
+        {
+            // 'op' acts as the discriminator of the condition forms: a branch whose op does not fit is the wrong form.
+            ValidationErrorKind.NotInEnumeration when Key(err.Token) == "op" => 50,
+            ValidationErrorKind.NoAdditionalPropertiesAllowed => 20,
+            ValidationErrorKind.ObjectExpected or ValidationErrorKind.ArrayExpected => 10,
+            ValidationErrorKind.PropertyRequired => 3,
+            ValidationErrorKind.StringExpected or ValidationErrorKind.NumberExpected or ValidationErrorKind.BooleanExpected
+                or ValidationErrorKind.IntegerExpected or ValidationErrorKind.NoTypeValidates => 2,
+            _ => 1,
+        });
+
+    static int Depth(JToken? t, JToken? instance)
+    {
+        var d = 0;
+        for (var x = t; x != null && !ReferenceEquals(x, instance); x = x.Parent)
+            if (x is not JProperty) d++;
+        return d;
+    }
+
+    /// <summary>The ADR-0002 condition operators, listed in full when an 'op' value is not allowed.</summary>
+    public static readonly string[] Operators = ["eq", "ne", "lt", "le", "gt", "ge", "in", "contains", "startsWith", "isNull"];
 
     // ---- message formatting ----
 
@@ -93,6 +136,8 @@ public sealed class SchemaCheck
             case ValidationErrorKind.NotInEnumeration:
             {
                 var allowed = e.Schema?.Enumeration.Select(x => x?.ToString() ?? "null").ToList() ?? new();
+                // oneOf branch selection may leave only one branch's enum (e.g. [in]); for operators list the full set.
+                if (Key(token) == "op") allowed = Operators.ToList();
                 var suggestion = Suggest(token?.ToString() ?? "", allowed);
                 return Diag(null, file, token, Codes.NotAllowedValue,
                     $"{Show(token)} is not allowed as {Subject(token)}." + (suggestion != null ? $" Did you mean '{suggestion}'?" : "") +
@@ -111,6 +156,8 @@ public sealed class SchemaCheck
                 var range = s == null ? "" : $" (allowed: {(s.Minimum?.ToString() ?? "no minimum")} to {(s.Maximum?.ToString() ?? "no maximum")})";
                 return Diag(null, file, token, Codes.OutOfRange, $"{Show(token)} is out of range for {Subject(token)}{range}");
             }
+            case ValidationErrorKind.NotOneOf:
+                return Diag(null, file, token, Codes.SchemaOther, $"the value{where} does not match exactly one allowed form");
             default:
                 return Diag(null, file, token, Codes.SchemaOther, $"{e.Kind}{where}");
         }
@@ -182,7 +229,7 @@ public sealed class SchemaCheck
 
     static readonly Dictionary<string, string> Containers = new()
     {
-        ["entities"] = "entity", ["fields"] = "field",
+        ["entities"] = "entity", ["fields"] = "field", ["queries"] = "query",
     };
 
     /// <summary>Human breadcrumb for a token, e.g. " in field 'number' of entity 'Order'" or " in query 'OpenOrders' > where".</summary>

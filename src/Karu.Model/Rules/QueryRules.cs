@@ -1,0 +1,237 @@
+using System.Globalization;
+using Karu.Metamodel;
+using Karu.Model.Diagnostics;
+using Karu.Model.Yaml;
+
+namespace Karu.Model.Rules;
+
+/// <summary>The field a path ends in: its type and, for enums, its values.</summary>
+readonly record struct Terminal(FieldType Type, IReadOnlyList<string> Values);
+
+/// <summary>Checks named queries: the <c>from</c> entity, every path in <c>select</c>, <c>where</c> and
+/// <c>orderBy</c>, and condition values against the path's terminal field. <see cref="ReadCondition"/> is shared with
+/// the metamodel builder, which turns the same YAML into typed <see cref="ConditionDef"/> values.</summary>
+static class QueryRules
+{
+    static readonly Dictionary<string, CondOp> Ops = new()
+    {
+        ["eq"] = CondOp.Eq, ["ne"] = CondOp.Ne, ["lt"] = CondOp.Lt, ["le"] = CondOp.Le, ["gt"] = CondOp.Gt,
+        ["ge"] = CondOp.Ge, ["in"] = CondOp.In, ["contains"] = CondOp.Contains, ["startsWith"] = CondOp.StartsWith,
+        ["isNull"] = CondOp.IsNull,
+    };
+
+    public static void Check(SymbolTable table, List<Diagnostic> diags)
+    {
+        foreach (var f in table.Features)
+            foreach (var (key, node) in (f.App?["queries"] as YMap)?.Entries ?? [])
+            {
+                if (node is not YMap q) continue;
+                var ctx = $"query '{key.Value}'";
+                if (q["from"] is not YScalar fromNode) continue;
+                var from = ReferenceRules.Resolve(table, f, fromNode, ctx, diags);
+                if (from == null) continue;
+                Terminal? Resolve(YScalar p) => ResolvePath(table, from, p, ctx, diags);
+                foreach (var item in (q["select"] as YSeq)?.Items ?? [])
+                    if (item is YScalar s) Resolve(s);
+                foreach (var item in (q["orderBy"] as YSeq)?.Items ?? [])
+                    if (OrderPath(item) is { } s) Resolve(s);
+                if (q["where"] is { } where) ReadCondition(where, Resolve, ctx, diags);
+            }
+    }
+
+    /// <summary>The path node of an orderBy item: a path string or { field: path, dir: asc|desc }.</summary>
+    public static YScalar? OrderPath(YNode item) => item switch
+    {
+        YScalar s => s,
+        YMap m => m["field"] as YScalar,
+        _ => null,
+    };
+
+    static Terminal? ResolvePath(SymbolTable table, EntitySymbol entity, YScalar node, string ctx, List<Diagnostic> diags)
+    {
+        var segs = node.Value.Split('.');
+        var current = entity;
+        for (var i = 0; i < segs.Length; i++)
+        {
+            var seg = segs[i];
+            var last = i == segs.Length - 1;
+            var fields = current.Fields;
+            if (seg == "id" && fields?.KeyOf("id") == null)
+            {
+                if (last) return new Terminal(FieldType.Id, []);
+                diags.Add(Diagnostic.Error(node, Codes.PathNotReference,
+                    $"{ctx} uses '{node.Value}', but 'id' is not a reference, so it has no field '{segs[i + 1]}'"));
+                return null;
+            }
+            if (fields?.KeyOf(seg) == null)
+            {
+                var names = fields?.Entries.Select(e => e.Key.Value).ToList() ?? [];
+                var s = ReferenceRules.Suggest(seg, names);
+                diags.Add(Diagnostic.Error(node, Codes.QueryPathUnresolved,
+                    $"{ctx} uses '{node.Value}', but entity '{current.Name}' has no field '{seg}'" +
+                    (s != null ? $"; did you mean '{s}'?" : $". Fields: {string.Join(", ", ["id", .. names])}")));
+                return null;
+            }
+            if (fields[seg] is not YMap body) return null;   // reported by the schema check
+            var r = body["ref"] as YScalar;
+            if (last)
+            {
+                if (r != null) return new Terminal(FieldType.Ref, []);
+                if (body["type"] is not YScalar t || FieldRules.TypeOf(t.Value) is not { } type) return null;
+                var values = (body["values"] as YSeq)?.Items.OfType<YScalar>().Select(v => v.Value).ToArray() ?? [];
+                return new Terminal(type, values);
+            }
+            if (r == null)
+            {
+                diags.Add(Diagnostic.Error(node, Codes.PathNotReference,
+                    $"{ctx} uses '{node.Value}', but '{seg}' is not a reference, so it has no field '{segs[i + 1]}'"));
+                return null;
+            }
+            // An unresolved ref is reported where the field is declared.
+            var target = ReferenceRules.Resolve(table, current.Feature, r, "", null);
+            if (target == null) return null;
+            current = target;
+        }
+        return null;
+    }
+
+    /// <summary>Reads an ADR-0002 condition. Errors go to <paramref name="diags"/>; with null diagnostics (the
+    /// builder, after validation) any error is a bug and throws. Returns null when any part is invalid.</summary>
+    public static ConditionDef? ReadCondition(YNode node, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags)
+    {
+        if (node is not YMap m) return null;
+        if (m["all"] is YSeq all) return Items(all, resolve, ctx, diags) is { } a ? new CondAll(a) : null;
+        if (m["any"] is YSeq any) return Items(any, resolve, ctx, diags) is { } b ? new CondAny(b) : null;
+        if (m.KeyOf("not") != null) return m["not"] is { } inner && ReadCondition(inner, resolve, ctx, diags) is { } c ? new CondNot(c) : null;
+        if (m.KeyOf("field") != null)
+        {
+            if (m["field"] is not YScalar path || m["op"] is not YScalar opNode || !Ops.TryGetValue(opNode.Value, out var op)) return null;
+            return Compare(path, op, opNode, m["value"], resolve, ctx, diags);
+        }
+        // Shorthand { path: value | [values] }; several keys must all hold.
+        var parts = new List<ConditionDef>();
+        var ok = m.Entries.Count > 0;
+        foreach (var (key, value) in m.Entries)
+        {
+            var cond = Compare(key, value is YSeq ? CondOp.In : CondOp.Eq, null, value, resolve, ctx, diags);
+            if (cond == null) ok = false;
+            else parts.Add(cond);
+        }
+        if (!ok) return null;
+        return parts.Count == 1 ? parts[0] : new CondAll(parts);
+    }
+
+    static List<ConditionDef>? Items(YSeq seq, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags)
+    {
+        var items = seq.Items.Select(i => ReadCondition(i, resolve, ctx, diags)).ToList();
+        return items.Count > 0 && items.All(i => i != null) ? items.Cast<ConditionDef>().ToList() : null;
+    }
+
+    static CondCompare? Compare(YScalar pathNode, CondOp op, YScalar? opNode, YNode? value, Func<YScalar, Terminal?> resolve,
+        string ctx, List<Diagnostic>? diags)
+    {
+        var path = pathNode.Value;
+        var ok = true;
+        foreach (var p in Params(value))
+        {
+            Report(diags, p.Key, Codes.QueryParamNotSupported,
+                $"{ctx} uses {{ param: {(p.Value as YScalar)?.Value} }} for '{path}', but query parameters are not supported yet; write a value instead");
+            ok = false;
+        }
+        var resolved = resolve(pathNode);
+        if (resolved is not { } t || !ok) return null;
+        var opText = opNode?.Value ?? (op == CondOp.In ? "in" : "eq");
+        var at = (YNode?)opNode ?? pathNode;
+
+        if (t.Type == FieldType.Ref && op != CondOp.IsNull)
+        {
+            Report(diags, pathNode, Codes.ConditionValue,
+                $"{ctx} compares '{path}', which is a reference; a condition on a reference field can only use op: isNull. " +
+                $"Compare a field of the referenced entity instead, e.g. '{path}.name'");
+            return null;
+        }
+        if (op == CondOp.IsNull) return new CondCompare(path, op, null);
+        if (op is CondOp.Contains or CondOp.StartsWith && t.Type != FieldType.String)
+        {
+            Report(diags, at, Codes.ConditionValue, $"{ctx}: '{opText}' applies to text fields only, but '{path}' is of type {TypeName(t.Type)}");
+            return null;
+        }
+        if (op is CondOp.Lt or CondOp.Le or CondOp.Gt or CondOp.Ge && t.Type is FieldType.Bool or FieldType.Enum)
+        {
+            Report(diags, at, Codes.ConditionValue, $"{ctx}: '{opText}' does not apply to {TypeName(t.Type)} fields such as '{path}'; use eq, ne or in");
+            return null;
+        }
+        if (op == CondOp.In)
+        {
+            if (value is not YSeq seq) return null;   // reported by the schema check
+            var list = new List<object>();
+            foreach (var item in seq.Items)
+                if (item is YScalar s && Convert(t, s, path, ctx, diags) is { } v) list.Add(v);
+                else ok = false;
+            return ok && list.Count > 0 ? new CondCompare(path, op, list) : null;
+        }
+        if (value is not YScalar scalar) return null;   // reported by the schema check
+        return Convert(t, scalar, path, ctx, diags) is { } typed ? new CondCompare(path, op, typed) : null;
+    }
+
+    static IEnumerable<KeyValuePair<YScalar, YNode>> Params(YNode? value) =>
+        value switch
+        {
+            YMap m => m.Entries.Where(e => e.Key.Value == "param"),
+            YSeq s => s.Items.SelectMany(Params),
+            _ => [],
+        };
+
+    static object? Convert(Terminal t, YScalar v, string path, string ctx, List<Diagnostic>? diags)
+    {
+        var j = YamlTreeLoader.ScalarToJson(v);
+        var isText = j.Type == Newtonsoft.Json.Linq.JTokenType.String;
+        var inv = CultureInfo.InvariantCulture;
+        switch (t.Type)
+        {
+            case FieldType.String when isText: return v.Value;
+            case FieldType.Enum when isText && t.Values.Contains(v.Value): return v.Value;
+            case FieldType.Int or FieldType.Id when j.Type == Newtonsoft.Json.Linq.JTokenType.Integer: return (long)j;
+            case FieldType.Decimal when j.Type is Newtonsoft.Json.Linq.JTokenType.Integer or Newtonsoft.Json.Linq.JTokenType.Float
+                && decimal.TryParse(v.Value, NumberStyles.Float, inv, out var d): return d;
+            case FieldType.Bool when j.Type == Newtonsoft.Json.Linq.JTokenType.Boolean: return (bool)j;
+            case FieldType.Date when isText && DateOnly.TryParseExact(v.Value, "yyyy-MM-dd", inv, DateTimeStyles.None, out var date): return date;
+            case FieldType.DateTime when isText && DateTimeOffset.TryParse(v.Value, inv, DateTimeStyles.AssumeUniversal, out var dto): return dto.UtcDateTime;
+        }
+        var shown = j.Type == Newtonsoft.Json.Linq.JTokenType.Null ? "empty (use op: isNull for 'no value')" : $"'{v.Value}'";
+        string msg;
+        if (t.Type == FieldType.Enum)
+        {
+            var s = ReferenceRules.Suggest(v.Value, t.Values);
+            msg = $"{ctx} compares '{path}' with {shown}, which is not one of its values: {string.Join(", ", t.Values)}" +
+                  (s != null ? $"; did you mean '{s}'?" : "");
+        }
+        else
+            msg = $"{ctx} compares '{path}' with {shown}, but '{path}' is of type {TypeName(t.Type)} and needs {Expected(t.Type)}";
+        Report(diags, v, Codes.ConditionValue, msg);
+        return null;
+    }
+
+    static string TypeName(FieldType t) => t switch
+    {
+        FieldType.Ref => "reference",
+        _ => t.ToString().ToLowerInvariant(),
+    };
+
+    static string Expected(FieldType t) => t switch
+    {
+        FieldType.String => "text (put numbers and true/false in quotes)",
+        FieldType.Int or FieldType.Id => "a whole number",
+        FieldType.Decimal => "a number",
+        FieldType.Bool => "true or false",
+        FieldType.Date => "a date such as 2026-01-31",
+        FieldType.DateTime => "a date and time such as 2026-01-31T09:30:00Z",
+        _ => "a value",
+    };
+
+    static void Report(List<Diagnostic>? diags, YNode at, string code, string msg)
+    {
+        if (diags == null) throw new InvalidOperationException($"Unvalidated query condition: {msg}");
+        diags.Add(Diagnostic.Error(at, code, msg));
+    }
+}

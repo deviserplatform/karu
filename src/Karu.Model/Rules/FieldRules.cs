@@ -7,12 +7,48 @@ namespace Karu.Model.Rules;
 /// <summary>Per-field rules that depend on the field type or on the dialect.</summary>
 static class FieldRules
 {
+    /// <summary>Keys that apply to typed fields only; a reference field may declare ref and required.</summary>
+    static readonly string[] TypedOnly = ["unique", "min", "max", "values", "precision", "scale"];
+
+    /// <summary>The metamodel type of a YAML type name, or null for an unknown name.</summary>
+    public static FieldType? TypeOf(string type) => type switch
+    {
+        "string" => FieldType.String,
+        "int" => FieldType.Int,
+        "decimal" => FieldType.Decimal,
+        "bool" => FieldType.Bool,
+        "date" => FieldType.Date,
+        "datetime" => FieldType.DateTime,
+        "enum" => FieldType.Enum,
+        _ => null,
+    };
+
     public static void Check(YScalar nameKey, YMap field, DialectLimits limits, List<Diagnostic> diags)
     {
+        var typeKey = field.KeyOf("type");
+        var refKey = field.KeyOf("ref");
+        if (typeKey == null && refKey == null)
+        {
+            diags.Add(Diagnostic.Error(nameKey, Codes.TypeOrRef,
+                $"a field declares either 'type' or 'ref'; add one to '{nameKey.Value}', e.g. type: string or ref: Brand"));
+            return;
+        }
+        if (refKey != null)
+        {
+            if (typeKey != null)
+                diags.Add(Diagnostic.Error(typeKey, Codes.TypeOrRef,
+                    $"a field declares either 'type' or 'ref', not both; remove 'type' from the reference field '{nameKey.Value}'"));
+            foreach (var k in TypedOnly)
+                if (field.KeyOf(k) is { } key)
+                    diags.Add(Diagnostic.Error(key, Codes.NotForReference,
+                        $"'{k}' does not apply to reference fields; remove '{k}' from '{nameKey.Value}'"));
+            return;
+        }
+
         // An unreadable type has already been reported by the schema check.
         if (field["type"] is not YScalar { } typeNode) return;
         var type = typeNode.Value;
-        if (type is not ("string" or "int" or "decimal" or "bool" or "date" or "datetime" or "enum")) return;
+        if (TypeOf(type) == null) return;
 
         if (type != "decimal")
         {

@@ -43,6 +43,24 @@ public static class Codes
     public const string NameCasing = "KARU305";
     /// <summary>A table name would start with the reserved karu_ prefix.</summary>
     public const string ReservedTable = "KARU306";
+    /// <summary>A field is named deletedAt, which the platform provides.</summary>
+    public const string ReservedFieldDeletedAt = "KARU307";
+    /// <summary>A field declares neither or both of type and ref.</summary>
+    public const string TypeOrRef = "KARU308";
+    /// <summary>A reference field declares a key that applies to typed fields only (unique, min, max, values, precision, scale).</summary>
+    public const string NotForReference = "KARU309";
+    /// <summary>A reference (ref, query from) names no entity in the feature, or an unknown feature.</summary>
+    public const string ReferenceUnresolved = "KARU310";
+    /// <summary>A reference names an element that is not an entity, e.g. a query.</summary>
+    public const string ReferenceNotEntity = "KARU311";
+    /// <summary>A query path (select, where, orderBy) names a field the entity does not have.</summary>
+    public const string QueryPathUnresolved = "KARU320";
+    /// <summary>A query path continues after a field that is not a reference.</summary>
+    public const string PathNotReference = "KARU321";
+    /// <summary>A condition value or operator does not fit the type of the path's field.</summary>
+    public const string ConditionValue = "KARU322";
+    /// <summary>A query uses a { param: ... } value; query parameters are not supported yet.</summary>
+    public const string QueryParamNotSupported = "KARU323";
 
     // 5xx duplicates
     /// <summary>A key is defined twice in the same block.</summary>
@@ -51,6 +69,8 @@ public static class Codes
     public const string DuplicateFeature = "KARU503";
     /// <summary>Two entities map to the same table, or two fields of an entity to the same column.</summary>
     public const string StorageCollision = "KARU504";
+    /// <summary>An entity and a query of the same feature share a name.</summary>
+    public const string DuplicateElementName = "KARU505";
 
     // 6xx layout and version
     /// <summary>A feature listed in app.yaml has no folder or no app file.</summary>

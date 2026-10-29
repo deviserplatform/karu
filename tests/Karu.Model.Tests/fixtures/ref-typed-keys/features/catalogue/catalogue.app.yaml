@@ -1,0 +1,8 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand, min: 1, max: 2, values: [A], precision: 3, scale: 1 }

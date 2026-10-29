@@ -1,0 +1,4 @@
+entities:
+  Customer:
+    fields:
+      name: { type: string, required: true }

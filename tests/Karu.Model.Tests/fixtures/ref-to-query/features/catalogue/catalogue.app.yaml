@@ -1,0 +1,12 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      related: { ref: AllProducts }
+queries:
+  AllProducts:
+    from: Product
+    select: [name]

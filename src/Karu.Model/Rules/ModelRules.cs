@@ -14,8 +14,13 @@ public static class ModelRules
         foreach (var f in model.Features) NameRules.CheckFeatureFolder(f.Item, diags);
         var tables = new Dictionary<string, string>();
         foreach (var f in model.Features)
-            if (f.App?.Root is YMap root && root["entities"] is YMap entities)
-                CheckFeature(f.Folder, entities, limits, tables, diags);
+            if (f.App?.Root is YMap root)
+            {
+                if (root["entities"] is YMap entities) CheckFeature(f.Folder, entities, limits, tables, diags);
+                if (root["queries"] is YMap queries)
+                    foreach (var (key, _) in queries.Entries) NameRules.CheckQuery(key, diags);
+            }
+        ReferenceRules.Check(model, diags);
         DatasourceRules.Check(model.Datasources, limits, diags);
     }
 
@@ -28,7 +33,7 @@ public static class ModelRules
             var columns = new Dictionary<string, string>();
             foreach (var (fieldKey, fieldNode) in fields.Entries)
             {
-                NameRules.CheckField(fieldKey, columns, diags);
+                NameRules.CheckField(fieldKey, columns, diags, reference: fieldNode is YMap m && m["ref"] != null);
                 if (fieldNode is YMap field) FieldRules.Check(fieldKey, field, limits, diags);
             }
         }
