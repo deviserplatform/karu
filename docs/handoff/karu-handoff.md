@@ -12,6 +12,7 @@ commercial libraries and no paid tiers.
   truth since 29 Oct 2026; the claude.ai doc it was exported from is no longer updated
 - docs/adr/: ADR-0001 to ADR-0020 = decisions D1 to D20; 19 Accepted, 0019 Proposed
 - AGENTS.md: conventions for every agent
+- docs/handoff/agent-dev-setup.md: how the agent tooling (Hermes, OpenSpec, delegated apply) is set up
 - openspec/: OpenSpec config, specs and changes
 
 ## Key decisions (details in the ADRs)
