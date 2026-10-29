@@ -162,8 +162,8 @@ development database in change add-references-and-queries; status and decision u
 
 Test command: the backend gate, then `export PATH=$HOME/.dotnet:$PATH && dotnet run --project src/Karu.Cli -- validate samples/backoffice`, then `cd web && npm ci && npm run build && npx playwright test`.
 
-- [ ] 9.1 Update the pilot-model README and the ADR-0022 note as listed; verify that `git diff --stat` touches only those two docs files in this group
-- [ ] 9.2 Run all three test commands on the merged branch and recreate a dev database from scratch (`rm -f samples/backoffice/data/backoffice.db && dotnet run --project src/Karu.Cli -- migrate samples/backoffice`); verify all pass and `git status --short` is clean afterwards
+- [x] 9.1 Update the pilot-model README and the ADR-0022 note as listed; verify that `git diff --stat` touches only those two docs files in this group
+- [x] 9.2 Run all three test commands on the merged branch and recreate a dev database from scratch (`rm -f samples/backoffice/data/backoffice.db && dotnet run --project src/Karu.Cli -- migrate samples/backoffice`); verify all pass and `git status --short` is clean afterwards
 
 ## Workflow follow-up
 
