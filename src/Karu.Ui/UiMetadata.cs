@@ -12,7 +12,7 @@ public sealed record UiEnumValue(string Value, UiLabel Label);
 
 /// <summary>
 /// A column or a form field. Min/max are a string for decimals, a number for ints, absent for strings
-/// (which use MinLength/MaxLength).
+/// (which use MinLength/MaxLength). Lookup is the target's lookup endpoint, set on reference form fields only.
 /// </summary>
 public sealed record UiField
 {
@@ -26,6 +26,7 @@ public sealed record UiField
     public int? MaxLength { get; init; }
     public int? Scale { get; init; }
     public IReadOnlyList<UiEnumValue>? Values { get; init; }
+    public string? Lookup { get; init; }
     public bool? Sortable { get; init; }
 }
 
