@@ -64,6 +64,20 @@ public class RuntimeHostTests
     }
 
     [Fact]
+    public void Database_built_from_other_scripts_exits_with_3()
+    {
+        var model = TestSupport.CopyBackoffice();
+        TestSupport.Migrate(model);
+        var sql = Path.Combine(model, "migrations", "sqlite");
+        var journalled = Path.GetFileName(Directory.GetFiles(sql, "*.sql").Order(StringComparer.Ordinal).First());
+        File.Move(Path.Combine(sql, journalled), Path.Combine(sql, "0001_other_scripts.sql"));
+        var ex = Fails(model, 3);
+        Assert.Contains(ex.Messages, m => m.Contains(journalled)
+            && m.Contains("this database was built from other migration scripts")
+            && m.Contains($"delete {TestSupport.DatabaseOf(model)} and run `karu migrate`"));
+    }
+
+    [Fact]
     public void Valid_start_logs_model_commit_and_dialect_once()
     {
         var model = TestSupport.CopyBackoffice();

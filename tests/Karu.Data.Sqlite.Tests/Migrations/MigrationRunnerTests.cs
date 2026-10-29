@@ -76,4 +76,27 @@ public class MigrationRunnerTests
         var r = new MigrationRunner(ws.Provider).Migrate(ws.SqliteDir);
         Assert.Equal(["0002_first.sql", "0010_second.sql"], r.Applied);
     }
+
+    [Fact]
+    public void Journalled_script_without_file_applies_nothing_and_fails()
+    {
+        using var ws = new Workspace();
+        ws.AddProductMigration();
+        var runner = new MigrationRunner(ws.Provider);
+        runner.Migrate(ws.SqliteDir); // journal lists 0001_create_product.sql
+        File.Delete(Path.Combine(ws.SqliteDir, "0001_create_product.sql"));
+        ws.AddScript("0001_create_catalogue.sql", "CREATE TABLE catalogue_category (id INTEGER PRIMARY KEY);");
+        ws.AddScript("0002_more.sql", "CREATE TABLE more (id INTEGER PRIMARY KEY);");
+
+        var r = runner.Migrate(ws.SqliteDir, ws.DbPath);
+
+        Assert.False(r.Succeeded);
+        Assert.Empty(r.Applied);
+        Assert.Equal(MigrationFailureKind.UnknownScript, r.Failure!.Kind);
+        Assert.Equal("0001_create_product.sql", r.Failure.Script);
+        Assert.Equal(MigrationStatus.UnknownScriptMessage("0001_create_product.sql", ws.DbPath), r.Failure.Message);
+        Assert.Contains("this database was built from other migration scripts", r.Failure.Message);
+        Assert.Equal(0, Count(ws, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('catalogue_category','more')"));
+        Assert.Equal(1, Count(ws, "SELECT COUNT(*) FROM karu_migrations"));
+    }
 }

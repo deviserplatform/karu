@@ -86,4 +86,20 @@ public class MigrationStatusTests
         Assert.Contains("karu migrate", p.Message);
         Assert.False(File.Exists(ws.DbPath));
     }
+
+    [Fact]
+    public void Journalled_script_without_file_reports_unknown_script()
+    {
+        using var ws = new Workspace();
+        ws.AddProductMigration();
+        new MigrationRunner(ws.Provider).Migrate(ws.SqliteDir); // journal lists 0001_create_product.sql
+        var product = Path.Combine(ws.SqliteDir, "0001_create_product.sql");
+        File.Move(product, Path.Combine(ws.SqliteDir, "0001_create_catalogue.sql"));
+        var problems = Check(ws);
+        var p = Assert.Single(problems, p => p.Kind == MigrationProblemKind.UnknownScript);
+        Assert.Contains("0001_create_product.sql", p.Message);
+        Assert.Contains("this database was built from other migration scripts", p.Message);
+        Assert.Contains($"delete {ws.DbPath} and run `karu migrate`", p.Message);
+        Assert.Contains(problems, p => p.Kind == MigrationProblemKind.PendingScript && p.Message.Contains("0001_create_catalogue.sql"));
+    }
 }

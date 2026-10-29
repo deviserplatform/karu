@@ -143,8 +143,13 @@ public static class Program
         var (_, provider, root, dbFile) = ctx.Value;
         Directory.CreateDirectory(Path.GetDirectoryName(dbFile)!);
 
-        var result = new MigrationRunner(provider).Migrate(Path.Combine(root, "migrations", provider.Name));
+        var result = new MigrationRunner(provider).Migrate(Path.Combine(root, "migrations", provider.Name), dbFile);
         foreach (var a in result.Applied) io.Out.WriteLine($"applied {a}");
+        if (result.Failure is { Kind: MigrationFailureKind.UnknownScript } unknown)
+        {
+            io.Err.WriteLine(unknown.Message);
+            return 1;
+        }
         if (result.Failure is { } f)
         {
             io.Err.WriteLine($"migration {f.Script} failed and was rolled back: {f.Message}");
