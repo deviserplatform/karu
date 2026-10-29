@@ -24,4 +24,8 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0018](0018-cross-cutting-scope.md) | MVP cross-cutting scope: audit trail, localisation-ready labels, row-level filter hook | Accepted |
 | [0019](0019-scale-performance-targets.md) | Scale and performance targets | Proposed |
 | [0020](0020-pilot-app-exit-criteria.md) | Pilot app and MVP exit criteria | Accepted |
-| [0021](0021-database-dialect-provider.md) | One dialect provider per database; engines stay database-neutral | Proposed |
+| [0021](0021-database-dialect-provider.md) | One dialect provider per database; engines stay database-neutral | Accepted |
+| [0022](0022-soft-delete.md) | Every delete is a soft delete: a platform `deletedAt` field | Accepted |
+| [0023](0023-standard-commands-and-conditions.md) | Implicit create, update and delete; transitions on commands; conditions enforced on the server | Accepted |
+| [0024](0024-ui-actions-and-views.md) | Buttons follow record state and role; reusable views; the UI file carries hints only | Accepted |
+| [0025](0025-multi-step-approvals.md) | Multi-step approvals as platform records declared in the application model | Accepted |
