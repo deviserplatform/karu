@@ -4,7 +4,7 @@ using Karu.Data.Dialect;
 
 namespace Karu.Data.Migrations;
 
-public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch }
+public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch, UnknownScript }
 
 public sealed record MigrationProblem(MigrationProblemKind Kind, string Message);
 
@@ -28,6 +28,8 @@ public static class MigrationStatus
         else
         {
             var journal = ReadJournal(provider);
+            foreach (var name in UnknownScripts(journal.Keys, scripts))
+                problems.Add(new(MigrationProblemKind.UnknownScript, UnknownScriptMessage(name, databaseFile)));
             foreach (var s in scripts)
             {
                 if (!journal.TryGetValue(s.Name, out var recorded))
@@ -43,6 +45,17 @@ public static class MigrationStatus
 
         return problems;
     }
+
+    /// <summary>Journalled names with no script file in the dialect folder, in ordinal order.</summary>
+    internal static IReadOnlyList<string> UnknownScripts(IEnumerable<string> journalled, IReadOnlyList<ScriptFile> scripts)
+    {
+        var present = scripts.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+        return journalled.Where(n => !present.Contains(n)).Order(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Design D6: the database was built from scripts this folder no longer holds.</summary>
+    public static string UnknownScriptMessage(string script, string? databaseFile) =>
+        $"Migration {script} is recorded in the database but is not in the migrations folder: this database was built from other migration scripts; in development delete {databaseFile ?? "the database file"} and run `karu migrate`.";
 
     private static Dictionary<string, string> ReadJournal(IDialectProvider provider)
     {

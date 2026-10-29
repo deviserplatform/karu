@@ -162,4 +162,23 @@ public sealed class CliTests : IDisposable
         Assert.Equal(1, r.Code);
         Assert.Contains("0001_broken.sql", r.Err);
     }
+
+    [Fact]
+    public void Migrate_database_built_from_other_scripts_exits_1_and_applies_nothing()
+    {
+        Run("migrations", "add", Model);
+        Assert.Equal(0, Run("migrate", Model).Code);
+        var journalled = Path.GetFileName(Assert.Single(Directory.GetFiles(Sql, "*.sql")));
+        File.Move(Path.Combine(Sql, journalled), Path.Combine(Sql, "0001_other_scripts.sql"));
+
+        var r = Run("migrate", Model);
+
+        Assert.Equal(1, r.Code);
+        Assert.DoesNotContain("applied", r.Out);
+        Assert.Contains(journalled, r.Err);
+        Assert.Contains("this database was built from other migration scripts", r.Err);
+        Assert.Contains("delete", r.Err);
+        Assert.Contains("karu migrate", r.Err);
+        Assert.Contains(Path.GetFileName(Db), r.Err);
+    }
 }
