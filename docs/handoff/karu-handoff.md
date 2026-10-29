@@ -8,8 +8,8 @@ in YAML. Internal tool first, open source later. Open-source dependencies only: 
 commercial libraries and no paid tiers.
 
 ## Sources of truth (read these, not this file, for details)
-- docs/design/karu-design-plan.md: the design plan (exported from the claude.ai doc
-  "Karu: Design Plan"; re-export when that doc changes)
+- docs/design/karu-design-plan.md: the design plan. This repository copy is the source of
+  truth since 29 Oct 2026; the claude.ai doc it was exported from is no longer updated
 - docs/adr/: ADR-0001 to ADR-0020 = decisions D1 to D20; 19 Accepted, 0019 Proposed
 - AGENTS.md: conventions for every agent
 - openspec/: OpenSpec config, specs and changes

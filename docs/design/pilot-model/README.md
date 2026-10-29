@@ -85,6 +85,8 @@ infra/                            datasources, identity, connectors, jobs
 
 ## Decided during review
 
+Recorded as ADRs 0021 to 0025 in [../../adr/](../../adr/README.md).
+
 - A command declares its own `transition`; the state machine only lists allowed moves.
 - Delete is always soft (`deletedAt`); see Q14 for the consequences.
 - Create, update and delete are implicit, with an optional explicit command form; events only when in `emits`.

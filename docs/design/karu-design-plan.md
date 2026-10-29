@@ -31,7 +31,7 @@ Karu (Tamil கரு, "core") is a .NET runtime that interprets version-control
 | Data access | SqlKata compiles queries to SQL; Dapper executes all SQL and maps platform models from persistence |
 | Libraries | Open source only; no commercial licences or paid tiers |
 
-All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 23 of 26 are decided (D21 to D26 were added on 29 October 2026), 2 are proposed and D19 is open.
+All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 24 of 26 are decided (D21 to D26 were added on 29 October 2026), D26 is proposed and D19 is open.
 
 ## Design principles
 
@@ -217,7 +217,7 @@ Queries are declared in YAML and compiled to parameterised SQL for each database
 
 **Data access (decided, D3).** SqlKata compiles YAML queries into parameterised SQL for each dialect. Dapper executes all SQL, including developer-written `.sql` files, and maps the platform's own typed models, such as audit entries and the migration journal. Rows of YAML-defined entities come back untyped, and the runtime converts each value by its field type in the metamodel. Both sit behind a platform query-compiler interface, so SqlKata can be replaced if its maintenance stalls.
 
-**Dialect provider (proposed, D21; [ADR-0021](../adr/0021-database-dialect-provider.md)).** The query, command and migration engines work only on database-neutral input. One provider per database turns that into what the database needs, including how decimals, dates and booleans are stored. Only SQLite is built for the MVP; a golden-SQL test compiles every query for SQLite, PostgreSQL and SQL Server to catch SQLite habits leaking into the neutral layer.
+**Dialect provider (decided, D21; [ADR-0021](../adr/0021-database-dialect-provider.md)).** The query, command and migration engines work only on database-neutral input. One provider per database turns that into what the database needs, including how decimals, dates and booleans are stored. Only SQLite is built for the MVP; a golden-SQL test compiles every query for SQLite, PostgreSQL and SQL Server to catch SQLite habits leaking into the neutral layer.
 
 **Deletes (decided, D22).** Every delete is soft. The platform adds a `deletedAt` field to every entity, and the engine adds `deletedAt IS NULL` to every compiled query before the row filter. Deleting an aggregate root soft-deletes its children, and a record that live records still reference cannot be deleted. Unique fields are unique among live records only (a partial unique index). Developer `.sql` queries must add the condition themselves. Erasing personal data needs a separate purge operation, still to be decided.
 
@@ -302,7 +302,7 @@ Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
 - [x] Angular renderer: one list and one form drawn from metadata, with a Tailwind theme build (D8)
 - [ ] YAML schema and validator: built and tested; the VS Code check (spikes/yaml-validator/VSCODE-CHECK.md) still needs a person (D1, D2, D11)
 
-No ADR is superseded. The spikes propose amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018); none is applied yet.
+No ADR is superseded. The spikes proposed amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018). All were applied on 29 October 2026; ADR-0011 stays open until the VS Code check is done.
 
 Phase 1, the walking skeleton (OpenSpec change `add-walking-skeleton`): built on branch `feat/walking-skeleton` and checked on 29 October (243 backend tests, 28 browser tests). It covers one entity from YAML to database, API and a rendered list and form. It is not yet merged or archived.
 
@@ -310,7 +310,7 @@ Next: the pilot's full target model is drafted in [pilot-model/](pilot-model/REA
 
 ## Decisions
 
-Twenty-three of twenty-six decisions are made. D19 stays open: its scale targets are set with the pilot, the back office of a consumer-electronics web shop. D21 and D26 are proposed. D21 to D26 were added on 29 October 2026 while drafting the pilot model; their "Needed by" phases are proposals, and D22 to D25 still need an ADR.
+Twenty-four of twenty-six decisions are made. D19 stays open: its scale targets are set with the pilot, the back office of a consumer-electronics web shop. D26 is proposed. D21 to D26 were added on 29 October 2026 while drafting the pilot model; their "Needed by" phases are proposals, and D21 to D25 have ADRs 0021 to 0025.
 
 | # | Decision | Choice (options while open) | Needed by | Status |
 | --- | --- | --- | --- | --- |
@@ -329,16 +329,16 @@ Twenty-three of twenty-six decisions are made. D19 stays open: its scale targets
 | D13 | Job scheduler | Quartz.NET | Phase 4 | Decided |
 | D14 | .NET version | .NET 10 LTS | Phase 0 | Decided |
 | D15 | Cross-references and safe renames (Q19) | By name, qualified as Feature.Element across features; a CLI rename command | Phase 1 | Decided |
-| D16 | Model format versioning (Q20) | Schema version field from day one; upgrade tooling at the first breaking change | Phase 2 | Decided |
+| D16 | Model format versioning (Q20) | Schema version field from day one; upgrade tooling at the first breaking change | Phase 1 | Decided |
 | D17 | Testing model logic (Q21) | YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template | Phase 2 | Decided |
 | D18 | Cross-cutting scope (Q22) | MVP: audit trail, localisation-ready labels, row-level filter hook. Later: multi-tenancy, offline, export | Phase 0 | Decided |
 | D19 | Scale and performance targets (Q23) | Users, record volumes, response times; set with the pilot | Phase 2 | Open |
 | D20 | Pilot app and MVP exit criteria (Q24) | Exit criteria agreed: a BA adds a feature without a developer; a developer adds a calculation without touching the platform; running behaviour traces to a commit. Pilot: the back office of a consumer-electronics web shop (proposed features: catalogue, inventory, orders, customers, returns); the storefront comes later | Phase 0 | Decided |
-| D21 | Database dialect provider | One provider per database (connection, query compiler, value converter, type mapper, DDL generator, write builder); engines stay database-neutral | Phase 1 | Proposed ([ADR-0021](../adr/0021-database-dialect-provider.md)) |
-| D22 | Deletes | Always soft: a platform `deletedAt` field; unique fields unique among live records; a purge for personal data to be decided | Phase 2 | Decided (ADR to write) |
-| D23 | Standard commands and conditions | Create, update and delete are implicit, with an optional explicit command form; events only when declared in `emits`; state fields change only by command; `availableWhen` and `readonlyWhen` are enforced on the server | Phase 2 | Decided (ADR to write) |
-| D24 | UI actions and views | Buttons follow record state, role and `availableWhen`; the UI file carries hints only; named views (filter presets) feed navigation | Phase 2 | Decided (ADR to write) |
-| D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands | Phase 3 | Decided in principle; details open (pilot-model questions 15 to 20; ADR to write) |
+| D21 | Database dialect provider | One provider per database (connection, query compiler, value converter, type mapper, DDL generator, write builder); engines stay database-neutral | Phase 1 | Decided ([ADR-0021](../adr/0021-database-dialect-provider.md)) |
+| D22 | Deletes | Always soft: a platform `deletedAt` field; unique fields unique among live records; a purge for personal data to be decided | Phase 2 | Decided ([ADR-0022](../adr/0022-soft-delete.md)) |
+| D23 | Standard commands and conditions | Create, update and delete are implicit, with an optional explicit command form; events only when declared in `emits`; state fields change only by command; `availableWhen` and `readonlyWhen` are enforced on the server | Phase 2 | Decided ([ADR-0023](../adr/0023-standard-commands-and-conditions.md)) |
+| D24 | UI actions and views | Buttons follow record state, role and `availableWhen`; the UI file carries hints only; named views (filter presets) feed navigation | Phase 2 | Decided ([ADR-0024](../adr/0024-ui-actions-and-views.md)) |
+| D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands | Phase 3 | Decided; details open (pilot-model questions 15 to 20; [ADR-0025](../adr/0025-multi-step-approvals.md)) |
 | D26 | Connector ports | Ports are declared in the application model and bound to adapters in the infrastructure model | Phase 3 | Proposed (pilot-model question 1) |
 
 ## Recommendations
@@ -366,10 +366,10 @@ My preferences follow three tests: keep logic out of YAML, keep the MVP small, a
 - **D19 · No preference; yours to set with the pilot.** Needed: concurrent users, largest table size and a response-time target. SQLite allows one writer at a time, so MVP targets should stay modest until PostgreSQL arrives.
 - **D20 · A real internal app with three to five features, one workflow and one calculation, that is not business-critical.** Proposed exit criteria: a BA adds a feature without a developer; a developer adds a calculation without touching the platform; any running behaviour traces to a commit. If your portfolio management app is still active, its existing specs make it a strong candidate.
 - **D21 · One dialect provider per database.** Differences between SQLite, PostgreSQL and SQL Server go beyond query SQL: value storage, column types, schema changes and returning new keys. Keeping them in one place per database means a new database adds a provider and no engine changes. Not per-concern switches on a provider name, which scatter one database over many files, and not an ORM, which hides the SQL that people must review. See [ADR-0021](../adr/0021-database-dialect-provider.md).
-- **D22 · Always soft delete.** The engine adds one condition to every query and an audit trail already records who deleted what, so the cost is small now and large to add after real data exists. Costs: partial unique indexes, a purge path for personal data, and `.sql` queries that must filter by hand. Not hard delete: nothing could be restored.
-- **D23 · Implicit create, update and delete; events only when declared; the server enforces conditions.** Simple entities need no YAML for standard commands, and an explicit form exists where rules, handlers or events are needed. Making state fields change only by command stops a plain update from skipping the state machine. One condition, enforced on the server and reflected by the UI, avoids the browser-only rules that platforms such as ServiceNow must repeat on the server.
-- **D24 · Buttons follow state and role; views are reusable filters.** Listing buttons per page repeats what the model already knows and creates actions that can never apply. Views replace one near-duplicate query per state and fit the existing allow-list of user filters. Not scripted conditions on actions: they become a hidden programming language.
-- **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Open: notifications, delegation, what happens when the on-approved command fails.
+- **D22 · Always soft delete.** The engine adds one condition to every query and an audit trail already records who deleted what, so the cost is small now and large to add after real data exists. Costs: partial unique indexes, a purge path for personal data, and `.sql` queries that must filter by hand. Not hard delete: nothing could be restored. See [ADR-0022](../adr/0022-soft-delete.md).
+- **D23 · Implicit create, update and delete; events only when declared; the server enforces conditions.** Simple entities need no YAML for standard commands, and an explicit form exists where rules, handlers or events are needed. Making state fields change only by command stops a plain update from skipping the state machine. One condition, enforced on the server and reflected by the UI, avoids the browser-only rules that platforms such as ServiceNow must repeat on the server. See [ADR-0023](../adr/0023-standard-commands-and-conditions.md).
+- **D24 · Buttons follow state and role; views are reusable filters.** Listing buttons per page repeats what the model already knows and creates actions that can never apply. Views replace one near-duplicate query per state and fit the existing allow-list of user filters. Not scripted conditions on actions: they become a hidden programming language. See [ADR-0024](../adr/0024-ui-actions-and-views.md).
+- **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Open: notifications, delegation, what happens when the on-approved command fails. See [ADR-0025](../adr/0025-multi-step-approvals.md).
 - **D26 · Ports in the application model, adapters in the infrastructure model.** A command handler has to call a payment or carrier service, but the application model may not reference infrastructure. A named port in the application model, bound to an adapter in infra, satisfies both. This amends the extension table, which listed connectors under the infrastructure model.
 
 ## Risks
