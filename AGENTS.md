@@ -5,7 +5,7 @@
 - Backend tests: `export PATH=$HOME/.dotnet:$PATH && dotnet test Karu.slnx`
 - Frontend tests: `cd web && npm ci && npm run build && npx playwright test`
 - Model validation: `export PATH=$HOME/.dotnet:$PATH && dotnet run --project src/Karu.Cli -- validate samples/backoffice`
-- Host notes: the dotnet SDK lives in `$HOME/.dotnet` (export PATH as above); on WSL without sudo Playwright's Chromium libs come from `web/.pw-libs/` (loaded by `playwright.config.ts`, git-ignored).
+- Host notes: the dotnet SDK lives in `$HOME/.dotnet` (export PATH as above); Playwright needs Chromium and its system libraries, installed once with `cd web && sudo npx playwright install --with-deps chromium`. Without sudo, `playwright.config.ts` picks up libraries unpacked into the git-ignored `web/.pw-libs/` if present.
 
 ## Architecture rules
 - The application model never references the UI or infrastructure models.

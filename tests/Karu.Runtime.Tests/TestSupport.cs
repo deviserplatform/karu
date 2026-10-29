@@ -16,10 +16,26 @@ internal static class TestSupport
         return dir?.FullName ?? throw new InvalidOperationException("Karu.slnx not found above " + AppContext.BaseDirectory);
     }
 
+    private static readonly List<string> TempDirs = [];
+
+    static TestSupport() => AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteTempDirs();
+
+    private static void DeleteTempDirs()
+    {
+        lock (TempDirs)
+            foreach (var dir in TempDirs)
+            {
+                try { Directory.Delete(dir, recursive: true); }
+                catch (Exception) { /* best effort: the OS temp cleanup gets what is left */ }
+            }
+    }
+
+    /// <summary>Creates a temp folder that is deleted when the test process exits.</summary>
     public static string NewTempDir()
     {
         var path = Path.Combine(Path.GetTempPath(), "karu-rt-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
+        lock (TempDirs) TempDirs.Add(path);
         return path;
     }
 

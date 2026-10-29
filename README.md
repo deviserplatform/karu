@@ -7,7 +7,8 @@ web UI. See `docs/design/karu-design-plan.md` and `docs/adr/`.
 
 - .NET SDK (version in `global.json`), installed in `$HOME/.dotnet`: `export PATH=$HOME/.dotnet:$PATH`
 - Node.js and npm (for `web/`)
-- Frontend tests only: Chromium libraries for Playwright (`npx playwright install chromium`; on WSL without sudo see `web/.pw-libs/` in `AGENTS.md`)
+- Frontend tests only: Chromium and its system libraries for Playwright. Install them once with sudo:
+  `cd web && npx playwright install --with-deps chromium`
 
 ## Quickstart
 
