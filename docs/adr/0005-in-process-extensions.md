@@ -48,3 +48,6 @@ Chosen option: "In-process, behind one invoker interface with JSON-serialisable 
 
 * Source: design plan decision D5, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
 * Revisit when open-sourcing or adding a second extension language.
+* Invoker shape: `InvokeAsync(contract, JsonElement input) -> InvocationResult { value | valid + errors[{field, message}] }`. Decimals travel as JSON numbers read with `GetDecimal()`, never through double. A future non-.NET host must also avoid binary floating point for decimals (for example JavaScript `Number`); the wire protocol may need decimals as strings.
+* The spike ran the same extension DLLs out of process, unchanged, at about 150 to 185 µs per call against about 5 µs in-process.
+* Amended 2026-10-29 with the Phase 0 spike findings: [spikes/extensions/FINDINGS.md](../../spikes/extensions/FINDINGS.md).

@@ -25,11 +25,14 @@ BAs and product people configure apps in YAML. They need an authoring tool for t
 
 Chosen option: "VS Code with JSON Schemas and Git". Schemas give autocomplete and inline errors, and agents use the same files.
 
+The app repository ships `.vscode/settings.json` (mapping `**/app.yaml`, `**/*.app.yaml` and `**/*.ui.yaml` to the platform schemas, YAML 1.2, SchemaStore off), `extensions.json` recommending `redhat.vscode-yaml`, and a `validate` task whose problem matcher puts validator errors in the Problems panel. The same schema files drive the editor and the CLI. They use only keywords both validators enforce: draft-07 without `const`, `if/then/else`, `propertyNames` or `dependencies`, guarded by a test.
+
 ### Consequences
 
 * Good, because nothing extra to build
 * Good, because humans and agents share one workflow
 * Bad, because BAs need basic Git; a preconfigured workspace and the Git host's web editor ease that
+* Bad, because reference and layer errors appear only after running the validate task, not while typing, until a Karu language server exists
 
 ## Pros and Cons of the Options
 
@@ -46,3 +49,4 @@ Chosen option: "VS Code with JSON Schemas and Git". Schemas give autocomplete an
 
 * Source: design plan decision D11, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
 * Revisit after the pilot (ADR-0020).
+* Amended 2026-10-29 with the Phase 0 spike findings: [spikes/yaml-validator/FINDINGS.md](../../spikes/yaml-validator/FINDINGS.md). The final verdict is still pending the manual check in [spikes/yaml-validator/VSCODE-CHECK.md](../../spikes/yaml-validator/VSCODE-CHECK.md) (inline errors, completion and the Problems panel were not seen in VS Code).

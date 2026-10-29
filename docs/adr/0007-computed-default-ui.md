@@ -23,7 +23,7 @@ A default UI is derived from the application model (design principle 4, conventi
 
 ## Decision Outcome
 
-Chosen option: "Computed at runtime; UI YAML holds overrides only", because computed defaults follow the model automatically. A CLI command prints the effective UI of a feature so reviewers still see every screen.
+Chosen option: "Computed at runtime; UI YAML holds overrides only", because computed defaults follow the model automatically. A CLI command prints the effective UI of a feature so reviewers still see every screen. The runtime computes the effective UI on the server; the renderer receives complete page metadata and never computes defaults itself. The same function backs the CLI command.
 
 ### Consequences
 
@@ -46,3 +46,5 @@ Chosen option: "Computed at runtime; UI YAML holds overrides only", because comp
 ## More Information
 
 * Source: design plan decision D7, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 1.
+* Open points: how explicit `navigation` combines with default pages (ADR-0024 adds views to navigation), and validator warnings for page actions that can never apply to the page's query (ADR-0024 removes page-level action lists instead).
+* Amended 2026-10-29 with the Phase 0 spike findings: [spikes/angular-renderer/FINDINGS.md](../../spikes/angular-renderer/FINDINGS.md).

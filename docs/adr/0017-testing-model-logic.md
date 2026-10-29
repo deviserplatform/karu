@@ -24,7 +24,7 @@ BAs own the model and need to test it without code (question 21). Developers tes
 
 ## Decision Outcome
 
-Chosen option: "YAML scenario tests, C# unit tests, Playwright smoke tests". A given/when/expect scenario is data, not logic. The runtime runs scenarios against a fresh SQLite database in CI; Playwright smoke tests cover each page template.
+Chosen option: "YAML scenario tests, C# unit tests, Playwright smoke tests". A given/when/expect scenario is data, not logic. The runtime runs scenarios against a fresh SQLite database in CI; Playwright smoke tests cover each page template. Smoke tests run against the built app and a stub or test-mode runtime with a reset endpoint; CI uses an image with Playwright's system dependencies (installing them needs root).
 
 ### Consequences
 
@@ -50,3 +50,4 @@ Chosen option: "YAML scenario tests, C# unit tests, Playwright smoke tests". A g
 ## More Information
 
 * Source: design plan decision D17, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 2.
+* Amended 2026-10-29 with the Phase 0 spike findings: [spikes/angular-renderer/FINDINGS.md](../../spikes/angular-renderer/FINDINGS.md) (26 tests in about 20 seconds at two viewports caught real problems).

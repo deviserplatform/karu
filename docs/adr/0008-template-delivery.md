@@ -30,7 +30,11 @@ Chosen option: "Compiled Angular components plus runtime CSS variables". Compile
 
 * Good, because no template format, runtime compilation or class safelist needed
 * Good, because branding (colours, typography) changes at runtime
-* Bad, because a layout change means a rebuild, acceptable because layouts change far less often than models
+* Bad, because a layout change means a rebuild, acceptable because layouts change far less often than models; a theme (branding) change does not
+* Good, because a theme is a CSS file of variable values loaded at runtime; adding or editing a theme needs no rebuild
+* Bad, because Tailwind must scan only the renderer's own sources (`@import 'tailwindcss' source(none); @source "./app";`); automatic detection would also pick up metadata, stub and test files
+* Bad, because a class name that appears only in UI metadata is not styled; the UI model therefore carries no CSS classes, only semantic hints that templates map to compiled classes
+* Good, because themes define semantic tokens (surface, ink, muted, line, link, danger, on-primary, color-scheme), not only a primary scale, so dark themes stay readable
 
 ## Pros and Cons of the Options
 
@@ -49,3 +53,4 @@ Chosen option: "Compiled Angular components plus runtime CSS variables". Compile
 * Source: design plan decision D8, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
 * Tailwind v4 CSS variables: https://stevekinney.com/courses/tailwind/colors-and-css-variables
 * Phase 0 spike: one list and one form drawn from metadata, with a Tailwind theme build.
+* Amended 2026-10-29 with the Phase 0 spike findings: [spikes/angular-renderer/FINDINGS.md](../../spikes/angular-renderer/FINDINGS.md).

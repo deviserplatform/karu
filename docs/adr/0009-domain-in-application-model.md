@@ -24,7 +24,7 @@ Entities, aggregates, value objects, domain events and state machines could live
 
 ## Decision Outcome
 
-Chosen option: "Inside the application model". The metamodel still keeps domain and use-case definitions apart, and the validator stops entities from referencing commands or pages.
+Chosen option: "Inside the application model". The metamodel still keeps domain and use-case definitions apart, and the validator enforces the boundary: an entity's fields, children and computed values may reference only entities and contracts, never commands, queries, events or pages.
 
 ### Consequences
 
@@ -46,3 +46,4 @@ Chosen option: "Inside the application model". The metamodel still keeps domain 
 ## More Information
 
 * Source: design plan decision D9, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
+* Amended 2026-10-29 with the Phase 0 spike findings: [spikes/yaml-validator/FINDINGS.md](../../spikes/yaml-validator/FINDINGS.md) (enforced as rule KARU402; queries and events are blocked too because an entity reference resolves only to entities).

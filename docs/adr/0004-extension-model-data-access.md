@@ -26,12 +26,16 @@ Extension code (calculations, rules, handlers) needs to read and write model dat
 
 Chosen option: "Untyped record API first, typed C# from a Roslyn source generator on top in Phase 3". The untyped API is the runtime's own representation and ships first. The generator produces types at build time; they live only in the compiler, never in Git, so Req 5 holds.
 
+The typed layer is a Roslyn incremental source generator reading `*.app.yaml` as AdditionalFiles. It emits typed views over the record and one abstract base class per contract, so contract name, kind, input and output are checked by the compiler. The Phase 0 spike proved it (about 200 lines plus a 130-line YAML reader shared with the runtime), so it is scheduled as soon as extension authors need it, no later than Phase 3. Generator and runtime share one model reader (one source file), so they cannot disagree about YAML.
+
 ### Consequences
 
 * Good, because after Phase 3 a renamed YAML field breaks the extension build, not production
 * Good, because no generated code in Git
 * Bad, because until Phase 3, field names in extension code are strings and are not checked by the compiler
 * Bad, because a source generator must be built and maintained
+* Bad, because the generator must ship its YAML parser (YamlDotNet) next to it in `analyzers/dotnet/cs`; a missing dependency surfaces only as warning CS8785 and is hidden by the compiler server, so CI builds SDK consumers with `UseSharedCompilation=false`
+* Bad, because until the typed layer is used, a misspelt field name fails only at call time and only on the code path that reads it
 
 ## Pros and Cons of the Options
 
@@ -53,4 +57,5 @@ Chosen option: "Untyped record API first, typed C# from a Roslyn source generato
 ## More Information
 
 * Source: design plan decision D4, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
-* Phase 0 spike: one calculation and one rule built each way (D4, D5).
+* Phase 0 spike: one calculation and one rule built each way (D4, D5): [spikes/extensions/FINDINGS.md](../../spikes/extensions/FINDINGS.md).
+* Amended 2026-10-29 with the Phase 0 spike findings: decision outcome, consequences (generator cost and dependency bundling).

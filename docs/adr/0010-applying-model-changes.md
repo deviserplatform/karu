@@ -25,6 +25,8 @@ The runtime interprets YAML, so model changes could be applied live. In producti
 
 Chosen option: "Hot reload in development; restart with migrations in production". Seeing a YAML change in seconds is the main payoff of runtime interpretation; in production a restart guarantees consistency and keeps the commit stamp true.
 
+In development, extension assemblies are loaded from bytes into a collectible AssemblyLoadContext per extension project, with Karu.Sdk shared from the default context. Reload is: validate the rebuilt assembly in a new context, swap, then unload the old one. Extensions must not leave their types in process-wide caches (static events, timers, serializer caches), or the old context cannot be collected. The production half (restart) is unaffected.
+
 ### Consequences
 
 * Good, because seconds-level feedback in development
@@ -45,3 +47,4 @@ Chosen option: "Hot reload in development; restart with migrations in production
 ## More Information
 
 * Source: design plan decision D10, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 1.
+* Amended 2026-10-29 with the Phase 0 spike findings: [spikes/extensions/FINDINGS.md](../../spikes/extensions/FINDINGS.md) (unload and reload of a rebuilt DLL worked; no file watcher or long-running host was built).
