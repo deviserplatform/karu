@@ -74,6 +74,7 @@ Chosen option: "Always soft delete with a platform `deletedAt` field".
 * Related: ADR-0006 (migrations), ADR-0018 (audit trail, row-level filter), ADR-0021 (dialect providers emit the partial index), ADR-0023 (delete as a standard command).
 * Open points, not decided here:
   * The walking skeleton's `catalogue_product` table has no `deletedAt` and a plain unique index on `sku`. Fixing it needs alter-column and index migrations, which exist only for new tables today. A development database can be recreated until then.
+    * Settled for development in change add-references-and-queries: the sample's migrations were regenerated with `deleted_at` and partial unique indexes, and the dev database is recreated. Alter-column and index migrations remain open.
   * A restore command (Admin only), or recovery by SQL only.
   * A purge or anonymise operation for personal data (Customer), and keeping erased values out of the audit trail.
   * Pilot-model README question 14 tracks these.

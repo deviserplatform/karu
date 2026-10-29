@@ -75,9 +75,9 @@ infra/                            datasources, identity, connectors, jobs
 
 | Area | Keywords | Built in |
 | --- | --- | --- |
-| References, children | `ref`, `children`, paths such as `brand.name` | not yet |
+| References, children | `ref`, `children`, paths such as `brand.name` | `ref` and paths built (add-references-and-queries); `children` not yet |
 | Value objects | `valueObjects`, `value:` | not yet |
-| Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | not yet |
+| Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
 | Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | not yet |
 | Access | `roles`, `permissions`, `rowFilter` | not yet |
 | Extensions | `contracts`, `ports` | not yet |
@@ -135,6 +135,8 @@ tension, found while writing these files.
 9. **`Product.category` was an enum in the running skeleton**; here it is a reference to `Category`.
    Changing a field's type is not a supported migration yet (only new tables are), so this waits on
    alter-column migrations or is done by recreating the table in development.
+   **Settled for development (change add-references-and-queries):** the sample's migrations were regenerated
+   from an empty schema and the dev database is recreated. Alter-column migrations are still open.
 10. **Navigation mixes pages and entity names** (`items: [ProductList, Brand, Category]`). An entity name
     means its default list page. Fine, or require explicit pages?
 11. **Settings and secrets** are written as `{ setting: Name }` and `{ secret: Name }`, resolved by the
@@ -151,6 +153,8 @@ tension, found while writing these files.
       Adding the column and replacing the index needs alter-column and index migrations, which only exist
       for new tables today (same blocker as Q9). SQLite, PostgreSQL and SQL Server all support partial
       (filtered) unique indexes, so the dialect providers can emit `UNIQUE ... WHERE deletedAt IS NULL`.
+      **Settled for development (change add-references-and-queries):** every table now has `deleted_at` and
+      partial unique indexes, by recreating the dev database; alter-column and index migrations are still open.
     - Personal data: a soft-deleted customer is still stored. If erasure requests apply, Customer needs a
       purge or anonymise operation (an admin-only command or job that really removes or blanks the row). The
       audit trail must not keep the erased values either.
