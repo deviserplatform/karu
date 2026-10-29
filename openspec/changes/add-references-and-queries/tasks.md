@@ -106,11 +106,11 @@ Group 7 runs in parallel and owns `web/`.
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Runtime.Tests`, then the backend gate.
 
-- [ ] 5.1 Read references as `RefValue(id, display)` and write them as `{ "id", "display" }` or null; verify the data-api "Reference as object" and entity-references "Category without parent" scenarios
-- [ ] 5.2 Accept a JSON integer for a reference (`type` error otherwise) and check each non-null reference with `Exists` inside the insert transaction, collecting `reference` errors with all other errors; verify the "Unknown brand", "Deleted brand", "Reference that is not a number" and "Several invalid fields" scenarios
-- [ ] 5.3 `RecordService` runs named queries (rows keyed by path, typed JSON per terminal field, null through unset references) and lookups; verify the named-queries "Active products", "Unset reference on a path", "Decimal in a query row" scenarios as service tests
-- [ ] 5.4 Map `GET /api/query/{feature}/{query}` and `GET /api/lookup/{feature}/{entity}` before the catch-all, with 400/404 bodies like the data API; verify runtime tests for every lookup scenario (picker order, `q`, `%25`, invalid size), "Unknown query", "Sort by a selected path", "Sort by a path not selected" and the `X-Karu-Model-Commit` header on both endpoints
-- [ ] 5.5 Verify the soft-delete read scenarios end to end in runtime tests: a product deleted by SQL is missing from the list, `AllProducts` and lookups; a deleted SKU can be reused (201) and a live one cannot (422 `unique`); no response contains `deletedAt`
+- [x] 5.1 Read references as `RefValue(id, display)` and write them as `{ "id", "display" }` or null; verify the data-api "Reference as object" and entity-references "Category without parent" scenarios
+- [x] 5.2 Accept a JSON integer for a reference (`type` error otherwise) and check each non-null reference with `Exists` inside the insert transaction, collecting `reference` errors with all other errors; verify the "Unknown brand", "Deleted brand", "Reference that is not a number" and "Several invalid fields" scenarios
+- [x] 5.3 `RecordService` runs named queries (rows keyed by path, typed JSON per terminal field, null through unset references) and lookups; verify the named-queries "Active products", "Unset reference on a path", "Decimal in a query row" scenarios as service tests
+- [x] 5.4 Map `GET /api/query/{feature}/{query}` and `GET /api/lookup/{feature}/{entity}` before the catch-all, with 400/404 bodies like the data API; verify runtime tests for every lookup scenario (picker order, `q`, `%25`, invalid size), "Unknown query", "Sort by a selected path", "Sort by a path not selected" and the `X-Karu-Model-Commit` header on both endpoints
+- [x] 5.5 Verify the soft-delete read scenarios end to end in runtime tests: a product deleted by SQL is missing from the list, `AllProducts` and lookups; a deleted SKU can be reused (201) and a live one cannot (422 `unique`); no response contains `deletedAt`
 
 ## 6. Default UI metadata for references (after group 3)
 
@@ -134,8 +134,8 @@ main checkout's `web/.pw-libs`.
 
 Test command: `cd web && npm ci && npm run build && npx playwright test e2e/renderer.spec.ts`.
 
-- [ ] 7.1 Add `'ref'` and `lookup` to the metadata types and show `display` (empty when null) in list cells and cards; verify a mocked renderer test for the web-renderer "Reference cell" scenario at both viewports
-- [ ] 7.2 Implement the lookup control (debounced `q` request, listbox, mouse and Enter selection, holds `{ id, display }`, posts `id`, required rule on the chosen value) in the form template; verify mocked renderer tests for "Lookup search" and that the create request body carries the brand id, and that a required empty lookup shows `Brand is required.` and sends nothing
+- [x] 7.1 Add `'ref'` and `lookup` to the metadata types and show `display` (empty when null) in list cells and cards; verify a mocked renderer test for the web-renderer "Reference cell" scenario at both viewports
+- [x] 7.2 Implement the lookup control (debounced `q` request, listbox, mouse and Enter selection, holds `{ id, display }`, posts `id`, required rule on the chosen value) in the form template; verify mocked renderer tests for "Lookup search" and that the create request body carries the brand id, and that a required empty lookup shows `Brand is required.` and sends nothing
 
 ## 8. Sample catalogue and integration (after groups 2, 5, 6 and 7)
 
