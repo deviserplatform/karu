@@ -56,7 +56,7 @@ public static class RuntimeHost
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args });
         configureLogging?.Invoke(builder.Logging);
-        builder.Services.AddSingleton(new RecordService(provider));
+        builder.Services.AddSingleton(new RecordService(provider, model));
         var app = builder.Build();
 
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Karu.Runtime");
