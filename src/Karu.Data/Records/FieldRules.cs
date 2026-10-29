@@ -12,7 +12,8 @@ public sealed record ValidationResult(IReadOnlyDictionary<string, object?> Value
 
 /// <summary>
 /// Server-side field rules (design §8). Collects all errors; messages use field label text, codes are stable:
-/// required, type, minLength, maxLength, min, max, enum, scale, precision, unknownField, readOnly (and unique, from the database).
+/// required, type, minLength, maxLength, min, max, enum, scale, precision, unknownField, readOnly (and unique, from the
+/// database, and reference, from RecordService). A reference value is a JSON integer, returned as a long.
 /// </summary>
 public static class FieldRules
 {
@@ -124,6 +125,11 @@ public static class FieldRules
                     errors.Add(new(f.Name, "enum", $"{label} must be one of: {string.Join(", ", f.EnumValues)}."));
                 return s;
             }
+            case FieldType.Ref:
+                // The target id; that it names a live record is checked by RecordService inside the insert transaction.
+                return j.ValueKind == JsonValueKind.Number && j.TryGetInt64(out var id)
+                    ? id
+                    : Type(f, "the id of a record (a whole number)", errors);
             default:
                 throw new NotSupportedException(f.Type.ToString());
         }

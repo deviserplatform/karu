@@ -35,6 +35,55 @@ public class FieldRulesTests
         return Assert.Single(r.Errors, e => e.Field == field);
     }
 
+    private static EntityDef WithBrand(bool required) => new("catalogue", "Product",
+    [
+        F("name", FieldType.String),
+        new("brand", FieldType.Ref, Naming.ReferenceColumn("brand"), Label.ForField("catalogue", "Product", "brand"),
+            required: required, target: new ReferenceTarget("Catalogue.Brand", "catalogue_brand")),
+    ]);
+
+    private static ValidationResult RunRef(string json, bool required = true) =>
+        FieldRules.Validate(WithBrand(required), JsonDocument.Parse(json).RootElement);
+
+    [Fact]
+    public void Reference_accepts_a_json_integer_as_a_long()
+    {
+        var r = RunRef("""{"name":"Phone","brand":3}""");
+        Assert.True(r.IsValid);
+        Assert.Equal(3L, r.Values["brand"]);
+    }
+
+    [Theory]
+    [InlineData("\"Lumina\"")]
+    [InlineData("\"3\"")]
+    [InlineData("3.5")]
+    [InlineData("true")]
+    [InlineData("{\"id\":3}")]
+    public void Reference_that_is_not_an_integer_is_a_type_error(string value)
+    {
+        var e = Single(RunRef($$"""{"name":"Phone","brand":{{value}}}"""), "brand");
+        Assert.Equal(new FieldError("brand", "type", "Brand must be the id of a record (a whole number)."), e);
+    }
+
+    [Fact]
+    public void Reference_null_is_required_error_or_null_value()
+    {
+        Assert.Equal("required", Single(RunRef("""{"name":"Phone","brand":null}"""), "brand").Code);
+        var optional = RunRef("""{"name":"Phone"}""", required: false);
+        Assert.True(optional.IsValid);
+        Assert.Null(optional.Values["brand"]);
+    }
+
+    [Fact]
+    public void RecordJson_writes_a_reference_as_id_and_display_or_null()
+    {
+        var entity = WithBrand(false);
+        var json = RecordJson.ToJson(entity, new Dictionary<string, object?> { ["id"] = 1L, ["name"] = "P", ["brand"] = new RefValue(3, "Lumina") });
+        Assert.Equal("""{"id":1,"name":"P","brand":{"id":3,"display":"Lumina"}}""", JsonSerializer.Serialize(json));
+        var none = RecordJson.ToJson(entity, new Dictionary<string, object?> { ["id"] = 2L, ["name"] = "Q", ["brand"] = null });
+        Assert.Equal("""{"id":2,"name":"Q","brand":null}""", JsonSerializer.Serialize(none));
+    }
+
     [Fact]
     public void Client_sent_deletedAt_is_readOnly()
     {

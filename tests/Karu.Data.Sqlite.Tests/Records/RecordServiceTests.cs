@@ -18,7 +18,8 @@ public class RecordServiceTests : IDisposable
     {
         _ws.AddProductMigration();
         Assert.True(new MigrationRunner(_ws.Provider).Migrate(_ws.SqliteDir).Succeeded);
-        _service = new RecordService(_ws.Provider);
+        _service = new RecordService(_ws.Provider, new AppModel("backoffice", "Back office",
+            [new FeatureDef("catalogue", "Catalogue", [_product], [])], new DataSourceDef("default", "sqlite", null)));
     }
 
     public void Dispose() => _ws.Dispose();

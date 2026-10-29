@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Karu.Data.Migrations;
 using Karu.Data.Sqlite;
+using Karu.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Karu.Runtime.Tests;
@@ -45,6 +46,39 @@ internal static class TestSupport
         var target = Path.Combine(NewTempDir(), "backoffice");
         Copy(Path.Combine(RepoRoot, "samples", "backoffice"), target);
         return target;
+    }
+
+    /// <summary>Copies tests/Karu.Runtime.Tests/fixtures/&lt;name&gt; into a new temp folder and generates its
+    /// migrations there, like `karu migrations add` (generated scripts are never committed).</summary>
+    public static string CopyFixture(string name)
+    {
+        var target = Path.Combine(NewTempDir(), "backoffice");
+        Copy(Path.Combine(RepoRoot, "tests", "Karu.Runtime.Tests", "fixtures", name), target);
+        GenerateMigrations(target);
+        return target;
+    }
+
+    private static void GenerateMigrations(string modelFolder)
+    {
+        var probe = new SqliteProvider(":memory:");
+        var build = MetamodelBuilder.Build(modelFolder, new Karu.Model.DialectLimits(probe.Name, probe.Limits.MaxDecimalPrecision));
+        Assert.False(build.HasErrors, string.Join(Environment.NewLine, build.Diagnostics));
+        var snapshot = ModelSnapshot.From(build.Model!.Entities);
+        var dialectDir = Path.Combine(modelFolder, "migrations", probe.Name);
+        Directory.CreateDirectory(dialectDir);
+        var plan = ScriptWriter.Plan(probe, dialectDir, ModelSnapshot.Empty, snapshot);
+        Assert.Empty(plan.Unsupported);
+        ScriptWriter.Write(dialectDir, plan.Script!);
+        ScriptWriter.WriteSnapshot(Path.Combine(modelFolder, "migrations", ModelSnapshot.FileName), snapshot);
+    }
+
+    /// <summary>Runs one SQL statement against the model's database (e.g. to soft-delete a row by hand).</summary>
+    public static void Sql(string modelFolder, string sql)
+    {
+        using var c = new SqliteProvider(DatabaseOf(modelFolder)).Connections.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
     }
 
     private static void Copy(string from, string to)
@@ -100,9 +134,10 @@ public class RuntimeFactory : WebApplicationFactory<Program>
 
     public RuntimeFactory() : this(null) { }
 
-    protected RuntimeFactory(string? webRoot)
+    /// <param name="fixture">A folder under tests/Karu.Runtime.Tests/fixtures; null for samples/backoffice.</param>
+    protected RuntimeFactory(string? webRoot, string? fixture = null)
     {
-        ModelFolder = TestSupport.CopyBackoffice();
+        ModelFolder = fixture is null ? TestSupport.CopyBackoffice() : TestSupport.CopyFixture(fixture);
         TestSupport.Migrate(ModelFolder);
         WebRoot = webRoot;
         using (TestSupport.SetEnv(
@@ -118,6 +153,9 @@ public class RuntimeFactory : WebApplicationFactory<Program>
         try { Directory.Delete(Path.GetDirectoryName(ModelFolder)!, true); } catch (IOException) { }
     }
 }
+
+/// <summary>Runtime over a temp copy of fixtures/catalogue-refs (Product, Brand, Category with references, and queries).</summary>
+public sealed class RefsRuntimeFactory() : RuntimeFactory(null, "catalogue-refs");
 
 /// <summary>Runtime that also serves a static web root.</summary>
 public sealed class WebRootRuntimeFactory(string webRoot) : RuntimeFactory(webRoot);
