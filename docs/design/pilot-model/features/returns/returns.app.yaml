@@ -37,6 +37,16 @@ approvals:
     onApproved: ApproveReturn
     onRejected: { command: RejectReturn, input: { note: $comment } }
 
+notifications:
+  ReturnApproverAsked:
+    trigger: { approval: ReturnApproval, event: requested }
+    to: { approvers: true }
+    message: { key: returns.notifications.approvalRequested, text: 'Return {number} needs your approval' }
+  ReturnDecided:
+    trigger: { approval: ReturnApproval, event: completed }
+    to: { requester: true }
+    message: { key: returns.notifications.decided, text: 'Return {number} was {status}' }
+
 stateMachines:
   ReturnRequest.status:
     Requested: [Approved, Rejected]

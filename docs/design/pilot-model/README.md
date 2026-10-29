@@ -64,6 +64,11 @@ infra/                            datasources, identity, connectors, jobs
   platform runs `onApproved` as the system; the first rejection runs `onRejected` with the approver's
   comment as `$comment`. Those commands have the permission `[System]`, so no user runs them directly.
   Moving the record out of the trigger state (for example a cancel) cancels pending approvals.
+  The whole decision commits in one transaction, including the on-approved command; any failure rolls it back.
+- **Notifications** (ADR-0027): `notifications:` rules say which event notifies whom (`to: { role | approvers | requester }`)
+  with a localisation-ready message. Channels are C# adapters bound in `infra/notifications.yaml`; the MVP uses
+  `inApp` (and `log` in development). Notification rows are written in the same transaction as the change.
+- **Connectors** (ADR-0026): the application model declares ports with operations; `infra/connectors.yaml` binds adapters.
 - Labels, plurals and enum texts are computed from names; `label:` overrides when needed (ADR-0018).
 
 ## What is new compared with what runs today
@@ -80,12 +85,13 @@ infra/                            datasources, identity, connectors, jobs
 | Standard commands | `kind` (create, update or delete), `availableWhen` | not yet |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | not yet |
+| Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | not yet |
 | Infrastructure | identity, connector bindings, jobs | not yet |
 | Tests | `scenarios` | not yet |
 
 ## Decided during review
 
-Recorded as ADRs 0021 to 0025 in [../../adr/](../../adr/README.md).
+Recorded as ADRs 0021 to 0027 in [../../adr/](../../adr/README.md).
 
 - A command declares its own `transition`; the state machine only lists allowed moves.
 - Delete is always soft (`deletedAt`); see Q14 for the consequences.
@@ -94,16 +100,18 @@ Recorded as ADRs 0021 to 0025 in [../../adr/](../../adr/README.md).
 - Views (reusable named filters) replace one query and page per state. No page-level `actions` lists; buttons
   follow state and role, and a feature-level `actions` block holds hints only.
 - Multi-step approvals work like ServiceNow approval records (see Conventions).
+- Approvals complete in one transaction and use generic normalised tables (ADR-0025, platform-tables.md).
+- Notifications are generic with pluggable channels; in-app only for the MVP (ADR-0027).
+- Connector contracts live in the application model; infrastructure only binds adapters (ADR-0026).
 
 ## Questions for your review
 
 Most important first. Each is a place where the design plan or an ADR is silent, ambiguous or in
 tension, found while writing these files.
 
-1. **Where are connector contracts declared?** The plan's extension table puts connectors in the
-   infrastructure model, but principle 2 says the application model must not reference infrastructure, and a
-   command handler has to call the carrier or payment service. This draft declares **ports** in the
-   application model (`Orders.ShippingCarrier`) and **binds** them in `infra/connectors.yaml`. Needs an ADR.
+1. ~~Where are connector contracts declared?~~ **Resolved ([ADR-0026](../../adr/0026-connector-ports-in-application-model.md)):**
+   in the application model, as ports; `infra/connectors.yaml` only binds adapters to them. Still to confirm:
+   data providers (non-SQL sources) probably follow the same rule.
 2. ~~Who owns the command-to-transition binding?~~ **Resolved:** the command, as in the plan's sketch
    (`transition: { from, to }`). The state machine is only the list of allowed moves.
 3. **Value objects:** `value: Address` stored as flattened columns (`billing_line1`, ...). Alternatives: a JSON
@@ -149,18 +157,17 @@ tension, found while writing these files.
     - Restore: is an Admin-only `Restore` command wanted, or are deleted records recoverable only through SQL?
     - Only `deletedAt` is stored. Who deleted a record is in the audit trail, not on the row.
 
-15. **Approvals: platform table and generic record link.** `karu_approval` needs the record as entity name plus
-    id (no real foreign key, since Karu has no polymorphic references). Columns: approval name, entity,
-    recordId, step, approver, state (Requested, Approved, Rejected, Cancelled, Skipped), comment,
-    requestedAt, decidedAt. Is a text link acceptable, or should each approval definition get its own table?
-16. **A failing on-approved command.** If `ApproveOrder` fails when the platform runs it (a rule, a handler,
-    a database error), the approvals are done but the order is still Submitted. Proposal: retry, then mark the
-    approval "completion failed" and show it on an admin page. Also: rules that must hold are checked on
-    `SubmitOrder` (credit limit, stock) before anyone is asked to approve, and stock is re-checked when the
-    inventory handler reserves it.
-17. **Notifications.** Approvers have to learn they have something to approve. ServiceNow sends email. Karu
-    has "My approvals" with a count, but no notification mechanism. Options: a `Notifier` port (like
-    `PaymentGateway`) that the platform calls on request, escalation and decision; or in-app only for MVP.
+15. ~~Approvals: platform table and generic record link.~~ **Resolved ([ADR-0025](../../adr/0025-multi-step-approvals.md),
+    [platform-tables.md](../platform-tables.md)):** generic normalised tables (registries of entity types and
+    approval definitions, request, step, assignment) that fit any entity type; the record is referenced by
+    definition and record id, with no foreign key.
+16. ~~A failing on-approved command.~~ **Resolved (ADR-0025):** the last decision, the on-approved or on-rejected
+    command, the audit entries and the notification rows commit in one transaction. If anything fails, all of
+    it rolls back and the approver sees the error; the approval stays pending. An Admin can cancel a stuck approval.
+17. ~~Notifications.~~ **Resolved ([ADR-0027](../../adr/0027-notifications.md)):** a generic mechanism. Rules in the
+    application model (`notifications:`), channels as adapters bound in `infra/notifications.yaml`. The MVP
+    delivers in-app only (plus a log channel for development); email, Teams, Slack and Discord come later as
+    adapters. Interpretation of "for MVP just simple notification": please confirm.
 18. **Approver resolution beyond roles.** `approvers: { role: Manager }` covers the pilot. "The customer's
     account manager" or "the requester's manager" needs a contract of kind `approverResolver`
     (`approvers: { resolver: AccountManagerOf }`), which is C#. Delegation and reassignment are left out of
@@ -171,6 +178,13 @@ tension, found while writing these files.
 20. **Views and permissions.** A view only narrows what the user may already read, so no extra check is
     needed. Open: per-view default sort (`orderBy` in the view?), count badges in navigation, and
     user-saved personal views (out of MVP).
+21. **Notification details.** Which channel is the first external one (email?), per-user channel preferences,
+    digests, and whether a message can carry a one-click approve link (not in the MVP).
+22. **Message placeholders** (`{number}`, `{total}`) are plain substitution of the triggering record's fields.
+    Is that acceptable, or should text be fixed and the record only linked? Formats for decimals and dates use the
+    recipient's language (ADR-0018).
+23. **Data providers** (non-SQL sources, extension table row) are expected to follow ADR-0026 and be declared as
+    ports in the application model. Confirm when the first one is built.
 
 ## Suggested build order (one OpenSpec change each)
 
@@ -181,9 +195,9 @@ tension, found while writing these files.
 4. **Views:** `views` on list pages and navigation entries that use them.
 5. **Extensions:** contracts, calculations, rules, handlers, events and subscribers (Q4, Q6, Q8).
 6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
-   (Q15 to Q18). Needs 3 and 5.
+   (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.
 7. **Value objects, `requiredWhen`, audit, row filter** (Q3, Q7).
-8. **Jobs, connectors, OIDC, escalation** (Q1, Q17, Q19).
+8. **Jobs, connectors, OIDC, escalation, notifications** (Q19, Q21). Ports first (ADR-0026), then the in-app channel (ADR-0027).
 9. **Scenario tests** runner.
 
 Each change should add only the keywords it builds to the JSON Schemas, so the schemas stay the real

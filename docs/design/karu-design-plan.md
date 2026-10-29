@@ -26,12 +26,13 @@ Karu (Tamil கரு, "core") is a .NET runtime that interprets version-control
 | Custom UI components | Not in MVP |
 | Default UI | Generated from the UI model, which is based on the application model |
 | UI actions | Buttons follow record state and role; named views (filter presets) feed navigation; the UI file carries hints only (D24) |
-| Approvals | Multi-step approvals as platform records, modelled on ServiceNow approval records (D25) |
+| Approvals | Multi-step approvals as platform records, modelled on ServiceNow approval records; each decision completes in one transaction (D25) |
+| Notifications | A generic mechanism with pluggable channels (email, Teams, Slack, Discord later); the MVP delivers in-app notifications only (D27) |
 | File layout | One file per feature |
 | Data access | SqlKata compiles queries to SQL; Dapper executes all SQL and maps platform models from persistence |
 | Libraries | Open source only; no commercial licences or paid tiers |
 
-All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 24 of 26 are decided (D21 to D26 were added on 29 October 2026), D26 is proposed and D19 is open.
+All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 26 of 27 are decided (D21 to D27 were added on 29 October 2026) and D19 is open.
 
 ## Design principles
 
@@ -217,7 +218,8 @@ One ASP.NET Core host loads the model, validates it as a whole and serves the ap
 | Metadata API | Serves the resolved UI model (navigation, pages, grids, forms, validation rules) for the current user's roles |
 | Data API | Generic JSON endpoints for entities, named queries and commands |
 | Job scheduler | Runs jobs declared in the infrastructure model (Quartz.NET, D13) |
-| Approval engine | Creates approval rows from `approvals`, advances the steps, runs the on-approved or on-rejected command as the system, escalates through the scheduler (D25) |
+| Approval engine | Creates approval rows from `approvals`, advances the steps, runs the on-approved or on-rejected command as the system, escalates through the scheduler; each decision and its on-approved command commit in one transaction (D25) |
+| Notification service | Turns domain and approval events into notifications from `notifications:` rules, stores them with the business change, and delivers them through the bound channels after commit; in-app only for the MVP (D27) |
 | Dialect provider | Everything specific to one database: connection, query compiler, value converter, type mapper, DDL generator, write builder (D21) |
 
 Validation runs in two places. Field rules declared in YAML go to Angular for instant feedback and run again on the server. C# rules run on the server only, and their errors map back to fields.
@@ -233,6 +235,8 @@ Queries are declared in YAML and compiled to parameterised SQL for each database
 **Dialect provider (decided, D21; [ADR-0021](../adr/0021-database-dialect-provider.md)).** The query, command and migration engines work only on database-neutral input. One provider per database turns that into what the database needs, including how decimals, dates and booleans are stored. Only SQLite is built for the MVP; a golden-SQL test compiles every query for SQLite, PostgreSQL and SQL Server to catch SQLite habits leaking into the neutral layer.
 
 **Deletes (decided, D22).** Every delete is soft. The platform adds a `deletedAt` field to every entity, and the engine adds `deletedAt IS NULL` to every compiled query before the row filter. Deleting an aggregate root soft-deletes its children, and a record that live records still reference cannot be deleted. Unique fields are unique among live records only (a partial unique index). Developer `.sql` queries must add the condition themselves. Erasing personal data needs a separate purge operation, still to be decided.
+
+**Platform tables.** Approvals, notifications and users have normalised `karu_` tables that fit any entity type: registries of entity types and definitions, and rows that point at a record by definition and record id. They are written in the same transaction as the business change. See [platform-tables.md](platform-tables.md).
 
 **Migration flow (decided, D6).**
 
@@ -256,8 +260,9 @@ Developers write C# class libraries that implement contracts declared in YAML. T
 | Command handler (custom behaviour) | Application model | Approve with a credit-limit check |
 | Domain event handler | Application model | Notify on submit |
 | Data provider (non-SQL source) | Infrastructure model | Exchange rates from an API |
-| External API connector | Application model (a named port), bound in the infrastructure model (D26, proposed) | Payment or ERP service |
+| External API connector | Application model (a named port), bound in the infrastructure model (D26) | Payment or ERP service |
 | Identity adapter | Infrastructure model | Map provider claims to roles |
+| Notification channel | Platform SDK contract, bound in the infrastructure model (D27) | Email, Teams, Slack, Discord |
 | Scheduled job | Infrastructure model | Nightly reconciliation |
 
 The SDK ships as a NuGet package with the contract interfaces and test helpers. Two decisions shape it, and the Phase 0 spike confirmed both:
@@ -277,6 +282,7 @@ A single Angular 22+ app renders every page from the metadata API. The UI model 
 - **Actions (D24).** No page lists its buttons. For each record the renderer shows the create, edit, delete and command buttons that its state, the user's role and `availableWhen` allow. A command with `input` opens a dialog built from that input. The UI file's `actions` block holds hints only (`intent`, `confirm`).
 - **Views (D24).** A list page can declare named filter presets that use only its allowed user filters. Navigation points at a page and a view, so "Drafts" and "Awaiting approval" are views of one list, not separate queries.
 - **Approvals (D25).** A "My approvals" page and an Approvals list on each record let approvers decide with a comment.
+- **Notifications (D27).** A bell with an unread count and a "My notifications" page show in-app notifications; other channels are added as adapters.
 - **Validation.** Field rules from YAML run in the browser; server-side rule errors map back to fields.
 - **Theme.** Tailwind design tokens (colours, spacing, typography) live in `themes/` in Git, owned by designers or AI agents.
 
@@ -344,7 +350,7 @@ Next: the pilot's full target model is drafted in [pilot-model/](pilot-model/REA
 
 ## Decisions
 
-Twenty-four of twenty-six decisions are made. D19 stays open: its scale targets are set with the pilot, the back office of a consumer-electronics web shop. D26 is proposed. D21 to D26 were added on 29 October 2026 while drafting the pilot model; their "Needed by" phases are proposals, and D21 to D25 have ADRs 0021 to 0025.
+Twenty-six of twenty-seven decisions are made. Only D19 stays open: its scale targets are set with the pilot, the back office of a consumer-electronics web shop. D21 to D27 were added on 29 October 2026 while drafting the pilot model and have ADRs 0021 to 0027; their "Needed by" phases are proposals.
 
 | # | Decision | Choice (options while open) | Needed by | Status |
 | --- | --- | --- | --- | --- |
@@ -372,12 +378,13 @@ Twenty-four of twenty-six decisions are made. D19 stays open: its scale targets 
 | D22 | Deletes | Always soft: a platform `deletedAt` field; unique fields unique among live records; a purge for personal data to be decided | Phase 2 | Decided ([ADR-0022](../adr/0022-soft-delete.md)) |
 | D23 | Standard commands and conditions | Create, update and delete are implicit, with an optional explicit command form; events only when declared in `emits`; state fields change only by command; `availableWhen` and `readonlyWhen` are enforced on the server | Phase 2 | Decided ([ADR-0023](../adr/0023-standard-commands-and-conditions.md)) |
 | D24 | UI actions and views | Buttons follow record state, role and `availableWhen`; the UI file carries hints only; named views (filter presets) feed navigation | Phase 2 | Decided ([ADR-0024](../adr/0024-ui-actions-and-views.md)) |
-| D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands | Phase 3 | Decided; details open (pilot-model questions 15 to 20; [ADR-0025](../adr/0025-multi-step-approvals.md)) |
-| D26 | Connector ports | Ports are declared in the application model and bound to adapters in the infrastructure model | Phase 3 | Proposed (pilot-model question 1) |
+| D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands completed in one transaction with the last decision; generic normalised tables | Phase 3 | Decided; delegation and escalation details open (pilot-model questions 18 and 19; [ADR-0025](../adr/0025-multi-step-approvals.md)) |
+| D26 | Connector ports | Connector contracts (ports) are declared in the application model and bound to adapters in the infrastructure model | Phase 3 | Decided ([ADR-0026](../adr/0026-connector-ports-in-application-model.md)) |
+| D27 | Notifications | A generic mechanism: rules in the application model, pluggable channel adapters bound in the infrastructure model; the MVP delivers in-app notifications only | Phase 3 | Decided ([ADR-0027](../adr/0027-notifications.md)) |
 
 ## Recommendations
 
-My preferences follow three tests: keep logic out of YAML, keep the MVP small, and keep every exit open. You accepted all of them on 27 October 2026; D19 stays open. D21 to D26 came from the pilot-model review on 29 October 2026.
+My preferences follow three tests: keep logic out of YAML, keep the MVP small, and keep every exit open. You accepted all of them on 27 October 2026; D19 stays open. D21 to D27 came from the pilot-model review on 29 October 2026.
 
 - **D1 · A, one file per layer per feature.** Req 3 asks for separate models, and per-layer files let the validator, CODEOWNERS and diffs work per layer. With D7, most features need no UI file at all. Not B: one file mixes layers, so every review and merge crosses them.
 - **D2 · Structured conditions, with named C# rules for anything more.** The query `where` grammar (field, operator, value; all, any, not) is needed anyway, so reusing it for guards and visibility adds no new syntax. It translates to SQL and also runs in the browser. Not rules only: BAs would need a developer for "visible when status is Draft", which breaks answer 4. Not CEL or JSONLogic: expression strings are a DSL in disguise, and JSONLogic's arithmetic and array operations invite logic into YAML.
@@ -403,8 +410,9 @@ My preferences follow three tests: keep logic out of YAML, keep the MVP small, a
 - **D22 · Always soft delete.** The engine adds one condition to every query and an audit trail already records who deleted what, so the cost is small now and large to add after real data exists. Costs: partial unique indexes, a purge path for personal data, and `.sql` queries that must filter by hand. Not hard delete: nothing could be restored. See [ADR-0022](../adr/0022-soft-delete.md).
 - **D23 · Implicit create, update and delete; events only when declared; the server enforces conditions.** Simple entities need no YAML for standard commands, and an explicit form exists where rules, handlers or events are needed. Making state fields change only by command stops a plain update from skipping the state machine. One condition, enforced on the server and reflected by the UI, avoids the browser-only rules that platforms such as ServiceNow must repeat on the server. See [ADR-0023](../adr/0023-standard-commands-and-conditions.md).
 - **D24 · Buttons follow state and role; views are reusable filters.** Listing buttons per page repeats what the model already knows and creates actions that can never apply. Views replace one near-duplicate query per state and fit the existing allow-list of user filters. Not scripted conditions on actions: they become a hidden programming language. See [ADR-0024](../adr/0024-ui-actions-and-views.md).
-- **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Open: notifications, delegation, what happens when the on-approved command fails. See [ADR-0025](../adr/0025-multi-step-approvals.md).
-- **D26 · Ports in the application model, adapters in the infrastructure model.** A command handler has to call a payment or carrier service, but the application model may not reference infrastructure. A named port in the application model, bound to an adapter in infra, satisfies both. This amends the extension table, which listed connectors under the infrastructure model.
+- **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Each decision commits in one transaction with its on-approved command, so a failure rolls everything back. Open: delegation and what escalation does. See [ADR-0025](../adr/0025-multi-step-approvals.md).
+- **D26 · Ports in the application model, adapters in the infrastructure model.** A command handler has to call a payment or carrier service, but the application model may not reference infrastructure. A named port in the application model, bound to an adapter in infra, satisfies both. This amends the extension table, which listed connectors under the infrastructure model. See [ADR-0026](../adr/0026-connector-ports-in-application-model.md).
+- **D27 · A generic notification mechanism; in-app only in the MVP.** People must be told when something needs them, and teams will want email, Teams, Slack or Discord later. Rules (who is told what) are configuration in the application model; channels are adapters, so a new channel is an extension and a binding. Notifications are stored with the business change, so a rolled-back change sends nothing. Not hard-coded in-app: every later channel would reshape the sending code. Not email only: it needs mail infrastructure on day one. See [ADR-0027](../adr/0027-notifications.md).
 
 ## Risks
 

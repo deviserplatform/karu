@@ -58,6 +58,21 @@ approvals:
     onApproved: ApproveOrder                             # runs as the platform once every step approved
     onRejected: { command: RejectOrder, input: { reason: $comment } }   # the first rejection ends the approval
 
+# Who is told what (ADR-0027). Channels are bound in infra/notifications.yaml.
+notifications:
+  ApproverAsked:
+    trigger: { approval: OrderApproval, event: requested }
+    to: { approvers: true }
+    message: { key: orders.notifications.approvalRequested, text: 'Order {number} ({total}) needs your approval' }
+  ApprovalEscalated:
+    trigger: { approval: OrderApproval, event: escalated }
+    to: { role: Admin }
+    message: { key: orders.notifications.approvalEscalated, text: 'Approval of order {number} is overdue' }
+  OrderShippedToSales:
+    trigger: { event: OrderShipped }
+    to: { role: Sales }
+    message: { key: orders.notifications.shipped, text: 'Order {number} was shipped ({trackingNumber})' }
+
 stateMachines:
   Order.status:
     Draft:     [Submitted, Cancelled]
