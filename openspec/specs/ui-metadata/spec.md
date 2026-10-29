@@ -10,11 +10,16 @@ defaults itself.
 ### Requirement: Default pages per entity
 For each entity, the runtime SHALL compute a list page `<Entity>List` (template `list`, route
 `<feature>/<entity-kebab>`) and a create-form page `<Entity>Create` (template `form`, route
-`<feature>/<entity-kebab>/new`). Every page MUST be marked as a computed default.
+`<feature>/<entity-kebab>/new`). Every page MUST be marked as a computed default and MUST carry `entity`
+(`<Feature>/<Entity>`) and `dataEndpoint` (`/api/data/<Feature>/<Entity>`) so the renderer can load and save records.
 
 #### Scenario: Pages for Product
 - **WHEN** a client requests `GET /api/metadata` for the pilot model
 - **THEN** it lists page `ProductList` with route `catalogue/product` and page `ProductCreate` with route `catalogue/product/new`, both with `isDefault: true`
+
+#### Scenario: Entity and data endpoint
+- **WHEN** metadata is requested for the pilot model
+- **THEN** `ProductList` and `ProductCreate` both have `entity: "catalogue/Product"` and `dataEndpoint: "/api/data/catalogue/Product"`
 
 ### Requirement: List page content
 A list page SHALL name its data endpoint and show every field except `id` as a sortable column in declaration
@@ -42,7 +47,7 @@ feature, and a start route that is the first list page.
 - **THEN** navigation has a `Catalogue` group with one item labelled `Products` pointing to `ProductList`, and the start route is `catalogue/product`
 
 ### Requirement: Metadata envelope
-`GET /api/metadata` SHALL return `{ app: { name, label }, modelCommit, navigation, pages }`. Labels MUST use
+`GET /api/metadata` SHALL return `{ app: { name, label }, modelCommit, startRoute, navigation, pages }`. Labels MUST use
 the `{key, text}` shape. Decimal bounds MUST be strings.
 
 #### Scenario: Envelope
