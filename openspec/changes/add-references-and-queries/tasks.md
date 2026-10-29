@@ -147,11 +147,11 @@ and `DefaultUiTests.cs`, `tests/Karu.Runtime.Tests/**`, `tests/Karu.Cli.Tests/Cl
 
 Test command: the backend gate, then `export PATH=$HOME/.dotnet:$PATH && dotnet run --project src/Karu.Cli -- validate samples/backoffice`, then `cd web && npm ci && npm run build && npx playwright test`.
 
-- [ ] 8.1 Write the sample catalogue per design D9 (Product first with `brand`/`category` references and `status`, Brand, Category with `parent`, queries `AllProducts` and `ActiveProducts`); verify `karu validate samples/backoffice` prints `model is valid`
-- [ ] 8.2 Delete `samples/backoffice/migrations/` and run `dotnet run --project src/Karu.Cli -- migrations add samples/backoffice create_catalogue`; replace the migration golden with `0001_create_catalogue.sql`; verify the "First migration for the pilot" and "Catalogue order" scenarios in CLI/ScriptWriter tests and `karu migrate` on a temp copy
-- [ ] 8.3 Update sample-based tests to the new model (fields order with `status`, Ui golden with references and three nav items, API tests creating a brand and category before products); verify the metamodel "Product in the pilot model", "Reference target" and "Queries in the metamodel" scenarios and the data-api "Create a product" and "Sort by a reference" scenarios
-- [ ] 8.4 Update `web/e2e/smoke.spec.ts` to create a brand and a category through the data API before filling the product form with the lookups; verify the full Playwright suite passes in both viewport projects
-- [ ] 8.5 Update `src/Karu.Runtime/README.md` (endpoints `/api/query`, `/api/lookup`; recreate the dev database after this change); verify the documented commands run as written on a temp copy
+- [x] 8.1 Write the sample catalogue per design D9 (Product first with `brand`/`category` references and `status`, Brand, Category with `parent`, queries `AllProducts` and `ActiveProducts`); verify `karu validate samples/backoffice` prints `model is valid`
+- [x] 8.2 Delete `samples/backoffice/migrations/` and run `dotnet run --project src/Karu.Cli -- migrations add samples/backoffice create_catalogue`; replace the migration golden with `0001_create_catalogue.sql`; verify the "First migration for the pilot" and "Catalogue order" scenarios in CLI/ScriptWriter tests and `karu migrate` on a temp copy
+- [x] 8.3 Update sample-based tests to the new model (fields order with `status`, Ui golden with references and three nav items, API tests creating a brand and category before products); verify the metamodel "Product in the pilot model", "Reference target" and "Queries in the metamodel" scenarios and the data-api "Create a product" and "Sort by a reference" scenarios
+- [x] 8.4 Update `web/e2e/smoke.spec.ts` to create a brand and a category through the data API before filling the product form with the lookups; verify the full Playwright suite passes in both viewport projects
+- [x] 8.5 Update `src/Karu.Runtime/README.md` (endpoints `/api/query`, `/api/lookup`; recreate the dev database after this change); verify the documented commands run as written on a temp copy
 
 ## 9. Documentation and final verification (after group 8)
 
