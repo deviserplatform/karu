@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-10-28
+status: accepted
+date: 2026-10-29
 decision-makers: Karthick
 ---
 
@@ -120,4 +120,5 @@ Deviser Platform (`ISqlDialect`, `TypeMapper`, `DbConnectionFactory`, `DapperExt
   * SQLite money storage, REAL or scaled INTEGER (data-access spike, to decide in Phase 1 before the first migration).
     * Decided: SQLite decimals are stored as REAL (change add-walking-skeleton); SQL arithmetic on money stays inexact, so revisit before the first money `SUM`.
   * Whether `.sql` queries are allowed on entities with a row-level filter (ADR-0018).
-* Needed by: Phase 1 (the walking skeleton builds the SQLite provider's connection factory, type mapper, DDL generator and write builder).
+* Needed by: Phase 1. Built in the walking skeleton (change add-walking-skeleton): the SQLite provider's connection factory, value converter, type mapper, DDL generator, query compiler and write builder, with the golden-SQL test and a project-boundary test.
+* Accepted 2026-10-29.
