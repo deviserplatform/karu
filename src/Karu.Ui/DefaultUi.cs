@@ -17,7 +17,7 @@ public static class DefaultUi
             var items = new List<UiNavItem>();
             foreach (var entity in feature.Entities)
             {
-                var (list, create) = EntityPages(entity);
+                var (list, create) = EntityPages(model, entity);
                 pages.Add(list);
                 pages.Add(create);
                 items.Add(new UiNavItem(list.Title, list.Name));
@@ -35,7 +35,7 @@ public static class DefaultUi
             pages);
     }
 
-    private static (UiPage List, UiPage Create) EntityPages(EntityDef entity)
+    private static (UiPage List, UiPage Create) EntityPages(AppModel model, EntityDef entity)
     {
         var feature = entity.Feature;
         var route = $"{feature}/{Naming.KebabCase(entity.Name)}";
@@ -59,7 +59,7 @@ public static class DefaultUi
             DataEndpoint = endpoint,
             DefaultSort = new UiSort("id", "asc"),
             Actions = [new UiAction("create", new UiLabel($"{feature}.actions.create", createText), createName)],
-            Columns = shown.Select(f => Map(f, column: true)).ToList(),
+            Columns = shown.Select(f => Map(model, f, column: true)).ToList(),
         };
         var create = new UiPage
         {
@@ -70,12 +70,12 @@ public static class DefaultUi
             IsDefault = true,
             Entity = qualified,
             DataEndpoint = endpoint,
-            Fields = shown.Select(f => Map(f, column: false)).ToList(),
+            Fields = shown.Select(f => Map(model, f, column: false)).ToList(),
         };
         return (list, create);
     }
 
-    private static UiField Map(FieldDef f, bool column)
+    private static UiField Map(AppModel model, FieldDef f, bool column)
     {
         var type = f.Type switch
         {
@@ -86,6 +86,7 @@ public static class DefaultUi
             FieldType.Date => "date",
             FieldType.DateTime => "datetime",
             FieldType.Enum => "enum",
+            FieldType.Ref => "ref",
             _ => throw new ArgumentException($"Field {f.Name} has type {f.Type}, which has no UI type"),
         };
         var values = f.Type == FieldType.Enum
@@ -121,8 +122,22 @@ public static class DefaultUi
                 Min = f.Min is { } mn ? Plain(mn) : null,
                 Max = f.Max is { } mx ? Plain(mx) : null,
             },
+            FieldType.Ref => field with
+            {
+                Required = f.Required ? true : null,
+                Lookup = LookupEndpoint(model, f),
+            },
             _ => field with { Required = f.Required ? true : null },
         };
+    }
+
+    /// <summary>The target entity's lookup endpoint, /api/lookup/{feature folder}/{Entity}. The folder comes from the
+    /// model, not from lowercasing the qualifier (order-management has qualifier OrderManagement).</summary>
+    private static string LookupEndpoint(AppModel model, FieldDef f)
+    {
+        var target = model.FindEntity(f.Target!.QualifiedName)
+            ?? throw new ArgumentException($"Reference field {f.Name} targets {f.Target.QualifiedName}, which is not in the model");
+        return $"/api/lookup/{target.Feature}/{target.Name}";
     }
 
     private static UiLabel ToUi(Label l) => new(l.Key, l.Text);
