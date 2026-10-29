@@ -10,15 +10,27 @@ public class GoldenSqlTests
     public static TheoryData<string, string> Cases()
     {
         var data = new TheoryData<string, string>();
-        foreach (var query in new[] { "product_list_default", "product_list_paged_sorted" })
+        foreach (var query in new[] { "product_list_default", "product_list_paged_sorted", "product_list_sort_by_reference", "product_join_query", "brand_lookup" })
             foreach (var (suffix, dialect) in new[] { ("sqlite", "Sqlite"), ("postgresql", "PostgreSql"), ("sqlserver", "SqlServer") })
                 data.Add($"{query}.{suffix}", dialect);
         return data;
     }
 
-    private static ResolvedQuery Resolve(string name) => QueryResolver.ListQuery(Product(), name.StartsWith("product_list_default")
-        ? new ListRequest()
-        : new ListRequest("2", "20", "name", "desc")).Query!;
+    private static ResolvedQuery Resolve(string name)
+    {
+        var model = Catalogue();
+        return name.Split('.')[0] switch
+        {
+            "product_list_default" => QueryResolver.ListQuery(Product(), new ListRequest()).Query!,
+            "product_list_paged_sorted" => QueryResolver.ListQuery(Product(), new ListRequest("2", "20", "name", "desc")).Query!,
+            "product_list_sort_by_reference" => QueryResolver.ListQuery(
+                model, model.FindEntity("Catalogue.Product")!, new ListRequest(Sort: "brand", Dir: "desc")).Query!,
+            "product_join_query" => QueryResolver.NamedQuery(
+                model, model.FindQuery("catalogue", "JoinGolden")!, new ListRequest("2", "10"), new SqliteValueConverter()).Query!,
+            "brand_lookup" => QueryResolver.Lookup(model.FindEntity("Catalogue.Brand")!, "lu_m%", "10").Query!,
+            var other => throw new ArgumentException(other),
+        };
+    }
 
     [Theory]
     [MemberData(nameof(Cases))]

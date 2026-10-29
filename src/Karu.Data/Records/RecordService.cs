@@ -21,7 +21,7 @@ public sealed class RecordService(IDialectProvider dialect)
         using var connection = dialect.Connections.Open();
         var rows = Query(connection, compiled.Data, null);
         var total = Convert.ToInt32(connection.ExecuteScalar(compiled.Count.Sql, Params(compiled.Count)));
-        var items = rows.Select(r => ToRecord(entity, r)).ToList();
+        var items = rows.Select(r => ToRecord(entity, compiled, r)).ToList();
         return new ListResult(items, total, resolution.Page, resolution.Size, []);
     }
 
@@ -55,12 +55,9 @@ public sealed class RecordService(IDialectProvider dialect)
 
     private Record? Get(DbConnection connection, EntityDef entity, long id)
     {
-        var select = entity.Fields.Select(f => new ResolvedField(f.Name, f.Column, f)).ToList();
-        var idField = select[0];
-        var query = new ResolvedQuery(entity.Table, select, new RCompare(idField, Op.Eq, id), [], 1, 0);
-        var compiled = dialect.QueryCompiler.Compile(query);
+        var compiled = dialect.QueryCompiler.Compile(QueryResolver.ById(entity, id));
         var row = Query(connection, compiled.Data, null).FirstOrDefault();
-        return row is null ? null : ToRecord(entity, row);
+        return row is null ? null : ToRecord(entity, compiled, row);
     }
 
     private static List<IDictionary<string, object?>> Query(DbConnection connection, CompiledSql sql, DbTransaction? tx) =>
@@ -69,11 +66,13 @@ public sealed class RecordService(IDialectProvider dialect)
             .Select(r => (IDictionary<string, object?>)r.ToDictionary(kv => kv.Key, kv => (object?)kv.Value))
             .ToList();
 
-    private Record ToRecord(EntityDef entity, IDictionary<string, object?> row)
+    private Record ToRecord(EntityDef entity, CompiledQuery compiled, IDictionary<string, object?> row)
     {
+        var stored = compiled.Values(row).Where(v => v.Field.DisplayOf is null)
+            .ToDictionary(v => v.Field.Path, v => v.Stored, StringComparer.Ordinal);
         var record = new Record();
         foreach (var f in entity.Fields)
-            record[f.Name] = dialect.Values.FromDb(f, row.TryGetValue(f.Name, out var v) ? v : null);
+            record[f.Name] = dialect.Values.FromDb(f, stored.TryGetValue(f.Name, out var v) ? v : null);
         return record;
     }
 
