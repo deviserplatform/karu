@@ -29,3 +29,5 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0023](0023-standard-commands-and-conditions.md) | Implicit create, update and delete; transitions on commands; conditions enforced on the server | Accepted |
 | [0024](0024-ui-actions-and-views.md) | Buttons follow record state and role; reusable views; the UI file carries hints only | Accepted |
 | [0025](0025-multi-step-approvals.md) | Multi-step approvals as platform records declared in the application model | Accepted |
+| [0026](0026-connector-ports-in-application-model.md) | Connector contracts are declared in the application model; the infrastructure model binds adapters | Accepted |
+| [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted |

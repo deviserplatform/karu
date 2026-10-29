@@ -49,6 +49,9 @@ approvals:
 * Approvers decide in a platform page "My approvals" and in an Approvals list on the record, with a comment.
 * When the last step approves, the platform runs `onApproved` as the system. The first rejection ends the approval and runs `onRejected` with the approver's comment available as `$comment`. These commands carry the permission `[System]`, so no user can run them directly.
 * Moving the record out of the trigger state (for example a cancel) cancels pending approvals.
+* **Atomic completion.** The decision, the move to the next step or to completion, the `onApproved` or `onRejected` command (with its rules and handler), the audit entries and the notification rows are written in one database transaction. If any part fails, the whole transaction is rolled back: the approver sees the error and the approval stays pending, so a record is never left half-finished. Event subscribers and delivery to external notification channels run after commit (ADR-0027). The escalation job uses one transaction per approval; a failure is logged and retried on the next run. An Admin can cancel an approval that cannot complete.
+* **Storage.** Approvals use generic, normalised platform tables that fit any entity type and any approval definition: a registry of entity types and approval definitions, one request per run on one record, steps, and one assignment per approver and step. The record is referenced by definition and record id, with no database foreign key (the target table varies). Layout, keys and normalisation notes are in [../design/platform-tables.md](../design/platform-tables.md). A later workflow engine reuses the shared tables and registry pattern.
+* **Notifications.** Approval events (`requested`, `decided`, `escalated`, `completed`) are triggers for the notification rules of ADR-0027.
 * Checks that must hold before anyone is asked to approve (credit limit, stock) are rules on the command that enters the trigger state.
 
 ### Consequences
@@ -59,7 +62,8 @@ approvals:
 * Good, because anything beyond roles is one named C# contract, not a new language
 * Bad, because the platform owns a new table, a new page, a new engine and a new permission token `System`
 * Bad, because it covers sequential steps with one rule each; parallel groups inside a step, delegation and reassignment wait for a real case
-* Bad, because the on-approved command runs without a user, so its failure needs handling (see open points)
+* Bad, because the last approver can be blocked by a failing on-approved command and sees its error; an Admin can cancel the approval
+* Bad, because the platform holds locks for the whole decision, which is short on SQLite and PostgreSQL but must stay short (no external calls inside the transaction)
 
 ## Pros and Cons of the Options
 
@@ -88,9 +92,9 @@ approvals:
 * Source: pilot-model review on 2026-10-29, design plan decision D25, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 3 (it needs commands, state machines and extension contracts).
 * Related: ADR-0002, ADR-0013 (Quartz runs the escalation job), ADR-0018 (audit trail), ADR-0023 (commands, `availableWhen`), ADR-0024 (My approvals page).
 * The approval-record pattern follows ServiceNow's approval records, from general knowledge, not from their current documentation.
-* Open points, not decided here (pilot-model README questions 15 to 20):
-  * `karu_approval` links to the record by entity name plus id, with no real foreign key, because Karu has no polymorphic references. Is that acceptable, or does each approval definition get its own table?
-  * If `ApproveOrder` fails when the platform runs it, the approvals are done but the record stays in the trigger state. Proposal: retry, then mark the approval "completion failed" and show it on an admin page.
-  * Notifications: how approvers learn they have work (a `Notifier` port, or in-app only for the MVP).
-  * Delegation and reassignment (left out of the MVP) and what escalation does (reassign, or add the escalation role as approver).
+* Decided on 2026-10-29: the completion is one transaction that rolls back on failure; approvals use generic normalised tables; notifications are ADR-0027. These answered pilot-model README questions 15, 16 and 17.
+* Open points, not decided here (pilot-model README questions 18 and 19):
+  * Delegation and reassignment are left out of the MVP; approver resolution beyond roles is a C# contract of kind `approverResolver`.
+  * What escalation does: reassign to the escalation role, or add that role as an extra approver.
   * The `$comment` token joins the small set of fixed tokens in ADR-0023's open point.
+* Amended 2026-10-29: atomic completion, storage, notifications.
