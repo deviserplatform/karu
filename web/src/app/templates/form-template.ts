@@ -4,6 +4,7 @@ import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validatio
 import { Router } from '@angular/router';
 import { compareDecimal, isDecimal } from '../core/decimal';
 import { FieldError, FieldMeta, MetadataService, PageMeta } from '../core/metadata';
+import { LookupControl, RefValue } from './lookup';
 
 /** Decimal rules on strings: format by scale, min, max. Never converts to number. */
 function decimalValidator(f: FieldMeta): ValidatorFn {
@@ -38,7 +39,7 @@ const INPUT_CLASS =
 
 @Component({
   selector: 'karu-form-template',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, LookupControl],
   template: `
     @let p = page();
     @let fg = form();
@@ -89,6 +90,9 @@ const INPUT_CLASS =
                 @case ('decimal') {
                   <input type="text" inputmode="decimal" [id]="'f-' + f.field" [formControlName]="f.field" [attr.data-testid]="'field-' + f.field" [attr.aria-invalid]="c.invalid && (c.touched || submitted())" [class]="inputClass + ' text-right tabular-nums'" />
                 }
+                @case ('ref') {
+                  <karu-lookup [field]="f" [control]="$any(c)" [inputId]="'f-' + f.field" [invalid]="c.invalid && (c.touched || submitted())" [inputClass]="inputClass" />
+                }
                 @default {
                   <input type="text" [id]="'f-' + f.field" [formControlName]="f.field" [attr.data-testid]="'field-' + f.field" [attr.aria-invalid]="c.invalid && (c.touched || submitted())" [class]="inputClass" />
                 }
@@ -128,7 +132,7 @@ export class FormTemplate {
   private build() {
     const controls: Record<string, AbstractControl> = {};
     for (const f of this.page().fields ?? []) {
-      const initial = f.type === 'bool' ? false : f.type === 'int' ? null : '';
+      const initial = f.type === 'bool' ? false : f.type === 'int' || f.type === 'ref' ? null : '';
       controls[f.field] = new FormControl(initial, validatorsFor(f));
     }
     const fg = new FormGroup(controls);
@@ -186,13 +190,13 @@ export class FormTemplate {
     });
   }
 
-  /** Empty optional values are omitted; decimals stay strings. */
+  /** Empty optional values are omitted; decimals stay strings; a reference posts its id. */
   private payload(fg: FormGroup<Record<string, AbstractControl>>) {
     const out: Record<string, unknown> = {};
     for (const f of this.page().fields ?? []) {
       const v = fg.controls[f.field].value;
       if (v === null || v === '' || v === undefined) continue;
-      out[f.field] = f.type === 'decimal' ? String(v).trim() : v;
+      out[f.field] = f.type === 'decimal' ? String(v).trim() : f.type === 'ref' ? (v as RefValue).id : v;
     }
     return out;
   }

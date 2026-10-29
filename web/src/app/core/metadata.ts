@@ -7,7 +7,7 @@ export interface Label {
   key: string;
   text: string;
 }
-export type FieldType = 'string' | 'int' | 'decimal' | 'enum' | 'date' | 'datetime' | 'bool';
+export type FieldType = 'string' | 'int' | 'decimal' | 'enum' | 'date' | 'datetime' | 'bool' | 'ref';
 export interface FieldMeta {
   field: string;
   label: Label;
@@ -20,6 +20,8 @@ export interface FieldMeta {
   scale?: number;
   values?: { value: string; label: Label }[];
   sortable?: boolean;
+  /** Reference form fields only: the target's lookup endpoint, e.g. /api/lookup/catalogue/Brand. */
+  lookup?: string;
 }
 export interface ActionMeta {
   name: string;

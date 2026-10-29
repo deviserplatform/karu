@@ -2,6 +2,7 @@
 // The happy paths run against the real runtime in smoke.spec.ts.
 import { expect } from '@playwright/test';
 import { COMMIT, mockApi, product, test } from './fixtures';
+import type { Page } from '@playwright/test';
 
 const isPhone = (ti: { project: { name: string } }) => ti.project.name === 'phone';
 
@@ -52,6 +53,30 @@ test.describe('list template', () => {
     await expect(cell).toContainText('1,234,567,890,123.45');
   });
 
+  test('reference cell shows the display text, and nothing when null', async ({ page }, ti) => {
+    await mockApi(page, [product(1, 'Gold'), product(2, 'Plain', '5.00', 'SKU-2', null)]);
+    await page.goto('/');
+    if (isPhone(ti)) {
+      const brandRow = (i: number) => page.getByTestId('card').nth(i).locator('div', { hasText: 'Brand' }).locator('span').nth(1);
+      await expect(brandRow(0)).toHaveText('Lumina');
+      await expect(brandRow(1)).toHaveText('');
+    } else {
+      const cells = page.locator('td[data-col="brand"]');
+      await expect(cells.nth(0)).toHaveText('Lumina');
+      await expect(cells.nth(1)).toHaveText('');
+      await expect(page.locator('td[data-col="category"]').nth(0)).toHaveText('Televisions');
+    }
+  });
+
+  test('sorting a reference column sends sort=brand', async ({ page }, ti) => {
+    test.skip(isPhone(ti), 'header sorting exists from md');
+    const mock = await mockApi(page, [product(1, 'Alpha', '1.00', 'SKU-1', { id: 5, display: 'Sonora' }), product(2, 'Beta')]);
+    await page.goto('/');
+    await page.getByTestId('sort-brand').click();
+    await expect(page.getByTestId('grid-row').first()).toContainText('Beta');
+    expect(mock.listRequests.at(-1)!.searchParams.get('sort')).toBe('brand');
+  });
+
   test('empty list shows empty state and create action', async ({ page }) => {
     await mockApi(page, []);
     await page.goto('/');
@@ -70,11 +95,18 @@ test.describe('list template', () => {
 });
 
 test.describe('form template', () => {
-  async function fill(page: import('@playwright/test').Page, sku: string) {
+  /** Types into a lookup and clicks the offered option. */
+  async function pick(page: Page, field: string, q: string, option: string) {
+    await page.getByTestId('field-' + field).fill(q);
+    await page.getByTestId('options-' + field).getByRole('option', { name: option, exact: true }).click();
+    await expect(page.getByTestId('field-' + field)).toHaveValue(option);
+  }
+
+  async function fill(page: Page, sku: string) {
     await page.getByTestId('field-sku').fill(sku);
     await page.getByTestId('field-name').fill('55" OLED TV');
-    await page.getByTestId('field-brand').fill('Lumina');
-    await page.getByTestId('field-category').selectOption('Televisions');
+    await pick(page, 'brand', 'lum', 'Lumina');
+    await pick(page, 'category', 'tele', 'Televisions');
     await page.getByTestId('field-price').fill('1299.00');
     await page.getByTestId('field-warrantyMonths').fill('24');
   }
@@ -98,4 +130,77 @@ test.describe('form template', () => {
     expect(mock.posts).toHaveLength(0);
   });
 
+  test('lookup search requests q=son and offers only Sonora', async ({ page }) => {
+    const mock = await mockApi(page, []);
+    await page.goto('/catalogue/product/new');
+    const req = page.waitForRequest((r) => r.url().includes('/api/lookup/catalogue/Brand') && new URL(r.url()).searchParams.get('q') === 'son');
+    await page.getByTestId('field-brand').fill('son');
+    const url = new URL((await req).url());
+    expect(url.searchParams.get('size')).toBe('10');
+    await expect(page.getByTestId('options-brand').getByRole('option')).toHaveText(['Sonora']);
+    // Debounced: typing does not send one request per keystroke.
+    expect(mock.lookupRequests.filter((u) => u.pathname.endsWith('/Brand') && u.searchParams.get('q') === 's')).toHaveLength(0);
+  });
+
+  test('create posts the chosen brand id (mouse and Enter) and returns to the list', async ({ page }, ti) => {
+    const mock = await mockApi(page, []);
+    await page.goto('/catalogue/product/new');
+    await page.getByTestId('field-sku').fill('TV-1');
+    await page.getByTestId('field-name').fill('55" OLED TV');
+    await pick(page, 'brand', 'son', 'Sonora');
+    await page.getByTestId('field-category').fill('tele');
+    await expect(page.getByTestId('options-category').getByRole('option')).toHaveText(['Televisions']);
+    await page.getByTestId('field-category').press('Enter');
+    await expect(page.getByTestId('field-category')).toHaveValue('Televisions');
+    expect(mock.posts).toHaveLength(0); // Enter picked the option and did not submit
+    await page.getByTestId('field-price').fill('1299.00');
+    await page.getByTestId('save').click();
+    await expect(page).toHaveURL(/\/catalogue\/product$/);
+    expect(mock.posts).toHaveLength(1);
+    expect(mock.posts[0]['brand']).toBe(5);
+    expect(mock.posts[0]['category']).toBe(8);
+    const brand = isPhone(ti) ? page.getByTestId('card') : page.locator('td[data-col="brand"]');
+    await expect(brand).toContainText('Sonora');
+  });
+
+  test('optional empty lookup is omitted from the body', async ({ page }) => {
+    const mock = await mockApi(page, []);
+    await page.goto('/catalogue/product/new');
+    await page.getByTestId('field-sku').fill('TV-2');
+    await page.getByTestId('field-name').fill('Radio');
+    await pick(page, 'brand', 'lum', 'Lumina');
+    await page.getByTestId('field-price').fill('10.00');
+    await page.getByTestId('save').click();
+    await expect(page).toHaveURL(/\/catalogue\/product$/);
+    expect(mock.posts[0]['brand']).toBe(3);
+    expect('category' in mock.posts[0]).toBe(false);
+  });
+
+  test('required empty lookup shows Brand is required. and sends nothing', async ({ page }) => {
+    const mock = await mockApi(page, []);
+    await page.goto('/catalogue/product/new');
+    await page.getByTestId('field-sku').fill('TV-3');
+    await page.getByTestId('field-name').fill('TV');
+    await page.getByTestId('field-price').fill('10.00');
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('error-brand')).toHaveText('Brand is required.');
+    // Typed text that was not picked is not a value.
+    await page.getByTestId('field-brand').fill('son');
+    await expect(page.getByTestId('options-brand')).toBeVisible();
+    await page.getByTestId('field-name').click();
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('error-brand')).toHaveText('Brand is required.');
+    await expect(page.getByTestId('field-brand')).toHaveAttribute('aria-invalid', 'true');
+    expect(mock.posts).toHaveLength(0);
+  });
+
+  test('server reference error shows under the lookup', async ({ page }) => {
+    const mock = await mockApi(page, []);
+    await page.goto('/catalogue/product/new');
+    await fill(page, 'TV-4');
+    mock.brands.splice(0, 1); // Lumina deleted after it was picked
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('error-brand')).toHaveText('Brand 3 does not exist.');
+    expect(mock.posts).toHaveLength(1);
+  });
 });

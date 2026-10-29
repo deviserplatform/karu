@@ -8,6 +8,9 @@ export function displayValue(f: FieldMeta, v: unknown): string {
   switch (f.type) {
     case 'decimal':
       return formatDecimal(String(v), f.scale ?? 2, LOCALE);
+    case 'ref':
+      // Reference values arrive as {id, display}; the cell shows the display text.
+      return String((v as { display?: unknown }).display ?? '');
     case 'bool':
       return v ? 'Yes' : 'No';
     case 'enum': {
