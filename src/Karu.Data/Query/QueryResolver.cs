@@ -25,7 +25,7 @@ public static class QueryResolver
             errors.Add(new("size", "invalid", $"size must be a whole number from 1 to {MaxPageSize}."));
 
         var sortName = request.Sort ?? "id";
-        var sortField = entity.Field(sortName);
+        var sortField = sortName == entity.DeletedAt.Name ? null : entity.Field(sortName);
         if (sortField is null)
             errors.Add(new("sort", "unknownField", $"{entity.Name} has no field '{sortName}' to sort by."));
 
@@ -39,7 +39,7 @@ public static class QueryResolver
 
         if (errors.Count > 0) return new QueryResolution(null, page, size, errors);
 
-        var select = entity.Fields.Select(Resolve).ToList();
+        var select = entity.Fields.Where(f => f.Name != entity.DeletedAt.Name).Select(Resolve).ToList();
         var sort = new List<ResolvedSort> { new(Resolve(sortField!), descending) };
         if (sortField!.Name != entity.Id.Name) sort.Add(new ResolvedSort(Resolve(entity.Id), false));
 

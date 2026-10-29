@@ -4,7 +4,7 @@ using Karu.Data.Dialect;
 
 namespace Karu.Data.Migrations;
 
-public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch, UnknownScript }
+public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch, UnknownScript, SnapshotFormat }
 
 public sealed record MigrationProblem(MigrationProblemKind Kind, string Message);
 
@@ -40,7 +40,9 @@ public static class MigrationStatus
         }
 
         var stored = File.Exists(snapshotPath) ? File.ReadAllText(snapshotPath).Replace("\r\n", "\n") : ModelSnapshot.Empty.ToJson();
-        if (stored != current.ToJson())
+        if (StoredFormatVersion(stored) is { } version && version != ModelSnapshot.FormatVersion)
+            problems.Add(new(MigrationProblemKind.SnapshotFormat, SnapshotFormatException.Text(version)));
+        else if (stored != current.ToJson())
             problems.Add(new(MigrationProblemKind.SnapshotMismatch, "The model differs from migrations/model-snapshot.json; run `karu migrations add`."));
 
         return problems;
@@ -56,6 +58,21 @@ public static class MigrationStatus
     /// <summary>Design D6: the database was built from scripts this folder no longer holds.</summary>
     public static string UnknownScriptMessage(string script, string? databaseFile) =>
         $"Migration {script} is recorded in the database but is not in the migrations folder: this database was built from other migration scripts; in development delete {databaseFile ?? "the database file"} and run `karu migrate`.";
+
+    /// <summary>The snapshot's formatVersion, or null when the text is not a readable snapshot (a plain mismatch).</summary>
+    private static int? StoredFormatVersion(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("formatVersion", out var v) && v.TryGetInt32(out var n) ? n : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
 
     private static Dictionary<string, string> ReadJournal(IDialectProvider provider)
     {

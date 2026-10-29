@@ -46,6 +46,14 @@ public class QueryResolverTests
     }
 
     [Fact]
+    public void DeletedAt_is_neither_selected_nor_sortable()
+    {
+        Assert.DoesNotContain("deletedAt", QueryResolver.ListQuery(Product, new ListRequest()).Query!.Select.Select(s => s.Name));
+        var r = QueryResolver.ListQuery(Product, new ListRequest(Sort: "deletedAt"));
+        Assert.False(r.IsValid);
+    }
+
+    [Fact]
     public void Unknown_sort_field_is_rejected_naming_sort()
     {
         var r = QueryResolver.ListQuery(Product, new ListRequest(Sort: "cost"));

@@ -120,6 +120,24 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void Migrations_add_with_format_1_snapshot_exits_1_with_regenerate_message_and_writes_nothing()
+    {
+        var snapshotPath = Path.Combine(Model, "migrations", "model-snapshot.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath)!);
+        const string v1 = "{\n  \"formatVersion\": 1,\n  \"tables\": []\n}\n";
+        File.WriteAllText(snapshotPath, v1);
+
+        var r = Run("migrations", "add", Model);
+        Assert.Equal(1, r.Code);
+        Assert.Contains("format 1 is not supported", r.Err);
+        Assert.Contains("regenerate the migrations", r.Err);
+        Assert.Contains("recreate the development database", r.Err);
+        Assert.False(Directory.Exists(Sql));
+        Assert.Equal([snapshotPath], Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories));
+        Assert.Equal(v1, File.ReadAllText(snapshotPath));
+    }
+
+    [Fact]
     public void Migrations_add_on_invalid_model_exits_1_without_files()
     {
         File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("unique: true", "unique: true, maxLength: 32"));

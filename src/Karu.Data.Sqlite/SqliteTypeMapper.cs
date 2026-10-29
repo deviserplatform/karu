@@ -10,6 +10,7 @@ public sealed class SqliteTypeMapper : ITypeMapper
         FieldType.Id => "INTEGER PRIMARY KEY",
         FieldType.Int or FieldType.Bool => Constrain(field, "INTEGER"),
         FieldType.Decimal => Constrain(field, "REAL"),
+        FieldType.Ref => Constrain(field, "INTEGER") + $" REFERENCES \"{field.Target!.Table}\" (\"id\")",
         FieldType.String or FieldType.Enum or FieldType.Date or FieldType.DateTime => Constrain(field, "TEXT"),
         _ => throw new NotSupportedException(field.Type.ToString()),
     };

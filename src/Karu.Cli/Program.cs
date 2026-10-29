@@ -116,6 +116,11 @@ public static class Program
             io.Out.WriteLine(Path.GetRelativePath(Directory.GetCurrentDirectory(), written));
             return 0;
         }
+        catch (SnapshotFormatException e)
+        {
+            io.Err.WriteLine(e.Message); // design D6: regenerate the migrations and recreate the database
+            return 1;
+        }
         catch (Exception e) when (e is ArgumentException or FormatException or System.Text.Json.JsonException or IOException)
         {
             io.Err.WriteLine(e.Message);

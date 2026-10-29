@@ -14,10 +14,37 @@ public class MetamodelTests
         Assert.Equal("id", e.Fields[0].Name);
         Assert.Equal(FieldType.Id, e.Fields[0].Type);
         Assert.True(e.Fields[0].ReadOnly);
-        Assert.Equal("warrantyMonths", e.Fields[1].Name);
+        Assert.Equal("deletedAt", e.Fields[1].Name);
+        Assert.Equal("warrantyMonths", e.Fields[2].Name);
         Assert.Equal("Catalogue.Product", e.QualifiedName);
         Assert.Equal("catalogue_product", e.Table);
     }
+
+    [Fact]
+    public void Product_fields_have_id_then_deletedAt_then_declared()
+    {
+        var e = new EntityDef("catalogue", "Product", [Warranty()]);
+        Assert.Equal(["id", "deletedAt", "warrantyMonths"], e.Fields.Select(f => f.Name));
+        Assert.Equal(["warrantyMonths"], e.DeclaredFields.Select(f => f.Name));
+        var d = e.DeletedAt;
+        Assert.Same(FieldDef.PlatformDeletedAt, d);
+        Assert.Equal((FieldType.DateTime, false, true, "deleted_at"), (d.Type, d.Required, d.ReadOnly, d.Column));
+        Assert.True(d.IsPlatform);
+        Assert.True(e.Id.IsPlatform);
+        Assert.False(e.Fields[2].IsPlatform);
+    }
+
+    [Fact]
+    public void DeletedAt_does_not_become_the_display_field()
+    {
+        var e = new EntityDef("catalogue", "Product", [Warranty()]);
+        Assert.Same(e.Id, e.DisplayField);
+    }
+
+    [Fact]
+    public void Declaring_deletedAt_throws() =>
+        Assert.Throws<ArgumentException>(() => new EntityDef("catalogue", "Product",
+            [new FieldDef("deletedAt", FieldType.DateTime, "deleted_at", new Label("a", "A"))]));
 
     [Fact]
     public void FieldDefaults()

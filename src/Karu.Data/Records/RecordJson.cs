@@ -8,11 +8,12 @@ public static class RecordJson
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    /// <summary>Values ready for any JSON serializer: numbers, bools and strings only, in field order.</summary>
+    /// <summary>Values ready for any JSON serializer: numbers, bools and strings only, in field order. The platform
+    /// <c>deletedAt</c> is never exposed (soft-delete spec).</summary>
     public static Dictionary<string, object?> ToJson(EntityDef entity, IReadOnlyDictionary<string, object?> record)
     {
         var result = new Dictionary<string, object?>();
-        foreach (var f in entity.Fields)
+        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name))
             result[f.Name] = record.TryGetValue(f.Name, out var v) ? Format(f, v) : null;
         return result;
     }

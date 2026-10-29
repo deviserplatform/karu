@@ -5,7 +5,7 @@ using Karu.Metamodel;
 namespace Karu.Data.Sqlite;
 
 /// <summary>
-/// Converts between field values and SQLite storage (design §6): id/int INTEGER, decimal REAL (bound as double),
+/// Converts between field values and SQLite storage (design §6): id/int/ref INTEGER, decimal REAL (bound as double),
 /// bool 0/1, string/enum TEXT, date 'yyyy-MM-dd', datetime fixed-width UTC text.
 /// </summary>
 public sealed class SqliteValueConverter : IValueConverter
@@ -21,7 +21,7 @@ public sealed class SqliteValueConverter : IValueConverter
         {
             return field.Type switch
             {
-                FieldType.Id or FieldType.Int => ToLong(value),
+                FieldType.Id or FieldType.Int or FieldType.Ref => ToLong(value),
                 FieldType.Decimal => (double)CheckDecimal(field, ToDecimal(value)),
                 FieldType.Bool => ToBool(value) ? 1L : 0L,
                 FieldType.String => value as string ?? throw new InvalidCastException("expected a string"),
@@ -44,7 +44,7 @@ public sealed class SqliteValueConverter : IValueConverter
         {
             return field.Type switch
             {
-                FieldType.Id => stored is long l ? l : throw Unexpected(stored),
+                FieldType.Id or FieldType.Ref => stored is long l ? l : throw Unexpected(stored),
                 FieldType.Int => stored is long l ? checked((int)l) : throw Unexpected(stored),
                 FieldType.Decimal => stored switch
                 {

@@ -10,7 +10,9 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
     {
         CreateTable ct => RenderCreateTable(ct),
         CreateUniqueIndex ui =>
-            $"CREATE UNIQUE INDEX {Q(ui.IndexName)} ON {Q(ui.Table)} ({Q(ui.Column)});",
+            $"CREATE UNIQUE INDEX {Q(ui.IndexName)} ON {Q(ui.Table)} ({Q(ui.Column)}) WHERE {Q(ui.LiveColumn)} IS NULL;",
+        CreateIndex ix =>
+            $"CREATE INDEX {Q(ix.IndexName)} ON {Q(ix.Table)} ({Q(ix.Column)});",
         _ => throw new NotSupportedException($"{operation.GetType().Name} is not supported yet"),
     };
 

@@ -8,6 +8,27 @@ public class ValueConverterTests
     private static readonly SqliteValueConverter Conv = new();
 
     [Fact]
+    public void Reference_converts_like_id()
+    {
+        var f = new FieldDef("brand", FieldType.Ref, "brand_id", new Label("b", "Brand"),
+            target: new ReferenceTarget("Catalogue.Brand", "catalogue_brand"));
+        Assert.Equal(7L, Conv.ToDb(f, 7));
+        Assert.Equal(7L, Conv.ToDb(f, 7L));
+        Assert.Equal(7L, Conv.FromDb(f, 7L));
+        Assert.Null(Conv.FromDb(f, null));
+        Assert.Throws<ValueConversionException>(() => Conv.FromDb(f, "7"));
+    }
+
+    [Fact]
+    public void DeletedAt_uses_the_datetime_rule()
+    {
+        var f = FieldDef.PlatformDeletedAt;
+        Assert.Equal("2026-10-28 08:05:00.000", Conv.ToDb(f, new DateTimeOffset(2026, 10, 28, 9, 5, 0, TimeSpan.FromHours(1))));
+        Assert.Equal(new DateTime(2026, 10, 28, 8, 5, 0, DateTimeKind.Utc), Conv.FromDb(f, "2026-10-28 08:05:00.000"));
+        Assert.Null(Conv.ToDb(f, null));
+    }
+
+    [Fact]
     public void Large_price_round_trips_through_a_real_column()
     {
         var f = Field("price", FieldType.Decimal, precision: 15, scale: 2);

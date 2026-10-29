@@ -2,6 +2,7 @@
 
 CREATE TABLE "catalogue_product" (
   "id" INTEGER PRIMARY KEY,
+  "deleted_at" TEXT,
   "sku" TEXT NOT NULL,
   "name" TEXT NOT NULL,
   "brand" TEXT NOT NULL,
@@ -10,4 +11,4 @@ CREATE TABLE "catalogue_product" (
   "warranty_months" INTEGER NOT NULL
 );
 
-CREATE UNIQUE INDEX "ux_catalogue_product_sku" ON "catalogue_product" ("sku");
+CREATE UNIQUE INDEX "ux_catalogue_product_sku" ON "catalogue_product" ("sku") WHERE "deleted_at" IS NULL;

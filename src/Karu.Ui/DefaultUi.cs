@@ -43,7 +43,7 @@ public static class DefaultUi
         var createName = $"{entity.Name}Create";
         var qualified = $"{feature}/{entity.Name}";
         var endpoint = $"/api/data/{qualified}";
-        var shown = entity.Fields.Where(f => f.Type != FieldType.Id).ToList();
+        var shown = entity.Fields.Where(f => !f.IsPlatform).ToList();
 
         var listTitle = new UiLabel($"{feature}.pages.{listName}", Naming.Plural(entity.Label.Text));
         var createText = $"New {LowerFirst(entity.Label.Text)}";

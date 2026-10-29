@@ -36,6 +36,22 @@ public class FieldRulesTests
     }
 
     [Fact]
+    public void Client_sent_deletedAt_is_readOnly()
+    {
+        var e = Single(Run(With("\"deletedAt\":\"2026-10-29T10:00:00Z\"")), "deletedAt");
+        Assert.Equal("readOnly", e.Code);
+    }
+
+    [Fact]
+    public void RecordJson_skips_deletedAt()
+    {
+        var record = new Dictionary<string, object?> { ["id"] = 1L, ["deletedAt"] = null, ["sku"] = "A-1" };
+        var json = RecordJson.ToJson(Product(), record);
+        Assert.DoesNotContain("deletedAt", json.Keys);
+        Assert.Equal("id", json.Keys.First());
+    }
+
+    [Fact]
     public void Valid_input_gives_typed_values()
     {
         var r = Run(With("""

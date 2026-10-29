@@ -49,4 +49,83 @@ public class SnapshotDiffTests
         var gone = SnapshotDiff.Compare(old, ModelSnapshot.Empty);
         Assert.Contains(gone.Unsupported, u => u.StartsWith("Catalogue.Product"));
     }
+
+    private static FieldDef Ref(string name, string entity, bool required = true) =>
+        new(name, FieldType.Ref, Naming.ReferenceColumn(name), Label.ForField("catalogue", "X", name), required,
+            target: new ReferenceTarget($"Catalogue.{entity}", Naming.Table("catalogue", entity)));
+
+    private static EntityDef E(string name, params FieldDef[] fields) => new("catalogue", name, fields);
+
+    private static EntityDef Brand() => E("Brand", F("name"));
+    private static EntityDef Category() => E("Category", F("name"), Ref("parent", "Category", required: false));
+    private static EntityDef CatalogueProduct() =>
+        E("Product", F("sku"), Ref("brand", "Brand"), Ref("category", "Category"));
+
+    private static IEnumerable<string> CreatedTables(SnapshotDiffResult r) =>
+        r.Operations.OfType<CreateTable>().Select(c => c.Entity.Table);
+
+    [Fact]
+    public void Catalogue_tables_are_created_in_reference_order()
+    {
+        var r = SnapshotDiff.Compare(ModelSnapshot.Empty, ModelSnapshot.From([CatalogueProduct(), Brand(), Category()]));
+        Assert.Empty(r.Unsupported);
+        Assert.Equal(["catalogue_brand", "catalogue_category", "catalogue_product"], CreatedTables(r));
+        Assert.Equal(["Catalogue.Brand", "Catalogue.Category", "Catalogue.Product"], r.NewEntities);
+        Assert.Equal("create_brand_and_category_and_product", ScriptWriter.DefaultName(r.NewEntities));
+    }
+
+    [Fact]
+    public void Independent_tables_keep_declaration_order_and_self_reference_is_allowed()
+    {
+        var r = SnapshotDiff.Compare(ModelSnapshot.Empty, ModelSnapshot.From([Category(), Brand()]));
+        Assert.Empty(r.Unsupported);
+        Assert.Equal(["catalogue_category", "catalogue_brand"], CreatedTables(r));
+    }
+
+    [Fact]
+    public void Reference_to_an_existing_table_adds_no_ordering_edge()
+    {
+        var old = ModelSnapshot.From([Brand()]);
+        var r = SnapshotDiff.Compare(old, ModelSnapshot.From([Brand(), E("Shelf", Ref("brand", "Brand")), E("Aisle", F("name"))]));
+        Assert.Empty(r.Unsupported);
+        Assert.Equal(["catalogue_shelf", "catalogue_aisle"], CreatedTables(r));
+    }
+
+    [Fact]
+    public void Reference_cycle_between_new_tables_is_unsupported()
+    {
+        var a = E("A", Ref("b", "B"));
+        var b = E("B", Ref("a", "A"));
+        var r = SnapshotDiff.Compare(ModelSnapshot.Empty, ModelSnapshot.From([a, b, Brand()]));
+        Assert.Equal(["Catalogue.A, Catalogue.B: reference cycle"], r.Unsupported);
+
+        // Plan refuses before it touches the provider or the folder, so neither is needed here.
+        var plan = ScriptWriter.Plan(null!, "unused", ModelSnapshot.Empty, ModelSnapshot.From([a, b]));
+        Assert.Null(plan.Script);
+        Assert.Contains(plan.Unsupported, u => u.Contains("Catalogue.A") && u.Contains("Catalogue.B") && u.Contains("reference cycle"));
+    }
+
+    [Fact]
+    public void Enum_changed_to_reference_is_a_changed_field()
+    {
+        var enumCategory = new FieldDef("category", FieldType.Enum, "category", Label.ForField("catalogue", "Product", "category"),
+            required: true, enumValues: ["Audio", "Phones"]);
+        var old = ModelSnapshot.From([E("Product", F("sku"), enumCategory)]);
+        var r = SnapshotDiff.Compare(old, ModelSnapshot.From([E("Product", F("sku"), Ref("category", "Category")), Category()]));
+        Assert.Contains("Catalogue.Product.category: field changed", r.Unsupported);
+    }
+
+    [Fact]
+    public void New_entity_operations_are_table_then_unique_then_reference_indexes()
+    {
+        var product = E("Product",
+            new FieldDef("sku", FieldType.String, "sku", Label.ForField("catalogue", "Product", "sku"), required: true, unique: true),
+            Ref("brand", "Brand"));
+        Assert.Equal(
+        [
+            new CreateTable(product),
+            new CreateUniqueIndex("catalogue_product", "sku"),
+            new CreateIndex("catalogue_product", "brand_id"),
+        ], SchemaOperation.ForNewEntity(product));
+    }
 }

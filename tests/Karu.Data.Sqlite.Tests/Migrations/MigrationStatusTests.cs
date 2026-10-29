@@ -18,6 +18,18 @@ public class MigrationStatusTests
     }
 
     [Fact]
+    public void Snapshot_of_another_format_reports_regenerate_and_recreate()
+    {
+        using var ws = new Workspace();
+        ws.AddProductMigration();
+        new MigrationRunner(ws.Provider).Migrate(ws.SqliteDir);
+        File.WriteAllText(ws.SnapshotPath, "{\n  \"formatVersion\": 1,\n  \"tables\": []\n}\n");
+        var p = Assert.Single(Check(ws));
+        Assert.Equal(MigrationProblemKind.SnapshotFormat, p.Kind);
+        Assert.Equal(SnapshotFormatException.Text(1), p.Message);
+    }
+
+    [Fact]
     public void Unapplied_script_is_reported_by_name()
     {
         using var ws = new Workspace();
@@ -47,7 +59,7 @@ public class MigrationStatusTests
         new MigrationRunner(ws.Provider).Migrate(ws.SqliteDir);
         var changed = Karu.Metamodel.FieldType.String;
         var product = new Karu.Metamodel.EntityDef("catalogue", "Product",
-            [.. TestSupport.Product().Fields.Skip(1), TestSupport.Field("ean", changed)]);
+            [.. TestSupport.Product().DeclaredFields, TestSupport.Field("ean", changed)]);
         var p = Assert.Single(Check(ws, ModelSnapshot.From([product])));
         Assert.Equal(MigrationProblemKind.SnapshotMismatch, p.Kind);
         Assert.Contains("karu migrations add", p.Message);

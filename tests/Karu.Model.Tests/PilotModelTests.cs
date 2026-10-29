@@ -27,11 +27,17 @@ public class PilotModelTests
         var product = Assert.Single(app.Entities);
         Assert.Equal("Catalogue.Product", product.QualifiedName);
         Assert.Equal("catalogue_product", product.Table);
-        Assert.Equal(["id", "sku", "name", "brand", "category", "price", "warrantyMonths"], product.Fields.Select(f => f.Name));
+        Assert.Equal(["id", "deletedAt", "sku", "name", "brand", "category", "price", "warrantyMonths"], product.Fields.Select(f => f.Name));
 
         var id = product.Fields[0];
         Assert.Equal(FieldType.Id, id.Type);
         Assert.True(id.ReadOnly);
+
+        // soft-delete "Product fields": deletedAt second, datetime, not required, read-only, column deleted_at
+        var deletedAt = product.Fields[1];
+        Assert.Equal(("deletedAt", FieldType.DateTime, false, true, "deleted_at"),
+            (deletedAt.Name, deletedAt.Type, deletedAt.Required, deletedAt.ReadOnly, deletedAt.Column));
+        Assert.Same(product.DeletedAt, deletedAt);
 
         var price = product.Field("price")!;
         Assert.Equal((FieldType.Decimal, 12, 2, 0m), (price.Type, price.Precision, price.Scale, price.Min));
