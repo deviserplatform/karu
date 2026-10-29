@@ -24,10 +24,11 @@ public class PilotModelTests
         Assert.Equal("Back office", app.Label);
         Assert.Equal(new DataSourceDef("default", "sqlite", "data/backoffice.db"), app.DataSource);
 
-        var product = Assert.Single(app.Entities);
+        Assert.Equal(["Catalogue.Product", "Catalogue.Brand", "Catalogue.Category"], app.Entities.Select(e => e.QualifiedName));
+        var product = app.Entities.First();
         Assert.Equal("Catalogue.Product", product.QualifiedName);
         Assert.Equal("catalogue_product", product.Table);
-        Assert.Equal(["id", "deletedAt", "sku", "name", "brand", "category", "price", "warrantyMonths"], product.Fields.Select(f => f.Name));
+        Assert.Equal(["id", "deletedAt", "sku", "name", "brand", "category", "price", "warrantyMonths", "status"], product.Fields.Select(f => f.Name));
 
         var id = product.Fields[0];
         Assert.Equal(FieldType.Id, id.Type);
@@ -46,8 +47,40 @@ public class PilotModelTests
         Assert.Equal(new Label("catalogue.Product.warrantyMonths", "Warranty months"), warranty.Label);
         Assert.Equal(120m, warranty.Max);
 
+        var status = product.Field("status")!;
+        Assert.Equal((FieldType.Enum, true), (status.Type, status.Required));
+        Assert.Equal(["Draft", "Active", "Discontinued"], status.EnumValues);
+        Assert.Equal("catalogue.Product.status.Draft", status.EnumLabels[0].Key);
+    }
+
+    [Fact]
+    public void Pilot_reference_targets()
+    {
+        var app = MetamodelBuilder.Build(Pilot).Model!;
+        var product = app.Entities.Single(e => e.Name == "Product");
+        var brand = product.Field("brand")!;
+        Assert.Equal((FieldType.Ref, true, "brand_id", "Catalogue.Brand", "catalogue_brand"),
+            (brand.Type, brand.Required, brand.Column, brand.Target!.QualifiedName, brand.Target.Table));
         var category = product.Field("category")!;
-        Assert.Equal(["Phones", "Laptops", "Tablets", "Televisions", "Audio", "Accessories"], category.EnumValues);
-        Assert.Equal("catalogue.Product.category.Phones", category.EnumLabels[0].Key);
+        Assert.Equal((FieldType.Ref, true, "Catalogue.Category"), (category.Type, category.Required, category.Target!.QualifiedName));
+        var parent = app.Entities.Single(e => e.Name == "Category").Field("parent")!;
+        Assert.Equal((FieldType.Ref, false, "Catalogue.Category"), (parent.Type, parent.Required, parent.Target!.QualifiedName));
+        Assert.Equal("name", app.Entities.Single(e => e.Name == "Brand").DisplayField.Name);
+    }
+
+    [Fact]
+    public void Pilot_queries()
+    {
+        var app = MetamodelBuilder.Build(Pilot).Model!;
+        var feature = Assert.Single(app.Features);
+        Assert.Equal("catalogue", feature.Name);
+        Assert.Equal(["AllProducts", "ActiveProducts"], feature.Queries.Select(q => q.Name));
+        Assert.All(feature.Queries, q => Assert.Equal("Catalogue.Product", q.From));
+        string[] select = ["sku", "name", "brand.name", "category.name", "price", "status"];
+        Assert.All(feature.Queries, q => Assert.Equal(select, q.Select));
+        Assert.All(feature.Queries, q => Assert.Equal("name", Assert.Single(q.OrderBy).Path));
+        Assert.Null(feature.Queries[0].Where);
+        Assert.Equal(new CondCompare("status", CondOp.Eq, "Active"), feature.Queries[1].Where);
+        Assert.Same(feature.Queries[1], app.FindQuery("catalogue", "ActiveProducts"));
     }
 }

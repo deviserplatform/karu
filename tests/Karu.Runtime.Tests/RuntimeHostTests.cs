@@ -48,7 +48,8 @@ public class RuntimeHostTests
         var model = TestSupport.CopyBackoffice();
         TestSupport.Migrate(model);
         var file = Path.Combine(model, "features", "catalogue", "catalogue.app.yaml");
-        File.AppendAllText(file, "  Supplier:\n    fields:\n      name: { type: string, required: true, max: 100 }\n");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\nqueries:",
+            "\n  Supplier:\n    fields:\n      name: { type: string, required: true, max: 100 }\n\nqueries:"));
         var ex = Fails(model, 3);
         Assert.Contains(ex.Messages, m => m.Contains("model-snapshot.json"));
     }
@@ -58,9 +59,9 @@ public class RuntimeHostTests
     {
         var model = TestSupport.CopyBackoffice();
         TestSupport.Migrate(model);
-        File.AppendAllText(Path.Combine(model, "migrations", "sqlite", "0001_create_product.sql"), "-- tampered\n");
+        File.AppendAllText(Path.Combine(model, "migrations", "sqlite", "0001_create_catalogue.sql"), "-- tampered\n");
         var ex = Fails(model, 3);
-        Assert.Contains(ex.Messages, m => m.Contains("0001_create_product.sql") && m.Contains("changed"));
+        Assert.Contains(ex.Messages, m => m.Contains("0001_create_catalogue.sql") && m.Contains("changed"));
     }
 
     [Fact]

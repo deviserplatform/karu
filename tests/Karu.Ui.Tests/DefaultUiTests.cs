@@ -6,28 +6,40 @@ namespace Karu.Ui.Tests;
 
 public class DefaultUiTests
 {
-    private static FieldDef F(string name, FieldType t, bool req = false, decimal? min = null, decimal? max = null,
-        string[]? values = null, int scale = 2)
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string p = "") => p;
+
+    private static FieldDef F(string entity, string name, FieldType t, bool req = false, decimal? min = null,
+        decimal? max = null, string[]? values = null, int scale = 2, string? target = null)
     {
-        var labels = values?.Select(v => Label.ForEnumValue("catalogue", "Product", name, v)).ToArray();
-        return new FieldDef(name, t, Naming.Column(name), Label.ForField("catalogue", "Product", name),
-            required: req, min: min, max: max, enumValues: values, enumLabels: labels, scale: scale);
+        var labels = values?.Select(v => Label.ForEnumValue("catalogue", entity, name, v)).ToArray();
+        var refTarget = target == null ? null : new ReferenceTarget($"Catalogue.{target}", Naming.Table("catalogue", target));
+        return new FieldDef(name, t, t == FieldType.Ref ? Naming.ReferenceColumn(name) : Naming.Column(name),
+            Label.ForField("catalogue", entity, name), required: req, min: min, max: max, enumValues: values,
+            enumLabels: labels, scale: scale, target: refTarget);
     }
 
+    /// <summary>The sample catalogue (samples/backoffice) built in code: Product first, then Brand and Category.</summary>
     private static AppModel Model(bool ean = false)
     {
         var fields = new List<FieldDef>
         {
-            F("sku", FieldType.String, req: true, max: 32),
-            F("name", FieldType.String, req: true, max: 120),
-            F("brand", FieldType.String, max: 60),
-            F("category", FieldType.Enum, req: true, values: ["Televisions", "Audio", "Phones", "Laptops", "Tablets", "Accessories"]),
-            F("price", FieldType.Decimal, req: true, min: 0.00m),
-            F("warrantyMonths", FieldType.Int, min: 0, max: 120),
+            F("Product", "sku", FieldType.String, req: true, max: 32),
+            F("Product", "name", FieldType.String, req: true, max: 200),
+            F("Product", "brand", FieldType.Ref, req: true, target: "Brand"),
+            F("Product", "category", FieldType.Ref, req: true, target: "Category"),
+            F("Product", "price", FieldType.Decimal, req: true, min: 0.00m),
+            F("Product", "warrantyMonths", FieldType.Int, req: true, min: 0, max: 120),
+            F("Product", "status", FieldType.Enum, req: true, values: ["Draft", "Active", "Discontinued"]),
         };
-        if (ean) fields.Add(F("ean", FieldType.String, max: 13));
+        if (ean) fields.Add(F("Product", "ean", FieldType.String, max: 13));
         var product = new EntityDef("catalogue", "Product", fields);
-        return new AppModel("backoffice", "Backoffice", [new FeatureDef("catalogue", "Catalogue", [product])],
+        var brand = new EntityDef("catalogue", "Brand", [F("Brand", "name", FieldType.String, req: true, max: 100)]);
+        var category = new EntityDef("catalogue", "Category",
+        [
+            F("Category", "name", FieldType.String, req: true, max: 100),
+            F("Category", "parent", FieldType.Ref, target: "Category"),
+        ]);
+        return new AppModel("backoffice", "Backoffice", [new FeatureDef("catalogue", "Catalogue", [product, brand, category])],
             new DataSourceDef("main", "sqlite", "backoffice.db"));
     }
 
@@ -51,7 +63,8 @@ public class DefaultUiTests
     public void Product_list_columns()
     {
         var list = Page(DefaultUi.Compute(Model()), "ProductList");
-        Assert.Equal(["sku", "name", "brand", "category", "price", "warrantyMonths"], list.Columns!.Select(c => c.Field));
+        Assert.Equal(["sku", "name", "brand", "category", "price", "warrantyMonths", "status"], list.Columns!.Select(c => c.Field));
+        Assert.Equal("ref", list.Columns!.Single(c => c.Field == "brand").Type);
         Assert.All(list.Columns!, c => Assert.True(c.Sortable));
         Assert.Equal(new UiSort("id", "asc"), list.DefaultSort);
         var action = Assert.Single(list.Actions!);
@@ -73,9 +86,10 @@ public class DefaultUiTests
         Assert.Equal(0L, warranty.Min);
         Assert.Equal(120L, warranty.Max);
         var category = create.Fields!.Single(f => f.Field == "category");
-        Assert.Equal(6, category.Values!.Count);
-        Assert.All(category.Values!, v => Assert.False(string.IsNullOrEmpty(v.Label.Text)));
-        Assert.Equal("Televisions", category.Values![0].Value);
+        Assert.Equal(("ref", (bool?)true, "/api/lookup/catalogue/Category"), (category.Type, category.Required, category.Lookup));
+        var status = create.Fields!.Single(f => f.Field == "status");
+        Assert.Equal(["Draft", "Active", "Discontinued"], status.Values!.Select(v => v.Value));
+        Assert.All(status.Values!, v => Assert.False(string.IsNullOrEmpty(v.Label.Text)));
     }
 
     [Fact]
@@ -84,8 +98,8 @@ public class DefaultUiTests
         var m = DefaultUi.Compute(Model());
         var group = Assert.Single(m.Navigation);
         Assert.Equal("Catalogue", group.Label.Text);
-        var item = Assert.Single(group.Items);
-        Assert.Equal(("Products", "ProductList"), (item.Label.Text, item.Page));
+        Assert.Equal([("Products", "ProductList"), ("Brands", "BrandList"), ("Categories", "CategoryList")],
+            group.Items.Select(i => (i.Label.Text, i.Page)));
         Assert.Equal("catalogue/product", m.StartRoute);
     }
 
@@ -127,6 +141,12 @@ public class DefaultUiTests
     {
         var actual = JsonNode.Parse(DefaultUi.Compute(Model()).ToJson())!;
         var path = Path.Combine(AppContext.BaseDirectory, "golden", "product-metadata.json");
+        if (Environment.GetEnvironmentVariable("KARU_UPDATE_GOLDEN") == "1")
+        {
+            var source = Path.Combine(Path.GetDirectoryName(Here())!, "golden", "product-metadata.json");
+            File.WriteAllText(source, actual.ToJsonString(new() { WriteIndented = true }) + "\n");
+            File.WriteAllText(path, actual.ToJsonString(new() { WriteIndented = true }) + "\n");
+        }
         var expected = JsonNode.Parse(File.ReadAllText(path))!;
         Assert.True(JsonNode.DeepEquals(expected, actual), actual.ToJsonString(new() { WriteIndented = true }));
     }

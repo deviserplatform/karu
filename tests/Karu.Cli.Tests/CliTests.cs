@@ -53,7 +53,7 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void Validate_unknown_field_key_prints_diagnostic_and_summary_exits_1()
     {
-        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("unique: true", "unique: true, maxLength: 32"));
+        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("unique: true, max: 32", "unique: true, max: 32, maxLength: 32"));
         var r = Run("validate", Model);
         Assert.Equal(1, r.Code);
         var lines = r.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -81,23 +81,32 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
-    public void Migrations_add_first_migration_writes_script_and_snapshot()
+    public void Migrations_add_first_migration_for_the_pilot_writes_script_and_snapshot()
     {
-        var r = Run("migrations", "add", Model);
+        var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(0, r.Code);
-        Assert.Contains("0001_create_product.sql", r.Out);
+        Assert.Contains("0001_create_catalogue.sql", r.Out);
         Assert.Contains("model-snapshot.json", r.Out);
-        var sql = File.ReadAllText(Path.Combine(Sql, "0001_create_product.sql"));
-        Assert.Contains("CREATE TABLE", sql);
+        var sql = File.ReadAllText(Path.Combine(Sql, "0001_create_catalogue.sql"));
+        int At(string table) => sql.IndexOf($"CREATE TABLE \"{table}\"", StringComparison.Ordinal);
+        Assert.True(At("catalogue_brand") >= 0);
+        Assert.True(At("catalogue_brand") < At("catalogue_category"));
+        Assert.True(At("catalogue_category") < At("catalogue_product"));
         Assert.Contains("UNIQUE INDEX", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("CREATE INDEX \"ix_catalogue_product_brand_id\"", sql);
         Assert.True(File.Exists(Path.Combine(Model, "migrations", "model-snapshot.json")));
+        // The committed sample migrations are exactly what the generator produces.
+        var committed = Path.Combine(PilotPath(), "migrations");
+        Assert.Equal(File.ReadAllText(Path.Combine(committed, "sqlite", "0001_create_catalogue.sql")), sql);
+        Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")),
+            File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json")));
     }
 
     [Fact]
     public void Migrations_add_again_reports_no_schema_changes()
     {
-        Run("migrations", "add", Model);
-        var r = Run("migrations", "add", Model);
+        Run("migrations", "add", Model, "create_catalogue");
+        var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(0, r.Code);
         Assert.Contains("no schema changes", r.Out);
         Assert.Single(Directory.GetFiles(Sql));
@@ -106,13 +115,13 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void Migrations_add_unsupported_change_exits_1_and_writes_nothing()
     {
-        Run("migrations", "add", Model);
+        Run("migrations", "add", Model, "create_catalogue");
         var before = Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order().ToArray();
         var snapshot = File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json"));
-        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).TrimEnd() + "\n      ean: { type: string }\n");
+        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("\n\n  Brand:", "\n      ean:            { type: string }\n\n  Brand:"));
         Assert.Equal(0, Run("validate", Model).Code);
 
-        var r = Run("migrations", "add", Model);
+        var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(1, r.Code);
         Assert.Contains("Catalogue.Product.ean", r.Err);
         Assert.Equal(before, Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order().ToArray());
@@ -127,7 +136,7 @@ public sealed class CliTests : IDisposable
         const string v1 = "{\n  \"formatVersion\": 1,\n  \"tables\": []\n}\n";
         File.WriteAllText(snapshotPath, v1);
 
-        var r = Run("migrations", "add", Model);
+        var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(1, r.Code);
         Assert.Contains("format 1 is not supported", r.Err);
         Assert.Contains("regenerate the migrations", r.Err);
@@ -140,8 +149,8 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void Migrations_add_on_invalid_model_exits_1_without_files()
     {
-        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("unique: true", "unique: true, maxLength: 32"));
-        var r = Run("migrations", "add", Model);
+        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("unique: true, max: 32", "unique: true, max: 32, maxLength: 32"));
+        var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(1, r.Code);
         Assert.False(Directory.Exists(Path.Combine(Model, "migrations")));
     }
@@ -149,10 +158,10 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void Migrate_fresh_creates_database_and_second_run_is_up_to_date()
     {
-        Run("migrations", "add", Model);
+        Run("migrations", "add", Model, "create_catalogue");
         var first = Run("migrate", Model);
         Assert.Equal(0, first.Code);
-        Assert.Contains("0001_create_product.sql", first.Out);
+        Assert.Contains("0001_create_catalogue.sql", first.Out);
         Assert.True(File.Exists(Db));
 
         var second = Run("migrate", Model);
@@ -163,7 +172,7 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void Migrate_honours_database_option()
     {
-        Run("migrations", "add", Model);
+        Run("migrations", "add", Model, "create_catalogue");
         var target = Path.Combine(_tmp, "other", "x.db");
         var r = Run("migrate", Model, "--database", target);
         Assert.Equal(0, r.Code);
@@ -184,7 +193,7 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void Migrate_database_built_from_other_scripts_exits_1_and_applies_nothing()
     {
-        Run("migrations", "add", Model);
+        Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(0, Run("migrate", Model).Code);
         var journalled = Path.GetFileName(Assert.Single(Directory.GetFiles(Sql, "*.sql")));
         File.Move(Path.Combine(Sql, journalled), Path.Combine(Sql, "0001_other_scripts.sql"));

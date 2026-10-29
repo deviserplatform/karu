@@ -1,16 +1,37 @@
-import { expect, test } from '@playwright/test';
+import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
 
 // Real runtime, freshly migrated pilot database (see serve.sh). Both projects share the database,
-// so every test uses its own SKU.
-const sku = (ti: { project: { name: string } }, tag: string) => `${tag}-${ti.project.name}-${Date.now()}`;
+// so every test uses its own SKU, brand and category names.
+type Ti = { project: { name: string } };
+const unique = (ti: Ti, tag: string) => `${tag}-${ti.project.name}-${Date.now()}`;
+const sku = unique;
 
-async function fill(page: import('@playwright/test').Page, sku: string, name = '55" OLED TV') {
+/** The database starts empty: creates a brand and a category through the data API and returns their names. */
+async function seed(request: APIRequestContext, ti: Ti) {
+  const brand = unique(ti, 'Brand');
+  const category = unique(ti, 'Category');
+  for (const [entity, name] of [['Brand', brand], ['Category', category]]) {
+    const res = await request.post(`/api/data/catalogue/${entity}`, { data: { name } });
+    expect(res.status()).toBe(201);
+  }
+  return { brand, category };
+}
+
+/** Types into a lookup and clicks the offered option. */
+async function pick(page: Page, field: string, option: string) {
+  await page.getByTestId('field-' + field).fill(option);
+  await page.getByTestId('options-' + field).getByRole('option', { name: option, exact: true }).click();
+  await expect(page.getByTestId('field-' + field)).toHaveValue(option);
+}
+
+async function fill(page: Page, refs: { brand: string; category: string }, sku: string, name = '55" OLED TV') {
   await page.getByTestId('field-sku').fill(sku);
   await page.getByTestId('field-name').fill(name);
-  await page.getByTestId('field-brand').fill('Lumina');
-  await page.getByTestId('field-category').selectOption('Televisions');
+  await pick(page, 'brand', refs.brand);
+  await pick(page, 'category', refs.category);
   await page.getByTestId('field-price').fill('1299.00');
   await page.getByTestId('field-warrantyMonths').fill('24');
+  await page.getByTestId('field-status').selectOption('Draft');
 }
 
 test('start page shows Products and navigation', async ({ page }) => {
@@ -18,27 +39,32 @@ test('start page shows Products and navigation', async ({ page }) => {
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   await expect(page.getByTestId('page-title')).toHaveText('Products');
   await expect(page.getByTestId('nav-group')).toHaveText('Catalogue');
-  await expect(page.getByTestId('nav').getByRole('link', { name: 'Products' })).toBeVisible();
+  for (const name of ['Products', 'Brands', 'Categories'])
+    await expect(page.getByTestId('nav').getByRole('link', { name })).toBeVisible();
 });
 
-test('create a product and see it in the list', async ({ page }, ti) => {
+test('create a product and see it in the list', async ({ page, request }, ti) => {
+  const refs = await seed(request, ti);
   const s = sku(ti, 'NEW');
   await page.goto('/');
   await page.getByTestId('action-create').click();
   await expect(page).toHaveURL(/\/catalogue\/product\/new$/);
-  await fill(page, s);
+  await fill(page, refs, s);
   await page.getByTestId('save').click();
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   const row = ti.project.name === 'phone' ? page.getByTestId('card') : page.getByTestId('grid-row');
   await expect(row.filter({ hasText: s })).toBeVisible();
   await expect(row.filter({ hasText: s })).toContainText('1,299.00');
+  await expect(row.filter({ hasText: s })).toContainText(refs.brand);
+  await expect(row.filter({ hasText: s })).toContainText(refs.category);
 });
 
-test('duplicate SKU shows the server message under Sku and clears on edit', async ({ page }, ti) => {
+test('duplicate SKU shows the server message under Sku and clears on edit', async ({ page, request }, ti) => {
+  const refs = await seed(request, ti);
   const s = sku(ti, 'DUP');
   for (const attempt of [1, 2]) {
     await page.goto('/catalogue/product/new');
-    await fill(page, s);
+    await fill(page, refs, s);
     await page.getByTestId('save').click();
     if (attempt === 1) await expect(page).toHaveURL(/\/catalogue\/product$/);
   }

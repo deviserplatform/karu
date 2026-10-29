@@ -21,6 +21,20 @@
             "text": "Products"
           },
           "page": "ProductList"
+        },
+        {
+          "label": {
+            "key": "catalogue.pages.BrandList",
+            "text": "Brands"
+          },
+          "page": "BrandList"
+        },
+        {
+          "label": {
+            "key": "catalogue.pages.CategoryList",
+            "text": "Categories"
+          },
+          "page": "CategoryList"
         }
       ]
     }
@@ -62,7 +76,7 @@
             "key": "catalogue.Product.brand",
             "text": "Brand"
           },
-          "type": "string",
+          "type": "ref",
           "sortable": true
         },
         {
@@ -71,51 +85,7 @@
             "key": "catalogue.Product.category",
             "text": "Category"
           },
-          "type": "enum",
-          "values": [
-            {
-              "value": "Televisions",
-              "label": {
-                "key": "catalogue.Product.category.Televisions",
-                "text": "Televisions"
-              }
-            },
-            {
-              "value": "Audio",
-              "label": {
-                "key": "catalogue.Product.category.Audio",
-                "text": "Audio"
-              }
-            },
-            {
-              "value": "Phones",
-              "label": {
-                "key": "catalogue.Product.category.Phones",
-                "text": "Phones"
-              }
-            },
-            {
-              "value": "Laptops",
-              "label": {
-                "key": "catalogue.Product.category.Laptops",
-                "text": "Laptops"
-              }
-            },
-            {
-              "value": "Tablets",
-              "label": {
-                "key": "catalogue.Product.category.Tablets",
-                "text": "Tablets"
-              }
-            },
-            {
-              "value": "Accessories",
-              "label": {
-                "key": "catalogue.Product.category.Accessories",
-                "text": "Accessories"
-              }
-            }
-          ],
+          "type": "ref",
           "sortable": true
         },
         {
@@ -135,6 +105,38 @@
             "text": "Warranty months"
           },
           "type": "int",
+          "sortable": true
+        },
+        {
+          "field": "status",
+          "label": {
+            "key": "catalogue.Product.status",
+            "text": "Status"
+          },
+          "type": "enum",
+          "values": [
+            {
+              "value": "Draft",
+              "label": {
+                "key": "catalogue.Product.status.Draft",
+                "text": "Draft"
+              }
+            },
+            {
+              "value": "Active",
+              "label": {
+                "key": "catalogue.Product.status.Active",
+                "text": "Active"
+              }
+            },
+            {
+              "value": "Discontinued",
+              "label": {
+                "key": "catalogue.Product.status.Discontinued",
+                "text": "Discontinued"
+              }
+            }
+          ],
           "sortable": true
         }
       ],
@@ -183,7 +185,7 @@
           },
           "type": "string",
           "required": true,
-          "maxLength": 120
+          "maxLength": 200
         },
         {
           "field": "brand",
@@ -191,8 +193,9 @@
             "key": "catalogue.Product.brand",
             "text": "Brand"
           },
-          "type": "string",
-          "maxLength": 60
+          "type": "ref",
+          "required": true,
+          "lookup": "/api/lookup/catalogue/Brand"
         },
         {
           "field": "category",
@@ -200,52 +203,9 @@
             "key": "catalogue.Product.category",
             "text": "Category"
           },
-          "type": "enum",
+          "type": "ref",
           "required": true,
-          "values": [
-            {
-              "value": "Televisions",
-              "label": {
-                "key": "catalogue.Product.category.Televisions",
-                "text": "Televisions"
-              }
-            },
-            {
-              "value": "Audio",
-              "label": {
-                "key": "catalogue.Product.category.Audio",
-                "text": "Audio"
-              }
-            },
-            {
-              "value": "Phones",
-              "label": {
-                "key": "catalogue.Product.category.Phones",
-                "text": "Phones"
-              }
-            },
-            {
-              "value": "Laptops",
-              "label": {
-                "key": "catalogue.Product.category.Laptops",
-                "text": "Laptops"
-              }
-            },
-            {
-              "value": "Tablets",
-              "label": {
-                "key": "catalogue.Product.category.Tablets",
-                "text": "Tablets"
-              }
-            },
-            {
-              "value": "Accessories",
-              "label": {
-                "key": "catalogue.Product.category.Accessories",
-                "text": "Accessories"
-              }
-            }
-          ]
+          "lookup": "/api/lookup/catalogue/Category"
         },
         {
           "field": "price",
@@ -265,8 +225,181 @@
             "text": "Warranty months"
           },
           "type": "int",
+          "required": true,
           "min": 0,
           "max": 120
+        },
+        {
+          "field": "status",
+          "label": {
+            "key": "catalogue.Product.status",
+            "text": "Status"
+          },
+          "type": "enum",
+          "required": true,
+          "values": [
+            {
+              "value": "Draft",
+              "label": {
+                "key": "catalogue.Product.status.Draft",
+                "text": "Draft"
+              }
+            },
+            {
+              "value": "Active",
+              "label": {
+                "key": "catalogue.Product.status.Active",
+                "text": "Active"
+              }
+            },
+            {
+              "value": "Discontinued",
+              "label": {
+                "key": "catalogue.Product.status.Discontinued",
+                "text": "Discontinued"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BrandList",
+      "template": "list",
+      "route": "catalogue/brand",
+      "title": {
+        "key": "catalogue.pages.BrandList",
+        "text": "Brands"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Brand",
+      "dataEndpoint": "/api/data/catalogue/Brand",
+      "columns": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Brand.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "sortable": true
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "label": {
+            "key": "catalogue.actions.create",
+            "text": "New brand"
+          },
+          "page": "BrandCreate"
+        }
+      ],
+      "defaultSort": {
+        "field": "id",
+        "dir": "asc"
+      }
+    },
+    {
+      "name": "BrandCreate",
+      "template": "form",
+      "route": "catalogue/brand/new",
+      "title": {
+        "key": "catalogue.pages.BrandCreate",
+        "text": "New brand"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Brand",
+      "dataEndpoint": "/api/data/catalogue/Brand",
+      "fields": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Brand.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 100
+        }
+      ]
+    },
+    {
+      "name": "CategoryList",
+      "template": "list",
+      "route": "catalogue/category",
+      "title": {
+        "key": "catalogue.pages.CategoryList",
+        "text": "Categories"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Category",
+      "dataEndpoint": "/api/data/catalogue/Category",
+      "columns": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Category.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "sortable": true
+        },
+        {
+          "field": "parent",
+          "label": {
+            "key": "catalogue.Category.parent",
+            "text": "Parent"
+          },
+          "type": "ref",
+          "sortable": true
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "label": {
+            "key": "catalogue.actions.create",
+            "text": "New category"
+          },
+          "page": "CategoryCreate"
+        }
+      ],
+      "defaultSort": {
+        "field": "id",
+        "dir": "asc"
+      }
+    },
+    {
+      "name": "CategoryCreate",
+      "template": "form",
+      "route": "catalogue/category/new",
+      "title": {
+        "key": "catalogue.pages.CategoryCreate",
+        "text": "New category"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Category",
+      "dataEndpoint": "/api/data/catalogue/Category",
+      "fields": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Category.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 100
+        },
+        {
+          "field": "parent",
+          "label": {
+            "key": "catalogue.Category.parent",
+            "text": "Parent"
+          },
+          "type": "ref",
+          "lookup": "/api/lookup/catalogue/Category"
         }
       ]
     }
