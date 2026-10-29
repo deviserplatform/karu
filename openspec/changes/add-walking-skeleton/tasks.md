@@ -175,10 +175,10 @@ Specs: web-renderer (smoke tests per template), model-traceability, all others t
 Files: `web/e2e/serve.sh`, `web/playwright.config.ts`, `web/e2e/*.spec.ts`, `AGENTS.md` (only if a command changed), `README.md` (quickstart).
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test Karu.slnx && (cd web && npm ci && npm run build && npx playwright test)`
 
-- [ ] 14.1 Write `web/e2e/serve.sh` (copy `samples/backoffice` to a temp dir, `karu migrate` there, start the runtime with `--web-root dist/karu-web/browser --urls http://localhost:5180`) and point Playwright's `webServer` at it; verify the runtime starts from the script and `/api/metadata` answers
-- [ ] 14.2 Replace the mocked smoke specs with real-runtime specs for both projects: start page, create a product and see it in the list, duplicate SKU error on `Sku`, footer stamp equal to the `X-Karu-Model-Commit` header; verify `npx playwright test` passes in desktop and phone
-- [ ] 14.3 Add a root `README.md` quickstart (prerequisites, validate, migrations add, migrate, run runtime, run web) and confirm AGENTS.md commands; verify every command in both files runs as written from a clean clone path
-- [ ] 14.4 Run the full backend and frontend test commands and `karu validate samples/backoffice`; verify all pass with 0 build warnings
+- [x] 14.1 Write `web/e2e/serve.sh` (copy `samples/backoffice` to a temp dir, `karu migrate` there, start the runtime with `--web-root dist/karu-web/browser --urls http://localhost:5180`) and point Playwright's `webServer` at it; verify the runtime starts from the script and `/api/metadata` answers
+- [x] 14.2 Replace the mocked smoke specs with real-runtime specs for both projects: start page, create a product and see it in the list, duplicate SKU error on `Sku`, footer stamp equal to the `X-Karu-Model-Commit` header; verify `npx playwright test` passes in desktop and phone
+- [x] 14.3 Add a root `README.md` quickstart (prerequisites, validate, migrations add, migrate, run runtime, run web) and confirm AGENTS.md commands; verify every command in both files runs as written from a clean clone path
+- [x] 14.4 Run the full backend and frontend test commands and `karu validate samples/backoffice`; verify all pass with 0 build warnings
 
 ## Workflow follow-up
 
