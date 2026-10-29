@@ -9,10 +9,13 @@ namespace Karu.Data.Sqlite;
 /// <summary>Which SqlKata compiler to use. Only SQLite runs; the others exist for golden-SQL tests.</summary>
 internal enum KataDialect { Sqlite, PostgreSql, SqlServer }
 
-/// <summary>The only file that references SqlKata. Internal on purpose (ADR-0003).</summary>
+/// <summary>
+/// The only file that references SqlKata. Internal on purpose (ADR-0003). Renders a resolved query as is:
+/// <c>FROM table AS t0</c>, one LEFT JOIN per resolved join, alias-qualified columns, output names <c>c0, c1, ...</c>.
+/// Soft delete, joins and LIKE escaping are decided by the resolver, not here.
+/// </summary>
 internal sealed class SqlKataQueryCompiler : IQueryCompiler
 {
-    private const string LikeEscape = "\\";
     private readonly Compiler _compiler;
 
     public SqlKataQueryCompiler(KataDialect dialect = KataDialect.Sqlite)
@@ -28,21 +31,27 @@ internal sealed class SqlKataQueryCompiler : IQueryCompiler
 
     public CompiledQuery Compile(ResolvedQuery rq)
     {
-        var baseQuery = new KataQuery(rq.Table);
-        if (rq.Where is not null) Apply(baseQuery, rq.Where, or: false);
+        var baseQuery = new KataQuery($"{rq.Table} as {rq.RootAlias}");
+        foreach (var j in rq.Joins)
+            baseQuery.LeftJoin($"{j.Table} as {j.Alias}", $"{j.ParentAlias}.{j.ForeignKeyColumn}", $"{j.Alias}.{j.TargetIdColumn}");
+        // A top-level AND is applied item by item, so the live-row filter stays a plain first condition.
+        if (rq.Where is RAll top) foreach (var item in top.Items) Apply(baseQuery, item, or: false);
+        else if (rq.Where is not null) Apply(baseQuery, rq.Where, or: false);
 
         var data = baseQuery.Clone();
-        data.Select(rq.Select.Select(f => f.Column == f.Name ? f.Column : $"{f.Column} as {f.Name}").ToArray());
+        data.Select(rq.Select.Select(f => $"{Col(f)} as {f.OutputName}").ToArray());
         foreach (var s in rq.OrderBy)
         {
-            if (s.Descending) data.OrderByDesc(s.Field.Column); else data.OrderBy(s.Field.Column);
+            if (s.Descending) data.OrderByDesc(Col(s.Field)); else data.OrderBy(Col(s.Field));
         }
-        data.Limit(rq.Limit);
-        data.Offset(rq.Offset);
+        if (rq.Limit is { } limit) data.Limit(limit);
+        if (rq.Offset is { } offset) data.Offset(offset);
 
         var count = baseQuery.Clone().AsCount();
         return new CompiledQuery(ToCompiled(_compiler.Compile(data)), ToCompiled(_compiler.Compile(count)), rq.Select);
     }
+
+    private static string Col(ResolvedField f) => $"{f.TableAlias}.{f.Column}";
 
     private static CompiledSql ToCompiled(SqlResult r) =>
         new(r.Sql, r.NamedBindings.ToDictionary(kv => kv.Key.TrimStart('@'), kv => (object?)kv.Value));
@@ -75,7 +84,7 @@ internal sealed class SqlKataQueryCompiler : IQueryCompiler
 
     private static void ApplyCompare(KataQuery q, RCompare c)
     {
-        var col = c.Field.Column;
+        var col = Col(c.Field);
         switch (c.Op)
         {
             case Op.Eq: q.Where(col, "=", c.Value); break;
@@ -87,7 +96,7 @@ internal sealed class SqlKataQueryCompiler : IQueryCompiler
             case Op.In: q.WhereIn(col, ((System.Collections.IEnumerable)c.Value!).Cast<object?>().ToList()); break;
             // Value is an already escaped LIKE pattern; caseSensitive: true stops SqlKata wrapping the column in LOWER().
             case Op.Contains or Op.StartsWith:
-                q.WhereLike(col, (string)c.Value!, caseSensitive: true, escapeCharacter: LikeEscape);
+                q.WhereLike(col, (string)c.Value!, caseSensitive: true, escapeCharacter: LikePattern.EscapeChar);
                 break;
             case Op.IsNull:
                 if (c.Value is not false) q.WhereNull(col); else q.WhereNotNull(col);

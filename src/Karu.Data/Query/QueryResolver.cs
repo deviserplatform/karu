@@ -1,21 +1,227 @@
 using System.Globalization;
+using Karu.Data.Dialect;
 using Karu.Metamodel;
 
 namespace Karu.Data.Query;
 
 /// <summary>
-/// Validates list parameters against an entity and produces a ResolvedQuery: all columns, sort restricted
-/// to the entity's fields, id as tie-break, page size default 20 and cap 100.
+/// Validates request parameters against the metamodel and produces dialect-free <see cref="ResolvedQuery"/>s
+/// (design D3): root alias <c>t0</c>, one LEFT JOIN per distinct reference-path prefix (alias
+/// <c>j_&lt;prefix with '.' → '_'&gt;</c>), output names <c>c0, c1, ...</c>, the live-row filter
+/// <c>t0.deleted_at IS NULL</c> ANDed first into every query, LIKE escaping, and <c>id</c> as the sort tie-break.
+/// Invalid request parameters become <see cref="QueryError"/>s; an invalid model (unknown entity or path) throws,
+/// because the loader has already validated it.
 /// </summary>
 public static class QueryResolver
 {
     public const int DefaultPageSize = 20;
     public const int MaxPageSize = 100;
+    public const int DefaultLookupSize = 20;
+    public const int MaxLookupSize = 100;
+    public const string RootAlias = "t0";
 
-    public static QueryResolution ListQuery(EntityDef entity, ListRequest request)
+    /// <summary>The entity list (data API): every field except <c>deletedAt</c>, plus a display column per
+    /// reference field; <c>sort</c> is a field name, and a reference sorts by its display text, then id.</summary>
+    public static QueryResolution ListQuery(AppModel model, EntityDef entity, ListRequest request) =>
+        ListQuery(Finder(model), entity, request);
+
+    /// <summary>As <see cref="ListQuery(AppModel, EntityDef, ListRequest)"/> for an entity without references.</summary>
+    public static QueryResolution ListQuery(EntityDef entity, ListRequest request) => ListQuery(NoFinder, entity, request);
+
+    /// <summary>One live record by id, with the same columns as the entity list.</summary>
+    public static ResolvedQuery ById(AppModel model, EntityDef entity, long id) => ById(Finder(model), entity, id);
+
+    /// <summary>As <see cref="ById(AppModel, EntityDef, long)"/> for an entity without references.</summary>
+    public static ResolvedQuery ById(EntityDef entity, long id) => ById(NoFinder, entity, id);
+
+    /// <summary>
+    /// A named query: root <c>id</c> (first, unless selected), the <c>select</c> paths in order, and a display
+    /// column after each selected reference field. <c>sort</c> must be a select path and replaces <c>orderBy</c>;
+    /// rows end with the root id. Condition values are converted to storage form with <paramref name="values"/>.
+    /// </summary>
+    public static QueryResolution NamedQuery(AppModel model, QueryDef query, ListRequest request, IValueConverter values)
+    {
+        var entity = model.FindEntity(query.From)
+            ?? throw new InvalidOperationException($"Query {query.QualifiedName}: unknown entity '{query.From}'.");
+        var errors = new List<QueryError>();
+        var (page, size) = Paging(request, errors);
+        if (request.Sort is not null && !query.Select.Contains(request.Sort, StringComparer.Ordinal))
+            errors.Add(new("sort", "notSelectable",
+                $"sort must be one of the selected paths: {string.Join(", ", query.Select)}."));
+        var descending = Dir(request, errors);
+        if (errors.Count > 0) return new QueryResolution(null, page, size, errors);
+
+        var scope = new Scope(Finder(model), entity);
+        var select = new List<ResolvedField>();
+        if (!query.Select.Contains(entity.Id.Name, StringComparer.Ordinal)) select.Add(scope.Field(entity.Id.Name));
+        foreach (var path in query.Select) AddWithDisplay(scope, select, scope.Field(path));
+
+        var sort = new List<ResolvedSort>();
+        if (request.Sort is not null) sort.Add(new(SortKey(scope, scope.Field(request.Sort)), descending));
+        else sort.AddRange(query.OrderBy.Select(o => new ResolvedSort(SortKey(scope, scope.Field(o.Path)), o.Descending)));
+        AddIdTieBreak(scope, sort);
+
+        var where = Live(entity, query.Where is null ? null : Condition(query.Where, scope, values));
+        return new QueryResolution(Build(scope, select, where, sort, size, (page - 1) * size), page, size, []);
+    }
+
+    /// <summary>
+    /// Records for a picker: <c>Select[0]</c> is <c>id</c>; <c>Select[1]</c>, when the display field is not the
+    /// id, is the display field with <see cref="ResolvedField.DisplayOf"/> <c>""</c> (the record itself). Ordered
+    /// by display text, then id. A non-empty <paramref name="q"/> is an escaped <c>contains</c> on the display
+    /// field, or, when the display text is the id, <c>id = q</c> (a <paramref name="q"/> that is not an integer
+    /// matches nothing). <paramref name="size"/>: default 20, 1 to 100.
+    /// </summary>
+    public static QueryResolution Lookup(EntityDef entity, string? q, string? size)
     {
         var errors = new List<QueryError>();
+        var n = DefaultLookupSize;
+        if (size is not null && !(TryInt(size, out n) && n is >= 1 and <= MaxLookupSize))
+            errors.Add(new("size", "invalid", $"size must be a whole number from 1 to {MaxLookupSize}."));
+        if (errors.Count > 0) return new QueryResolution(null, 1, n, errors);
 
+        var scope = new Scope(NoFinder, entity);
+        var id = scope.Field(entity.Id.Name);
+        var select = new List<ResolvedField> { id };
+        var key = id;
+        if (entity.DisplayField != entity.Id)
+        {
+            key = scope.Field(entity.DisplayField.Name) with { DisplayOf = "" };
+            select.Add(key);
+        }
+
+        RCondition? search = null;
+        if (!string.IsNullOrEmpty(q))
+        {
+            if (key != id) search = new RCompare(key, Op.Contains, LikePattern.Contains(q));
+            else search = long.TryParse(q, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var qid)
+                ? new RCompare(id, Op.Eq, qid)
+                : new RCompare(id, Op.IsNull, true); // ids are never null: no items
+        }
+
+        var sort = new List<ResolvedSort> { new(key, false) };
+        AddIdTieBreak(scope, sort);
+        return new QueryResolution(Build(scope, select, Live(entity, search), sort, n, 0), 1, n, []);
+    }
+
+    /// <summary>Live rows of <paramref name="target"/> with this id; run the compiled <c>Count</c> statement (0 or 1).</summary>
+    public static ResolvedQuery Exists(EntityDef target, long id)
+    {
+        var scope = new Scope(NoFinder, target);
+        var idField = scope.Field(target.Id.Name);
+        return Build(scope, [idField], Live(target, new RCompare(idField, Op.Eq, id)), [], null, null);
+    }
+
+    private static QueryResolution ListQuery(Func<string, EntityDef> find, EntityDef entity, ListRequest request)
+    {
+        var errors = new List<QueryError>();
+        var (page, size) = Paging(request, errors);
+
+        var sortName = request.Sort ?? entity.Id.Name;
+        var sortField = sortName == entity.DeletedAt.Name ? null : entity.Field(sortName);
+        if (sortField is null)
+            errors.Add(new("sort", "unknownField", $"{entity.Name} has no field '{sortName}' to sort by."));
+        var descending = Dir(request, errors);
+        if (errors.Count > 0) return new QueryResolution(null, page, size, errors);
+
+        var scope = new Scope(find, entity);
+        var select = EntityColumns(scope, entity);
+        var sort = new List<ResolvedSort> { new(SortKey(scope, scope.Field(sortField!.Name)), descending) };
+        AddIdTieBreak(scope, sort);
+        return new QueryResolution(Build(scope, select, Live(entity, null), sort, size, (page - 1) * size), page, size, []);
+    }
+
+    private static ResolvedQuery ById(Func<string, EntityDef> find, EntityDef entity, long id)
+    {
+        var scope = new Scope(find, entity);
+        var select = EntityColumns(scope, entity);
+        var where = Live(entity, new RCompare(scope.Field(entity.Id.Name), Op.Eq, id));
+        return Build(scope, select, where, [], 1, null);
+    }
+
+    private static List<ResolvedField> EntityColumns(Scope scope, EntityDef entity)
+    {
+        var select = new List<ResolvedField>();
+        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name))
+            AddWithDisplay(scope, select, scope.Field(f.Name));
+        return select;
+    }
+
+    private static void AddWithDisplay(Scope scope, List<ResolvedField> select, ResolvedField field)
+    {
+        select.Add(field);
+        if (Display(scope, field) is { } display) select.Add(display);
+    }
+
+    /// <summary>The display column of a reference field reached by <paramref name="field"/>'s path; null when the
+    /// field is not a reference or the target's display text is its id (then the reference value itself is it).</summary>
+    private static ResolvedField? Display(Scope scope, ResolvedField field)
+    {
+        if (field.Field.Type != FieldType.Ref) return null;
+        var target = scope.Find(field.Field.Target!.QualifiedName);
+        if (target.DisplayField == target.Id) return null;
+        return scope.Field(field.Path + "." + target.DisplayField.Name) with { DisplayOf = field.Path };
+    }
+
+    /// <summary>A reference sorts by its display text; anything else by itself.</summary>
+    private static ResolvedField SortKey(Scope scope, ResolvedField field) => Display(scope, field) ?? field;
+
+    private static void AddIdTieBreak(Scope scope, List<ResolvedSort> sort)
+    {
+        if (!sort.Any(s => s.Field.TableAlias == RootAlias && s.Field.Field == scope.Root.Id))
+            sort.Add(new ResolvedSort(scope.Field(scope.Root.Id.Name), false));
+    }
+
+    /// <summary>ADR-0022: the root's <c>deleted_at IS NULL</c> comes before any other condition.</summary>
+    private static RCondition Live(EntityDef entity, RCondition? rest)
+    {
+        var deletedAt = entity.DeletedAt;
+        var live = new RCompare(new ResolvedField(deletedAt.Name, RootAlias, deletedAt.Column, deletedAt, ""), Op.IsNull, true);
+        return rest is null ? new RAll([live]) : new RAll([live, rest]);
+    }
+
+    private static ResolvedQuery Build(Scope scope, List<ResolvedField> select, RCondition where,
+        IReadOnlyList<ResolvedSort> sort, int? limit, int? offset)
+    {
+        var named = select.Select((f, i) => f with { OutputName = "c" + i.ToString(CultureInfo.InvariantCulture) }).ToList();
+        return new ResolvedQuery(scope.Root.Table, RootAlias, named, scope.Joins.ToList(), where, sort, limit, offset);
+    }
+
+    private static RCondition Condition(ConditionDef c, Scope scope, IValueConverter values) => c switch
+    {
+        CondAll a => new RAll(a.Items.Select(i => Condition(i, scope, values)).ToList()),
+        CondAny a => new RAny(a.Items.Select(i => Condition(i, scope, values)).ToList()),
+        CondNot n => new RNot(Condition(n.Inner, scope, values)),
+        CondCompare cmp => Compare(cmp, scope, values),
+        _ => throw new NotSupportedException(c.GetType().Name),
+    };
+
+    private static RCompare Compare(CondCompare c, Scope scope, IValueConverter values)
+    {
+        var field = scope.Field(c.Path);
+        var fd = field.Field;
+        return c.Op switch
+        {
+            CondOp.IsNull => new RCompare(field, Op.IsNull, c.Value is not false),
+            CondOp.In => new RCompare(field, Op.In,
+                ((System.Collections.IEnumerable)c.Value!).Cast<object?>().Select(v => values.ToDb(fd, v)).ToList()),
+            CondOp.Contains => new RCompare(field, Op.Contains, LikePattern.Contains(Text(values.ToDb(fd, c.Value), c))),
+            CondOp.StartsWith => new RCompare(field, Op.StartsWith, LikePattern.StartsWith(Text(values.ToDb(fd, c.Value), c))),
+            CondOp.Eq => new RCompare(field, Op.Eq, values.ToDb(fd, c.Value)),
+            CondOp.Ne => new RCompare(field, Op.Ne, values.ToDb(fd, c.Value)),
+            CondOp.Lt => new RCompare(field, Op.Lt, values.ToDb(fd, c.Value)),
+            CondOp.Le => new RCompare(field, Op.Le, values.ToDb(fd, c.Value)),
+            CondOp.Gt => new RCompare(field, Op.Gt, values.ToDb(fd, c.Value)),
+            CondOp.Ge => new RCompare(field, Op.Ge, values.ToDb(fd, c.Value)),
+            _ => throw new NotSupportedException(c.Op.ToString()),
+        };
+    }
+
+    private static string Text(object? stored, CondCompare c) =>
+        stored as string ?? throw new InvalidOperationException($"'{c.Op}' on '{c.Path}' needs a text value.");
+
+    private static (int Page, int Size) Paging(ListRequest request, List<QueryError> errors)
+    {
         var page = 1;
         if (request.Page is not null && !(TryInt(request.Page, out page) && page >= 1))
             errors.Add(new("page", "invalid", "page must be a whole number of 1 or more."));
@@ -23,32 +229,67 @@ public static class QueryResolver
         var size = DefaultPageSize;
         if (request.Size is not null && !(TryInt(request.Size, out size) && size is >= 1 and <= MaxPageSize))
             errors.Add(new("size", "invalid", $"size must be a whole number from 1 to {MaxPageSize}."));
-
-        var sortName = request.Sort ?? "id";
-        var sortField = sortName == entity.DeletedAt.Name ? null : entity.Field(sortName);
-        if (sortField is null)
-            errors.Add(new("sort", "unknownField", $"{entity.Name} has no field '{sortName}' to sort by."));
-
-        var descending = false;
-        if (request.Dir is not null)
-        {
-            if (request.Dir == "asc") { }
-            else if (request.Dir == "desc") descending = true;
-            else errors.Add(new("dir", "invalid", "dir must be 'asc' or 'desc'."));
-        }
-
-        if (errors.Count > 0) return new QueryResolution(null, page, size, errors);
-
-        var select = entity.Fields.Where(f => f.Name != entity.DeletedAt.Name).Select(Resolve).ToList();
-        var sort = new List<ResolvedSort> { new(Resolve(sortField!), descending) };
-        if (sortField!.Name != entity.Id.Name) sort.Add(new ResolvedSort(Resolve(entity.Id), false));
-
-        var query = new ResolvedQuery(entity.Table, select, null, sort, size, (page - 1) * size);
-        return new QueryResolution(query, page, size, []);
+        return (page, size);
     }
 
-    private static ResolvedField Resolve(FieldDef f) => new(f.Name, f.Column, f);
+    private static bool Dir(ListRequest request, List<QueryError> errors)
+    {
+        switch (request.Dir)
+        {
+            case null or "asc": return false;
+            case "desc": return true;
+            default:
+                errors.Add(new("dir", "invalid", "dir must be 'asc' or 'desc'."));
+                return false;
+        }
+    }
+
+    private static Func<string, EntityDef> Finder(AppModel model) => qualified =>
+        model.FindEntity(qualified) ?? throw new InvalidOperationException($"Unknown entity '{qualified}'.");
+
+    private static readonly Func<string, EntityDef> NoFinder = qualified =>
+        throw new InvalidOperationException($"Resolving a reference to '{qualified}' needs the AppModel; use the overload that takes it.");
 
     private static bool TryInt(string s, out int value) =>
         int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+
+    /// <summary>Resolves field paths (including reference chains) and collects the joins they need.</summary>
+    private sealed class Scope(Func<string, EntityDef> find, EntityDef root)
+    {
+        private readonly List<ResolvedJoin> _joins = [];
+        private readonly Dictionary<string, (string Alias, EntityDef Entity)> _byPrefix = new(StringComparer.Ordinal);
+
+        public EntityDef Root { get; } = root;
+        public IReadOnlyList<ResolvedJoin> Joins => _joins;
+        public EntityDef Find(string qualifiedName) => find(qualifiedName);
+
+        public ResolvedField Field(string path)
+        {
+            var segments = path.Split('.');
+            var alias = RootAlias;
+            var entity = Root;
+            var prefix = "";
+            for (var i = 0; ; i++)
+            {
+                var fd = segments[i] == entity.DeletedAt.Name ? null : entity.Field(segments[i]);
+                if (fd is null)
+                    throw new InvalidOperationException($"{entity.Name} has no field '{segments[i]}' (path '{path}').");
+                if (i == segments.Length - 1) return new ResolvedField(path, alias, fd.Column, fd, "");
+                if (fd.Type != FieldType.Ref)
+                    throw new InvalidOperationException($"'{segments[i]}' on {entity.Name} is not a reference (path '{path}').");
+
+                prefix = prefix.Length == 0 ? segments[i] : prefix + "." + segments[i];
+                if (!_byPrefix.TryGetValue(prefix, out var target))
+                {
+                    var targetEntity = find(fd.Target!.QualifiedName);
+                    var joinAlias = "j_" + prefix.Replace('.', '_');
+                    _joins.Add(new ResolvedJoin(joinAlias, targetEntity.Table, alias, fd.Column, targetEntity.Id.Column));
+                    target = (joinAlias, targetEntity);
+                    _byPrefix[prefix] = target;
+                }
+                alias = target.Alias;
+                entity = target.Entity;
+            }
+        }
+    }
 }
