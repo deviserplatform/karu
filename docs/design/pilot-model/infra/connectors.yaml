@@ -1,0 +1,11 @@
+# Binds the ports named in the application model to adapters implemented in C#.
+bindings:
+  Orders.ShippingCarrier:
+    adapter: FakeShippingCarrier            # development adapter; real carrier added later
+    settings: { baseUrl: { setting: Carrier__BaseUrl } }
+  Returns.PaymentGateway:
+    adapter: FakePaymentGateway
+    settings: { apiKey: { secret: PAYMENT_API_KEY } }
+contracts:
+  FakeShippingCarrier: { kind: connector, port: Orders.ShippingCarrier }
+  FakePaymentGateway:  { kind: connector, port: Returns.PaymentGateway }

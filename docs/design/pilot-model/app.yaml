@@ -1,0 +1,14 @@
+# Manifest. Target model: not yet accepted by the validator (see README.md).
+schemaVersion: 1
+name: backoffice
+label: Back office
+features: [catalogue, customers, inventory, orders, returns]
+
+# Roles are named here; infra/identity.yaml maps provider claims to them.
+roles: [Sales, Warehouse, Support, Manager, Finance, Admin]
+
+# Platform defaults (ADR-0018). Entities can override.
+defaults:
+  audit: true            # audit trail on every command and CRUD change
+# Deletes are always soft: every entity has a platform field `deletedAt` (UTC datetime, null while the
+# record is live). It is not written in the entity files, and `deletedAt` is a reserved field name like `id`.

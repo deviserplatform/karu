@@ -1,0 +1,15 @@
+pages:
+  LowStockList:
+    template: list
+    grid:
+      query: LowStock
+      columns: [product.sku, product.name, onHand, reserved, available, reorderLevel]
+  StockItemDetail:
+    template: detail
+    form:
+      entity: StockItem
+      sections:
+        - { title: Stock, fields: [product, onHand, reserved, available, reorderLevel], readonly: true }
+        - { title: Movements, grid: movements }
+navigation:
+  - { label: Inventory, items: [StockItem, LowStockList] }

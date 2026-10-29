@@ -1,0 +1,16 @@
+provider:
+  kind: oidc                                # ADR-0012; the organisation's provider is still to name
+  authority: { setting: Identity__Authority }
+  clientId:  { setting: Identity__ClientId }
+  claimMapping: RolesFromClaims             # identity adapter contract below
+# Development only; the runtime refuses to start with this outside Development.
+devIdentity:
+  users:
+    - { name: sales.dev,     roles: [Sales] }
+    - { name: warehouse.dev, roles: [Warehouse] }
+    - { name: support.dev,   roles: [Support] }
+    - { name: manager.dev,   roles: [Manager, Sales] }
+    - { name: finance.dev,   roles: [Finance] }
+    - { name: admin.dev,     roles: [Admin, Manager] }
+contracts:
+  RolesFromClaims: { kind: identityAdapter }

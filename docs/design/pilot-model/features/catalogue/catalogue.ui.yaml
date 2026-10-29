@@ -1,0 +1,34 @@
+# Overrides only (ADR-0007). Brand and Category use the computed default UI.
+# Buttons are not listed per page: the create, edit, delete and command buttons that fit each record's
+# state and the user's role appear by default. `actions` below only carries hints.
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, name, brand.name, category.name, price, status]
+      userFilters: [sku, name, brand, category, status]      # the views below may use only these
+    views:                                                   # named filter presets, reusable in navigation
+      Active:       { where: { status: Active } }
+      Drafts:       { where: { status: Draft } }
+      Discontinued: { where: { status: Discontinued } }
+  ProductDetail:
+    template: detail
+    form:
+      entity: Product
+      sections:
+        - { title: Identity, fields: [sku, name, brand, category] }
+        - { title: Pricing and warranty, fields: [price, warrantyMonths] }
+
+actions:                                                     # hints by command; no placement lists
+  PublishProduct:     { intent: primary }
+  DiscontinueProduct: { intent: danger, confirm: true }
+
+navigation:
+  - label: Catalogue
+    items:
+      - { page: ProductList, view: Active }
+      - { page: ProductList, view: Drafts }
+      - { page: ProductList, view: Discontinued }
+      - Brand                                                # an entity name means its default list page
+      - Category

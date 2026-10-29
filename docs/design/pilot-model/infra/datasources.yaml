@@ -1,0 +1,2 @@
+default: { dialect: sqlite, file: data/backoffice.db }
+# Later: { dialect: postgres, connection: { secret: DB_CONNECTION } }   (ADR-0021: one provider per database)

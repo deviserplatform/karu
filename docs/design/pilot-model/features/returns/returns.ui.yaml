@@ -1,0 +1,19 @@
+pages:
+  ReturnList:
+    template: list
+    grid:
+      query: AllReturns
+      columns: [number, order.number, order.customer.name, reason, status, requestedAt]
+      userFilters: [number, status, reason]
+    views:
+      AwaitingApproval: { where: { status: Requested } }
+      ToReceive:        { where: { status: Approved } }
+      ToRefund:         { where: { status: Received } }
+actions:
+  IssueRefund: { intent: primary, confirm: true }
+navigation:
+  - label: Returns
+    items:
+      - { page: ReturnList, view: AwaitingApproval }
+      - { page: ReturnList, view: ToReceive }
+      - { page: ReturnList, view: ToRefund }
