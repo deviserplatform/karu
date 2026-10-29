@@ -1,6 +1,6 @@
 # Karu — Design Plan
 
-Oct 27, 2026 · @Karthick
+Oct 27, 2026 · updated Oct 29, 2026 · @Karthick
 
 ## Summary
 
@@ -20,15 +20,18 @@ Karu (Tamil கரு, "core") is a .NET runtime that interprets version-control
 | Extension languages | C# for MVP; more languages later, Playwright-style |
 | Infrastructure model | Persistence, external APIs, identity provider, scheduled jobs |
 | Schema changes | Pure SQL migration scripts, verified or altered by developers or AI agents |
+| Deletes | Always soft: a platform `deletedAt` field on every entity (D22) |
 | Deployment | Local for MVP; containers later |
 | UI model | Purely semantic; layout and breakpoints live in themes and templates owned by UI/UX designers or AI agents; one UI model for all platforms |
 | Custom UI components | Not in MVP |
 | Default UI | Generated from the UI model, which is based on the application model |
+| UI actions | Buttons follow record state and role; named views (filter presets) feed navigation; the UI file carries hints only (D24) |
+| Approvals | Multi-step approvals as platform records, modelled on ServiceNow approval records (D25) |
 | File layout | One file per feature |
 | Data access | SqlKata compiles queries to SQL; Dapper executes all SQL and maps platform models from persistence |
 | Libraries | Open source only; no commercial licences or paid tiers |
 
-All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 19 of 20 are made.
+All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 23 of 26 are decided (D21 to D26 were added on 29 October 2026), 2 are proposed and D19 is open.
 
 ## Design principles
 
@@ -96,7 +99,7 @@ Layer rules the validator enforces:
 - **Infrastructure model** binds the application model's named ports (data sources, identity, connectors) to concrete adapters.
 - **Extensions** implement contracts declared in the application or infrastructure model.
 
-The sketch below shows the intended density only. The final syntax is a Phase 1 deliverable, and decision D2 settles how conditions are expressed.
+The sketch below shows the intended density only. The complete draft for the pilot app is in [pilot-model/](pilot-model/README.md): a target that the validator does not accept yet. The JSON Schemas stay the real contract and grow one slice at a time. Decision D2 settles how conditions are expressed.
 
 ```yaml
 # features/orders/orders.app.yaml (illustrative)
@@ -106,7 +109,7 @@ entities:
     fields:
       number:   { type: string, required: true, unique: true, max: 20 }
       customer: { ref: Customer, required: true }
-      status:   { type: enum, values: [Draft, Submitted, Approved, Rejected] }
+      status:   { type: enum, values: [Draft, Submitted, Approved, Rejected], default: Draft }
       total:    { type: decimal, computed: OrderTotal }   # C# calculation
     children:
       lines: OrderLine
@@ -116,9 +119,8 @@ entities:
       quantity: { type: int, required: true, min: 1 }
 
 queries:
-  OpenOrders:
+  AllOrders:
     from: Order
-    where: { status: [Submitted] }
     orderBy: [number]
 
 commands:
@@ -127,15 +129,31 @@ commands:
     rules: [HasAtLeastOneLine]                          # C# rule
     transition: { from: Draft, to: Submitted }
     emits: OrderSubmitted
+  ApproveOrder: { on: Order, transition: { from: Submitted, to: Approved } }
+  RejectOrder:
+    on: Order
+    transition: { from: Submitted, to: Rejected }
+    input: { reason: { type: string, required: true } }
 
-stateMachines:
+approvals:                                              # multi-step, like ServiceNow approval records (D25)
+  OrderApproval:
+    on: Order
+    trigger: { enters: Submitted }
+    steps:
+      - { name: Manager, approvers: { role: Manager }, rule: any }
+    onApproved: ApproveOrder                            # run by the platform, not by a user
+    onRejected: { command: RejectOrder, input: { reason: $comment } }
+
+stateMachines:                                          # allowed moves; each command declares its own transition
   Order.status:
     Draft: [Submitted]
     Submitted: [Approved, Rejected]
 
 permissions:
-  Order: { read: [Sales, Manager], create: [Sales] }
+  Order: { read: [Sales, Manager], create: [Sales] }    # create, update, delete are implicit (D23)
   SubmitOrder: [Sales]
+  ApproveOrder: [System]
+  RejectOrder: [System]
 
 contracts:
   OrderTotal:        { kind: calculation, input: Order, output: decimal }
@@ -145,15 +163,20 @@ contracts:
 ```yaml
 # features/orders/orders.ui.yaml (illustrative)
 navigation:
-  - { label: Orders, page: OrderList }
+  - label: Orders
+    items: [ { page: OrderList, view: Drafts }, { page: OrderList, view: AwaitingApproval } ]
 pages:
   OrderList:
     template: list
     grid:
-      query: OpenOrders
+      query: AllOrders
       columns: [number, customer, status, total]
       userFilters: [number, customer, status]
-      actions: [SubmitOrder]
+    views:                                              # named filter presets (D24)
+      Drafts:           { where: { status: Draft } }
+      AwaitingApproval: { where: { status: Submitted } }
+actions:                                                # hints only; buttons follow state and role
+  SubmitOrder: { intent: primary }
   OrderDetail:
     template: detail
     form:
@@ -173,14 +196,16 @@ One ASP.NET Core host loads the model, validates it as a whole and serves the ap
 | Validator | Checks each file against its JSON Schema, resolves references, enforces layer rules, matches contracts to loaded extensions; reports errors as file:line |
 | Metamodel | Immutable, typed object graph (entity, query, command, page definitions); the single source for every engine and the metadata API |
 | Command engine | Validates input, checks permissions, runs rules, applies the state transition, saves in one transaction, publishes domain events |
-| Query engine | Turns query definitions plus user filters, sorting and paging into parameterised SQL |
+| Query engine | Turns query definitions plus user filters, sorting and paging into parameterised SQL; always excludes soft-deleted records (D22) |
 | Rule engine | Runs field rules declared in YAML (required, min, max, length, pattern, unique) and C# rules by name |
 | Workflow engine | Enforces state machines; each transition is bound to a command |
 | Event dispatcher | Delivers domain events to subscribed C# handlers |
 | Permission service | Enforces role grants on entities, commands and pages on the server; tells the UI what to hide |
 | Metadata API | Serves the resolved UI model (navigation, pages, grids, forms, validation rules) for the current user's roles |
 | Data API | Generic JSON endpoints for entities, named queries and commands |
-| Job scheduler | Runs jobs declared in the infrastructure model (candidates: Quartz.NET or a hosted service; decision D13) |
+| Job scheduler | Runs jobs declared in the infrastructure model (Quartz.NET, D13) |
+| Approval engine | Creates approval rows from `approvals`, advances the steps, runs the on-approved or on-rejected command as the system, escalates through the scheduler (D25) |
+| Dialect provider | Everything specific to one database: connection, query compiler, value converter, type mapper, DDL generator, write builder (D21) |
 
 Validation runs in two places. Field rules declared in YAML go to Angular for instant feedback and run again on the server. C# rules run on the server only, and their errors map back to fields.
 
@@ -191,6 +216,10 @@ Queries are declared in YAML and compiled to parameterised SQL for each database
 **Queries.** A YAML query names its source entity, fields (including fields reached through references), structured conditions, sort order and parameters. Developers can instead point a query to a `.sql` file with declared parameters and result columns. Grids declare which columns users may filter. The runtime accepts only those fields and a fixed operator set, and always binds values as parameters.
 
 **Data access (decided, D3).** SqlKata compiles YAML queries into parameterised SQL for each dialect. Dapper executes all SQL, including developer-written `.sql` files, and maps the platform's own typed models, such as audit entries and the migration journal. Rows of YAML-defined entities come back untyped, and the runtime converts each value by its field type in the metamodel. Both sit behind a platform query-compiler interface, so SqlKata can be replaced if its maintenance stalls.
+
+**Dialect provider (proposed, D21; [ADR-0021](../adr/0021-database-dialect-provider.md)).** The query, command and migration engines work only on database-neutral input. One provider per database turns that into what the database needs, including how decimals, dates and booleans are stored. Only SQLite is built for the MVP; a golden-SQL test compiles every query for SQLite, PostgreSQL and SQL Server to catch SQLite habits leaking into the neutral layer.
+
+**Deletes (decided, D22).** Every delete is soft. The platform adds a `deletedAt` field to every entity, and the engine adds `deletedAt IS NULL` to every compiled query before the row filter. Deleting an aggregate root soft-deletes its children, and a record that live records still reference cannot be deleted. Unique fields are unique among live records only (a partial unique index). Developer `.sql` queries must add the condition themselves. Erasing personal data needs a separate purge operation, still to be decided.
 
 **Migration flow (decided, D6).**
 
@@ -214,14 +243,14 @@ Developers write C# class libraries that implement contracts declared in YAML. T
 | Command handler (custom behaviour) | Application model | Approve with a credit-limit check |
 | Domain event handler | Application model | Notify on submit |
 | Data provider (non-SQL source) | Infrastructure model | Exchange rates from an API |
-| External API connector | Infrastructure model | Payment or ERP service |
+| External API connector | Application model (a named port), bound in the infrastructure model (D26, proposed) | Payment or ERP service |
 | Identity adapter | Infrastructure model | Map provider claims to roles |
 | Scheduled job | Infrastructure model | Nightly reconciliation |
 
-The SDK ships as a NuGet package with the contract interfaces and test helpers. Three questions shape it:
+The SDK ships as a NuGet package with the contract interfaces and test helpers. Two decisions shape it, and the Phase 0 spike confirmed both:
 
-- **How code sees model data (D4).** Entities exist only as YAML, not as C# classes. Options: an untyped record API (`order.Get<decimal>("total")`); typed C# types generated from the model for extension projects only, never committed; or hand-written types the runtime maps by name and checks at load.
-- **Where code runs (D5).** In-process loading is simplest and fastest. Out-of-process hosting adds isolation and is the same path future languages will use.
+- **How code sees model data (D4, decided).** Entities exist only as YAML. Extensions use an untyped record API (`order.Get<decimal>("total")`) first, then typed C# generated at build time by a Roslyn source generator, never committed. The spike found the generator small and low-risk, so it can come earlier than Phase 3.
+- **Where code runs (D5, decided).** In-process, behind one invoker interface. The spike ran the same extension out of process at about 30 times the cost per call, which is the exit path for future languages.
 - **Future languages.** Contract inputs and outputs are kept serialisable as JSON from day one. A later Node, Python or Java host can then talk to the core over a wire protocol, Playwright-style, without changing contracts.
 
 ## UI runtime (Angular + Tailwind)
@@ -232,14 +261,16 @@ A single Angular 22+ app renders every page from the metadata API. The UI model 
 - **Page templates.** Proposed minimum set: list, detail and form. The final set is agreed with the UI/UX designer.
 - **Grid.** Sorting, paging and user-defined filters on the columns the UI model allows. The grid component must be open source, such as Angular CDK table or AG Grid Community, never a commercial edition.
 - **Form.** Data types map to input controls, references map to lookups, child collections map to nested grids.
-- **Actions.** Command buttons appear only when the state machine and the user's permissions allow them.
+- **Actions (D24).** No page lists its buttons. For each record the renderer shows the create, edit, delete and command buttons that its state, the user's role and `availableWhen` allow. A command with `input` opens a dialog built from that input. The UI file's `actions` block holds hints only (`intent`, `confirm`).
+- **Views (D24).** A list page can declare named filter presets that use only its allowed user filters. Navigation points at a page and a view, so "Drafts" and "Awaiting approval" are views of one list, not separate queries.
+- **Approvals (D25).** A "My approvals" page and an Approvals list on each record let approvers decide with a comment.
 - **Validation.** Field rules from YAML run in the browser; server-side rule errors map back to fields.
 - **Theme.** Tailwind design tokens (colours, spacing, typography) live in `themes/` in Git, owned by designers or AI agents.
 
-Two questions decide how this is built:
+Two decisions shape how this is built, and the Phase 0 spike confirmed both:
 
-- **Default UI (D7).** It can be computed at runtime, with the UI model holding overrides only. Or it can be scaffolded into UI YAML once, committed, then edited. The first keeps files small; the second makes every screen visible in Git.
-- **Template delivery (D8).** Templates can be Angular components compiled into the renderer, so a theme change means a rebuild. Or they can be loaded at runtime. Tailwind generates CSS only for class names it finds at build time, so runtime templates need a theme build step or a class safelist.
+- **Default UI (D7, decided).** Computed at runtime on the server, with the UI model holding overrides only. A CLI command prints the effective UI so every screen is still reviewable.
+- **Template delivery (D8, decided).** Layout templates are Angular components compiled into the renderer; colours and typography are runtime CSS variables. A layout change means a rebuild; a theme change does not. Because Tailwind sees only compiled classes, the UI model carries no CSS class names.
 
 ## Traceability and tooling
 
@@ -264,16 +295,22 @@ The MVP lands after phase 5, and each earlier phase ends in a runnable app with 
 
 Answer 8 makes every concept MVP scope, so phases 1 to 4 are internal milestones. The gates are proposals for you to adjust. A pilot app (D20) should run from Phase 1 so each gate is tested against real requirements.
 
-Phase 0 spikes:
+Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
 
-- [ ] Data access: SqlKata and Dapper on SQLite and PostgreSQL, behind the query-compiler interface (D3)
-- [ ] Extension typing and hosting: one calculation and one rule built each way (D4, D5)
-- [ ] Angular renderer: one list and one form drawn from metadata, with a Tailwind theme build (D8)
-- [ ] YAML schema and validator: one feature file with file:line errors shown in VS Code (D1, D2, D11)
+- [x] Data access: SqlKata and Dapper on SQLite behind the query-compiler interface (D3). PostgreSQL was left out of the MVP on 27 October.
+- [x] Extension typing and hosting: one calculation and one rule built each way (D4, D5)
+- [x] Angular renderer: one list and one form drawn from metadata, with a Tailwind theme build (D8)
+- [ ] YAML schema and validator: built and tested; the VS Code check (spikes/yaml-validator/VSCODE-CHECK.md) still needs a person (D1, D2, D11)
+
+No ADR is superseded. The spikes propose amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018); none is applied yet.
+
+Phase 1, the walking skeleton (OpenSpec change `add-walking-skeleton`): built on branch `feat/walking-skeleton` and checked on 29 October (243 backend tests, 28 browser tests). It covers one entity from YAML to database, API and a rendered list and form. It is not yet merged or archived.
+
+Next: the pilot's full target model is drafted in [pilot-model/](pilot-model/README.md), with a suggested build order of nine OpenSpec changes and open questions to settle first.
 
 ## Decisions
 
-Nineteen of twenty decisions are made, all as recommended below. Only D19 stays open: its scale targets are set with the pilot, the back office of a consumer-electronics web shop.
+Twenty-three of twenty-six decisions are made. D19 stays open: its scale targets are set with the pilot, the back office of a consumer-electronics web shop. D21 and D26 are proposed. D21 to D26 were added on 29 October 2026 while drafting the pilot model; their "Needed by" phases are proposals, and D22 to D25 still need an ADR.
 
 | # | Decision | Choice (options while open) | Needed by | Status |
 | --- | --- | --- | --- | --- |
@@ -297,10 +334,16 @@ Nineteen of twenty decisions are made, all as recommended below. Only D19 stays 
 | D18 | Cross-cutting scope (Q22) | MVP: audit trail, localisation-ready labels, row-level filter hook. Later: multi-tenancy, offline, export | Phase 0 | Decided |
 | D19 | Scale and performance targets (Q23) | Users, record volumes, response times; set with the pilot | Phase 2 | Open |
 | D20 | Pilot app and MVP exit criteria (Q24) | Exit criteria agreed: a BA adds a feature without a developer; a developer adds a calculation without touching the platform; running behaviour traces to a commit. Pilot: the back office of a consumer-electronics web shop (proposed features: catalogue, inventory, orders, customers, returns); the storefront comes later | Phase 0 | Decided |
+| D21 | Database dialect provider | One provider per database (connection, query compiler, value converter, type mapper, DDL generator, write builder); engines stay database-neutral | Phase 1 | Proposed ([ADR-0021](../adr/0021-database-dialect-provider.md)) |
+| D22 | Deletes | Always soft: a platform `deletedAt` field; unique fields unique among live records; a purge for personal data to be decided | Phase 2 | Decided (ADR to write) |
+| D23 | Standard commands and conditions | Create, update and delete are implicit, with an optional explicit command form; events only when declared in `emits`; state fields change only by command; `availableWhen` and `readonlyWhen` are enforced on the server | Phase 2 | Decided (ADR to write) |
+| D24 | UI actions and views | Buttons follow record state, role and `availableWhen`; the UI file carries hints only; named views (filter presets) feed navigation | Phase 2 | Decided (ADR to write) |
+| D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands | Phase 3 | Decided in principle; details open (pilot-model questions 15 to 20; ADR to write) |
+| D26 | Connector ports | Ports are declared in the application model and bound to adapters in the infrastructure model | Phase 3 | Proposed (pilot-model question 1) |
 
 ## Recommendations
 
-My preferences follow three tests: keep logic out of YAML, keep the MVP small, and keep every exit open. You accepted all of them on 27 October 2026; D19 stays open.
+My preferences follow three tests: keep logic out of YAML, keep the MVP small, and keep every exit open. You accepted all of them on 27 October 2026; D19 stays open. D21 to D26 came from the pilot-model review on 29 October 2026.
 
 - **D1 · A, one file per layer per feature.** Req 3 asks for separate models, and per-layer files let the validator, CODEOWNERS and diffs work per layer. With D7, most features need no UI file at all. Not B: one file mixes layers, so every review and merge crosses them.
 - **D2 · Structured conditions, with named C# rules for anything more.** The query `where` grammar (field, operator, value; all, any, not) is needed anyway, so reusing it for guards and visibility adds no new syntax. It translates to SQL and also runs in the browser. Not rules only: BAs would need a developer for "visible when status is Draft", which breaks answer 4. Not CEL or JSONLogic: expression strings are a DSL in disguise, and JSONLogic's arithmetic and array operations invite logic into YAML.
@@ -322,6 +365,12 @@ My preferences follow three tests: keep logic out of YAML, keep the MVP small, a
 - **D18 · In MVP: audit trail, localisation-ready labels, a row-level filter hook. Later: multi-tenancy, offline, export.** The rule is to include what is expensive to retrofit. An audit trail is cheap inside the command engine and serves your traceability goal. Label keys now spare touching every page later, and a filter hook spares redesigning the query engine.
 - **D19 · No preference; yours to set with the pilot.** Needed: concurrent users, largest table size and a response-time target. SQLite allows one writer at a time, so MVP targets should stay modest until PostgreSQL arrives.
 - **D20 · A real internal app with three to five features, one workflow and one calculation, that is not business-critical.** Proposed exit criteria: a BA adds a feature without a developer; a developer adds a calculation without touching the platform; any running behaviour traces to a commit. If your portfolio management app is still active, its existing specs make it a strong candidate.
+- **D21 · One dialect provider per database.** Differences between SQLite, PostgreSQL and SQL Server go beyond query SQL: value storage, column types, schema changes and returning new keys. Keeping them in one place per database means a new database adds a provider and no engine changes. Not per-concern switches on a provider name, which scatter one database over many files, and not an ORM, which hides the SQL that people must review. See [ADR-0021](../adr/0021-database-dialect-provider.md).
+- **D22 · Always soft delete.** The engine adds one condition to every query and an audit trail already records who deleted what, so the cost is small now and large to add after real data exists. Costs: partial unique indexes, a purge path for personal data, and `.sql` queries that must filter by hand. Not hard delete: nothing could be restored.
+- **D23 · Implicit create, update and delete; events only when declared; the server enforces conditions.** Simple entities need no YAML for standard commands, and an explicit form exists where rules, handlers or events are needed. Making state fields change only by command stops a plain update from skipping the state machine. One condition, enforced on the server and reflected by the UI, avoids the browser-only rules that platforms such as ServiceNow must repeat on the server.
+- **D24 · Buttons follow state and role; views are reusable filters.** Listing buttons per page repeats what the model already knows and creates actions that can never apply. Views replace one near-duplicate query per state and fit the existing allow-list of user filters. Not scripted conditions on actions: they become a hidden programming language.
+- **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Open: notifications, delegation, what happens when the on-approved command fails.
+- **D26 · Ports in the application model, adapters in the infrastructure model.** A command handler has to call a payment or carrier service, but the application model may not reference infrastructure. A named port in the application model, bound to an adapter in infra, satisfies both. This amends the extension table, which listed connectors under the infrastructure model.
 
 ## Risks
 
@@ -338,3 +387,5 @@ The largest risk is scope: with every application concept in the MVP, the first 
 | Agent changes are hard to review | Agents can produce many changes quickly | Required review, CODEOWNERS, model and migration checks in CI, agent identity on commits |
 | Open-sourcing later | Internal shortcuts leak into the platform | Keep the platform and internal apps in separate repositories; choose a licence before publishing |
 | A commercial dependency slips in | Breaks the open-source-only rule and blocks the later open-source release | Licence check in CI fails the build; open-core tools with paid tiers are excluded at selection |
+| Approvals grow into a workflow engine | Escalations, delegation and parallel groups push logic into YAML | Ordered steps and roles only (D25); anything else is a named C# resolver; no visual designer |
+| Soft-deleted personal data | Records stay in the database after a delete | A purge or anonymise operation for customer data, decided before the pilot holds real customers |
