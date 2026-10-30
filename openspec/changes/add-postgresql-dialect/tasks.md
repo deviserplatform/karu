@@ -37,9 +37,9 @@ No behaviour change: every golden file stays byte-identical.
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests && git diff --exit-code -- tests/Karu.Data.Sqlite.Tests/golden tests/Karu.Data.Sqlite.Tests/Migrations/golden`, then the backend gate.
 
-- [ ] 1.1 Create `Karu.Data.SqlKata` (references `SqlKata` 4.0.1 `PrivateAssets="compile"` and `Karu.Data`), move `SqlKataQueryCompiler` and `KataDialect` there as public types in namespace `Karu.Data.SqlKata` (design D1), point `Karu.Data.Sqlite` at it and drop its SqlKata reference, add the project to `Karu.slnx`; verify `GoldenSqlTests` pass unchanged against the moved compiler
-- [ ] 1.2 Move `ValueConversionException` to `Karu.Data.Dialect` and extract `StorageValues` (design D2) from `SqliteValueConverter`; verify `ValueConverterTests` pass with only `using` changes
-- [ ] 1.3 Rewrite `ProjectBoundaryTests` as the package → allowed-project table of design D1 (including `Npgsql` → `Karu.Data.PostgreSql`, which does not exist yet) and require `PrivateAssets="compile"` or `all` on every allowed driver/SqlKata reference; verify with the existing synthetic-csproj test plus two new ones: `Npgsql` added to `Karu.Data.Sqlite` is reported, and `SqlKata` without `PrivateAssets` in `Karu.Data.SqlKata` is reported
+- [x] 1.1 Create `Karu.Data.SqlKata` (references `SqlKata` 4.0.1 `PrivateAssets="compile"` and `Karu.Data`), move `SqlKataQueryCompiler` and `KataDialect` there as public types in namespace `Karu.Data.SqlKata` (design D1), point `Karu.Data.Sqlite` at it and drop its SqlKata reference, add the project to `Karu.slnx`; verify `GoldenSqlTests` pass unchanged against the moved compiler
+- [x] 1.2 Move `ValueConversionException` to `Karu.Data.Dialect` and extract `StorageValues` (design D2) from `SqliteValueConverter`; verify `ValueConverterTests` pass with only `using` changes
+- [x] 1.3 Rewrite `ProjectBoundaryTests` as the package → allowed-project table of design D1 (including `Npgsql` → `Karu.Data.PostgreSql`, which does not exist yet) and require `PrivateAssets="compile"` or `all` on every allowed driver/SqlKata reference; verify with the existing synthetic-csproj test plus two new ones: `Npgsql` added to `Karu.Data.Sqlite` is reported, and `SqlKata` without `PrivateAssets` in `Karu.Data.SqlKata` is reported
 
 ## 2. Infrastructure model: named data sources
 
@@ -52,10 +52,10 @@ an unknown dialect), `tests/Karu.Metamodel.Tests/**`. Do not change `samples/bac
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Model.Tests`, then the backend gate.
 
-- [ ] 2.1 Extend the datasources schema to named entries with the sqlite and postgresql shapes (design D6); verify `SchemaKeywordTests` still pass and a fixture with `connection:` gives an unknown-key error at `connection` listing `dialect` and `connectionEnv`
-- [ ] 2.2 Update `DatasourceRules`: unknown dialect (KARU702, message lists `sqlite, postgresql`), keys of the other dialect (KARU704), missing `default` (KARU705); verify with one fixture per model-loading "Datasource declaration" scenario, including "SQLite and PostgreSQL declared" loading with no diagnostics
-- [ ] 2.3 Add `DataSourceDef.ConnectionEnv` and `AppModel.DataSources` (declaration order; `DataSource` stays the `default` entry) and build them in `MetamodelBuilder`; verify with a Model test that the two-entry fixture yields both definitions in order
-- [ ] 2.4 Add `DialectLimits.PostgreSql` (28) and the `IReadOnlyList<DialectLimits>` loader/builder overloads (old single-limits overloads kept as wrappers), checking precision against every declared dialect (design D6); verify with the three "Dialect limits checked at load" scenarios
+- [x] 2.1 Extend the datasources schema to named entries with the sqlite and postgresql shapes (design D6); verify `SchemaKeywordTests` still pass and a fixture with `connection:` gives an unknown-key error at `connection` listing `dialect` and `connectionEnv`
+- [x] 2.2 Update `DatasourceRules`: unknown dialect (KARU702, message lists `sqlite, postgresql`), keys of the other dialect (KARU704), missing `default` (KARU705); verify with one fixture per model-loading "Datasource declaration" scenario, including "SQLite and PostgreSQL declared" loading with no diagnostics
+- [x] 2.3 Add `DataSourceDef.ConnectionEnv` and `AppModel.DataSources` (declaration order; `DataSource` stays the `default` entry) and build them in `MetamodelBuilder`; verify with a Model test that the two-entry fixture yields both definitions in order
+- [x] 2.4 Add `DialectLimits.PostgreSql` (28) and the `IReadOnlyList<DialectLimits>` loader/builder overloads (old single-limits overloads kept as wrappers), checking precision against every declared dialect (design D6); verify with the three "Dialect limits checked at load" scenarios
 
 ## 3. PostgreSQL provider without a server (after group 1)
 
