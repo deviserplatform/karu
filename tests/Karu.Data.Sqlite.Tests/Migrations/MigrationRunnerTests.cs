@@ -99,4 +99,16 @@ public class MigrationRunnerTests
         Assert.Equal(0, Count(ws, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('catalogue_category','more')"));
         Assert.Equal(1, Count(ws, "SELECT COUNT(*) FROM karu_migrations"));
     }
+
+    [Fact]
+    public void Database_that_cannot_be_opened_fails_cleanly()
+    {
+        using var ws = new Workspace();
+        ws.AddProductMigration();
+        Directory.CreateDirectory(ws.DbPath); // a folder where the file should be: open fails
+        var r = new MigrationRunner(ws.Provider).Migrate(ws.SqliteDir, ws.DbPath, "default");
+        Assert.False(r.Succeeded);
+        Assert.Equal(MigrationFailureKind.Unreachable, r.Failure!.Kind);
+        Assert.StartsWith("Data source 'default' cannot be reached: ", r.Failure.Message);
+    }
 }
