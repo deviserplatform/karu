@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Karu.Runtime\Karu.Runtime.csproj" />
+    <!-- Task 8.2: SampleMigrationTests runs karu migrate with the postgres data source through Karu.Cli.Program.Run. -->
+    <ProjectReference Include="..\..\src\Karu.Cli\Karu.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>

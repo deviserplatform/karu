@@ -232,7 +232,7 @@ Queries are declared in YAML and compiled to parameterised SQL for each database
 
 **Data access (decided, D3).** SqlKata compiles YAML queries into parameterised SQL for each dialect. Dapper executes all SQL, including developer-written `.sql` files, and maps the platform's own typed models, such as audit entries and the migration journal. Rows of YAML-defined entities come back untyped, and the runtime converts each value by its field type in the metamodel. Both sit behind a platform query-compiler interface, so SqlKata can be replaced if its maintenance stalls.
 
-**Dialect provider (decided, D21; [ADR-0021](../adr/0021-database-dialect-provider.md)).** The query, command and migration engines work only on database-neutral input. One provider per database turns that into what the database needs, including how decimals, dates and booleans are stored. Only SQLite is built for the MVP; a golden-SQL test compiles every query for SQLite, PostgreSQL and SQL Server to catch SQLite habits leaking into the neutral layer.
+**Dialect provider (decided, D21; [ADR-0021](../adr/0021-database-dialect-provider.md)).** The query, command and migration engines work only on database-neutral input. One provider per database turns that into what the database needs, including how decimals, dates and booleans are stored. Only SQLite is built for the MVP; a golden-SQL test compiles every query for SQLite, PostgreSQL and SQL Server to catch SQLite habits leaking into the neutral layer. Follow-up 30 October 2026: the PostgreSQL provider is built (change add-postgresql-dialect); the sample back office runs on either database, selected with `--datasource`.
 
 **Deletes (decided, D22).** Every delete is soft. The platform adds a `deletedAt` field to every entity, and the engine adds `deletedAt IS NULL` to every compiled query before the row filter. Deleting an aggregate root soft-deletes its children, and a record that live records still reference cannot be deleted. Unique fields are unique among live records only (a partial unique index). Developer `.sql` queries must add the condition themselves. Erasing personal data needs a separate purge operation, still to be decided.
 
@@ -247,7 +247,7 @@ Queries are declared in YAML and compiled to parameterised SQL for each database
 5. A runner applies scripts in order and records them in a journal table (candidate: DbUp).
 6. At startup the runtime refuses to serve if the model and the applied schema disagree.
 
-MVP keeps one script set for SQLite. PostgreSQL and SQL Server each get their own script set later, because the scripts are pure SQL.
+MVP keeps one script set for SQLite. PostgreSQL and SQL Server each get their own script set later, because the scripts are pure SQL. Follow-up 30 October 2026: `migrations/postgresql/` exists; `karu migrations add` writes one script per declared dialect with the same number and name.
 
 ## Extension SDK
 
@@ -337,7 +337,7 @@ Answer 8 makes every concept MVP scope, so phases 1 to 4 are internal milestones
 
 Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
 
-- [x] Data access: SqlKata and Dapper on SQLite behind the query-compiler interface (D3). PostgreSQL was left out of the MVP on 27 October.
+- [x] Data access: SqlKata and Dapper on SQLite behind the query-compiler interface (D3). PostgreSQL was left out of the MVP on 27 October. Follow-up 30 October 2026: PostgreSQL is built (change add-postgresql-dialect), SqlKata and Dapper on Npgsql behind the same interface.
 - [x] Extension typing and hosting: one calculation and one rule built each way (D4, D5)
 - [x] Angular renderer: one list and one form drawn from metadata, with a Tailwind theme build (D8)
 - [ ] YAML schema and validator: built and tested; the VS Code check (spikes/yaml-validator/VSCODE-CHECK.md) still needs a person (D1, D2, D11)
@@ -406,7 +406,7 @@ My preferences follow three tests: keep logic out of YAML, keep the MVP small, a
 - **D18 · In MVP: audit trail, localisation-ready labels, a row-level filter hook. Later: multi-tenancy, offline, export.** The rule is to include what is expensive to retrofit. An audit trail is cheap inside the command engine and serves your traceability goal. Label keys now spare touching every page later, and a filter hook spares redesigning the query engine.
 - **D19 · No preference; yours to set with the pilot.** Needed: concurrent users, largest table size and a response-time target. SQLite allows one writer at a time, so MVP targets should stay modest until PostgreSQL arrives.
 - **D20 · A real internal app with three to five features, one workflow and one calculation, that is not business-critical.** Proposed exit criteria: a BA adds a feature without a developer; a developer adds a calculation without touching the platform; any running behaviour traces to a commit. If your portfolio management app is still active, its existing specs make it a strong candidate.
-- **D21 · One dialect provider per database.** Differences between SQLite, PostgreSQL and SQL Server go beyond query SQL: value storage, column types, schema changes and returning new keys. Keeping them in one place per database means a new database adds a provider and no engine changes. Not per-concern switches on a provider name, which scatter one database over many files, and not an ORM, which hides the SQL that people must review. See [ADR-0021](../adr/0021-database-dialect-provider.md).
+- **D21 · One dialect provider per database.** Differences between SQLite, PostgreSQL and SQL Server go beyond query SQL: value storage, column types, schema changes and returning new keys. Keeping them in one place per database means a new database adds a provider and no engine changes. Not per-concern switches on a provider name, which scatter one database over many files, and not an ORM, which hides the SQL that people must review. See [ADR-0021](../adr/0021-database-dialect-provider.md). Built: SQLite (walking skeleton) and PostgreSQL (change add-postgresql-dialect, 30 October 2026); one process serves one named data source.
 - **D22 · Always soft delete.** The engine adds one condition to every query and an audit trail already records who deleted what, so the cost is small now and large to add after real data exists. Costs: partial unique indexes, a purge path for personal data, and `.sql` queries that must filter by hand. Not hard delete: nothing could be restored. See [ADR-0022](../adr/0022-soft-delete.md).
 - **D23 · Implicit create, update and delete; events only when declared; the server enforces conditions.** Simple entities need no YAML for standard commands, and an explicit form exists where rules, handlers or events are needed. Making state fields change only by command stops a plain update from skipping the state machine. One condition, enforced on the server and reflected by the UI, avoids the browser-only rules that platforms such as ServiceNow must repeat on the server. See [ADR-0023](../adr/0023-standard-commands-and-conditions.md).
 - **D24 · Buttons follow state and role; views are reusable filters.** Listing buttons per page repeats what the model already knows and creates actions that can never apply. Views replace one near-duplicate query per state and fit the existing allow-list of user filters. Not scripted conditions on actions: they become a hidden programming language. See [ADR-0024](../adr/0024-ui-actions-and-views.md).
@@ -424,7 +424,7 @@ The largest risk is scope: with every application concept in the MVP, the first 
 | YAML drifts into a hidden DSL | Conditions and expressions creep in, breaking answers 5 and 7 | Settle D2 early; review every new schema keyword; anything with logic goes to C# |
 | Runtime interpretation is harder to debug | No generated code to step through | Request traces name the YAML element and file:line that ran; metamodel built once at startup |
 | Runtime templates render unstyled | Tailwind emits CSS only for class names it sees at build time | Spike D8 in Phase 0 |
-| SQL dialect drift | SQLite's limited ALTER TABLE forces table rebuilds that PostgreSQL and SQL Server do not need | Dialect boundary from day one; add PostgreSQL to CI once Phase 2 starts |
+| SQL dialect drift | SQLite's limited ALTER TABLE forces table rebuilds that PostgreSQL and SQL Server do not need | Dialect boundary from day one; PostgreSQL provider built 30 October 2026 and its tests run when `KARU_TEST_POSTGRES` is set; add PostgreSQL to CI once Phase 2 starts |
 | BAs struggle with Git and YAML | Errors and merge conflicts slow configuration work | Schemas in the editor, `validate` in the CLI, decision D11 |
 | Agent changes are hard to review | Agents can produce many changes quickly | Required review, CODEOWNERS, model and migration checks in CI, agent identity on commits |
 | Open-sourcing later | Internal shortcuts leak into the platform | Keep the platform and internal apps in separate repositories; choose a licence before publishing |

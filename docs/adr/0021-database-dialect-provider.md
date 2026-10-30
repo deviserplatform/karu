@@ -121,4 +121,10 @@ Deviser Platform (`ISqlDialect`, `TypeMapper`, `DbConnectionFactory`, `DapperExt
     * Decided: SQLite decimals are stored as REAL (change add-walking-skeleton); SQL arithmetic on money stays inexact, so revisit before the first money `SUM`.
   * Whether `.sql` queries are allowed on entities with a row-level filter (ADR-0018).
 * Needed by: Phase 1. Built in the walking skeleton (change add-walking-skeleton): the SQLite provider's connection factory, value converter, type mapper, DDL generator, query compiler and write builder, with the golden-SQL test and a project-boundary test.
+* Amended 2026-10-30: the PostgreSQL provider was built in change add-postgresql-dialect (project `Karu.Data.PostgreSql`, with the shared SqlKata compiler moved to `Karu.Data.SqlKata`).
+  * An application declares named data sources in `infra/datasources.yaml`; one process serves one, selected by `--datasource`, else `KARU_DATASOURCE`, else `default`.
+  * A postgresql data source names an environment variable (`connectionEnv`) that holds the connection string, so secrets stay out of the infrastructure model.
+  * ADR-0002 text matching is kept: `contains` and `startsWith` fold ASCII letters only, through `translate()` on the column and an ASCII-lowered pattern (not `ILIKE` or `lower()`, which fold non-ASCII letters too).
+  * Sort results equal SQLite's: the compiler emits `NULLS FIRST` ascending and `DESC NULLS LAST` descending, and text columns are `text COLLATE "C"` (byte order, like SQLite's BINARY) on any server image.
+  * Driver: Npgsql 10.0.3 (PostgreSQL Licence), referenced only by the PostgreSQL provider.
 * Accepted 2026-10-29.
