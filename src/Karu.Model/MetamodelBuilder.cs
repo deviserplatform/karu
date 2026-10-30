@@ -14,7 +14,11 @@ public sealed record BuildResult(AppModel? Model, IReadOnlyList<Diagnostic> Diag
 public static class MetamodelBuilder
 {
     /// <summary>Loads <paramref name="folder"/> and builds the metamodel when loading reported no errors.</summary>
-    public static BuildResult Build(string folder, DialectLimits? limits = null) => Build(ModelLoader.Load(folder, limits));
+    public static BuildResult Build(string folder, DialectLimits? limits) => Build(ModelLoader.Load(folder, limits));
+
+    /// <summary>Loads <paramref name="folder"/> with the limits of every known dialect (default
+    /// <see cref="DialectLimits.Known"/>) and builds the metamodel when loading reported no errors.</summary>
+    public static BuildResult Build(string folder, IReadOnlyList<DialectLimits>? known = null) => Build(ModelLoader.Load(folder, known));
 
     public static BuildResult Build(LoadedModel loaded)
     {
@@ -52,8 +56,11 @@ public static class MetamodelBuilder
             features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries));
         }
 
-        var def = (YMap)((YMap)loaded.Datasources!.Root!)["default"]!;
-        return new AppModel(name, label, features, new DataSourceDef("default", Text(def["dialect"]), Text(def["file"])));
+        var sources = ((YMap)loaded.Datasources!.Root!).Entries
+            .Select(e => (Name: e.Key.Value, Entry: (YMap)e.Value))
+            .Select(e => new DataSourceDef(e.Name, Text(e.Entry["dialect"]), OptionalText(e.Entry["file"]), OptionalText(e.Entry["connectionEnv"])))
+            .ToList();
+        return new AppModel(name, label, features, sources);
     }
 
     static EntityDef BuildEntity(string feature, string entity, YMap fields, IReadOnlyDictionary<string, string> folders)
@@ -126,6 +133,8 @@ public static class MetamodelBuilder
     }
 
     static string Text(YNode? n) => ((YScalar)n!).Value;
+
+    static string? OptionalText(YNode? n) => (n as YScalar)?.Value;
 
     static bool Bool(YNode? n) => n is YScalar s && YamlTreeLoader.ScalarToJson(s).Value is true;
 

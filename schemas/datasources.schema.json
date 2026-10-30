@@ -1,26 +1,31 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Karu data sources (infra/datasources.yaml)",
+  "description": "Named data sources. 'default' is required; one process serves one data source, chosen with --datasource or KARU_DATASOURCE.",
   "type": "object",
-  "properties": {
-    "default": {
+  "patternProperties": {
+    "^[a-z][a-z0-9_]*$": {
       "type": "object",
-      "description": "The one data source of this release.",
+      "description": "A data source: dialect sqlite with 'file', or dialect postgresql with 'connectionEnv'.",
       "properties": {
         "dialect": {
           "type": "string",
-          "description": "Database dialect. Only sqlite is supported."
+          "description": "Database dialect: sqlite or postgresql."
         },
         "file": {
           "type": "string",
           "minLength": 1,
-          "description": "Database file path, relative to the model root."
+          "description": "sqlite only: database file path, relative to the model root."
+        },
+        "connectionEnv": {
+          "type": "string",
+          "pattern": "^[A-Z_][A-Z0-9_]*$",
+          "description": "postgresql only: name of the environment variable holding the connection string. The connection string itself never goes into YAML."
         }
       },
-      "required": ["dialect", "file"],
+      "required": ["dialect"],
       "additionalProperties": false
     }
   },
-  "required": ["default"],
   "additionalProperties": false
 }

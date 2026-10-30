@@ -24,6 +24,12 @@ public class RuleAndBuilderTests
     [InlineData("rule-reserved-table-prefix", Codes.ReservedTable)]
     [InlineData("rule-dialect-not-sqlite", Codes.UnsupportedDialect)]
     [InlineData("rule-precision-above-dialect", Codes.PrecisionAboveDialect)]
+    [InlineData("datasource-connection-in-yaml", Codes.UnknownKey)]
+    [InlineData("datasource-other-dialect-keys", Codes.KeyOfOtherDialect)]
+    [InlineData("datasource-postgresql-file", Codes.KeyOfOtherDialect)]
+    [InlineData("datasource-no-default", Codes.DefaultDatasourceMissing)]
+    [InlineData("datasource-sqlite-without-file", Codes.MissingRequired)]
+    [InlineData("precision-strictest-dialect-wins", Codes.PrecisionAboveDialect)]
     public void Rule_fixture_yields_exactly_one_error_with_its_code(string fixture, string code)
     {
         var d = Assert.Single(ModelLoader.Load(Fixture(fixture)).Diagnostics);
@@ -40,7 +46,7 @@ public class RuleAndBuilderTests
         Assert.Contains("platform provides the id field", Msg("rule-field-named-id"));
         Assert.Contains("camelCase", Msg("rule-field-pascal-case"));
         Assert.Contains("'karu_' table prefix is reserved", Msg("rule-reserved-table-prefix"));
-        Assert.Contains("only sqlite is supported", Msg("rule-dialect-not-sqlite"));
+        Assert.Contains("'oracle' is not supported; the supported dialects are sqlite, postgresql", Msg("rule-dialect-not-sqlite"));
         Assert.Contains("up to 15", Msg("rule-precision-above-dialect"));
     }
 
@@ -52,6 +58,65 @@ public class RuleAndBuilderTests
         var d = Assert.Single(diags);
         Assert.Equal(Codes.PrecisionAboveDialect, d.Code);
         Assert.Empty(ModelLoader.Load(Fixture("rule-precision-above-dialect"), new DialectLimits("sqlite", 28)).Diagnostics);
+    }
+
+    [Fact]
+    public void Datasource_messages_say_what_to_change()
+    {
+        string Msg(string f) => Assert.Single(ModelLoader.Load(Fixture(f)).Diagnostics).Message;
+        var connection = Msg("datasource-connection-in-yaml");
+        Assert.Contains("unknown key 'connection'", connection);
+        Assert.Contains("dialect", connection);
+        Assert.Contains("connectionEnv", connection);
+        Assert.Contains("a sqlite data source takes 'file'", Msg("datasource-other-dialect-keys"));
+        Assert.Contains("a postgresql data source takes 'connectionEnv'", Msg("datasource-postgresql-file"));
+        Assert.Contains("the data source 'default' is required", Msg("datasource-no-default"));
+        Assert.Contains("a sqlite data source needs 'file'", Msg("datasource-sqlite-without-file"));
+    }
+
+    [Fact]
+    public void Sqlite_and_postgresql_declared_load_cleanly_and_build_both_in_order()
+    {
+        var result = MetamodelBuilder.Build(Fixture("datasource-sqlite-and-postgresql"));
+        Assert.Empty(result.Diagnostics);
+        var model = result.Model!;
+        Assert.Equal(
+            [new DataSourceDef("default", "sqlite", "data/backoffice.db"),
+             new DataSourceDef("postgres", "postgresql", null, "KARU_POSTGRES_CONNECTION")],
+            model.DataSources);
+        Assert.Same(model.DataSources[0], model.DataSource);
+    }
+
+    [Fact]
+    public void Single_data_source_model_lists_just_default()
+    {
+        var model = MetamodelBuilder.Build(Fixture("valid")).Model!;
+        Assert.Equal([model.DataSource], model.DataSources);
+    }
+
+    [Fact]
+    public void Precision_is_checked_against_every_declared_dialect()
+    {
+        // Decimal precision too high for SQLite.
+        var sqlite = Assert.Single(ModelLoader.Load(Fixture("rule-precision-above-dialect")).Diagnostics);
+        Assert.Equal((5, 42), (sqlite.Line, sqlite.Col));
+        Assert.StartsWith("sqlite supports decimal precision up to 15", sqlite.Message);
+        // Precision allowed on PostgreSQL only.
+        Assert.Empty(ModelLoader.Load(Fixture("precision-postgresql-only")).Diagnostics);
+        Assert.NotNull(MetamodelBuilder.Build(Fixture("precision-postgresql-only")).Model);
+        // Strictest declared dialect wins, reported once.
+        var both = Assert.Single(ModelLoader.Load(Fixture("precision-strictest-dialect-wins")).Diagnostics);
+        Assert.StartsWith("sqlite supports decimal precision up to 15", both.Message);
+        // Explicit list overload: only known dialects that are declared count.
+        Assert.Empty(ModelLoader.Load(Fixture("precision-strictest-dialect-wins"), [DialectLimits.PostgreSql]).Diagnostics);
+        Assert.Single(MetamodelBuilder.Build(Fixture("precision-strictest-dialect-wins"), DialectLimits.Known).Diagnostics);
+    }
+
+    [Fact]
+    public void Postgresql_limit_is_28_digits()
+    {
+        Assert.Equal(new DialectLimits("postgresql", 28), DialectLimits.PostgreSql);
+        Assert.Equal([DialectLimits.Sqlite, DialectLimits.PostgreSql], DialectLimits.Known);
     }
 
     [Fact]

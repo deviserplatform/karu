@@ -94,4 +94,29 @@ public class MetamodelTests
             new DataSourceDef("default", "sqlite", "data/backoffice.db"));
         Assert.Same(e, app.FindEntity("Catalogue.Product"));
     }
+
+    [Fact]
+    public void AppModelWithOneDataSourceListsIt()
+    {
+        var ds = new DataSourceDef("default", "sqlite", "a.db");
+        var app = new AppModel("a", "A", [], ds);
+        Assert.Null(ds.ConnectionEnv);
+        Assert.Equal([ds], app.DataSources);
+    }
+
+    [Fact]
+    public void AppModelWithNamedDataSourcesKeepsOrderAndPicksDefault()
+    {
+        var pg = new DataSourceDef("postgres", "postgresql", null, "KARU_POSTGRES_CONNECTION");
+        var def = new DataSourceDef("default", "sqlite", "a.db");
+        var app = new AppModel("a", "A", [], [pg, def]);
+        Assert.Same(def, app.DataSource);
+        Assert.Equal([pg, def], app.DataSources);
+        Assert.Equal("KARU_POSTGRES_CONNECTION", pg.ConnectionEnv);
+    }
+
+    [Fact]
+    public void AppModelWithoutDefaultDataSourceThrows() =>
+        Assert.Throws<ArgumentException>(() => new AppModel("a", "A", [],
+            [new DataSourceDef("postgres", "postgresql", null, "KARU_DB")]));
 }

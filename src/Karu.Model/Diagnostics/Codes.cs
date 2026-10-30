@@ -89,8 +89,12 @@ public static class Codes
     // 7xx infrastructure and dialect limits
     /// <summary>infra/datasources.yaml is missing.</summary>
     public const string DatasourcesMissing = "KARU701";
-    /// <summary>The data source dialect is not sqlite.</summary>
+    /// <summary>The data source dialect is neither sqlite nor postgresql.</summary>
     public const string UnsupportedDialect = "KARU702";
-    /// <summary>A decimal precision is above what the dialect stores exactly.</summary>
+    /// <summary>A decimal precision is above what a declared dialect stores exactly.</summary>
     public const string PrecisionAboveDialect = "KARU703";
+    /// <summary>A data source declares a key of the other dialect (file on postgresql, connectionEnv on sqlite).</summary>
+    public const string KeyOfOtherDialect = "KARU704";
+    /// <summary>infra/datasources.yaml does not declare the data source named default.</summary>
+    public const string DefaultDatasourceMissing = "KARU705";
 }

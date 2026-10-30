@@ -1,0 +1,2 @@
+default: { dialect: sqlite, file: data/backoffice.db }
+postgres: { dialect: postgresql, connection: "Host=db;Password=x" }

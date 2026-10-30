@@ -8,9 +8,17 @@ namespace Karu.Model.Rules;
 /// the rest, because the schema check has already reported structural problems.</summary>
 public static class ModelRules
 {
-    public static void Apply(LoadedModel model, DialectLimits limits)
+    /// <summary>Checks the model against one dialect's limits (when that dialect is declared).</summary>
+    public static void Apply(LoadedModel model, DialectLimits limits) => Apply(model, [limits]);
+
+    /// <summary>Checks the model; field limits come from every entry of <paramref name="known"/> whose dialect is
+    /// declared in infra/datasources.yaml, because one model and one snapshot serve all declared data sources.</summary>
+    public static void Apply(LoadedModel model, IReadOnlyList<DialectLimits> known)
     {
         var diags = model.Diagnostics;
+        var declared = DatasourceRules.DeclaredDialects(model.Datasources);
+        IReadOnlyList<DialectLimits> limits = known.Where(l => declared.Contains(l.Dialect))
+            .OrderBy(l => l.MaxDecimalPrecision).ToList();
         foreach (var f in model.Features) NameRules.CheckFeatureFolder(f.Item, diags);
         var tables = new Dictionary<string, string>();
         foreach (var f in model.Features)
@@ -21,10 +29,10 @@ public static class ModelRules
                     foreach (var (key, _) in queries.Entries) NameRules.CheckQuery(key, diags);
             }
         ReferenceRules.Check(model, diags);
-        DatasourceRules.Check(model.Datasources, limits, diags);
+        DatasourceRules.Check(model.Datasources, diags);
     }
 
-    static void CheckFeature(string feature, YMap entities, DialectLimits limits, Dictionary<string, string> tables, List<Diagnostic> diags)
+    static void CheckFeature(string feature, YMap entities, IReadOnlyList<DialectLimits> limits, Dictionary<string, string> tables, List<Diagnostic> diags)
     {
         foreach (var (entityKey, entityNode) in entities.Entries)
         {
