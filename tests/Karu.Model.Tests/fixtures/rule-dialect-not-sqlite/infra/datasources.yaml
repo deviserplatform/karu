@@ -1,1 +1,1 @@
-default: { dialect: postgresql, file: data/backoffice.db }
+default: { dialect: oracle, file: data/app.db }

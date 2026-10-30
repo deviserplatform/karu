@@ -1,3 +1,8 @@
 namespace Karu.Metamodel;
 
-public sealed record DataSourceDef(string Name, string Dialect, string? File);
+/// <summary>A named data source from infra/datasources.yaml.</summary>
+/// <param name="Name">Data source name, e.g. default or postgres.</param>
+/// <param name="Dialect">sqlite or postgresql.</param>
+/// <param name="File">sqlite: database file path relative to the model root; null otherwise.</param>
+/// <param name="ConnectionEnv">postgresql: name of the environment variable holding the connection string; null otherwise.</param>
+public sealed record DataSourceDef(string Name, string Dialect, string? File, string? ConnectionEnv = null);

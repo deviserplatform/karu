@@ -25,7 +25,13 @@ public static class ModelLoader
     public const int SupportedSchemaVersion = 1;
     static readonly Lazy<SchemaCheck> Schemas = new(() => new SchemaCheck());
 
-    public static LoadedModel Load(string folder, DialectLimits? limits = null)
+    /// <summary>Loads with one dialect's limits (null: <see cref="DialectLimits.Known"/>). Kept for single-dialect callers.</summary>
+    public static LoadedModel Load(string folder, DialectLimits? limits) =>
+        Load(folder, limits == null ? null : (IReadOnlyList<DialectLimits>)[limits]);
+
+    /// <summary>Loads <paramref name="folder"/>. Decimal precision is checked against every entry of
+    /// <paramref name="known"/> (default <see cref="DialectLimits.Known"/>) whose dialect infra/datasources.yaml declares.</summary>
+    public static LoadedModel Load(string folder, IReadOnlyList<DialectLimits>? known = null)
     {
         folder = Path.GetFullPath(folder);
         var model = new LoadedModel { Root = folder };
@@ -113,7 +119,7 @@ public static class ModelLoader
         }
 
         // 4. Rules the schemas cannot express.
-        Rules.ModelRules.Apply(model, limits ?? DialectLimits.Sqlite);
+        Rules.ModelRules.Apply(model, known ?? DialectLimits.Known);
         return Finish(model);
     }
 

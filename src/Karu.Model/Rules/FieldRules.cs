@@ -23,7 +23,8 @@ static class FieldRules
         _ => null,
     };
 
-    public static void Check(YScalar nameKey, YMap field, DialectLimits limits, List<Diagnostic> diags)
+    /// <param name="limits">The limits of every declared dialect, strictest first; the first one exceeded is reported.</param>
+    public static void Check(YScalar nameKey, YMap field, IReadOnlyList<DialectLimits> limits, List<Diagnostic> diags)
     {
         var typeKey = field.KeyOf("type");
         var refKey = field.KeyOf("ref");
@@ -77,9 +78,10 @@ static class FieldRules
             if (scaleNode != null && ReadInt(scaleNode) is { } scale && scale > precision)
                 diags.Add(Diagnostic.Error(scaleNode, Codes.ScaleExceedsPrecision,
                     $"scale {scale} is larger than precision {precision}; scale must be between 0 and the precision"));
-            if (precisionNode != null && ReadInt(precisionNode) is { } p && p > limits.MaxDecimalPrecision)
+            if (precisionNode != null && ReadInt(precisionNode) is { } p
+                && limits.FirstOrDefault(l => p > l.MaxDecimalPrecision) is { } exceeded)
                 diags.Add(Diagnostic.Error(precisionNode, Codes.PrecisionAboveDialect,
-                    $"{limits.Dialect} supports decimal precision up to {limits.MaxDecimalPrecision}, but '{nameKey.Value}' asks for {p}"));
+                    $"{exceeded.Dialect} supports decimal precision up to {exceeded.MaxDecimalPrecision}, but '{nameKey.Value}' asks for {p}"));
         }
     }
 
