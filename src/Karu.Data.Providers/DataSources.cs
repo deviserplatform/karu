@@ -24,22 +24,22 @@ public sealed record ActiveDataSource(DataSourceDef Def, IDialectProvider Provid
 
 public enum DataSourceErrorKind
 {
-    /// <summary>The name is not declared in infra/datasources.yaml (CLI/runtime exit 1).</summary>
+    /// <summary>The name is not declared in infra/datasources.yaml (CLI exit 1, runtime exit 2).</summary>
     UnknownName,
-    /// <summary>The postgresql data source's <c>connectionEnv</c> variable is unset or blank (exit 1).</summary>
+    /// <summary>The postgresql data source's <c>connectionEnv</c> variable is unset or blank (CLI exit 1, runtime exit 2).</summary>
     ConnectionVariableUnset,
-    /// <summary>The variable holds text the driver does not accept as a connection string (exit 1).</summary>
+    /// <summary>The variable holds text the driver does not accept as a connection string (CLI exit 1, runtime exit 2).</summary>
     InvalidConnectionString,
-    /// <summary><c>--database</c> / KARU_DATABASE given for a non-sqlite data source: a usage error (exit 2).</summary>
+    /// <summary><c>--database</c> / KARU_DATABASE given for a non-sqlite data source: a usage error (CLI and runtime exit 2).</summary>
     DatabaseOptionNotSqlite,
-    /// <summary>A dialect this build has no provider for (the loader normally rejects it first; exit 1).</summary>
+    /// <summary>A dialect this build has no provider for (the loader normally rejects it first; CLI exit 1, runtime exit 2).</summary>
     UnsupportedDialect,
 }
 
 /// <summary>Why no data source was selected. <see cref="Message"/> never contains a connection string.</summary>
 public sealed record DataSourceError(DataSourceErrorKind Kind, string Message)
 {
-    /// <summary>True for option misuse (exit 2); false for configuration errors (exit 1).</summary>
+    /// <summary>True for option misuse (CLI exit 2); false for configuration errors (CLI exit 1). The runtime exits 2 for both.</summary>
     public bool IsUsageError => Kind == DataSourceErrorKind.DatabaseOptionNotSqlite;
 }
 

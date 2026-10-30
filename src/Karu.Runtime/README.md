@@ -12,9 +12,12 @@ ASP.NET Core host. Endpoints:
 
 Every `/api/` response carries `X-Karu-Model-Commit`.
 
-Options (argument, else environment): `--model`/`KARU_MODEL` (required), `--database`/`KARU_DATABASE`,
-`--web-root`/`KARU_WEB_ROOT`, `--urls`; `KARU_MODEL_COMMIT` overrides the Git lookup.
-Exit codes: 2 = bad options or model errors, 3 = migration status problems (run `karu migrate` / `karu migrations add`).
+Options (argument, else environment): `--model`/`KARU_MODEL` (required), `--datasource`/`KARU_DATASOURCE` (a name
+from `infra/datasources.yaml`, default `default`), `--database`/`KARU_DATABASE` (SQLite file override; refused for a
+postgresql data source), `--web-root`/`KARU_WEB_ROOT`, `--urls`; `KARU_MODEL_COMMIT` overrides the Git lookup.
+Exit codes: 2 = bad options, model errors or data source selection errors (unknown name, unset connection variable,
+`--database` on postgresql), 3 = migration status problems, including a data source that cannot be reached (run
+`karu migrate` / `karu migrations add`). The startup log names the data source and its dialect.
 
 ## Recreate the development database (change add-references-and-queries)
 
@@ -54,3 +57,32 @@ Expected: metadata 200 with `modelCommit`; Brand and Category POST 201 with id 1
 `{"items":[{"id":1,"sku":"TV-55-OLED",...,"brand.name":"Lumina",...}],"total":1,"page":1,"size":20}`; the lookup
 returns `{"items":[{"id":1,"display":"Lumina"}],"total":1}`; `/api/nope` is 404 with the error body. Every response
 carries `X-Karu-Model-Commit` (`unknown` for a copy outside Git).
+
+## Run on PostgreSQL
+
+The sample declares a second data source, `postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }`;
+the connection string comes from that variable, never from YAML. Start a local PostgreSQL 17 once (development-only
+password):
+
+```bash
+podman run -d --name karu-postgres -e POSTGRES_USER=karu -e POSTGRES_PASSWORD=karu \
+  -e POSTGRES_DB=karu -p 5432:5432 -v karu-pgdata:/var/lib/postgresql/data docker.io/library/postgres:17-alpine
+podman start karu-postgres   # later runs
+```
+
+`karu migrate` expects an existing, empty (or already migrated) database. Create one for the sample, point the
+variable at it, and migrate and run a temp copy:
+
+```bash
+export PATH=$HOME/.dotnet:$PATH
+podman exec karu-postgres createdb -U karu karu_backoffice
+export KARU_POSTGRES_CONNECTION="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu_backoffice"
+T=$(mktemp -d) && cp -r samples/backoffice $T/backoffice && rm -rf $T/backoffice/data
+dotnet run --project src/Karu.Cli -- migrate $T/backoffice --datasource postgres   # applied 0001_create_catalogue.sql
+dotnet run --project src/Karu.Runtime -- --model $T/backoffice --datasource postgres --urls http://localhost:5180   # separate terminal
+```
+
+The startup log ends with `data source postgres, dialect postgresql`. Then run the same curl list as in
+[Hand verification](#hand-verification); the statuses and bodies are the same as on SQLite. To start again, stop the
+runtime and `podman exec karu-postgres dropdb -U karu karu_backoffice`. Backend tests use the same container through
+`KARU_TEST_POSTGRES` (see `AGENTS.md`); they create and drop `t_<guid>` schemas in database `karu`.

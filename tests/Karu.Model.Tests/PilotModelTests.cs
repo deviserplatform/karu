@@ -23,6 +23,9 @@ public class PilotModelTests
         Assert.Equal("backoffice", app.Name);
         Assert.Equal("Back office", app.Label);
         Assert.Equal(new DataSourceDef("default", "sqlite", "data/backoffice.db"), app.DataSource);
+        Assert.Equal(
+            [new DataSourceDef("default", "sqlite", "data/backoffice.db"), new DataSourceDef("postgres", "postgresql", null, "KARU_POSTGRES_CONNECTION")],
+            app.DataSources);
 
         Assert.Equal(["Catalogue.Product", "Catalogue.Brand", "Catalogue.Category"], app.Entities.Select(e => e.QualifiedName));
         var product = app.Entities.First();

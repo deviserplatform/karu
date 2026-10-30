@@ -37,7 +37,8 @@ public sealed class CliTests : IDisposable
 
     string Datasources => Path.Combine(Model, "infra", "datasources.yaml");
 
-    /// <summary>The pilot's data sources before PostgreSQL: only <c>default</c> (SQLite).</summary>
+    /// <summary>Only <c>default</c> (SQLite), so tests that do not need PostgreSQL never require its connection variable
+    /// or the alignment of a postgresql script folder.</summary>
     void DeclareSqliteOnly() => File.WriteAllText(Datasources, "default: { dialect: sqlite, file: data/backoffice.db }\n");
 
     /// <summary>
@@ -303,7 +304,8 @@ public sealed class CliTests : IDisposable
             File.ReadAllText(Path.Combine(Sql, "0001_create_catalogue.sql")));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")), File.ReadAllText(Snapshot));
         var committedPg = Path.Combine(committed, "postgresql", "0001_create_catalogue.sql");
-        if (File.Exists(committedPg)) Assert.Equal(File.ReadAllText(committedPg), pg);
+        Assert.True(File.Exists(committedPg), committedPg);
+        Assert.Equal(File.ReadAllText(committedPg), pg);
     }
 
     [Fact]
