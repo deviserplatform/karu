@@ -1,0 +1,239 @@
+# Design: PostgreSQL dialect
+
+## Context
+
+ADR-0021 put every database difference behind `IDialectProvider` (`src/Karu.Data/Dialect/Contracts.cs`), and
+only `Karu.Data.Sqlite` implements it. Today:
+
+- `SqlKataQueryCompiler` (internal, `src/Karu.Data.Sqlite/SqlKataQueryCompiler.cs`) is the only SqlKata user and
+  already takes a `KataDialect` (Sqlite, PostgreSql, SqlServer) for the golden-SQL test. `contains`/`startsWith`
+  use `WhereLike(caseSensitive: true)`, which relies on SQLite's ASCII-only case-insensitive LIKE.
+- `SqliteValueConverter` holds the decimal rules (reject extra scale or integer digits, read back at scale);
+  `ValueConversionException` lives in the SQLite project.
+- `infra/datasources.yaml` allows one key `default` with `dialect` and `file`; `DatasourceRules` rejects any
+  dialect but sqlite (KARU702); `ModelLoader.Load(folder, DialectLimits)` checks one dialect's limits.
+- `AppModel.DataSource` is one `DataSourceDef(Name, Dialect, File)`.
+- `Karu.Cli/Program.cs` and `Karu.Runtime/RuntimeHost.cs` each construct `SqliteProvider` and refuse other
+  dialects; both pass `ModelLimits(probe.Name, probe.Limits.MaxDecimalPrecision)` to the loader.
+- `MigrationStatus.Check` checks a database *file* for existence and treats any `DbException` while reading the
+  journal as "no journal yet"; on a server database an unreachable server would therefore read as "every script
+  pending".
+- `ScriptWriter.Plan` renders one script for one provider; the CLI writes `migrations/sqlite/` only.
+- Dapper type handlers are process-wide; SQLite registers `Guid` and `DateTime` handlers that bind as text.
+- Tests use xunit 2.9.3 (no `Assert.Skip`); a local PostgreSQL 17 runs in podman as `karu-postgres`
+  (`localhost:5432`, user/database `karu`).
+
+Motivation: proposal.md. Behaviour: the delta specs.
+
+## Goals / Non-Goals
+
+**Goals:**
+- A PostgreSQL provider with the same observable behaviour as SQLite through the record service, the API, the
+  CLI and migrations, using PostgreSQL's native types.
+- The sample backoffice runs on either database without editing YAML: `--datasource postgres` /
+  `KARU_DATASOURCE=postgres`.
+- No engine (`Karu.Data` resolver, record service, migrations) learns a dialect name.
+
+**Non-Goals:**
+- SQL Server (only its golden SQL stays).
+- Serving several data sources from one process, or per-feature data sources.
+- Creating the PostgreSQL database or role (`karu migrate` expects an existing, empty or migrated database).
+- Alter-table migrations (still new tables only), `.sql` queries (`<Query>.<dialect>.sql` stays a later slice).
+- A schema reader for structural drift; drift is still journal plus snapshot (ADR-0006 step 6 as built).
+- Running the Playwright e2e suite on PostgreSQL.
+- Settling the Deviser Platform licence: no code is ported from it; the PostgreSQL DDL is written fresh.
+
+## Decisions
+
+### D1. Projects and the boundary
+
+- New `src/Karu.Data.SqlKata`: `SqlKataQueryCompiler` and `KataDialect` move here unchanged (namespace
+  `Karu.Data.SqlKata`), public, referencing `SqlKata` 4.0.1 with `PrivateAssets="compile"` and `Karu.Data`. Its
+  public API takes and returns only platform types, so providers can reference it without seeing SqlKata.
+  `InternalsVisibleTo` is not needed.
+- `src/Karu.Data.Sqlite` drops its SqlKata reference and references `Karu.Data.SqlKata`.
+- New `src/Karu.Data.PostgreSql`: references `Npgsql` 10.0.3 with `PrivateAssets="compile"`,
+  `Karu.Data.SqlKata` and `Karu.Data`; `InternalsVisibleTo Karu.Data.PostgreSql.Tests`.
+- New `src/Karu.Data.Providers` (D6) references both providers and `Karu.Model`; no package.
+- `ProjectBoundaryTests` becomes a table: package prefix → the only project that may reference it
+  (`SqlKata` → `Karu.Data.SqlKata`; `Microsoft.Data.Sqlite`, `SQLitePCLRaw` → `Karu.Data.Sqlite`; `Npgsql` →
+  `Karu.Data.PostgreSql`), and every allowed reference must carry `PrivateAssets="compile"` (or `all`).
+- Rejected: copying the compiler into each provider (two copies of the join/condition logic drift); keeping
+  it in the SQLite project with `InternalsVisibleTo` for PostgreSQL (the PostgreSQL provider would depend on the
+  SQLite provider and its driver).
+
+### D2. Shared value rules move to Karu.Data
+
+`ValueConversionException` moves to `Karu.Data.Dialect`. A new static class `Karu.Data.Dialect.StorageValues`
+holds the dialect-free value rules now private in `SqliteValueConverter`: `CheckDecimal(field, value)` (reject
+more decimals than scale or more integer digits than precision − scale, never round), `AtScale(value, scale)`
+(round half-even, keep trailing zeros) and the input coercions `ToLong`, `ToDecimal`, `ToBool`, `ToEnum`,
+`ToDate`, `ToDateTimeUtc`. The SQLite converter calls them; its behaviour and tests stay identical. The
+PostgreSQL converter reuses them.
+
+### D3. PostgreSQL storage, types and DDL
+
+| Field | Column type | Bound as (ToDb) | Read as (FromDb) |
+| --- | --- | --- | --- |
+| id | `bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY` | `long` | `long` |
+| ref | `bigint` (+ `REFERENCES "<t>" ("id")`) | `long` | `long` |
+| int | `integer` | `int` (checked) | `int` |
+| decimal | `numeric(p,s)` | `decimal` (after `StorageValues.CheckDecimal`) | `decimal` → `AtScale` |
+| bool | `boolean` | `bool` | `bool` |
+| string, enum | `text` | `string` | `string` (enum checked against values) |
+| date | `date` | `DateOnly` | `DateOnly` from `DateOnly` or `DateTime` |
+| datetime, deletedAt | `timestamptz` | `DateTimeOffset` at offset 0 | `DateTime` with `Kind = Utc` |
+
+- Datetimes bind as `DateTimeOffset`, not `DateTime`, so SQLite's process-wide Dapper `DateTime` handler can
+  never rewrite a PostgreSQL parameter, even in a test process that has registered it. `RegisterTypeHandlers`
+  is a no-op for PostgreSQL.
+- `int` is `integer` because the metamodel's int reads back as `int` on SQLite too (checked cast).
+- DDL mirrors `SqliteDdlGenerator`: same statement order and layout, double-quoted identifiers, partial unique
+  index `ux_<table>_<column> ... WHERE "deleted_at" IS NULL`, reference index `ix_<table>_<column>`. Golden
+  files: `tests/Karu.Data.PostgreSql.Tests/golden/create_product.postgresql.sql` and, once the sample has it,
+  `tests/Karu.Data.PostgreSql.Tests/Migrations/golden/0001_create_catalogue.sql`.
+- `DialectLimits`: `MaxParameters: 65535` (PostgreSQL protocol limit), `MaxDecimalPrecision: 28` (the largest
+  precision `System.Decimal` holds for every value; `numeric` itself goes further).
+- Journal (`karu_migrations`): `"name" text PRIMARY KEY, "checksum" text NOT NULL, "applied_at" text NOT NULL`,
+  same queries as SQLite, so `AppliedMigration` stays a string model.
+
+### D4. Writes, errors, connections
+
+- Write builder: the SQLite builder's SQL is already standard (`INSERT ... RETURNING "id"`, `DEFAULT VALUES`);
+  the PostgreSQL builder is a separate class with the same output, so a later dialect difference stays local.
+- Error mapper: `PostgresException` with `SqlState == "23505"`; `ConstraintName` is the index name
+  `ux_<table>_<column>`; map it to the field whose column matches and whose table is the entity's table.
+- Connection factory: one `NpgsqlDataSource` built from the connection string per provider instance; `Open()`
+  returns a new opened `NpgsqlConnection` per unit of work (pooled by Npgsql). The provider never logs or
+  rethrows the connection string. Rejected: `Pooling=false` (a TCP and auth round trip per request for no
+  benefit; the SQLite rule exists because of file locks).
+
+### D5. ADR-0002 text matching on PostgreSQL
+
+`SqlKataQueryCompiler` keeps one compile path; only the `contains`/`startsWith` rendering depends on
+`KataDialect`:
+- Sqlite: unchanged `WhereLike(col, pattern, caseSensitive: true, escape '\')` (SQLite LIKE already folds
+  ASCII only).
+- PostgreSql: `WhereRaw("translate([col], 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE ? ESCAPE '\\'", AsciiLower(pattern))`.
+  `AsciiLower` lowers only `A`–`Z` in the already escaped pattern, so escapes stay valid; the value is still a
+  bound parameter. SqlKata quotes `[col]` as `"t0"."name"`.
+- SqlServer: unchanged (golden only).
+
+Rejected: `ILIKE` (folds non-ASCII letters too, so `är` would match `Ärger`, contradicting ADR-0002 and the
+browser evaluator); `lower()` on both sides (same problem). Known cost: neither form uses a plain b-tree index;
+acceptable at pilot scale (ADR-0019), and a `translate(...)` expression index can be added later.
+
+The existing `brand_lookup.postgresql.sql` and `product_join_query.postgresql.sql` goldens change accordingly.
+
+### D6. Named data sources and provider selection
+
+- Schema (`schemas/datasources.schema.json`): `patternProperties` for names `^[a-z][a-z0-9_]*$`, `required:
+  [default]`, `additionalProperties: false`; each entry `oneOf` a sqlite object (`dialect: const sqlite`,
+  `file`) or a postgresql object (`dialect: const postgresql`, `connectionEnv` matching `^[A-Z_][A-Z0-9_]*$`),
+  each `additionalProperties: false`. If `oneOf` scoring in `SchemaCheck` reads badly for the "keys of the other
+  dialect" scenario, `DatasourceRules` reports it instead (KARU704) and the schema keeps a plain `dialect` enum.
+- `DatasourceRules`: unknown dialect → KARU702 listing `sqlite, postgresql`; keys of the other dialect → KARU704
+  (`a sqlite data source takes 'file'` / `a postgresql data source takes 'connectionEnv'`); `default` missing →
+  KARU705. KARU704 and KARU705 are free (`Codes.cs` uses 701–703).
+- Metamodel: `DataSourceDef(Name, Dialect, File, ConnectionEnv = null)`; `AppModel` gains
+  `DataSources` (declaration order) and keeps `DataSource` as the `default` entry, so existing callers compile.
+- Limits: `ModelLoader.Load(folder, IReadOnlyList<DialectLimits>? known = null)`; the default list is
+  `[DialectLimits.Sqlite, DialectLimits.PostgreSql]` (new static, 28). `ModelRules` checks precision against
+  each *declared* dialect's limits and reports the first (strictest) violation once per field. The old
+  single-`DialectLimits` overloads stay as wrappers so tests and callers compile.
+- `Karu.Data.Providers.DataSources` (new project):
+  - `Known`: the providers' limits as `DialectLimits` list (from `SqliteProvider`/`PostgreSqlProvider` constants).
+  - `Select(AppModel model, string modelRoot, string? name, string? databaseOverride, Func<string,string?> env)`
+    returns either an `ActiveDataSource(Def, Provider, DatabaseFile?)` or an error message:
+    unknown name (lists declared names), unset `connectionEnv` variable, `--database` on postgresql.
+  - `Probe(string dialect)`: a provider for rendering DDL only (SQLite `:memory:`; PostgreSQL with no
+    connection string, whose `Connections.Open()` throws), used by `migrations add`.
+  - The one `switch` on dialect name lives here. Rejected: a switch in both CLI and runtime (two places to
+    forget a dialect); a reflection-based registry (no third dialect yet).
+- Selection order: `--datasource` argument, else `KARU_DATASOURCE`, else `default`. `KARU_DATABASE` /
+  `--database` keep meaning a SQLite file override and are refused for postgresql (CLI exit 2, runtime exit 2).
+
+### D7. Migrations for several dialects
+
+- `ScriptWriter.PlanAll(IReadOnlyList<IDialectProvider> providers, string migrationsDir, old, new, name)`:
+  first checks alignment (every `migrations/<dialect>/` holds the same script names; a missing folder holds
+  none), failing with the names missing per dialect; then computes the diff once and renders one
+  `GeneratedScript` per provider with the same number (max over all folders + 1) and name. `Plan` stays for
+  single-dialect callers and tests.
+- The CLI writes every script, then the snapshot, and prints each path (scripts in declared-dialect order,
+  then the snapshot).
+- `MigrationStatus.Check`: opens the connection first; a `DbException` (or `SocketException`/`TimeoutException`
+  wrapped by the driver) on open becomes `MigrationProblemKind.Unreachable` with
+  `Data source '<name>' cannot be reached: <driver message>` and skips the journal checks. Only a failing
+  journal *query* still means "no journal yet". The data source name is a new optional parameter.
+- `UnknownScriptMessage` takes the dialect: SQLite keeps "delete <file> and run `karu migrate`"; PostgreSQL
+  says "drop and recreate the database and run `karu migrate`".
+- `karu migrate` creates the parent folder only for SQLite.
+
+### D8. Tests against PostgreSQL
+
+- `tests/Karu.Data.PostgreSql.Tests` (new, in `Karu.slnx`): `[PostgresFact]` / `[PostgresTheory]` attributes
+  derive from xunit's `FactAttribute`/`TheoryAttribute` and set `Skip` when `KARU_TEST_POSTGRES` is unset, so
+  runs report "skipped" (no package). `PgSchema` fixture: creates `t_<guid>` in the test database, yields a
+  connection string with `Search Path=t_<guid>`, drops the schema `CASCADE` on dispose.
+- Without a server: golden DDL, golden SQL (`*.postgresql.sql` move from `tests/Karu.Data.Sqlite.Tests/golden/`
+  to `tests/Karu.Data.PostgreSql.Tests/golden/`), value-converter `ToDb` cases.
+- With a server: ports of the database-touching cases of `QueryAndWriteTests`, `Records/RecordServiceTests`,
+  `Records/ReferenceRecordServiceTests`, `JournalTests` and `Migrations/MigrationRunnerTests`, plus the postgresql-dialect scenarios (decimal 28 digits, UTC datetimes,
+  ASCII folding, literal wildcards, soft-deleted SKU reuse, injection).
+- CLI and runtime PostgreSQL scenarios use the same attribute and fixture pattern in their own test projects
+  (`Karu.Cli.Tests`, `Karu.Runtime.Tests`), setting the data source's `connectionEnv` variable for the test.
+- Local server: `podman run -d --name karu-postgres -e POSTGRES_USER=karu -e POSTGRES_PASSWORD=karu
+  -e POSTGRES_DB=karu -p 5432:5432 -v karu-pgdata:/var/lib/postgresql/data docker.io/library/postgres:17-alpine`,
+  then `export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu"`. This
+  is a development-only password, documented, never in YAML or committed config.
+
+### D9. Sample backoffice
+
+`infra/datasources.yaml`:
+
+```yaml
+default: { dialect: sqlite, file: data/backoffice.db }
+postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }
+```
+
+`migrations/postgresql/0001_create_catalogue.sql` is generated by running `karu migrations add` on a copy of the
+sample with the postgresql folder removed and the snapshot emptied, then copying only the postgresql script back;
+`migrations/sqlite/0001_create_catalogue.sql` and `model-snapshot.json` must stay byte-identical (checked by
+`git diff --exit-code` on those two files). The web e2e `serve.sh` keeps using `default`.
+
+### D10. Documentation
+
+- ADR-0021 "More Information": amended — PostgreSQL provider built in change add-postgresql-dialect; an
+  application declares named data sources and one process serves one; `connectionEnv` keeps secrets out of
+  the infrastructure model; ADR-0002 ASCII folding kept via `translate`.
+- Design plan: the D21 bullet and the risk-table row note PostgreSQL is built; the "PostgreSQL left out of the
+  MVP" line gets a dated follow-up.
+- `src/Karu.Runtime/README.md`: `--datasource`/`KARU_DATASOURCE`, a "Run on PostgreSQL" section with the podman
+  command and hand-verification on PostgreSQL. `AGENTS.md` Build and test: optional `KARU_TEST_POSTGRES`.
+
+## Risks / Trade-offs
+
+- [Two goldens change for PostgreSQL text matching] → expected; the group that changes the compiler updates
+  `brand_lookup.postgresql.sql` and `product_join_query.postgresql.sql` and reviews the diff.
+- [Tests skip silently on machines without a server] → skipped tests are reported as skipped; the apply phase
+  runs with `KARU_TEST_POSTGRES` set against the podman container, and the integration group fails if any
+  PostgreSQL test was skipped in that run.
+- [Process-wide Dapper handlers] → PostgreSQL binds datetimes as `DateTimeOffset` and dates as `DateOnly`; a
+  test proves a PostgreSQL insert works after `SqliteProvider.RegisterTypeHandlers()` in the same process.
+- [`translate()` text match cannot use a plain index] → accepted for pilot scale; expression index later.
+- [Schema `oneOf` messages read badly] → fall back to `DatasourceRules` checks (D6).
+- [Npgsql has a `Microsoft.Extensions.Logging.Abstractions` dependency] → transitive, MIT; hidden from
+  consumers by `PrivateAssets="compile"`.
+
+## Migration Plan
+
+- Existing SQLite models: nothing to do; `default` keeps working, scripts and snapshot unchanged.
+- To add PostgreSQL to an existing model with scripts: regenerate the migrations for all declared dialects
+  (delete `migrations/`, run `karu migrations add`), then recreate the SQLite development database — the same
+  development-only rule the project already uses, enforced by the alignment check.
+- Rollback: remove the `postgres` entry and `migrations/postgresql/`; SQLite is unaffected.
+
+## Open Questions
+
+None.
