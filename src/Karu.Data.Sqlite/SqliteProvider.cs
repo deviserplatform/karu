@@ -1,4 +1,5 @@
 using Karu.Data.Dialect;
+using Karu.Data.SqlKata;
 
 namespace Karu.Data.Sqlite;
 
