@@ -4,6 +4,7 @@ using Karu.Data.Dialect;
 using Karu.Data.Query;
 using Karu.Data.Schema;
 using Karu.Data.Sqlite;
+using Karu.Data.SqlKata;
 using static Karu.Data.Sqlite.Tests.TestSupport;
 
 namespace Karu.Data.Sqlite.Tests;

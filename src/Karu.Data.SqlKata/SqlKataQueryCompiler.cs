@@ -1,20 +1,21 @@
 using Karu.Data.Dialect;
 using Karu.Data.Query;
-using SqlKata;
-using KataQuery = SqlKata.Query;
-using SqlKata.Compilers;
+using global::SqlKata;
+using global::SqlKata.Compilers;
+using KataQuery = global::SqlKata.Query;
 
-namespace Karu.Data.Sqlite;
+namespace Karu.Data.SqlKata;
 
 /// <summary>Which SqlKata compiler to use. Only SQLite runs; the others exist for golden-SQL tests.</summary>
-internal enum KataDialect { Sqlite, PostgreSql, SqlServer }
+public enum KataDialect { Sqlite, PostgreSql, SqlServer }
 
 /// <summary>
-/// The only file that references SqlKata. Internal on purpose (ADR-0003). Renders a resolved query as is:
+/// The only file that references SqlKata (ADR-0003). Public so providers can use it; its API takes and returns only
+/// platform types, and SqlKata itself stays a compile-private dependency of this project. Renders a resolved query as is:
 /// <c>FROM table AS t0</c>, one LEFT JOIN per resolved join, alias-qualified columns, output names <c>c0, c1, ...</c>.
 /// Soft delete, joins and LIKE escaping are decided by the resolver, not here.
 /// </summary>
-internal sealed class SqlKataQueryCompiler : IQueryCompiler
+public sealed class SqlKataQueryCompiler : IQueryCompiler
 {
     private readonly Compiler _compiler;
 

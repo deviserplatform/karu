@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Karu.Cli/Karu.Cli.csproj" />
+    <Project Path="src/Karu.Data.SqlKata/Karu.Data.SqlKata.csproj" />
     <Project Path="src/Karu.Data.Sqlite/Karu.Data.Sqlite.csproj" />
     <Project Path="src/Karu.Data/Karu.Data.csproj" />
     <Project Path="src/Karu.Metamodel/Karu.Metamodel.csproj" />

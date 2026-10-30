@@ -1,3 +1,4 @@
+using Karu.Data.Dialect;
 using Karu.Metamodel;
 using static Karu.Data.Sqlite.Tests.TestSupport;
 
