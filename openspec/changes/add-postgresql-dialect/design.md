@@ -80,7 +80,7 @@ PostgreSQL converter reuses them.
 | int | `integer` | `int` (checked) | `int` |
 | decimal | `numeric(p,s)` | `decimal` (after `StorageValues.CheckDecimal`) | `decimal` → `AtScale` |
 | bool | `boolean` | `bool` | `bool` |
-| string, enum | `text` | `string` | `string` (enum checked against values) |
+| string, enum | `text COLLATE "C"` | `string` | `string` (enum checked against values) |
 | date | `date` | `DateOnly` | `DateOnly` from `DateOnly` or `DateTime` |
 | datetime, deletedAt | `timestamptz` | `DateTimeOffset` at offset 0 | `DateTime` with `Kind = Utc` |
 
@@ -118,6 +118,11 @@ PostgreSQL converter reuses them.
   `AsciiLower` lowers only `A`–`Z` in the already escaped pattern, so escapes stay valid; the value is still a
   bound parameter. SqlKata quotes `[col]` as `"t0"."name"`.
 - SqlServer: unchanged (golden only).
+
+Sort order (found while applying, group 4): PostgreSQL sorts NULL last ascending and first descending, SQLite the
+opposite, and a glibc server's default collation is not byte order. To keep "same results", the PostgreSQL compiler
+emits `NULLS FIRST` (ascending) / `DESC NULLS LAST` on every non-id sort column, and text columns are
+`text COLLATE "C"` (byte order, like SQLite's BINARY), so sorts match on any server image.
 
 Rejected: `ILIKE` (folds non-ASCII letters too, so `är` would match `Ärger`, contradicting ADR-0002 and the
 browser evaluator); `lower()` on both sides (same problem). Known cost: neither form uses a plain b-tree index;

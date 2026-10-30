@@ -80,6 +80,25 @@ public class ReferenceRecordServiceTests : IDisposable
     }
 
     [PostgresFact]
+    public void Nulls_sort_first_ascending_and_last_descending_as_on_sqlite()
+    {
+        var tv = Create("Category", """{"name":"Televisions"}""");
+        Create("Category", $$"""{"name":"OLED","parent":{{tv}}}""");
+        var asc = _service.List(E("Category"), new ListRequest(Sort: "parent", Dir: "asc")).Items;
+        Assert.Equal(["Televisions", "OLED"], asc.Select(i => (string)i["name"]!).ToList());
+        var desc = _service.List(E("Category"), new ListRequest(Sort: "parent", Dir: "desc")).Items;
+        Assert.Equal(["OLED", "Televisions"], desc.Select(i => (string)i["name"]!).ToList());
+    }
+
+    [PostgresFact]
+    public void Text_sorts_in_byte_order_as_on_sqlite()
+    {
+        foreach (var name in new[] { "lumen", "Zebra", "LUMINA", "Ärger", "ab" }) Brand(name);
+        var items = _service.List(E("Brand"), new ListRequest(Sort: "name")).Items;
+        Assert.Equal(["LUMINA", "Zebra", "ab", "lumen", "Ärger"], items.Select(i => (string)i["name"]!).ToList());
+    }
+
+    [PostgresFact]
     public void Unknown_brand_is_a_reference_error_and_inserts_nothing()
     {
         var r = _service.Create(E("Product"), Json("""{"sku":"X","name":"X","brand":999}"""));

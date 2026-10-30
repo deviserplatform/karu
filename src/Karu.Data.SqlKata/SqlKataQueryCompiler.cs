@@ -48,7 +48,11 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
         data.Select(rq.Select.Select(f => $"{Col(f)} as {f.OutputName}").ToArray());
         foreach (var s in rq.OrderBy)
         {
-            if (s.Descending) data.OrderByDesc(Col(s.Field)); else data.OrderBy(Col(s.Field));
+            // SQLite sorts NULL first ascending and last descending; PostgreSQL does the opposite, so say it explicitly.
+            if (_dialect == KataDialect.PostgreSql && s.Field.Field.Type != Karu.Metamodel.FieldType.Id)
+                data.OrderByRaw($"[{s.Field.TableAlias}].[{s.Field.Column}] {(s.Descending ? "DESC NULLS LAST" : "NULLS FIRST")}");
+            else if (s.Descending) data.OrderByDesc(Col(s.Field));
+            else data.OrderBy(Col(s.Field));
         }
         if (rq.Limit is { } limit) data.Limit(limit);
         if (rq.Offset is { } offset) data.Offset(offset);

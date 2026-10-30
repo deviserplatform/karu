@@ -13,7 +13,8 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
         FieldType.Bool => Constrain(field, "boolean"),
         FieldType.Decimal => Constrain(field, string.Create(CultureInfo.InvariantCulture, $"numeric({field.Precision},{field.Scale})")),
         FieldType.Ref => Constrain(field, "bigint") + $" REFERENCES \"{field.Target!.Table}\" (\"id\")",
-        FieldType.String or FieldType.Enum => Constrain(field, "text"),
+        // COLLATE "C": byte order, like SQLite's BINARY, whatever the server's default collation is.
+        FieldType.String or FieldType.Enum => Constrain(field, "text COLLATE \"C\""),
         FieldType.Date => Constrain(field, "date"),
         FieldType.DateTime => Constrain(field, "timestamptz"),
         _ => throw new NotSupportedException(field.Type.ToString()),
