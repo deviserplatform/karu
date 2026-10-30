@@ -1,0 +1,74 @@
+using Karu.Data.Dialect;
+using Karu.Metamodel;
+using static Karu.Data.Dialect.StorageValues;
+
+namespace Karu.Data.PostgreSql;
+
+/// <summary>
+/// Converts between field values and PostgreSQL storage (design D3): id/ref bigint as long, int integer as int, decimal
+/// numeric as decimal, bool boolean, string/enum text, date as DateOnly, datetime timestamptz as a DateTimeOffset at
+/// offset 0 (never DateTime, so a process-wide Dapper DateTime handler cannot rewrite it).
+/// </summary>
+public sealed class PostgreSqlValueConverter : IValueConverter
+{
+    public object? ToDb(FieldDef field, object? value)
+    {
+        if (value is null or DBNull) return null;
+        try
+        {
+            return field.Type switch
+            {
+                FieldType.Id or FieldType.Ref => ToLong(value),
+                FieldType.Int => checked((int)ToLong(value)),
+                FieldType.Decimal => CheckDecimal(field, ToDecimal(value)),
+                FieldType.Bool => ToBool(value),
+                FieldType.String => value as string ?? throw new InvalidCastException("expected a string"),
+                FieldType.Enum => ToEnum(field, value),
+                FieldType.Date => ToDate(value),
+                FieldType.DateTime => new DateTimeOffset(ToDateTimeUtc(value), TimeSpan.Zero),
+                _ => throw new NotSupportedException(field.Type.ToString()),
+            };
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
+        {
+            throw new ValueConversionException($"Value '{value}' is not a valid {field.Type} for '{field.Name}': {ex.Message}", ex);
+        }
+    }
+
+    public object? FromDb(FieldDef field, object? stored)
+    {
+        if (stored is null or DBNull) return null;
+        try
+        {
+            return field.Type switch
+            {
+                FieldType.Id or FieldType.Ref => stored switch { long l => l, int i => (long)i, _ => throw Unexpected(stored) },
+                FieldType.Int => stored switch { int i => i, long l => checked((int)l), _ => throw Unexpected(stored) },
+                FieldType.Decimal => stored is decimal d ? AtScale(d, field.Scale) : throw Unexpected(stored),
+                FieldType.Bool => stored is bool b ? b : throw Unexpected(stored),
+                FieldType.String => stored as string ?? throw Unexpected(stored),
+                FieldType.Enum => stored is string s && field.EnumValues.Contains(s) ? s : throw Unexpected(stored),
+                FieldType.Date => stored switch
+                {
+                    DateOnly d => d,
+                    DateTime dt => DateOnly.FromDateTime(dt), // Npgsql 10 returns DateOnly; DateTime when read with GetDateTime or older type mapping
+                    _ => throw Unexpected(stored),
+                },
+                FieldType.DateTime => stored switch
+                {
+                    DateTime { Kind: DateTimeKind.Utc } dt => dt,
+                    DateTimeOffset dto => dto.UtcDateTime,
+                    _ => throw Unexpected(stored),
+                },
+                _ => throw new NotSupportedException(field.Type.ToString()),
+            };
+        }
+        catch (Exception ex) when (ex is not ValueConversionException and not NotSupportedException)
+        {
+            throw new ValueConversionException($"Cannot convert '{stored}' ({stored.GetType().Name}) of '{field.Name}' to {field.Type}", ex);
+        }
+    }
+
+    private static ValueConversionException Unexpected(object stored) =>
+        new($"unexpected storage value '{stored}' of type {stored.GetType().Name}");
+}

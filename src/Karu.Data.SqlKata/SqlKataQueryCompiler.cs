@@ -6,7 +6,7 @@ using KataQuery = global::SqlKata.Query;
 
 namespace Karu.Data.SqlKata;
 
-/// <summary>Which SqlKata compiler to use. Only SQLite runs; the others exist for golden-SQL tests.</summary>
+/// <summary>Which SqlKata compiler to use. SQLite and PostgreSQL run; SQL Server exists for golden-SQL tests.</summary>
 public enum KataDialect { Sqlite, PostgreSql, SqlServer }
 
 /// <summary>
@@ -17,10 +17,15 @@ public enum KataDialect { Sqlite, PostgreSql, SqlServer }
 /// </summary>
 public sealed class SqlKataQueryCompiler : IQueryCompiler
 {
+    private const string AsciiUpper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    private const string AsciiLowerLetters = "abcdefghijklmnopqrstuvwxyz";
+
+    private readonly KataDialect _dialect;
     private readonly Compiler _compiler;
 
     public SqlKataQueryCompiler(KataDialect dialect = KataDialect.Sqlite)
     {
+        _dialect = dialect;
         _compiler = dialect switch
         {
             KataDialect.Sqlite => new SqliteCompiler(),
@@ -57,7 +62,7 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
     private static CompiledSql ToCompiled(SqlResult r) =>
         new(r.Sql, r.NamedBindings.ToDictionary(kv => kv.Key.TrimStart('@'), kv => (object?)kv.Value));
 
-    private static void Apply(KataQuery q, RCondition c, bool or)
+    private void Apply(KataQuery q, RCondition c, bool or)
     {
         var target = or ? q.Or() : q;
         switch (c)
@@ -83,7 +88,7 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
         }
     }
 
-    private static void ApplyCompare(KataQuery q, RCompare c)
+    private void ApplyCompare(KataQuery q, RCompare c)
     {
         var col = Col(c.Field);
         switch (c.Op)
@@ -95,9 +100,8 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
             case Op.Gt: q.Where(col, ">", c.Value); break;
             case Op.Ge: q.Where(col, ">=", c.Value); break;
             case Op.In: q.WhereIn(col, ((System.Collections.IEnumerable)c.Value!).Cast<object?>().ToList()); break;
-            // Value is an already escaped LIKE pattern; caseSensitive: true stops SqlKata wrapping the column in LOWER().
             case Op.Contains or Op.StartsWith:
-                q.WhereLike(col, (string)c.Value!, caseSensitive: true, escapeCharacter: LikePattern.EscapeChar);
+                ApplyTextMatch(q, c.Field, (string)c.Value!);
                 break;
             case Op.IsNull:
                 if (c.Value is not false) q.WhereNull(col); else q.WhereNotNull(col);
@@ -105,4 +109,27 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
             default: throw new NotSupportedException(c.Op.ToString());
         }
     }
+
+    /// <summary>
+    /// ADR-0002 text match on an already escaped LIKE pattern: ASCII letters ignore case, every other character is exact.
+    /// SQLite's LIKE folds ASCII only, and caseSensitive: true stops SqlKata wrapping the column in LOWER(). PostgreSQL's
+    /// LIKE is case-sensitive, so the column is folded with translate() and the pattern is ASCII-lowered here (ILIKE and
+    /// lower() would fold non-ASCII letters too).
+    /// </summary>
+    private void ApplyTextMatch(KataQuery q, ResolvedField field, string pattern)
+    {
+        if (_dialect == KataDialect.PostgreSql)
+            q.WhereRaw(
+                $"translate([{field.TableAlias}].[{field.Column}], '{AsciiUpper}', '{AsciiLowerLetters}') LIKE ? ESCAPE '{LikePattern.EscapeChar}'",
+                AsciiLower(pattern));
+        else
+            q.WhereLike(Col(field), pattern, caseSensitive: true, escapeCharacter: LikePattern.EscapeChar);
+    }
+
+    /// <summary>Lowers only A-Z, so escape sequences in the pattern stay valid.</summary>
+    private static string AsciiLower(string s) =>
+        string.Create(s.Length, s, (span, src) =>
+        {
+            for (var i = 0; i < src.Length; i++) span[i] = src[i] is >= 'A' and <= 'Z' ? (char)(src[i] + 32) : src[i];
+        });
 }
