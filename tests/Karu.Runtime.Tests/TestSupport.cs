@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using Karu.Data.Migrations;
+using Karu.Data.PostgreSql;
+using Karu.Data.Providers;
 using Karu.Data.Sqlite;
 using Karu.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 
 namespace Karu.Runtime.Tests;
 
@@ -48,28 +51,54 @@ internal static class TestSupport
         return target;
     }
 
-    /// <summary>Copies tests/Karu.Runtime.Tests/fixtures/&lt;name&gt; into a new temp folder and generates its
-    /// migrations there, like `karu migrations add` (generated scripts are never committed).</summary>
-    public static string CopyFixture(string name)
+    /// <summary>Copies tests/Karu.Runtime.Tests/fixtures/&lt;name&gt; into a new temp folder, lets <paramref name="prepare"/>
+    /// edit the copy, and generates its migrations there for every declared dialect, like `karu migrations add`
+    /// (generated scripts are never committed).</summary>
+    public static string CopyFixture(string name, Action<string>? prepare = null)
     {
         var target = Path.Combine(NewTempDir(), "backoffice");
         Copy(Path.Combine(RepoRoot, "tests", "Karu.Runtime.Tests", "fixtures", name), target);
+        prepare?.Invoke(target);
         GenerateMigrations(target);
         return target;
     }
 
+    /// <summary>Declares data source <c>postgres</c> reading its connection string from <paramref name="variable"/>.</summary>
+    public static void AddPostgresDataSource(string modelFolder, string variable) =>
+        File.AppendAllText(Path.Combine(modelFolder, "infra", "datasources.yaml"),
+            $"postgres: {{ dialect: postgresql, connectionEnv: {variable} }}\n");
+
+    /// <summary>A connection variable name no other test uses (KARU_TEST_RT_&lt;guid&gt;).</summary>
+    public static string NewConnectionVariable() => "KARU_TEST_RT_" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+
     private static void GenerateMigrations(string modelFolder)
     {
-        var probe = new SqliteProvider(":memory:");
-        var build = MetamodelBuilder.Build(modelFolder, new Karu.Model.DialectLimits(probe.Name, probe.Limits.MaxDecimalPrecision));
+        var build = MetamodelBuilder.Build(modelFolder, DataSources.Known);
         Assert.False(build.HasErrors, string.Join(Environment.NewLine, build.Diagnostics));
         var snapshot = ModelSnapshot.From(build.Model!.Entities);
-        var dialectDir = Path.Combine(modelFolder, "migrations", probe.Name);
-        Directory.CreateDirectory(dialectDir);
-        var plan = ScriptWriter.Plan(probe, dialectDir, ModelSnapshot.Empty, snapshot);
-        Assert.Empty(plan.Unsupported);
-        ScriptWriter.Write(dialectDir, plan.Script!);
-        ScriptWriter.WriteSnapshot(Path.Combine(modelFolder, "migrations", ModelSnapshot.FileName), snapshot);
+        var migrations = Path.Combine(modelFolder, "migrations");
+        var probes = build.Model.DataSources.Select(d => d.Dialect).Distinct(StringComparer.Ordinal).Select(DataSources.Probe).ToList();
+        try
+        {
+            var plan = ScriptWriter.PlanAll(probes, migrations, ModelSnapshot.Empty, snapshot);
+            Assert.Empty(plan.Unsupported);
+            Assert.Empty(plan.Misaligned);
+            foreach (var s in plan.Scripts) ScriptWriter.Write(s.DialectDir, s.Script);
+            ScriptWriter.WriteSnapshot(Path.Combine(migrations, ModelSnapshot.FileName), snapshot);
+        }
+        finally
+        {
+            foreach (var p in probes) (p as IDisposable)?.Dispose();
+        }
+    }
+
+    /// <summary>Applies the model's PostgreSQL scripts to the schema of <paramref name="connectionString"/>, like
+    /// `karu migrate --datasource postgres`.</summary>
+    public static void MigratePostgres(string modelFolder, string connectionString)
+    {
+        using var provider = new PostgreSqlProvider(connectionString);
+        var result = new MigrationRunner(provider).Migrate(Path.Combine(modelFolder, "migrations", PostgreSqlProvider.DialectName));
+        Assert.True(result.Succeeded, result.Failure?.Message);
     }
 
     /// <summary>Runs one SQL statement against the model's database (e.g. to soft-delete a row by hand).</summary>
@@ -141,7 +170,7 @@ public class RuntimeFactory : WebApplicationFactory<Program>
         TestSupport.Migrate(ModelFolder);
         WebRoot = webRoot;
         using (TestSupport.SetEnv(
-            ("KARU_MODEL", ModelFolder), ("KARU_DATABASE", null), ("KARU_WEB_ROOT", webRoot), ("KARU_MODEL_COMMIT", Commit)))
+            ("KARU_MODEL", ModelFolder), ("KARU_DATABASE", null), ("KARU_WEB_ROOT", webRoot), ("KARU_DATASOURCE", null), ("KARU_MODEL_COMMIT", Commit)))
         {
             _ = Server; // build now, while the environment is set
         }
@@ -159,3 +188,26 @@ public sealed class RefsRuntimeFactory() : RuntimeFactory(null, "catalogue-refs"
 
 /// <summary>Runtime that also serves a static web root.</summary>
 public sealed class WebRootRuntimeFactory(string webRoot) : RuntimeFactory(webRoot);
+
+/// <summary>Collects every formatted log message (thread-safe).</summary>
+public sealed class CapturingLoggerProvider : ILoggerProvider
+{
+    private readonly List<string> _messages = [];
+
+    public IReadOnlyList<string> Messages { get { lock (_messages) return [.. _messages]; } }
+
+    public ILogger CreateLogger(string categoryName) => new Capture(this);
+
+    public void Dispose() { }
+
+    private sealed class Capture(CapturingLoggerProvider owner) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var text = formatter(state, exception) + (exception is null ? "" : Environment.NewLine + exception);
+            lock (owner._messages) owner._messages.Add(text);
+        }
+    }
+}
