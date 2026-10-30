@@ -83,7 +83,7 @@ public class RuntimeHostTests
     {
         var model = TestSupport.CopyBackoffice();
         TestSupport.Migrate(model);
-        var logs = new CapturingProvider();
+        var logs = new CapturingLoggerProvider();
         using var env = TestSupport.SetEnv(("KARU_MODEL_COMMIT", "abc123"));
         using var app = RuntimeHost.Build(new RuntimeOptions(model), [], b => b.AddProvider(logs));
         var lines = logs.Messages.Where(m => m.Contains("commit abc123")).ToList();
@@ -99,20 +99,5 @@ public class RuntimeHostTests
         Assert.Equal(new RuntimeOptions("m", "d.db", "w"), o);
         Assert.Equal(2, Assert.Throws<RuntimeStartupException>(() => RuntimeOptions.Parse([], _ => null)).ExitCode);
         Assert.Equal(2, Assert.Throws<RuntimeStartupException>(() => RuntimeOptions.Parse(["--model"], _ => null)).ExitCode);
-    }
-
-    private sealed class CapturingProvider : ILoggerProvider
-    {
-        public List<string> Messages { get; } = [];
-        public ILogger CreateLogger(string categoryName) => new Capture(Messages);
-        public void Dispose() { }
-
-        private sealed class Capture(List<string> sink) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-            public bool IsEnabled(LogLevel logLevel) => true;
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                sink.Add(formatter(state, exception));
-        }
     }
 }
