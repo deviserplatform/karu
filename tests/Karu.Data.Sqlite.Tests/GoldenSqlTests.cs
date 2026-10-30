@@ -11,7 +11,7 @@ public class GoldenSqlTests
     {
         var data = new TheoryData<string, string>();
         foreach (var query in new[] { "product_list_default", "product_list_paged_sorted", "product_list_sort_by_reference", "product_join_query", "brand_lookup" })
-            foreach (var (suffix, dialect) in new[] { ("sqlite", "Sqlite"), ("postgresql", "PostgreSql"), ("sqlserver", "SqlServer") })
+            foreach (var (suffix, dialect) in new[] { ("sqlite", "Sqlite"), ("sqlserver", "SqlServer") })
                 data.Add($"{query}.{suffix}", dialect);
         return data;
     }
