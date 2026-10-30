@@ -1,10 +1,21 @@
 using Karu.Cli;
+using Karu.Data.Sqlite;
 
 namespace Karu.Cli.Tests;
 
+/// <summary>CLI tests read and set process-wide variables (KARU_DATASOURCE), so they never run in parallel.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class CliCollection
+{
+    public const string Name = "cli";
+}
+
+[Collection(CliCollection.Name)]
 public sealed class CliTests : IDisposable
 {
     readonly string _tmp = Path.Combine(Path.GetTempPath(), "karu-cli-" + Guid.NewGuid().ToString("N"));
+    readonly string? _selection = Environment.GetEnvironmentVariable("KARU_DATASOURCE");
+    readonly List<string> _variables = [];
     string Model => Path.Combine(_tmp, "model");
 
     public CliTests()
@@ -13,9 +24,35 @@ public sealed class CliTests : IDisposable
         // Never copy generated state from the pilot: tests start from a model without migrations.
         foreach (var d in new[] { "migrations", "data" })
             if (Directory.Exists(Path.Combine(Model, d))) Directory.Delete(Path.Combine(Model, d), true);
+        DeclareSqliteOnly();
+        Environment.SetEnvironmentVariable("KARU_DATASOURCE", null);
     }
 
-    public void Dispose() { try { Directory.Delete(_tmp, true); } catch (IOException) { } }
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("KARU_DATASOURCE", _selection);
+        foreach (var v in _variables) Environment.SetEnvironmentVariable(v, null);
+        try { Directory.Delete(_tmp, true); } catch (IOException) { }
+    }
+
+    string Datasources => Path.Combine(Model, "infra", "datasources.yaml");
+
+    /// <summary>The pilot's data sources before PostgreSQL: only <c>default</c> (SQLite).</summary>
+    void DeclareSqliteOnly() => File.WriteAllText(Datasources, "default: { dialect: sqlite, file: data/backoffice.db }\n");
+
+    /// <summary>
+    /// Declares <c>default</c> (SQLite) and <c>postgres</c> with a connection variable unique to this test, so parallel
+    /// test processes never share it. Returns the variable name; it starts unset and is cleared on dispose.
+    /// </summary>
+    string DeclarePostgres()
+    {
+        var variable = "KARU_TEST_CLI_" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+        _variables.Add(variable);
+        File.WriteAllText(Datasources,
+            "default: { dialect: sqlite, file: data/backoffice.db }\n" +
+            $"postgres: {{ dialect: postgresql, connectionEnv: {variable} }}\n");
+        return variable;
+    }
 
     static string PilotPath()
     {
@@ -39,6 +76,24 @@ public sealed class CliTests : IDisposable
     }
 
     string Sql => Path.Combine(Model, "migrations", "sqlite");
+    string PgSql => Path.Combine(Model, "migrations", "postgresql");
+    string Snapshot => Path.Combine(Model, "migrations", "model-snapshot.json");
+
+    static string Rel(string path) => Path.GetRelativePath(Directory.GetCurrentDirectory(), path);
+
+    static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    static List<string> Journal(string dbFile)
+    {
+        var provider = new SqliteProvider(dbFile);
+        using var c = provider.Connections.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT name FROM karu_migrations ORDER BY name";
+        using var reader = cmd.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read()) names.Add(reader.GetString(0));
+        return names;
+    }
     string Db => Path.Combine(Model, "data", "backoffice.db");
     string Catalogue => Path.Combine(Model, "features", "catalogue", "catalogue.app.yaml");
 
@@ -77,7 +132,8 @@ public sealed class CliTests : IDisposable
         Assert.Equal(2, r.Code);
         Assert.Contains("validate <folder>", r.Err);
         Assert.Contains("migrations add <folder> [name]", r.Err);
-        Assert.Contains("migrate <folder> [--database <file>]", r.Err);
+        Assert.Contains("migrate <folder> [--datasource <name>] [--database <file>]", r.Err);
+        Assert.Contains("KARU_DATASOURCE", r.Err);
     }
 
     [Fact]
@@ -207,5 +263,246 @@ public sealed class CliTests : IDisposable
         Assert.Contains("delete", r.Err);
         Assert.Contains("karu migrate", r.Err);
         Assert.Contains(Path.GetFileName(Db), r.Err);
+    }
+
+    // ---- group 6: named data sources and every declared dialect ----
+
+    [Fact]
+    public void Validate_model_declaring_sqlite_and_postgresql_exits_0()
+    {
+        DeclarePostgres();
+        var r = Run("validate", Model);
+        Assert.Equal(0, r.Code);
+        Assert.Contains("model is valid", r.Out);
+    }
+
+    [Fact]
+    public void Migrations_add_first_migration_for_the_pilot_writes_one_script_per_declared_dialect_and_the_snapshot()
+    {
+        DeclarePostgres();
+        var r = Run("migrations", "add", Model, "create_catalogue");
+        Assert.Equal(0, r.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0001_create_catalogue.sql")), Rel(Path.Combine(PgSql, "0001_create_catalogue.sql")), Rel(Snapshot)],
+            Lines(r.Out));
+        Assert.Equal(["0001_create_catalogue.sql"], Directory.GetFiles(Sql).Select(Path.GetFileName));
+        Assert.Equal(["0001_create_catalogue.sql"], Directory.GetFiles(PgSql).Select(Path.GetFileName));
+
+        var pg = File.ReadAllText(Path.Combine(PgSql, "0001_create_catalogue.sql"));
+        int At(string table) => pg.IndexOf($"CREATE TABLE \"{table}\"", StringComparison.Ordinal);
+        Assert.True(At("catalogue_brand") >= 0);
+        Assert.True(At("catalogue_brand") < At("catalogue_category"));
+        Assert.True(At("catalogue_category") < At("catalogue_product"));
+        Assert.Contains("CREATE INDEX \"ix_catalogue_product_brand_id\"", pg);
+        Assert.Contains("UNIQUE INDEX", pg, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("bigint", pg);
+        Assert.NotEqual(File.ReadAllText(Path.Combine(Sql, "0001_create_catalogue.sql")), pg);
+
+        // SQLite script and snapshot are unchanged by declaring PostgreSQL (the committed sample files).
+        var committed = Path.Combine(PilotPath(), "migrations");
+        Assert.Equal(File.ReadAllText(Path.Combine(committed, "sqlite", "0001_create_catalogue.sql")),
+            File.ReadAllText(Path.Combine(Sql, "0001_create_catalogue.sql")));
+        Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")), File.ReadAllText(Snapshot));
+        var committedPg = Path.Combine(committed, "postgresql", "0001_create_catalogue.sql");
+        if (File.Exists(committedPg)) Assert.Equal(File.ReadAllText(committedPg), pg);
+    }
+
+    [Fact]
+    public void Migrations_add_only_sqlite_declared_writes_only_the_sqlite_script_and_the_snapshot()
+    {
+        var r = Run("migrations", "add", Model, "create_catalogue");
+        Assert.Equal(0, r.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0001_create_catalogue.sql")), Rel(Snapshot)], Lines(r.Out));
+        Assert.False(Directory.Exists(PgSql));
+        Assert.Equal(new[] { Path.Combine(Sql, "0001_create_catalogue.sql"), Snapshot }.Order(StringComparer.Ordinal),
+            Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Migrations_add_again_with_both_dialects_reports_no_schema_changes()
+    {
+        DeclarePostgres();
+        Assert.Equal(0, Run("migrations", "add", Model, "create_catalogue").Code);
+        var r = Run("migrations", "add", Model);
+        Assert.Equal(0, r.Code);
+        Assert.Equal(["no schema changes"], Lines(r.Out));
+        Assert.Single(Directory.GetFiles(Sql));
+        Assert.Single(Directory.GetFiles(PgSql));
+    }
+
+    [Fact]
+    public void Migrations_add_after_declaring_postgresql_on_existing_sqlite_scripts_refuses_and_writes_nothing()
+    {
+        Assert.Equal(0, Run("migrations", "add", Model, "create_catalogue").Code);
+        var snapshot = File.ReadAllText(Snapshot);
+        DeclarePostgres();
+        var before = Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order().ToArray();
+
+        var r = Run("migrations", "add", Model);
+
+        Assert.Equal(1, r.Code);
+        Assert.Contains("postgresql: 0001_create_catalogue.sql", r.Err);
+        Assert.Contains("Regenerate the migrations for all declared dialects", r.Err);
+        Assert.Equal("", r.Out);
+        Assert.False(Directory.Exists(PgSql));
+        Assert.Equal(before, Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order().ToArray());
+        Assert.Equal(snapshot, File.ReadAllText(Snapshot));
+    }
+
+    [Fact]
+    public void Migrate_new_database_records_the_script_in_the_journal()
+    {
+        Run("migrations", "add", Model, "create_catalogue");
+        var r = Run("migrate", Model);
+        Assert.Equal(0, r.Code);
+        Assert.Equal(["applied 0001_create_catalogue.sql"], Lines(r.Out));
+        Assert.Equal(["0001_create_catalogue.sql"], Journal(Db));
+    }
+
+    [Fact]
+    public void Migrate_failing_script_is_not_journalled_and_later_scripts_are_not_applied()
+    {
+        Run("migrations", "add", Model, "create_catalogue");
+        File.WriteAllText(Path.Combine(Sql, "0002_broken.sql"), "CREATE TABLE ok_part (id INTEGER);\nCREATE TABEL nope (id INTEGER);\n");
+        File.WriteAllText(Path.Combine(Sql, "0003_later.sql"), "CREATE TABLE later (id INTEGER);\n");
+        var r = Run("migrate", Model);
+        Assert.Equal(1, r.Code);
+        Assert.Contains("migration 0002_broken.sql failed and was rolled back", r.Err);
+        Assert.Equal(["0001_create_catalogue.sql"], Journal(Db));
+        Assert.DoesNotContain("0003_later.sql", r.Out);
+    }
+
+    [Fact]
+    public void Migrate_explicit_default_data_source_uses_sqlite()
+    {
+        DeclarePostgres();
+        Run("migrations", "add", Model, "create_catalogue");
+        var r = Run("migrate", Model, "--datasource", "default");
+        Assert.Equal(0, r.Code);
+        Assert.Equal(["0001_create_catalogue.sql"], Journal(Db));
+    }
+
+    [Fact]
+    public void Migrate_unknown_data_source_name_exits_1_listing_declared_names()
+    {
+        DeclarePostgres();
+        var r = Run("migrate", Model, "--datasource", "staging");
+        Assert.Equal(1, r.Code);
+        Assert.Contains("data source 'staging' is not declared; declared data sources: default, postgres", r.Err);
+        Assert.DoesNotContain("Usage:", r.Err);
+        Assert.False(File.Exists(Db));
+    }
+
+    [Fact]
+    public void Migrate_connection_variable_not_set_exits_1_naming_variable_and_data_source()
+    {
+        var variable = DeclarePostgres();
+        Run("migrations", "add", Model, "create_catalogue");
+        var r = Run("migrate", Model, "--datasource", "postgres");
+        Assert.Equal(1, r.Code);
+        Assert.Contains($"environment variable {variable} for data source 'postgres' is not set", r.Err);
+        Assert.Equal("", r.Out);
+    }
+
+    [Fact]
+    public void Migrate_database_option_on_postgresql_exits_2()
+    {
+        var variable = DeclarePostgres();
+        Environment.SetEnvironmentVariable(variable, "Host=localhost;Port=1;Username=karu;Database=karu");
+        var r = Run("migrate", Model, "--datasource", "postgres", "--database", "x.db");
+        Assert.Equal(2, r.Code);
+        Assert.Contains("--database applies only to sqlite data sources; data source 'postgres' is postgresql", r.Err);
+        Assert.False(File.Exists(Path.Combine(Directory.GetCurrentDirectory(), "x.db")));
+    }
+
+    [Fact]
+    public void Migrate_falls_back_to_KARU_DATASOURCE_and_the_option_wins_over_it()
+    {
+        var variable = DeclarePostgres();
+        Run("migrations", "add", Model, "create_catalogue");
+        Environment.SetEnvironmentVariable("KARU_DATASOURCE", "postgres");
+
+        var fromVariable = Run("migrate", Model);
+        Assert.Equal(1, fromVariable.Code);
+        Assert.Contains($"environment variable {variable} for data source 'postgres' is not set", fromVariable.Err);
+
+        var fromOption = Run("migrate", Model, "--datasource", "default");
+        Assert.Equal(0, fromOption.Code);
+        Assert.Equal(["0001_create_catalogue.sql"], Journal(Db));
+
+        Environment.SetEnvironmentVariable("KARU_DATASOURCE", "staging");
+        var unknown = Run("migrate", Model);
+        Assert.Equal(1, unknown.Code);
+        Assert.Contains("data source 'staging' is not declared", unknown.Err);
+    }
+
+    [Fact]
+    public void Migrate_unreachable_server_exits_1_saying_the_data_source_cannot_be_reached()
+    {
+        var variable = DeclarePostgres();
+        Run("migrations", "add", Model, "create_catalogue");
+        Environment.SetEnvironmentVariable(variable, "Host=127.0.0.1;Port=1;Username=karu;Database=karu;Timeout=3");
+        var r = Run("migrate", Model, "--datasource", "postgres");
+        Assert.Equal(1, r.Code);
+        Assert.Contains("Data source 'postgres' cannot be reached", r.Err);
+        Assert.DoesNotContain("rolled back", r.Err);
+        Assert.Equal("", r.Out);
+    }
+
+    [Theory]
+    [InlineData("--datasource")]
+    [InlineData("--database")]
+    public void Migrate_option_without_value_exits_2(string option)
+    {
+        var r = Run("migrate", Model, option);
+        Assert.Equal(2, r.Code);
+        Assert.Contains("Usage: karu", r.Err);
+    }
+
+    [PostgresFact]
+    public void Migrate_a_postgresql_database_applies_the_postgresql_script_and_journals_it()
+    {
+        var variable = DeclarePostgres();
+        Assert.Equal(0, Run("migrations", "add", Model, "create_catalogue").Code);
+        using var schema = new PgSchema();
+        Environment.SetEnvironmentVariable(variable, schema.ConnectionString);
+
+        var first = Run("migrate", Model, "--datasource", "postgres");
+        Assert.True(first.Code == 0, first.Err);
+        Assert.Equal(["applied 0001_create_catalogue.sql"], Lines(first.Out));
+        Assert.Equal(1L, schema.Scalar("SELECT COUNT(*) FROM karu_migrations WHERE name = '0001_create_catalogue.sql'"));
+        Assert.Equal(3L, schema.Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE 'catalogue_%'"));
+        Assert.False(File.Exists(Db));
+
+        var second = Run("migrate", Model, "--datasource", "postgres");
+        Assert.Equal(0, second.Code);
+        Assert.Contains("database is up to date", second.Out);
+
+        // A failing script is rolled back and not journalled on PostgreSQL either.
+        File.WriteAllText(Path.Combine(PgSql, "0002_broken.sql"), "CREATE TABLE ok_part (id bigint);\nCREATE TABEL nope (id bigint);\n");
+        var broken = Run("migrate", Model, "--datasource", "postgres");
+        Assert.Equal(1, broken.Code);
+        Assert.Contains("0002_broken.sql", broken.Err);
+        Assert.Equal(1L, schema.Scalar("SELECT COUNT(*) FROM karu_migrations"));
+        Assert.Equal(0L, schema.Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'ok_part'"));
+    }
+
+    [PostgresFact]
+    public void Migrate_postgresql_database_built_from_other_scripts_tells_to_drop_and_recreate()
+    {
+        var variable = DeclarePostgres();
+        Assert.Equal(0, Run("migrations", "add", Model, "create_catalogue").Code);
+        using var schema = new PgSchema();
+        Environment.SetEnvironmentVariable("KARU_DATASOURCE", "postgres");
+        Environment.SetEnvironmentVariable(variable, schema.ConnectionString);
+        Assert.Equal(0, Run("migrate", Model).Code);
+        File.Move(Path.Combine(PgSql, "0001_create_catalogue.sql"), Path.Combine(PgSql, "0001_other_scripts.sql"));
+
+        var r = Run("migrate", Model);
+
+        Assert.Equal(1, r.Code);
+        Assert.DoesNotContain("applied", r.Out);
+        Assert.Contains("0001_create_catalogue.sql", r.Err);
+        Assert.Contains("karu migrate", r.Err);
+        Assert.Contains("drop", r.Err, StringComparison.OrdinalIgnoreCase);
     }
 }
