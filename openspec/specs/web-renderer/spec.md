@@ -24,7 +24,8 @@ unknown template MUST show a visible error on that page only.
 ### Requirement: List template
 The list template SHALL show the page's columns with labels, load rows from the data endpoint with server-side
 sort and paging, show the total count, and offer the page's create action. Decimals MUST be shown from their
-string value, formatted with the field's scale, never through a JavaScript number.
+string value, formatted with the field's scale, never through a JavaScript number. A reference cell MUST show the
+reference's display text, and an empty cell when it is null.
 
 #### Scenario: Sort by a column
 - **GIVEN** products named `Alpha`, `Beta` and `Gamma`
@@ -41,15 +42,26 @@ string value, formatted with the field's scale, never through a JavaScript numbe
 - **WHEN** the list is shown
 - **THEN** it shows an empty-state message and the create action
 
+#### Scenario: Reference cell
+- **GIVEN** a product of brand `Lumina`
+- **WHEN** the Products list is shown
+- **THEN** its Brand cell shows `Lumina`
+
 ### Requirement: Form template for create
 The form template SHALL render one control per field by type (text, number for int, text with decimal input
-mode for decimal, select for enum, checkbox for bool, date input for date), mark required fields, and post the
-values to the data endpoint. On 201 it MUST return to the list page.
+mode for decimal, select for enum, checkbox for bool, date input for date, and a lookup for ref), mark required
+fields, and post the values to the data endpoint. On 201 it MUST return to the list page. A lookup MUST offer
+records from the field's lookup endpoint as the user types, show the chosen display text and post the chosen id.
 
 #### Scenario: Create a product from the form
-- **GIVEN** the Products list
-- **WHEN** the user opens the create action, fills in all fields validly and submits
-- **THEN** the app returns to the list, which now contains the new product
+- **GIVEN** the Products list, brand `Lumina` and category `Televisions`
+- **WHEN** the user opens the create action, fills in all fields validly, picks `Lumina` and `Televisions` in the lookups and submits
+- **THEN** the app returns to the list, which now contains the new product with Brand `Lumina`
+
+#### Scenario: Lookup search
+- **GIVEN** brands `Lumina` and `Sonora`
+- **WHEN** the user types `son` in the Brand lookup
+- **THEN** the lookup endpoint is requested with `q=son` and only `Sonora` is offered
 
 ### Requirement: Field rules in the browser
 The form MUST check required, minLength, maxLength, min, max and decimal scale before posting, show each

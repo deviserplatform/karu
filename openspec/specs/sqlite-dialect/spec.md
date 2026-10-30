@@ -8,9 +8,9 @@ database-specific code.
 ## Requirements
 
 ### Requirement: Storage form per field type
-The SQLite provider SHALL store id and int as INTEGER, bool as INTEGER 0 or 1, string and enum as TEXT,
-decimal as REAL bound as a double, date as TEXT `yyyy-MM-dd`, and datetime as UTC TEXT
-`yyyy-MM-dd HH:mm:ss.fff`.
+The SQLite provider SHALL store id, int and reference as INTEGER, bool as INTEGER 0 or 1, string and enum as
+TEXT, decimal as REAL bound as a double, date as TEXT `yyyy-MM-dd`, and datetime (including `deletedAt`) as UTC
+TEXT `yyyy-MM-dd HH:mm:ss.fff`.
 
 #### Scenario: Decimal compares numerically
 - **GIVEN** products priced 9.99, 50.00 and 129.00
@@ -37,14 +37,15 @@ round it to the field's scale, so any value of up to 15 significant digits reads
 - **THEN** the value read is 150.00
 
 ### Requirement: Column types and constraints
-The type mapper SHALL map field types to the storage types above. Required fields MUST be `NOT NULL`, `id`
-MUST be `INTEGER PRIMARY KEY`, and each unique field MUST get its own unique index named
-`ux_<table>_<column>`.
+The type mapper SHALL map field types to the storage types above. Required fields MUST be `NOT NULL`, `id` MUST
+be `INTEGER PRIMARY KEY`, a reference column MUST carry `REFERENCES "<target table>" ("id")` and get an index
+`ix_<table>_<column>`, and each unique field MUST get a partial unique index `ux_<table>_<column>` with
+`WHERE "deleted_at" IS NULL`.
 
 #### Scenario: Create-table DDL for Product
 - **GIVEN** the pilot metamodel
-- **WHEN** the DDL generator renders the create-table operation for Product
-- **THEN** it produces `CREATE TABLE "catalogue_product"` with `"id" INTEGER PRIMARY KEY`, `"sku" TEXT NOT NULL`, `"price" REAL NOT NULL`, `"warranty_months" INTEGER NOT NULL` and a separate `CREATE UNIQUE INDEX "ux_catalogue_product_sku"`, matching a stored golden file byte for byte
+- **WHEN** the DDL generator renders the operations for Product
+- **THEN** it produces `CREATE TABLE "catalogue_product"` with `"id" INTEGER PRIMARY KEY`, `"deleted_at" TEXT`, `"sku" TEXT NOT NULL`, `"brand_id" INTEGER NOT NULL REFERENCES "catalogue_brand" ("id")`, `"price" REAL NOT NULL`, a `CREATE UNIQUE INDEX "ux_catalogue_product_sku" ... WHERE "deleted_at" IS NULL` and a `CREATE INDEX "ix_catalogue_product_brand_id"`, matching a stored golden file byte for byte
 
 ### Requirement: Identifiers quoted, values parameterised
 All identifiers in generated SQL MUST come from the metamodel and be double-quoted. Every value MUST be bound
@@ -82,13 +83,18 @@ NOT hold a connection between requests.
 - **THEN** the database file can be opened for writing by another process without waiting for a lock
 
 ### Requirement: Query compilation
-The query compiler SHALL compile a resolved list query (columns, sort, limit, offset) into a data statement
-and a count statement. Sort MUST end with `id` as a tie-break, and the count statement MUST omit ordering and
-paging.
+The query compiler SHALL compile a resolved query (columns, reference joins, condition, sort, limit, offset) into
+a data statement and a count statement. Each reference path MUST become one LEFT JOIN per distinct path prefix.
+Both statements MUST filter the root table on `deleted_at IS NULL`. Sort MUST end with `id` as a tie-break, and
+the count statement MUST omit ordering and paging.
 
 #### Scenario: Paged list sorted by name
 - **WHEN** a list query for Product sorted by name descending, page 2 of size 20, is compiled
-- **THEN** the data SQL orders by `"name" DESC, "id"` with LIMIT and OFFSET parameters 20 and 20, and the count SQL has no ORDER BY, LIMIT or OFFSET
+- **THEN** the data SQL filters `deleted_at IS NULL`, orders by `"name" DESC` then `"id"` with LIMIT and OFFSET parameters 20 and 20, and the count SQL has the same filter and no ORDER BY, LIMIT or OFFSET
+
+#### Scenario: Reference path join
+- **WHEN** a query from Product selecting `brand.name` and `category.parent.name` is compiled
+- **THEN** the SQL has three LEFT JOINs (brand, category, and category's parent), each on the referencing column and the target's `id`, and selects the paths under their path names
 
 ### Requirement: Golden SQL across dialect compilers
 A test SHALL compile each test query with the SQLite, PostgreSQL and SQL Server compilers of the query library
