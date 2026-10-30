@@ -81,10 +81,10 @@ Files: `tests/Karu.Data.PostgreSql.Tests/**` only (new `QueryAndWriteTests.cs`, 
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet test tests/Karu.Data.PostgreSql.Tests`, then the backend gate (with and without the variable).
 
-- [ ] 4.1 Port the database-touching cases of the SQLite `QueryAndWriteTests` and `JournalTests` to PostgreSQL (design D8), plus the injection, two-inserts, duplicate-SKU and soft-deleted-SKU scenarios; verify with the server
-- [ ] 4.2 Port `Records/RecordServiceTests` and `Records/ReferenceRecordServiceTests` (paging, sort, conditions, references, lookups, live rows only), plus the decimal-28-digits, decimal-scale and UTC-datetime round-trip scenarios; verify with the server
-- [ ] 4.3 `TextMatchTests` for the three "ASCII-only case folding" scenarios through the record service lookup; verify with the server
-- [ ] 4.4 Port `Migrations/MigrationRunnerTests` (apply, twice, failing script rolled back, hand-edited script with seed row) and add a test that a PostgreSQL insert with a datetime succeeds after `SqliteProvider.RegisterTypeHandlers()` in the same process; verify with the server
+- [x] 4.1 Port the database-touching cases of the SQLite `QueryAndWriteTests` and `JournalTests` to PostgreSQL (design D8), plus the injection, two-inserts, duplicate-SKU and soft-deleted-SKU scenarios; verify with the server
+- [x] 4.2 Port `Records/RecordServiceTests` and `Records/ReferenceRecordServiceTests` (paging, sort, conditions, references, lookups, live rows only), plus the decimal-28-digits, decimal-scale and UTC-datetime round-trip scenarios; verify with the server
+- [x] 4.3 `TextMatchTests` for the three "ASCII-only case folding" scenarios through the record service lookup; verify with the server
+- [x] 4.4 Port `Migrations/MigrationRunnerTests` (apply, twice, failing script rolled back, hand-edited script with seed row) and add a test that a PostgreSQL insert with a datetime succeeds after `SqliteProvider.RegisterTypeHandlers()` in the same process; verify with the server
 
 ## 5. Provider selection and migrations for several dialects (after groups 2 and 3)
 
@@ -94,10 +94,10 @@ Do not touch `src/Karu.Cli`, `src/Karu.Runtime` or `samples/`.
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Providers.Tests && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Migrations"`, then the backend gate.
 
-- [ ] 5.1 Create `Karu.Data.Providers.DataSources` with `Known`, `Select` and `Probe` (design D6); verify with tests for: default selected, `KARU_DATASOURCE` and explicit name precedence, unknown name listing declared names, unset `connectionEnv` variable named in the message, `--database` refused for postgresql, SQLite file resolved against the model root
-- [ ] 5.2 Add `ScriptWriter.PlanAll` with the alignment check (design D7); verify with tests for: two dialects get the same number and name, only-SQLite declared writes one script, PostgreSQL folder missing next to SQLite `0001` is refused naming the script, nothing changed gives no scripts
-- [ ] 5.3 `MigrationStatus.Check` reports `Unreachable` when the connection cannot be opened (design D7) and skips the journal checks; verify with a test using a PostgreSQL provider pointing at `Host=127.0.0.1;Port=1;Timeout=2` that exactly one problem names the data source and that the message contains no `Password=` text
-- [ ] 5.4 Make `UnknownScriptMessage` dialect-aware (SQLite text unchanged; PostgreSQL "drop and recreate the database") and have `MigrationRunner` pass the dialect; verify the existing SQLite tests unchanged plus a unit test of the PostgreSQL text
+- [x] 5.1 Create `Karu.Data.Providers.DataSources` with `Known`, `Select` and `Probe` (design D6); verify with tests for: default selected, `KARU_DATASOURCE` and explicit name precedence, unknown name listing declared names, unset `connectionEnv` variable named in the message, `--database` refused for postgresql, SQLite file resolved against the model root
+- [x] 5.2 Add `ScriptWriter.PlanAll` with the alignment check (design D7); verify with tests for: two dialects get the same number and name, only-SQLite declared writes one script, PostgreSQL folder missing next to SQLite `0001` is refused naming the script, nothing changed gives no scripts
+- [x] 5.3 `MigrationStatus.Check` reports `Unreachable` when the connection cannot be opened (design D7) and skips the journal checks; verify with a test using a PostgreSQL provider pointing at `Host=127.0.0.1;Port=1;Timeout=2` that exactly one problem names the data source and that the message contains no `Password=` text
+- [x] 5.4 Make `UnknownScriptMessage` dialect-aware (SQLite text unchanged; PostgreSQL "drop and recreate the database") and have `MigrationRunner` pass the dialect; verify the existing SQLite tests unchanged plus a unit test of the PostgreSQL text
 
 ## 6. CLI: --datasource and every declared dialect (after group 5)
 
