@@ -114,4 +114,39 @@ public class MigrationStatusTests
         Assert.Contains($"delete {ws.DbPath} and run `karu migrate`", p.Message);
         Assert.Contains(problems, p => p.Kind == MigrationProblemKind.PendingScript && p.Message.Contains("0001_create_catalogue.sql"));
     }
+
+    [Fact]
+    public void Unknown_script_message_is_dialect_aware()
+    {
+        Assert.Equal(MigrationStatus.UnknownScriptMessage("0001_create_product.sql", "/db/app.db"),
+            MigrationStatus.UnknownScriptMessage("0001_create_product.sql", "/db/app.db", "sqlite"));
+        Assert.Equal(
+            "Migration 0001_create_product.sql is recorded in the database but is not in the migrations folder: this database was built " +
+            "from other migration scripts; in development delete /db/app.db and run `karu migrate`.",
+            MigrationStatus.UnknownScriptMessage("0001_create_product.sql", "/db/app.db", "sqlite"));
+        Assert.Equal(
+            "Migration 0001_create_product.sql is recorded in the database but is not in the migrations folder: this database was built " +
+            "from other migration scripts; in development drop and recreate the database and run `karu migrate`.",
+            MigrationStatus.UnknownScriptMessage("0001_create_product.sql", null, "postgresql"));
+    }
+
+    [Fact]
+    public void Unreachable_message_names_the_data_source()
+    {
+        Assert.Equal("Data source 'postgres' cannot be reached: Failed to connect",
+            MigrationStatus.UnreachableMessage("postgres", new TimeoutException("Failed to connect")));
+        Assert.StartsWith("Data source 'default' cannot be reached: ", MigrationStatus.UnreachableMessage(null, new TimeoutException("x")));
+    }
+
+    [Fact]
+    public void Sqlite_database_that_cannot_be_opened_is_unreachable_and_skips_the_journal()
+    {
+        using var ws = new Workspace();
+        ws.AddProductMigration();
+        var noFolder = new SqliteProvider(Path.Combine(ws.Root, "no-such-folder", "app.db")); // open fails
+        var problems = MigrationStatus.Check(noFolder, null, ws.SqliteDir, ws.SnapshotPath, ProductSnapshot(), "default");
+        var p = Assert.Single(problems);
+        Assert.Equal(MigrationProblemKind.Unreachable, p.Kind);
+        Assert.StartsWith("Data source 'default' cannot be reached: ", p.Message);
+    }
 }

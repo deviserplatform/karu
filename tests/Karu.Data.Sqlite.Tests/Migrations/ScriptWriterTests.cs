@@ -53,4 +53,27 @@ public class ScriptWriterTests
         Assert.Null(plan.Script);
         Assert.NotEmpty(plan.Unsupported);
     }
+
+    [Fact]
+    public void Plan_all_with_only_sqlite_matches_plan()
+    {
+        using var ws = new Workspace();
+        var migrations = Path.GetDirectoryName(ws.SqliteDir)!;
+        var all = ScriptWriter.PlanAll([ws.Provider], migrations, ModelSnapshot.Empty, SampleCatalogueSnapshot(), "create_catalogue");
+        var one = Assert.Single(all.Scripts);
+        Assert.Equal("sqlite", one.Dialect);
+        Assert.Equal(ws.SqliteDir, one.DialectDir);
+        Assert.Equal(ScriptWriter.Plan(ws.Provider, ws.SqliteDir, ModelSnapshot.Empty, SampleCatalogueSnapshot(), "create_catalogue").Script, one.Script);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(GoldenDir, "0001_create_catalogue.sql")), System.Text.Encoding.UTF8.GetBytes(one.Script.Content));
+    }
+
+    [Fact]
+    public void Plan_all_with_nothing_changed_gives_no_scripts()
+    {
+        using var ws = new Workspace();
+        ws.AddProductMigration();
+        var plan = ScriptWriter.PlanAll([ws.Provider], Path.GetDirectoryName(ws.SqliteDir)!, ProductSnapshot(), ProductSnapshot());
+        Assert.True(plan.NoChanges);
+        Assert.Null(plan.AlignmentMessage);
+    }
 }

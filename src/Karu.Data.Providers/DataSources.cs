@@ -1,0 +1,143 @@
+using Karu.Data.Dialect;
+using Karu.Data.PostgreSql;
+using Karu.Data.Sqlite;
+using Karu.Metamodel;
+using ModelLimits = Karu.Model.DialectLimits;
+
+namespace Karu.Data.Providers;
+
+/// <summary>The selected data source with its provider. Disposing it disposes the provider (PostgreSQL pool).</summary>
+/// <param name="Def">The declaration from infra/datasources.yaml.</param>
+/// <param name="Provider">Provider connected to the data source (SQLite file, or PostgreSQL connection string).</param>
+/// <param name="DatabaseFile">sqlite: full path of the database file; null for postgresql.</param>
+public sealed record ActiveDataSource(DataSourceDef Def, IDialectProvider Provider, string? DatabaseFile) : IDisposable
+{
+    public string Name => Def.Name;
+
+    public string Dialect => Provider.Name;
+
+    /// <summary>The dialect's script folder: &lt;modelRoot&gt;/migrations/&lt;dialect&gt;.</summary>
+    public string DialectDir(string modelRoot) => Path.Combine(Path.GetFullPath(modelRoot), "migrations", Provider.Name);
+
+    public void Dispose() => (Provider as IDisposable)?.Dispose();
+}
+
+public enum DataSourceErrorKind
+{
+    /// <summary>The name is not declared in infra/datasources.yaml (CLI/runtime exit 1).</summary>
+    UnknownName,
+    /// <summary>The postgresql data source's <c>connectionEnv</c> variable is unset or blank (exit 1).</summary>
+    ConnectionVariableUnset,
+    /// <summary>The variable holds text the driver does not accept as a connection string (exit 1).</summary>
+    InvalidConnectionString,
+    /// <summary><c>--database</c> / KARU_DATABASE given for a non-sqlite data source: a usage error (exit 2).</summary>
+    DatabaseOptionNotSqlite,
+    /// <summary>A dialect this build has no provider for (the loader normally rejects it first; exit 1).</summary>
+    UnsupportedDialect,
+}
+
+/// <summary>Why no data source was selected. <see cref="Message"/> never contains a connection string.</summary>
+public sealed record DataSourceError(DataSourceErrorKind Kind, string Message)
+{
+    /// <summary>True for option misuse (exit 2); false for configuration errors (exit 1).</summary>
+    public bool IsUsageError => Kind == DataSourceErrorKind.DatabaseOptionNotSqlite;
+}
+
+/// <summary>Exactly one of <see cref="Active"/> and <see cref="Error"/> is set.</summary>
+public sealed record DataSourceSelection(ActiveDataSource? Active, DataSourceError? Error)
+{
+    public bool Succeeded => Active is not null;
+}
+
+/// <summary>
+/// Design D6: the one place that maps a dialect name to a provider. Selects the data source a process serves
+/// (one per process, ADR-0021) and builds DDL-only probes for <c>karu migrations add</c>.
+/// </summary>
+public static class DataSources
+{
+    /// <summary>Environment variable naming the data source when no explicit name is given.</summary>
+    public const string SelectionVariable = "KARU_DATASOURCE";
+
+    /// <summary>The data source used when neither a name nor <see cref="SelectionVariable"/> is given.</summary>
+    public const string DefaultName = "default";
+
+    /// <summary>The supported dialect names in order: sqlite, postgresql.</summary>
+    public static IReadOnlyList<string> Dialects { get; } = [SqliteProvider.DialectName, PostgreSqlProvider.DialectName];
+
+    /// <summary>The model limits of every supported dialect, from the providers (sqlite 15, postgresql 28).</summary>
+    public static IReadOnlyList<ModelLimits> Known { get; } =
+        [.. Dialects.Select(d => Probe(d)).Select(p => new ModelLimits(p.Name, p.Limits.MaxDecimalPrecision))];
+
+    /// <summary>
+    /// A provider for rendering DDL and SQL only: SQLite on <c>:memory:</c>; PostgreSQL without a connection string,
+    /// whose <c>Connections.Open()</c> throws <see cref="InvalidOperationException"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The dialect is not supported.</exception>
+    public static IDialectProvider Probe(string dialect) => dialect switch
+    {
+        SqliteProvider.DialectName => new SqliteProvider(":memory:"),
+        PostgreSqlProvider.DialectName => new PostgreSqlProvider(null),
+        _ => throw new ArgumentException(UnsupportedDialectMessage(dialect), nameof(dialect)),
+    };
+
+    /// <summary>One probe per dialect declared in the model, in declaration order, each dialect once.</summary>
+    public static IReadOnlyList<IDialectProvider> Probes(AppModel model) =>
+        [.. model.DataSources.Select(d => d.Dialect).Distinct(StringComparer.Ordinal).Select(Probe)];
+
+    /// <summary>
+    /// Selects the data source: <paramref name="name"/>, else the <see cref="SelectionVariable"/> variable (read through
+    /// <paramref name="env"/>), else <see cref="DefaultName"/>; blank values count as unset. SQLite: the file is
+    /// <paramref name="databaseOverride"/> (resolved against the current directory) or the declared <c>file</c>
+    /// resolved against <paramref name="modelRoot"/> (<c>data/app.db</c> when absent). PostgreSQL: the connection string
+    /// is read from the declared <c>connectionEnv</c> variable; <paramref name="databaseOverride"/> is refused.
+    /// </summary>
+    /// <param name="env">Environment lookup; null reads the process environment.</param>
+    public static DataSourceSelection Select(AppModel model, string modelRoot, string? name, string? databaseOverride,
+        Func<string, string?>? env = null)
+    {
+        env ??= Environment.GetEnvironmentVariable;
+        var selected = Nonempty(name) ?? Nonempty(env(SelectionVariable)) ?? DefaultName;
+        var def = model.DataSources.FirstOrDefault(d => d.Name == selected);
+        if (def is null)
+            return Fail(DataSourceErrorKind.UnknownName,
+                $"data source '{selected}' is not declared; declared data sources: {string.Join(", ", model.DataSources.Select(d => d.Name))}");
+
+        switch (def.Dialect)
+        {
+            case SqliteProvider.DialectName:
+            {
+                var file = Path.GetFullPath(Nonempty(databaseOverride)
+                    ?? Path.Combine(Path.GetFullPath(modelRoot), def.File ?? "data/app.db"));
+                return new(new ActiveDataSource(def, new SqliteProvider(file), file), null);
+            }
+            case PostgreSqlProvider.DialectName:
+            {
+                if (Nonempty(databaseOverride) is not null)
+                    return Fail(DataSourceErrorKind.DatabaseOptionNotSqlite,
+                        $"--database applies only to sqlite data sources; data source '{def.Name}' is {def.Dialect}");
+                var variable = def.ConnectionEnv ?? "";
+                if (Nonempty(variable.Length == 0 ? null : env(variable)) is not { } connectionString)
+                    return Fail(DataSourceErrorKind.ConnectionVariableUnset,
+                        $"environment variable {variable} for data source '{def.Name}' is not set");
+                try
+                {
+                    return new(new ActiveDataSource(def, new PostgreSqlProvider(connectionString), null), null);
+                }
+                catch (ArgumentException)
+                {
+                    return Fail(DataSourceErrorKind.InvalidConnectionString,
+                        $"environment variable {variable} for data source '{def.Name}' does not hold a valid connection string");
+                }
+            }
+            default:
+                return Fail(DataSourceErrorKind.UnsupportedDialect, UnsupportedDialectMessage(def.Dialect));
+        }
+    }
+
+    private static string UnsupportedDialectMessage(string dialect) =>
+        $"dialect '{dialect}' is not supported; supported dialects: {string.Join(", ", Dialects)}";
+
+    private static DataSourceSelection Fail(DataSourceErrorKind kind, string message) => new(null, new DataSourceError(kind, message));
+
+    private static string? Nonempty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
+}

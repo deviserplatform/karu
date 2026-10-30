@@ -11,11 +11,13 @@ public sealed class AppliedMigration
     public string AppliedAt { get; set; } = "";
 }
 
-public enum MigrationFailureKind { ScriptFailed, UnknownScript }
+public enum MigrationFailureKind { ScriptFailed, UnknownScript, Unreachable }
 
 /// <summary>
 /// <see cref="MigrationFailureKind.ScriptFailed"/>: the script was rolled back and <c>Message</c> is the database error.
 /// <see cref="MigrationFailureKind.UnknownScript"/>: nothing was applied and <c>Message</c> is the full operator message.
+/// <see cref="MigrationFailureKind.Unreachable"/>: the connection could not be opened; <c>Script</c> is empty and
+/// <c>Message</c> is the full operator message (<see cref="MigrationStatus.UnreachableMessage"/>).
 /// </summary>
 public sealed record MigrationFailure(string Script, string Message, MigrationFailureKind Kind = MigrationFailureKind.ScriptFailed);
 
@@ -28,10 +30,13 @@ public sealed record MigrationResult(IReadOnlyList<string> Applied, MigrationFai
 public sealed class MigrationRunner(IDialectProvider provider)
 {
     /// <param name="databaseFile">Named in the message when the journal lists an unknown script; null says "the database file".</param>
-    public MigrationResult Migrate(string dialectDir, string? databaseFile = null)
+    /// <param name="dataSourceName">Named in the message when the connection cannot be opened; null says default.</param>
+    public MigrationResult Migrate(string dialectDir, string? databaseFile = null, string? dataSourceName = null)
     {
         var applied = new List<string>();
-        using var connection = provider.Connections.Open();
+        if (!MigrationStatus.TryOpen(provider, dataSourceName, out var opened, out var unreachable))
+            return new(applied, new MigrationFailure("", unreachable!, MigrationFailureKind.Unreachable));
+        using var connection = opened!;
         connection.Execute(provider.Journal.Create);
         var done = connection.Query<AppliedMigration>(provider.Journal.SelectApplied).Select(a => a.Name).ToHashSet();
         var scripts = ScriptFiles.List(dialectDir);
@@ -39,7 +44,7 @@ public sealed class MigrationRunner(IDialectProvider provider)
         // Built from other scripts (design D6): refuse before applying anything.
         if (MigrationStatus.UnknownScripts(done, scripts) is [var unknown, ..])
             return new(applied, new MigrationFailure(unknown,
-                MigrationStatus.UnknownScriptMessage(unknown, databaseFile), MigrationFailureKind.UnknownScript));
+                MigrationStatus.UnknownScriptMessage(unknown, databaseFile, provider.Name), MigrationFailureKind.UnknownScript));
 
         foreach (var script in scripts.Where(s => !done.Contains(s.Name)))
         {
