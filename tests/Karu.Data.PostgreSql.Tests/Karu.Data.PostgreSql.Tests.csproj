@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Karu.Data.PostgreSql\Karu.Data.PostgreSql.csproj" />
+    <!-- Task 4.4: SqliteProvider.RegisterTypeHandlers() must not affect PostgreSQL parameters in the same process. -->
+    <ProjectReference Include="..\..\src\Karu.Data.Sqlite\Karu.Data.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>
