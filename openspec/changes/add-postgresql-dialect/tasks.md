@@ -106,9 +106,9 @@ change `samples/backoffice`).
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet test tests/Karu.Cli.Tests`, then the backend gate.
 
-- [ ] 6.1 Reference `Karu.Data.Providers` instead of building `SqliteProvider` directly; `validate` and every command load with `DataSources.Known`; usage text lists `--datasource <name>` for `migrate`; verify the existing CLI tests and a validate test on a fixture declaring both dialects
-- [ ] 6.2 `migrations add` uses `PlanAll` over the declared dialects' probes and prints every script path then the snapshot path; verify the schema-migrations "First migration for the pilot" scenario on a copied sample whose `infra/datasources.yaml` adds the `postgres` entry and whose `migrations/` is deleted, plus "Only SQLite declared" and the alignment refusal
-- [ ] 6.3 `migrate` takes `--datasource`, falls back to `KARU_DATASOURCE`, refuses `--database` on postgresql (exit 2) and reports unknown names and unset variables (exit 1); verify each scenario of "Apply pending scripts with a journal", with "Migrate a PostgreSQL database" as a `[PostgresFact]` in a fresh schema (the test sets the data source's `connectionEnv` variable to the schema's connection string)
+- [x] 6.1 Reference `Karu.Data.Providers` instead of building `SqliteProvider` directly; `validate` and every command load with `DataSources.Known`; usage text lists `--datasource <name>` for `migrate`; verify the existing CLI tests and a validate test on a fixture declaring both dialects
+- [x] 6.2 `migrations add` uses `PlanAll` over the declared dialects' probes and prints every script path then the snapshot path; verify the schema-migrations "First migration for the pilot" scenario on a copied sample whose `infra/datasources.yaml` adds the `postgres` entry and whose `migrations/` is deleted, plus "Only SQLite declared" and the alignment refusal
+- [x] 6.3 `migrate` takes `--datasource`, falls back to `KARU_DATASOURCE`, refuses `--database` on postgresql (exit 2) and reports unknown names and unset variables (exit 1); verify each scenario of "Apply pending scripts with a journal", with "Migrate a PostgreSQL database" as a `[PostgresFact]` in a fresh schema (the test sets the data source's `connectionEnv` variable to the schema's connection string)
 
 ## 7. Runtime: --datasource and PostgreSQL startup (after group 5)
 
@@ -117,9 +117,9 @@ Files: `src/Karu.Runtime/{Karu.Runtime.csproj,RuntimeOptions.cs,RuntimeHost.cs}`
 
 Test command: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet test tests/Karu.Runtime.Tests`, then the backend gate.
 
-- [ ] 7.1 `RuntimeOptions` parses `--datasource` / `KARU_DATASOURCE`; `RuntimeHost` selects the provider through `DataSources.Select`, registers its type handlers, runs `MigrationStatus.Check` with the data source name and logs the dialect; startup option errors exit 2, migration problems (including unreachable) exit 3; verify option-parsing tests and the "Server unreachable" scenario (no server needed)
-- [ ] 7.2 `TestSupport.GenerateMigrations` uses `DataSources.Probe` for each declared dialect; verify the existing runtime tests unchanged
-- [ ] 7.3 `[PostgresFact]` API tests: a copied fixture with a `postgres` entry, migrated into a fresh schema, serves list, create (201, then for a duplicate SKU the same status and error body as the SQLite API test), named query and lookup with the same JSON as the SQLite tests, and the start-up log names dialect `postgresql`; plus "Connection string with a password": a refused login exits non-zero and neither log nor message contains the password; verify with the server
+- [x] 7.1 `RuntimeOptions` parses `--datasource` / `KARU_DATASOURCE`; `RuntimeHost` selects the provider through `DataSources.Select`, registers its type handlers, runs `MigrationStatus.Check` with the data source name and logs the dialect; startup option errors exit 2, migration problems (including unreachable) exit 3; verify option-parsing tests and the "Server unreachable" scenario (no server needed)
+- [x] 7.2 `TestSupport.GenerateMigrations` uses `DataSources.Probe` for each declared dialect; verify the existing runtime tests unchanged
+- [x] 7.3 `[PostgresFact]` API tests: a copied fixture with a `postgres` entry, migrated into a fresh schema, serves list, create (201, then for a duplicate SKU the same status and error body as the SQLite API test), named query and lookup with the same JSON as the SQLite tests, and the start-up log names dialect `postgresql`; plus "Connection string with a password": a refused login exits non-zero and neither log nor message contains the password; verify with the server
 
 ## 8. Sample backoffice on both databases, docs (after groups 4, 6 and 7)
 
