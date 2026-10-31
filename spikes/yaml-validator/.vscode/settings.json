@@ -1,0 +1,16 @@
+{
+  // Karu spike: open spikes/yaml-validator as the workspace folder. Schema paths are relative to it.
+  "yaml.schemas": {
+    "./schemas/manifest.schema.json": ["**/app.yaml"],
+    "./schemas/app.schema.json": ["**/*.app.yaml"],
+    "./schemas/ui.schema.json": ["**/*.ui.yaml"]
+  },
+  "yaml.yamlVersion": "1.2",
+  "yaml.validate": true,
+  "yaml.completion": true,
+  "yaml.hover": true,
+  // Only our schemas apply; no catalogue look-ups over the network.
+  "yaml.schemaStore.enable": false,
+  "yaml.kubernetesCRDStore.enable": false,
+  "files.exclude": { "**/bin": true, "**/obj": true }
+}

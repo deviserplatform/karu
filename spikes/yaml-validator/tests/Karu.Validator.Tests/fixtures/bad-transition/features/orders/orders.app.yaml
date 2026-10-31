@@ -1,0 +1,54 @@
+entities:
+  Order:
+    aggregate: true
+    fields:
+      number:   { type: string, required: true, unique: true, max: 20 }
+      customer: { ref: Catalogue.Customer, required: true }
+      status:   { type: enum, values: [Draft, Submitted, Approved, Rejected] }
+      total:    { type: decimal, computed: OrderTotal }   # C# calculation
+      note:     { type: string }
+    children:
+      lines: OrderLine
+  OrderLine:
+    fields:
+      product:  { ref: Catalogue.Product, required: true }
+      quantity: { type: int, required: true, min: 1 }
+
+queries:
+  OpenOrders:
+    from: Order
+    where: { status: [Submitted] }
+    orderBy: [number]
+  OrderReview:
+    from: Order
+    where:
+      all:
+        - { field: status, op: in, value: [Submitted, Approved] }
+        - any:
+            - { field: total, op: ge, value: 1000 }
+            - { field: customer.vip, op: eq, value: true }
+        - not: { field: note, op: isNull }
+    orderBy: [total]
+
+events:
+  OrderSubmitted: { entity: Order }
+
+commands:
+  SubmitOrder:
+    on: Order
+    rules: [HasAtLeastOneLine]                          # C# rule
+    transition: { from: Draft, to: Approved }
+    emits: OrderSubmitted
+
+stateMachines:
+  Order.status:
+    Draft: [Submitted]
+    Submitted: [Approved, Rejected]
+
+permissions:
+  Order: { read: [Sales, Manager], create: [Sales] }
+  SubmitOrder: [Sales]
+
+contracts:
+  OrderTotal:        { kind: calculation, input: Order, output: decimal }
+  HasAtLeastOneLine: { kind: rule, input: Order }

@@ -1,0 +1,339 @@
+using Karu.Metamodel;
+using Karu.Model.Diagnostics;
+using Karu.Model.Yaml;
+
+namespace Karu.Model.Rules;
+
+/// <summary>Checks the UI files (design D3) after the application rules: page names (KARU305, KARU505), page shape
+/// (KARU403), default page names (KARU404), and every query, entity, field and page a UI file names (KARU401, KARU402,
+/// KARU405). A feature whose application or UI file has any error gets no reference checks, and references into a
+/// feature whose application file has errors are not reported, so one mistake does not cascade. The metamodel builder
+/// relies on these rules: whatever passes here, it can resolve.</summary>
+static class UiRules
+{
+    /// <summary>The declared pages of one feature's UI file (page name to body).</summary>
+    sealed record FeatureUiFile(FeatureSymbols Symbols, LoadedFeature Loaded, YMap Root)
+    {
+        public YMap? Pages => Root["pages"] as YMap;
+        public YMap? Page(string name) => Pages?[name] as YMap;
+    }
+
+    public static void Check(LoadedModel model, List<Diagnostic> diags)
+    {
+        if (!model.Features.Any(f => f.Ui?.Root is YMap)) return;
+        var table = Symbols(model);
+        // Files with errors before the UI rules run: YAML, schema and application-rule errors.
+        var broken = diags.Where(d => d.Severity == Severity.Error).Select(d => d.File).ToHashSet();
+        var files = new Dictionary<FeatureSymbols, FeatureUiFile>();
+        for (var i = 0; i < model.Features.Count; i++)
+            if (model.Features[i].Ui?.Root is YMap root)
+                files[table.Features[i]] = new FeatureUiFile(table.Features[i], model.Features[i], root);
+
+        bool AppValid(FeatureSymbols f) => !f.Incomplete && !broken.Contains(model.Features[table.Features.IndexOf(f)].App!.Path);
+        bool UiValid(FeatureSymbols f) => !files.TryGetValue(f, out var u) || !broken.Contains(u.Loaded.Ui!.Path);
+        var ctx = new Context(table, files, AppValid, UiValid, diags);
+
+        foreach (var file in files.Values)
+        {
+            var named = new HashSet<string>();
+            foreach (var (key, _) in file.Pages?.Entries ?? [])
+                if (NameRules.CheckPage(key, file.Symbols, diags)) named.Add(key.Value);
+            if (!AppValid(file.Symbols) || !UiValid(file.Symbols)) continue;
+            foreach (var (key, node) in file.Pages?.Entries ?? [])
+                if (named.Contains(key.Value) && node is YMap page) CheckPage(ctx, file.Symbols, key, page);
+            foreach (var group in (file.Root["navigation"] as YSeq)?.Items ?? [])
+                foreach (var item in ((group as YMap)?["items"] as YSeq)?.Items ?? [])
+                {
+                    if (item is YScalar bare) CheckNavItem(ctx, file.Symbols, bare, entityItem: true);
+                    else if (item is YMap m && m["page"] is YScalar page) CheckNavItem(ctx, file.Symbols, page, entityItem: false);
+                }
+        }
+    }
+
+    sealed record Context(SymbolTable Table, Dictionary<FeatureSymbols, FeatureUiFile> Files,
+        Func<FeatureSymbols, bool> AppValid, Func<FeatureSymbols, bool> UiValid, List<Diagnostic> Diags)
+    {
+        public void Error(YNode at, string code, string msg) => Diags.Add(Diagnostic.Error(at, code, msg));
+    }
+
+    /// <summary>The same per-feature symbols as <see cref="ReferenceRules"/>, collected without diagnostics (the
+    /// application rules have already reported duplicates). Index i belongs to <c>model.Features[i]</c>.</summary>
+    static SymbolTable Symbols(LoadedModel model)
+    {
+        var table = new SymbolTable();
+        foreach (var lf in model.Features)
+        {
+            var app = lf.App?.Root as YMap;
+            var f = new FeatureSymbols(lf.Folder, app);
+            table.Features.Add(f);
+            if (app == null) continue;
+            foreach (var (key, body) in (app["entities"] as YMap)?.Entries ?? [])
+                f.Entities.TryAdd(key.Value, new EntitySymbol(f, key, body as YMap));
+            foreach (var (key, _) in (app["queries"] as YMap)?.Entries ?? [])
+                if (!f.Entities.ContainsKey(key.Value)) f.Queries.TryAdd(key.Value, key);
+        }
+        return table;
+    }
+
+    // ---- pages ----
+
+    static void CheckPage(Context c, FeatureSymbols feature, YScalar key, YMap page)
+    {
+        var name = key.Value;
+        if (DefaultPageEntity(feature, name, "Create") is { } created)
+        {
+            c.Error(key, Codes.UiPageName,
+                $"page '{name}' cannot be declared: the create page of '{created.Name}' is computed and follows the sections of '{created.Name}Detail'; declare the sections there");
+            return;
+        }
+        if (page["template"] is not YScalar { Value: "list" or "detail" } template) return;   // reported by the schema check
+        var list = template.Value == "list";
+        var hasGrid = page.KeyOf("grid") != null;
+        var hasForm = page.KeyOf("form") != null;
+        if (list && (!hasGrid || hasForm))
+        {
+            c.Error(key, Codes.UiPageShape, $"page '{name}' is a list page, and a list page declares 'grid', not 'form'" +
+                (hasGrid ? "; remove 'form'" : hasForm ? "; replace 'form' with a 'grid' on a query" : "; add a 'grid' on a query"));
+            return;
+        }
+        if (!list && (!hasForm || hasGrid))
+        {
+            c.Error(key, Codes.UiPageShape, $"page '{name}' is a detail page, and a detail page declares 'form', not 'grid'" +
+                (hasForm ? "; remove 'grid'" : hasGrid ? "; replace 'grid' with a 'form' on an entity" : "; add a 'form' on an entity"));
+            return;
+        }
+        if (list && DefaultPageEntity(feature, name, "Detail") is { } detailOf)
+        {
+            c.Error(key, Codes.UiPageName,
+                $"page '{name}' overrides the detail page of '{detailOf.Name}', so it must use template detail with a form on '{detailOf.Name}'");
+            return;
+        }
+        if (list && page["grid"] is YMap grid) CheckGrid(c, feature, key, grid);
+        if (!list && page["form"] is YMap form) CheckForm(c, feature, key, form);
+    }
+
+    /// <summary>The entity of the feature whose computed page <paramref name="name"/> is (Product for ProductList).</summary>
+    static EntitySymbol? DefaultPageEntity(FeatureSymbols feature, string name, string suffix) =>
+        name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal)
+            ? feature.Entities.GetValueOrDefault(name[..^suffix.Length])
+            : null;
+
+    static void CheckGrid(Context c, FeatureSymbols feature, YScalar pageKey, YMap grid)
+    {
+        if (grid["query"] is not YScalar queryNode) return;   // reported by the schema check
+        var page = pageKey.Value;
+        var where = $"the grid of page '{page}'";
+        if (Split(c, feature, queryNode, where) is not (var target, var name) || !c.AppValid(target)) return;
+        if (!target.Queries.ContainsKey(name))
+        {
+            ReportQuery(c, feature, target, queryNode, name, where);
+            return;
+        }
+        var query = (YMap)((YMap)target.App!["queries"]!)[name]!;
+        if (query["from"] is not YScalar from || ReferenceRules.Resolve(c.Table, target, from, "", null) is not { } source) return;
+        var select = ((query["select"] as YSeq)?.Items ?? []).OfType<YScalar>().Select(s => s.Value).ToList();
+
+        if (DefaultPageEntity(feature, page, "List") is { } listOf && listOf != source)
+            c.Error(pageKey, Codes.UiPageName,
+                $"page '{page}' overrides the list page of '{listOf.Name}' and needs a query from '{listOf.Name}', but query '{queryNode.Value}' is from '{Show(feature, source)}'");
+
+        foreach (var col in ((grid["columns"] as YSeq)?.Items ?? []).OfType<YScalar>())
+            if (!select.Contains(col.Value))
+            {
+                var s = Suggest(col.Value, select);
+                c.Error(col, Codes.UiFieldUnresolved,
+                    $"column '{col.Value}' of page '{page}' is not selected by query '{queryNode.Value}'" +
+                    (s != null ? $"; did you mean '{s}'?" : "") + $". Select paths: {string.Join(", ", select)}");
+            }
+
+        foreach (var filter in ((grid["userFilters"] as YSeq)?.Items ?? []).OfType<YScalar>())
+        {
+            var last = filter.Value.Split('.')[^1];
+            if (last == "deletedAt")
+            {
+                ReportPlatformFilter(c, filter, page);
+                continue;
+            }
+            var t = QueryRules.ResolvePath(c.Table, source, filter, where, c.Diags, Codes.UiFieldUnresolved);
+            if (t is { Type: FieldType.Id }) ReportPlatformFilter(c, filter, page);
+        }
+    }
+
+    static void ReportPlatformFilter(Context c, YScalar filter, string page) =>
+        c.Error(filter, Codes.UiFieldUnresolved,
+            $"'{filter.Value}' cannot be a user filter of page '{page}': id and deletedAt are managed by the platform; filter on a declared field instead");
+
+    static void ReportQuery(Context c, FeatureSymbols from, FeatureSymbols target, YScalar node, string name, string where)
+    {
+        var text = node.Value;
+        if (target.Entities.ContainsKey(name))
+        {
+            var queries = QueriesFrom(c.Table, target, target.Entities[name]);
+            c.Error(node, Codes.UiReferenceUnresolved,
+                $"{where} names '{text}', which is an entity; a grid takes a query" +
+                (queries.Count > 0 ? $". Queries from '{name}': {string.Join(", ", queries)}" : $". Declare a query from '{name}' in the application file"));
+            return;
+        }
+        var dotted = text.Contains('.');
+        var elsewhere = dotted ? null : c.Table.Features.FirstOrDefault(f => f != target && f.Queries.ContainsKey(name));
+        string hint;
+        if (elsewhere != null) hint = $"; '{name}' is a query of feature '{elsewhere.Qualifier}', so write '{elsewhere.Qualifier}.{name}'";
+        else
+        {
+            var s = Suggest(name, target.Queries.Keys);
+            hint = s != null ? $"; did you mean '{(dotted ? target.Qualifier + "." : "")}{s}'?"
+                : target.Queries.Count > 0 ? $". Queries: {string.Join(", ", target.Queries.Keys)}" : "";
+        }
+        c.Error(node, Codes.UiReferenceUnresolved, $"{where} names query '{text}', but feature '{target.Qualifier}' has no query '{name}'{hint}");
+    }
+
+    static List<string> QueriesFrom(SymbolTable table, FeatureSymbols feature, EntitySymbol entity) =>
+        feature.Queries.Keys.Where(q =>
+            ((feature.App?["queries"] as YMap)?[q] as YMap)?["from"] is YScalar from &&
+            ReferenceRules.Resolve(table, feature, from, "", null) == entity).ToList();
+
+    static void CheckForm(Context c, FeatureSymbols feature, YScalar pageKey, YMap form)
+    {
+        if (form["entity"] is not YScalar entityNode) return;   // reported by the schema check
+        var page = pageKey.Value;
+        var where = $"the form of page '{page}'";
+        if (Split(c, feature, entityNode, where) is not (var target, var name) || !c.AppValid(target)) return;
+        var text = entityNode.Value;
+        if (!target.Entities.TryGetValue(name, out var entity))
+        {
+            if (target.Queries.ContainsKey(name))
+            {
+                c.Error(entityNode, Codes.UiReferenceUnresolved, $"{where} names '{text}', which is a query; a form takes an entity");
+                return;
+            }
+            var s = Suggest(name, target.Entities.Keys);
+            c.Error(entityNode, Codes.UiReferenceUnresolved,
+                $"{where} names entity '{text}', but feature '{target.Qualifier}' has no entity '{name}'" +
+                (s != null ? $"; did you mean '{(text.Contains('.') ? target.Qualifier + "." : "")}{s}'?"
+                    : target.Entities.Count > 0 ? $". Entities: {string.Join(", ", target.Entities.Keys)}" : ""));
+            return;
+        }
+        if (target != feature)
+        {
+            c.Error(pageKey, Codes.UiPageName,
+                $"detail page '{page}' shows '{entity.QualifiedName}', an entity of feature '{target.Qualifier}'; a detail page shows an entity of its own feature, so declare it in {target.Folder}.ui.yaml");
+            return;
+        }
+        if (page != entity.Name + "Detail")
+        {
+            c.Error(pageKey, Codes.UiPageName,
+                $"page '{page}' is a detail page of '{entity.Name}', and the detail page of '{entity.Name}' is named '{entity.Name}Detail'; rename the page");
+            return;
+        }
+
+        var declared = entity.Fields?.Entries.Select(e => e.Key.Value).ToList() ?? [];
+        var seen = new Dictionary<string, string>();
+        foreach (var sectionNode in (form["sections"] as YSeq)?.Items ?? [])
+        {
+            if (sectionNode is not YMap section) continue;
+            var title = (section["title"] as YScalar)?.Value ?? "";
+            foreach (var field in ((section["fields"] as YSeq)?.Items ?? []).OfType<YScalar>())
+            {
+                var f = field.Value;
+                if (f is "id" or "deletedAt")
+                {
+                    c.Error(field, Codes.UiFieldUnresolved,
+                        $"section '{title}' of page '{page}' lists '{f}', but '{f}' is provided by the platform and is not a declared field of '{entity.Name}'");
+                    continue;
+                }
+                if (!declared.Contains(f))
+                {
+                    var s = Suggest(f, declared);
+                    c.Error(field, Codes.UiFieldUnresolved,
+                        $"section '{title}' of page '{page}' lists '{f}', but entity '{entity.Name}' has no field '{f}'" +
+                        (s != null ? $"; did you mean '{s}'?" : $". Fields: {string.Join(", ", declared)}"));
+                    continue;
+                }
+                if (seen.TryGetValue(f, out var first))
+                    c.Error(field, Codes.UiFieldTwice,
+                        $"'{f}' is already in section '{first}' of page '{page}'; a field appears in one section only");
+                else seen[f] = title;
+            }
+        }
+    }
+
+    // ---- navigation ----
+
+    /// <summary>Accepts exactly what the builder resolves: a declared page of the target feature, a computed page
+    /// (&lt;Entity&gt;List, &lt;Entity&gt;Create), or, for a bare item only, an entity (its list page). Detail pages
+    /// are rejected because they need a record.</summary>
+    static void CheckNavItem(Context c, FeatureSymbols feature, YScalar node, bool entityItem)
+    {
+        var text = node.Value;
+        var where = entityItem ? $"navigation item '{text}'" : $"navigation item {{ page: {text} }}";
+        if (Split(c, feature, node, where) is not (var target, var name) || !c.AppValid(target) || !c.UiValid(target)) return;
+        var file = c.Files.GetValueOrDefault(target);
+        var declared = file?.Page(name);
+        if (declared != null || file?.Pages?.KeyOf(name) != null)
+        {
+            if (declared?["template"] is YScalar { Value: "detail" })
+                ReportDetailItem(c, node, name, (declared["form"] as YMap)?["entity"] is YScalar e ? e.Value.Split('.')[^1] : null);
+            return;
+        }
+        if (DefaultPageEntity(target, name, "List") != null || DefaultPageEntity(target, name, "Create") != null) return;
+        if (DefaultPageEntity(target, name, "Detail") is { } detailOf)
+        {
+            ReportDetailItem(c, node, name, detailOf.Name);
+            return;
+        }
+        if (target.Entities.ContainsKey(name))
+        {
+            if (entityItem) return;
+            c.Error(node, Codes.UiReferenceUnresolved,
+                $"{where} names entity '{name}', not a page; write '{text}' for its list page, or {{ page: {name}List }}");
+            return;
+        }
+        var pages = (file?.Pages?.Entries.Select(e => e.Key.Value) ?? [])
+            .Concat(target.Entities.Keys.SelectMany(e => new[] { e + "List", e + "Create" }))
+            .Distinct().ToList();
+        var candidates = entityItem ? pages.Concat(target.Entities.Keys).ToList() : pages;
+        var s = Suggest(name, candidates);
+        var qualifier = text.Contains('.') ? target.Qualifier + "." : "";
+        c.Error(node, Codes.UiReferenceUnresolved,
+            $"{where} names no {(entityItem ? "page or entity" : "page")} of feature '{target.Qualifier}'" +
+            (s != null ? $"; did you mean '{qualifier}{s}'?" : pages.Count > 0 ? $". Pages: {string.Join(", ", pages)}" : ""));
+    }
+
+    static void ReportDetailItem(Context c, YScalar node, string name, string? entity) =>
+        c.Error(node, Codes.UiPageShape,
+            $"'{name}' is a detail page; a detail page opens from a record and cannot be a navigation item" +
+            (entity != null ? $". Link '{entity}List' instead" : ""));
+
+    // ---- helpers ----
+
+    /// <summary>Splits <c>Name</c> or <c>Feature.Name</c> into the target feature and the name; reports an unknown
+    /// feature (KARU401) and returns null.</summary>
+    static (FeatureSymbols Target, string Name)? Split(Context c, FeatureSymbols from, YScalar node, string where)
+    {
+        var text = node.Value;
+        var dot = text.IndexOf('.');
+        if (dot < 0) return (from, text);
+        var qualifier = text[..dot];
+        var name = text[(dot + 1)..];
+        var target = c.Table.Find(qualifier);
+        if (target != null) return (target, name);
+        var s = Suggest(qualifier, c.Table.Features.Select(f => f.Qualifier));
+        c.Error(node, Codes.UiReferenceUnresolved,
+            $"{where} names '{text}', but there is no feature '{qualifier}'" +
+            (s != null ? $"; did you mean '{s}.{name}'?" : $". Features: {string.Join(", ", c.Table.Features.Select(f => f.Qualifier))}"));
+        return null;
+    }
+
+    static string Show(FeatureSymbols from, EntitySymbol e) => e.Feature == from ? e.Name : e.QualifiedName;
+
+    /// <summary>The did-you-mean helper of <see cref="ReferenceRules.Suggest"/>, falling back to the one candidate that
+    /// starts with the input (warranty → warrantyMonths).</summary>
+    static string? Suggest(string input, IEnumerable<string> candidates)
+    {
+        var list = candidates.ToList();
+        if (ReferenceRules.Suggest(input, list) is { } s) return s;
+        if (input.Length < 3) return null;
+        var prefixed = list.Where(x => x != input && x.StartsWith(input, StringComparison.OrdinalIgnoreCase)).ToList();
+        return prefixed.Count == 1 ? prefixed[0] : null;
+    }
+}

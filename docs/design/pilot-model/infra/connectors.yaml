@@ -1,0 +1,10 @@
+# Binds the ports named in the application model to adapters implemented in C#.
+bindings:
+  Orders.ShippingCarrier:
+    adapter: FakeShippingCarrier            # development adapter; real carrier added later
+    settings: { baseUrl: { setting: Carrier__BaseUrl } }
+  Returns.PaymentGateway:
+    adapter: FakePaymentGateway
+    settings: { apiKey: { secret: PAYMENT_API_KEY } }
+# Connector contracts are not declared here: each port, with its operations, is declared in the
+# application model (ADR-0026). An adapter is a C# class that implements the port's operations.

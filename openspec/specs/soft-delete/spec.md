@@ -1,0 +1,60 @@
+# soft-delete Specification
+
+## Purpose
+Makes every delete recoverable (ADR-0022): each entity carries a platform `deletedAt` field, every read the
+platform compiles sees only live records, and unique values are unique among live records only.
+
+## Requirements
+
+### Requirement: Platform deletedAt field
+Every entity SHALL have a platform field `deletedAt` of type datetime (UTC), nullable and read-only, placed
+directly after `id` and stored in column `deleted_at`. A record is live while `deletedAt` is null.
+
+#### Scenario: Product fields
+- **WHEN** the metamodel is built for the pilot model
+- **THEN** `Catalogue.Product` has `id` first and `deletedAt` second, typed datetime, not required and read-only, mapped to column `deleted_at`
+
+### Requirement: deletedAt is reserved
+A field MUST NOT be declared with the name `deletedAt`; doing so MUST be an error at the field name saying the
+platform provides it.
+
+#### Scenario: Declared deletedAt
+- **GIVEN** an entity declaring `deletedAt: { type: datetime }`
+- **WHEN** the model is loaded
+- **THEN** loading fails with an error at `deletedAt` saying the platform provides the deletedAt field
+
+### Requirement: deletedAt not exposed
+Responses of the data, query and lookup endpoints MUST NOT contain `deletedAt`, and the default UI MUST NOT show
+it. A create request that contains `deletedAt` MUST be rejected with code `readOnly` on that field.
+
+#### Scenario: List item keys
+- **WHEN** a client lists products
+- **THEN** no item has a key `deletedAt`
+
+#### Scenario: Client sends deletedAt
+- **WHEN** a client posts a product with `deletedAt` `"2026-10-29T10:00:00Z"`
+- **THEN** the response is 422 with code `readOnly` on `deletedAt`
+
+### Requirement: Reads see live records only
+Every list, count, named query, lookup, reference check and uniqueness check the platform compiles MUST exclude
+records whose `deletedAt` is set. The condition MUST apply to the root entity before any other condition, and no
+request parameter can remove it.
+
+#### Scenario: Deleted product not listed
+- **GIVEN** three products, one of which has `deletedAt` set by SQL
+- **WHEN** a client lists products and runs `AllProducts`
+- **THEN** both return two items and `total` 2
+
+### Requirement: Unique among live records
+A unique field SHALL be unique among live records only. Its index MUST be a partial unique index covering rows
+whose `deleted_at` is null, so a deleted record does not block its value.
+
+#### Scenario: Reuse a deleted SKU
+- **GIVEN** a product with SKU `TV-55-OLED` whose `deletedAt` is set
+- **WHEN** a client posts a new product with SKU `TV-55-OLED`
+- **THEN** the response is 201
+
+#### Scenario: Live SKU still unique
+- **GIVEN** a live product with SKU `TV-55-OLED`
+- **WHEN** a client posts a new product with SKU `TV-55-OLED`
+- **THEN** the response is 422 with code `unique` on `sku`

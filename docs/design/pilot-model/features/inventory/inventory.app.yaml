@@ -1,0 +1,69 @@
+entities:
+  StockItem:
+    aggregate: true
+    fields:
+      product:      { ref: Catalogue.Product, required: true, unique: true }   # cross-feature: Feature.Element (ADR-0015)
+      onHand:       { type: int, required: true, min: 0, default: 0 }
+      reserved:     { type: int, required: true, min: 0, default: 0 }
+      reorderLevel: { type: int, required: true, min: 0, default: 5 }
+      # Arithmetic on fields is logic, so it is a C# calculation. Stored so queries can filter on it (Q4).
+      available:    { type: int, computed: AvailableStock, stored: true }
+      lowStock:     { type: bool, computed: IsLowStock, stored: true }
+    children:
+      movements: StockMovement
+
+  StockMovement:
+    fields:
+      quantity:  { type: int, required: true }                        # signed: receipts +, sales -
+      reason:    { type: enum, required: true, values: [Receipt, Sale, Return, Adjustment] }
+      reference: { type: string, max: 40 }                            # order or return number
+      at:        { type: datetime, required: true }
+      by:        { type: string, max: 100 }
+
+queries:
+  LowStock:
+    from: StockItem
+    select: [product.sku, product.name, onHand, reserved, available, reorderLevel]
+    where: { lowStock: true }
+    orderBy: [available]
+
+commands:
+  ReceiveStock:
+    on: StockItem
+    input:   { quantity: { type: int, required: true, min: 1 }, reference: { type: string, max: 40 } }
+    handler: ApplyStockMovement                                       # C# command handler
+    emits:   StockReceived
+  AdjustStock:
+    on: StockItem
+    input:   { quantity: { type: int, required: true }, reason: { type: string, required: true, max: 200 } }
+    rules:   [AdjustmentKeepsStockNonNegative]
+    handler: ApplyStockMovement
+    emits:   StockAdjusted
+
+events:
+  StockReceived: { fields: { sku: string, quantity: int } }
+  StockAdjusted: { fields: { sku: string, quantity: int, reason: string } }
+  LowStockDetected: { fields: { sku: string, available: int } }
+
+# Event subscribers run in-process after the command's transaction commits.
+subscribers:
+  - { on: Orders.OrderApproved,    handler: ReserveStockForOrder }
+  - { on: Orders.OrderCancelled,   handler: ReleaseStockForOrder }
+  - { on: Orders.OrderShipped,     handler: DeductStockForOrder }
+  - { on: Returns.ReturnReceived,  handler: RestockReturn }
+
+contracts:
+  AvailableStock:                  { kind: calculation,    input: StockItem, output: int }
+  IsLowStock:                      { kind: calculation,    input: StockItem, output: bool }
+  AdjustmentKeepsStockNonNegative: { kind: rule,           input: StockItem }
+  ApplyStockMovement:              { kind: commandHandler, input: StockItem }
+  ReserveStockForOrder:            { kind: eventHandler,   event: Orders.OrderApproved }
+  ReleaseStockForOrder:            { kind: eventHandler,   event: Orders.OrderCancelled }
+  DeductStockForOrder:             { kind: eventHandler,   event: Orders.OrderShipped }
+  RestockReturn:                   { kind: eventHandler,   event: Returns.ReturnReceived }
+
+permissions:
+  StockItem:    { read: [Warehouse, Sales, Manager], create: [Warehouse, Manager], update: [Manager] }
+  StockMovement: { read: [Warehouse, Manager] }
+  ReceiveStock: [Warehouse, Manager]
+  AdjustStock:  [Manager]

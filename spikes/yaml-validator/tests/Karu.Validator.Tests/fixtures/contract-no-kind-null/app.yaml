@@ -1,0 +1,7 @@
+# Manifest (ADR-0001, ADR-0016). Illustrative syntax; the final syntax is Phase 1.
+schemaVersion: 1
+name: Order Desk
+features: [orders, catalogue]
+roles: [Sales, Manager]
+navigation:
+  root: Orders.OrderList

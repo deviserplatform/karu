@@ -1,0 +1,174 @@
+using Karu.Model.Diagnostics;
+using Karu.Model.Schema;
+using Karu.Model.Yaml;
+
+namespace Karu.Model;
+
+/// <summary>A feature listed in app.yaml with its parsed application file (null when the file is missing) and its
+/// parsed UI file (null when the feature has none).</summary>
+public sealed record LoadedFeature(string Folder, YScalar Item, YamlFile? App)
+{
+    public YamlFile? Ui { get; init; }
+}
+
+/// <summary>The parsed files of a model folder and every diagnostic found while reading them.</summary>
+public sealed class LoadedModel
+{
+    public required string Root { get; init; }
+    public List<Diagnostic> Diagnostics { get; } = new();
+    public YamlFile? Manifest { get; set; }
+    public List<LoadedFeature> Features { get; } = new();
+    public YamlFile? Datasources { get; set; }
+    public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
+}
+
+/// <summary>Reads a model folder: manifest and schema version first, then feature files and infrastructure files,
+/// each checked against its JSON schema. Paths in diagnostics are relative to the model root.</summary>
+public static class ModelLoader
+{
+    public const int SupportedSchemaVersion = 1;
+    static readonly Lazy<SchemaCheck> Schemas = new(() => new SchemaCheck());
+
+    /// <summary>Loads with one dialect's limits (null: <see cref="DialectLimits.Known"/>). Kept for single-dialect callers.</summary>
+    public static LoadedModel Load(string folder, DialectLimits? limits) =>
+        Load(folder, limits == null ? null : (IReadOnlyList<DialectLimits>)[limits]);
+
+    /// <summary>Loads <paramref name="folder"/>. Decimal precision is checked against every entry of
+    /// <paramref name="known"/> (default <see cref="DialectLimits.Known"/>) whose dialect infra/datasources.yaml declares.</summary>
+    public static LoadedModel Load(string folder, IReadOnlyList<DialectLimits>? known = null)
+    {
+        folder = Path.GetFullPath(folder);
+        var model = new LoadedModel { Root = folder };
+        var diags = model.Diagnostics;
+        string Show(string p) => Path.GetRelativePath(folder, p).Replace('\\', '/');
+
+        var manifestPath = Path.Combine(folder, "app.yaml");
+        if (!File.Exists(manifestPath))
+        {
+            diags.Add(Diagnostic.FileError("app.yaml", Codes.ManifestMissing, "the model folder has no app.yaml manifest"));
+            return Finish(model);
+        }
+
+        // 1. Schema version first: an unknown version means the rest cannot be checked with these schemas.
+        var manifest = YamlTreeLoader.Load(manifestPath, "app.yaml", diags);
+        model.Manifest = manifest;
+        if (manifest.Root == null) return Finish(model);
+        if (manifest.Root is not YMap root)
+        {
+            ValidateFile(manifest, SchemaCheck.Manifest, diags);
+            return Finish(model);
+        }
+        if (CheckSchemaVersion(root, diags)) return Finish(model);
+        ValidateFile(manifest, SchemaCheck.Manifest, diags);
+
+        // 2. Features listed in the manifest: features/<name>/<name>.app.yaml and optionally <name>.ui.yaml.
+        var listed = new List<YScalar>();
+        var seen = new HashSet<string>();
+        foreach (var item in (root["features"] as YSeq)?.Items ?? [])
+        {
+            if (item is not YScalar s) continue;
+            if (!seen.Add(s.Value))
+            {
+                diags.Add(Diagnostic.Error(s, Codes.DuplicateFeature, $"feature '{s.Value}' is listed twice in app.yaml"));
+                continue;
+            }
+            listed.Add(s);
+        }
+
+        var featuresDir = Path.Combine(folder, "features");
+        foreach (var s in listed)
+        {
+            var dir = Path.Combine(featuresDir, s.Value);
+            if (s.Value.Length == 0 || s.Value.IndexOfAny(['/', '\\']) >= 0 || s.Value is "." or ".." || !Directory.Exists(dir))
+            {
+                diags.Add(Diagnostic.Error(s, Codes.FeatureMissing,
+                    $"feature '{s.Value}' is listed in app.yaml, but there is no folder features/{s.Value}"));
+                continue;
+            }
+            YamlFile? app = null, ui = null;
+            foreach (var file in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                var name = Path.GetFileName(file);
+                if (name == $"{s.Value}.app.yaml")
+                {
+                    app = YamlTreeLoader.Load(file, Show(file), diags);
+                    ValidateFile(app, SchemaCheck.App, diags);
+                }
+                else if (name == $"{s.Value}.ui.yaml")
+                {
+                    ui = YamlTreeLoader.Load(file, Show(file), diags);
+                    ValidateFile(ui, SchemaCheck.Ui, diags);
+                }
+                else
+                    diags.Add(Diagnostic.FileWarning(Show(file), Codes.StrayFile,
+                        $"'{name}' is ignored: a feature folder holds {s.Value}.app.yaml and {s.Value}.ui.yaml only"));
+            }
+            if (app == null)
+                diags.Add(Diagnostic.Error(s, Codes.FeatureMissing, $"feature folder features/{s.Value} has no {s.Value}.app.yaml"));
+            model.Features.Add(new LoadedFeature(s.Value, s, app) { Ui = ui });
+        }
+        if (Directory.Exists(featuresDir))
+            foreach (var d in Directory.GetDirectories(featuresDir).OrderBy(x => x, StringComparer.Ordinal))
+                if (!seen.Contains(Path.GetFileName(d)))
+                    diags.Add(Diagnostic.FileWarning(Show(d), Codes.UnlistedFeature,
+                        $"folder features/{Path.GetFileName(d)} is not listed under 'features' in app.yaml, so it is ignored"));
+
+        // 3. Infrastructure.
+        var dsPath = Path.Combine(folder, "infra", "datasources.yaml");
+        if (!File.Exists(dsPath))
+            diags.Add(Diagnostic.FileError("infra/datasources.yaml", Codes.DatasourcesMissing,
+                "infra/datasources.yaml is missing; declare the default data source, e.g. default: { dialect: sqlite, file: data/app.db }"));
+        else
+        {
+            model.Datasources = YamlTreeLoader.Load(dsPath, "infra/datasources.yaml", diags);
+            ValidateFile(model.Datasources, SchemaCheck.Datasources, diags);
+        }
+
+        // 4. Rules the schemas cannot express.
+        Rules.ModelRules.Apply(model, known ?? DialectLimits.Known);
+        return Finish(model);
+    }
+
+    /// <summary>Schema-validates a file unless YAML-level errors (anchors, aliases) already make its content unreliable.</summary>
+    static void ValidateFile(YamlFile file, string schema, List<Diagnostic> diags)
+    {
+        if (diags.Any(d => d.File == file.Path && d.Severity == Severity.Error && d.Code is Codes.AnchorOrMerge or Codes.KeyNotName)) return;
+        diags.AddRange(Schemas.Value.Validate(file, schema));
+    }
+
+    /// <summary>Returns true (after adding exactly one error) when the version cannot be read.</summary>
+    static bool CheckSchemaVersion(YMap root, List<Diagnostic> diags)
+    {
+        var key = root.KeyOf("schemaVersion");
+        if (key == null)
+        {
+            diags.Add(Diagnostic.FileError("app.yaml", Codes.SchemaVersion,
+                $"app.yaml has no schemaVersion. Add 'schemaVersion: {SupportedSchemaVersion}' as the first line"));
+            return true;
+        }
+        var version = root["schemaVersion"] as YScalar;
+        if (version is { IsPlain: false } && version.Value == SupportedSchemaVersion.ToString())
+        {
+            diags.Add(Diagnostic.Error(version, Codes.SchemaVersion,
+                $"schemaVersion must be the number {SupportedSchemaVersion}, not the text \"{version.Value}\"; write {SupportedSchemaVersion} without quotes"));
+            return true;
+        }
+        if (version == null || !version.IsPlain || version.Value != SupportedSchemaVersion.ToString())
+        {
+            diags.Add(Diagnostic.Error((YNode?)version ?? key, Codes.SchemaVersion,
+                $"schemaVersion '{version?.Value}' is not supported; this platform reads schemaVersion {SupportedSchemaVersion}"));
+            return true;
+        }
+        return false;
+    }
+
+    static LoadedModel Finish(LoadedModel model)
+    {
+        var sorted = model.Diagnostics.Distinct()
+            .OrderBy(x => x.File, StringComparer.Ordinal).ThenBy(x => x.Line).ThenBy(x => x.Col).ThenBy(x => x.Code, StringComparer.Ordinal)
+            .ToList();
+        model.Diagnostics.Clear();
+        model.Diagnostics.AddRange(sorted);
+        return model;
+    }
+}

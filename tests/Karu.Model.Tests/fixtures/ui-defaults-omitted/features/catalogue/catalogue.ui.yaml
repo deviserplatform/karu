@@ -1,0 +1,10 @@
+pages:
+  ProductList:
+    template: list
+    grid: { query: Catalogue.ActiveProducts }
+  ProductDetail:
+    template: detail
+    form: { entity: Product }
+navigation:
+  - label: Products
+    items: [{ page: ProductList }, Catalogue.Category]

@@ -1,0 +1,634 @@
+{
+  "app": {
+    "name": "backoffice",
+    "label": {
+      "key": "app.label",
+      "text": "Backoffice"
+    }
+  },
+  "modelCommit": "",
+  "startRoute": "catalogue/product",
+  "navigation": [
+    {
+      "label": {
+        "key": "catalogue.label",
+        "text": "Catalogue"
+      },
+      "items": [
+        {
+          "label": {
+            "key": "catalogue.pages.ProductList",
+            "text": "Products"
+          },
+          "page": "ProductList"
+        },
+        {
+          "label": {
+            "key": "catalogue.pages.BrandList",
+            "text": "Brands"
+          },
+          "page": "BrandList"
+        },
+        {
+          "label": {
+            "key": "catalogue.pages.CategoryList",
+            "text": "Categories"
+          },
+          "page": "CategoryList"
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "ProductList",
+      "template": "list",
+      "route": "catalogue/product",
+      "title": {
+        "key": "catalogue.pages.ProductList",
+        "text": "Products"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Product",
+      "dataEndpoint": "/api/data/catalogue/Product",
+      "columns": [
+        {
+          "field": "sku",
+          "label": {
+            "key": "catalogue.Product.sku",
+            "text": "Sku"
+          },
+          "type": "string",
+          "sortable": true
+        },
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Product.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "sortable": true
+        },
+        {
+          "field": "brand",
+          "label": {
+            "key": "catalogue.Product.brand",
+            "text": "Brand"
+          },
+          "type": "ref",
+          "sortable": true
+        },
+        {
+          "field": "category",
+          "label": {
+            "key": "catalogue.Product.category",
+            "text": "Category"
+          },
+          "type": "ref",
+          "sortable": true
+        },
+        {
+          "field": "price",
+          "label": {
+            "key": "catalogue.Product.price",
+            "text": "Price"
+          },
+          "type": "decimal",
+          "scale": 2,
+          "sortable": true
+        },
+        {
+          "field": "warrantyMonths",
+          "label": {
+            "key": "catalogue.Product.warrantyMonths",
+            "text": "Warranty months"
+          },
+          "type": "int",
+          "sortable": true
+        },
+        {
+          "field": "status",
+          "label": {
+            "key": "catalogue.Product.status",
+            "text": "Status"
+          },
+          "type": "enum",
+          "values": [
+            {
+              "value": "Draft",
+              "label": {
+                "key": "catalogue.Product.status.Draft",
+                "text": "Draft"
+              }
+            },
+            {
+              "value": "Active",
+              "label": {
+                "key": "catalogue.Product.status.Active",
+                "text": "Active"
+              }
+            },
+            {
+              "value": "Discontinued",
+              "label": {
+                "key": "catalogue.Product.status.Discontinued",
+                "text": "Discontinued"
+              }
+            }
+          ],
+          "sortable": true
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "label": {
+            "key": "catalogue.actions.create",
+            "text": "New product"
+          },
+          "page": "ProductCreate"
+        }
+      ],
+      "defaultSort": {
+        "field": "id",
+        "dir": "asc"
+      },
+      "detailPage": "ProductDetail"
+    },
+    {
+      "name": "ProductCreate",
+      "template": "form",
+      "route": "catalogue/product/new",
+      "title": {
+        "key": "catalogue.pages.ProductCreate",
+        "text": "New product"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Product",
+      "dataEndpoint": "/api/data/catalogue/Product",
+      "fields": [
+        {
+          "field": "sku",
+          "label": {
+            "key": "catalogue.Product.sku",
+            "text": "Sku"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 32
+        },
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Product.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 200
+        },
+        {
+          "field": "brand",
+          "label": {
+            "key": "catalogue.Product.brand",
+            "text": "Brand"
+          },
+          "type": "ref",
+          "required": true,
+          "lookup": "/api/lookup/catalogue/Brand"
+        },
+        {
+          "field": "category",
+          "label": {
+            "key": "catalogue.Product.category",
+            "text": "Category"
+          },
+          "type": "ref",
+          "required": true,
+          "lookup": "/api/lookup/catalogue/Category"
+        },
+        {
+          "field": "price",
+          "label": {
+            "key": "catalogue.Product.price",
+            "text": "Price"
+          },
+          "type": "decimal",
+          "required": true,
+          "min": "0",
+          "scale": 2
+        },
+        {
+          "field": "warrantyMonths",
+          "label": {
+            "key": "catalogue.Product.warrantyMonths",
+            "text": "Warranty months"
+          },
+          "type": "int",
+          "required": true,
+          "min": 0,
+          "max": 120
+        },
+        {
+          "field": "status",
+          "label": {
+            "key": "catalogue.Product.status",
+            "text": "Status"
+          },
+          "type": "enum",
+          "required": true,
+          "values": [
+            {
+              "value": "Draft",
+              "label": {
+                "key": "catalogue.Product.status.Draft",
+                "text": "Draft"
+              }
+            },
+            {
+              "value": "Active",
+              "label": {
+                "key": "catalogue.Product.status.Active",
+                "text": "Active"
+              }
+            },
+            {
+              "value": "Discontinued",
+              "label": {
+                "key": "catalogue.Product.status.Discontinued",
+                "text": "Discontinued"
+              }
+            }
+          ]
+        }
+      ],
+      "sections": [
+        {
+          "fields": [
+            "sku",
+            "name",
+            "brand",
+            "category",
+            "price",
+            "warrantyMonths",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ProductDetail",
+      "template": "detail",
+      "route": "catalogue/product/:id",
+      "title": {
+        "key": "catalogue.pages.ProductDetail",
+        "text": "Product"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Product",
+      "dataEndpoint": "/api/data/catalogue/Product",
+      "fields": [
+        {
+          "field": "sku",
+          "label": {
+            "key": "catalogue.Product.sku",
+            "text": "Sku"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 32
+        },
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Product.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 200
+        },
+        {
+          "field": "brand",
+          "label": {
+            "key": "catalogue.Product.brand",
+            "text": "Brand"
+          },
+          "type": "ref",
+          "required": true,
+          "lookup": "/api/lookup/catalogue/Brand"
+        },
+        {
+          "field": "category",
+          "label": {
+            "key": "catalogue.Product.category",
+            "text": "Category"
+          },
+          "type": "ref",
+          "required": true,
+          "lookup": "/api/lookup/catalogue/Category"
+        },
+        {
+          "field": "price",
+          "label": {
+            "key": "catalogue.Product.price",
+            "text": "Price"
+          },
+          "type": "decimal",
+          "required": true,
+          "min": "0",
+          "scale": 2
+        },
+        {
+          "field": "warrantyMonths",
+          "label": {
+            "key": "catalogue.Product.warrantyMonths",
+            "text": "Warranty months"
+          },
+          "type": "int",
+          "required": true,
+          "min": 0,
+          "max": 120
+        },
+        {
+          "field": "status",
+          "label": {
+            "key": "catalogue.Product.status",
+            "text": "Status"
+          },
+          "type": "enum",
+          "required": true,
+          "values": [
+            {
+              "value": "Draft",
+              "label": {
+                "key": "catalogue.Product.status.Draft",
+                "text": "Draft"
+              }
+            },
+            {
+              "value": "Active",
+              "label": {
+                "key": "catalogue.Product.status.Active",
+                "text": "Active"
+              }
+            },
+            {
+              "value": "Discontinued",
+              "label": {
+                "key": "catalogue.Product.status.Discontinued",
+                "text": "Discontinued"
+              }
+            }
+          ]
+        }
+      ],
+      "sections": [
+        {
+          "fields": [
+            "sku",
+            "name",
+            "brand",
+            "category",
+            "price",
+            "warrantyMonths",
+            "status"
+          ]
+        }
+      ],
+      "listPage": "ProductList"
+    },
+    {
+      "name": "BrandList",
+      "template": "list",
+      "route": "catalogue/brand",
+      "title": {
+        "key": "catalogue.pages.BrandList",
+        "text": "Brands"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Brand",
+      "dataEndpoint": "/api/data/catalogue/Brand",
+      "columns": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Brand.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "sortable": true
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "label": {
+            "key": "catalogue.actions.create",
+            "text": "New brand"
+          },
+          "page": "BrandCreate"
+        }
+      ],
+      "defaultSort": {
+        "field": "id",
+        "dir": "asc"
+      },
+      "detailPage": "BrandDetail"
+    },
+    {
+      "name": "BrandCreate",
+      "template": "form",
+      "route": "catalogue/brand/new",
+      "title": {
+        "key": "catalogue.pages.BrandCreate",
+        "text": "New brand"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Brand",
+      "dataEndpoint": "/api/data/catalogue/Brand",
+      "fields": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Brand.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 100
+        }
+      ],
+      "sections": [
+        {
+          "fields": [
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BrandDetail",
+      "template": "detail",
+      "route": "catalogue/brand/:id",
+      "title": {
+        "key": "catalogue.pages.BrandDetail",
+        "text": "Brand"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Brand",
+      "dataEndpoint": "/api/data/catalogue/Brand",
+      "fields": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Brand.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 100
+        }
+      ],
+      "sections": [
+        {
+          "fields": [
+            "name"
+          ]
+        }
+      ],
+      "listPage": "BrandList"
+    },
+    {
+      "name": "CategoryList",
+      "template": "list",
+      "route": "catalogue/category",
+      "title": {
+        "key": "catalogue.pages.CategoryList",
+        "text": "Categories"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Category",
+      "dataEndpoint": "/api/data/catalogue/Category",
+      "columns": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Category.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "sortable": true
+        },
+        {
+          "field": "parent",
+          "label": {
+            "key": "catalogue.Category.parent",
+            "text": "Parent"
+          },
+          "type": "ref",
+          "sortable": true
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "label": {
+            "key": "catalogue.actions.create",
+            "text": "New category"
+          },
+          "page": "CategoryCreate"
+        }
+      ],
+      "defaultSort": {
+        "field": "id",
+        "dir": "asc"
+      },
+      "detailPage": "CategoryDetail"
+    },
+    {
+      "name": "CategoryCreate",
+      "template": "form",
+      "route": "catalogue/category/new",
+      "title": {
+        "key": "catalogue.pages.CategoryCreate",
+        "text": "New category"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Category",
+      "dataEndpoint": "/api/data/catalogue/Category",
+      "fields": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Category.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 100
+        },
+        {
+          "field": "parent",
+          "label": {
+            "key": "catalogue.Category.parent",
+            "text": "Parent"
+          },
+          "type": "ref",
+          "lookup": "/api/lookup/catalogue/Category"
+        }
+      ],
+      "sections": [
+        {
+          "fields": [
+            "name",
+            "parent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CategoryDetail",
+      "template": "detail",
+      "route": "catalogue/category/:id",
+      "title": {
+        "key": "catalogue.pages.CategoryDetail",
+        "text": "Category"
+      },
+      "isDefault": true,
+      "entity": "catalogue/Category",
+      "dataEndpoint": "/api/data/catalogue/Category",
+      "fields": [
+        {
+          "field": "name",
+          "label": {
+            "key": "catalogue.Category.name",
+            "text": "Name"
+          },
+          "type": "string",
+          "required": true,
+          "maxLength": 100
+        },
+        {
+          "field": "parent",
+          "label": {
+            "key": "catalogue.Category.parent",
+            "text": "Parent"
+          },
+          "type": "ref",
+          "lookup": "/api/lookup/catalogue/Category"
+        }
+      ],
+      "sections": [
+        {
+          "fields": [
+            "name",
+            "parent"
+          ]
+        }
+      ],
+      "listPage": "CategoryList"
+    }
+  ]
+}

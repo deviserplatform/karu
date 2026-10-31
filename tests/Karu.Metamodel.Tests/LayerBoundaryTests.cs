@@ -1,0 +1,85 @@
+using System.Reflection;
+using Karu.Metamodel;
+using Karu.Metamodel.Ui;
+
+namespace Karu.Metamodel.Tests;
+
+/// <summary>The application model never references the UI model: no public member of a type in namespace
+/// Karu.Metamodel (outside Karu.Metamodel.Ui) may use a Karu.Metamodel.Ui type.</summary>
+public class LayerBoundaryTests
+{
+    const string UiNamespace = "Karu.Metamodel.Ui";
+
+    static bool IsUi(Type t) => t.Namespace == UiNamespace || (t.Namespace?.StartsWith(UiNamespace + ".") ?? false);
+
+    static bool UsesUi(Type t)
+    {
+        if (t.IsByRef || t.IsArray || t.IsPointer) return UsesUi(t.GetElementType()!);
+        if (IsUi(t)) return true;
+        return t.IsGenericType && t.GetGenericArguments().Any(UsesUi);
+    }
+
+    /// <summary>Every public member of <paramref name="types"/> that uses a UI type, as "Type.Member".</summary>
+    public static List<string> Violations(IEnumerable<Type> types)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var found = new List<string>();
+        foreach (var type in types.Where(t => !IsUi(t)))
+        {
+            foreach (var p in type.GetProperties(flags))
+                if (UsesUi(p.PropertyType)) found.Add($"{type.Name}.{p.Name}");
+            foreach (var f in type.GetFields(flags))
+                if (UsesUi(f.FieldType)) found.Add($"{type.Name}.{f.Name}");
+            foreach (var c in type.GetConstructors(flags))
+                foreach (var prm in c.GetParameters().Where(prm => UsesUi(prm.ParameterType)))
+                    found.Add($"{type.Name}..ctor({prm.Name})");
+            foreach (var m in type.GetMethods(flags).Where(m => !m.IsSpecialName))
+            {
+                if (UsesUi(m.ReturnType)) found.Add($"{type.Name}.{m.Name} (returns)");
+                foreach (var prm in m.GetParameters().Where(prm => UsesUi(prm.ParameterType)))
+                    found.Add($"{type.Name}.{m.Name}({prm.Name})");
+            }
+            if (type.BaseType != null && UsesUi(type.BaseType)) found.Add($"{type.Name} (base type)");
+            foreach (var i in type.GetInterfaces().Where(UsesUi)) found.Add($"{type.Name} (implements {i.Name})");
+        }
+        return found;
+    }
+
+    static IEnumerable<Type> ApplicationTypes() =>
+        typeof(AppModel).Assembly.GetTypes().Where(t => t.Namespace == "Karu.Metamodel");
+
+    [Fact]
+    public void Application_metamodel_does_not_reference_ui_types()
+    {
+        var types = ApplicationTypes().ToList();
+        Assert.Contains(typeof(AppModel), types);
+        Assert.Contains(typeof(QueryDef), types);
+        var found = Violations(types);
+        Assert.True(found.Count == 0, "application metamodel uses UI types: " + string.Join(", ", found));
+    }
+
+    [Fact]
+    public void Ui_types_live_in_the_metamodel_assembly()
+    {
+        var ui = typeof(AppModel).Assembly.GetTypes().Where(t => t.Namespace == UiNamespace && t.IsPublic).Select(t => t.Name).ToHashSet();
+        foreach (var name in new[] { "UiOverrides", "FeatureUi", "PageDef", "PageTemplate", "GridDef", "FormDef", "SectionDef", "NavGroupDef", "NavItemDef" })
+            Assert.Contains(name, ui);
+    }
+
+    // Planted violations: each kind of public member that the guard must catch.
+    public sealed class PlantedProperty { public PageDef? Page { get; init; } }
+    public sealed class PlantedList { public IReadOnlyList<NavItemDef> Items { get; init; } = []; }
+    public sealed class PlantedConstructor { public PlantedConstructor(UiOverrides ui) { _ = ui; } }
+    public sealed class PlantedMethod { public PageTemplate? Template() => null; public void Use(GridDef[] grids) { _ = grids; } }
+    public sealed class Clean { public string Name { get; init; } = ""; public AppModel? Model() => null; }
+
+    [Fact]
+    public void Guard_detects_a_planted_violation()
+    {
+        Assert.Equal(["PlantedProperty.Page"], Violations([typeof(PlantedProperty)]));
+        Assert.Equal(["PlantedList.Items"], Violations([typeof(PlantedList)]));
+        Assert.Equal(["PlantedConstructor..ctor(ui)"], Violations([typeof(PlantedConstructor)]));
+        Assert.Equal(["PlantedMethod.Template (returns)", "PlantedMethod.Use(grids)"], Violations([typeof(PlantedMethod)]).Order().ToList());
+        Assert.Empty(Violations([typeof(Clean)]));
+    }
+}

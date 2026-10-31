@@ -1,0 +1,4 @@
+pages:
+  ProductList:
+    template: kanban
+    grid: { query: AllProducts }

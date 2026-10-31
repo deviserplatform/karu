@@ -1,0 +1,126 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu feature UI overrides (*.ui.yaml)",
+  "type": "object",
+  "properties": {
+    "pages": {
+      "type": "object",
+      "description": "Pages by name (PascalCase). A page named like a computed default page overrides it; any other name adds a page.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A page: a list page declares grid, a detail page declares form.",
+        "properties": {
+          "template": {
+            "type": "string",
+            "enum": ["list", "detail"],
+            "description": "The page template."
+          },
+          "grid": {
+            "type": "object",
+            "description": "The rows of a list page.",
+            "properties": {
+              "query": { "$ref": "#/definitions/name" },
+              "columns": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "$ref": "#/definitions/path" },
+                "description": "Select paths of the query to show, in order. Default: every select path."
+              },
+              "userFilters": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "$ref": "#/definitions/path" },
+                "description": "Field paths of the query's entity that users may filter on."
+              }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+          },
+          "form": {
+            "type": "object",
+            "description": "The fields of a detail page.",
+            "properties": {
+              "entity": { "$ref": "#/definitions/name" },
+              "sections": {
+                "type": "array",
+                "items": { "$ref": "#/definitions/section" },
+                "description": "Titled groups of fields. Fields no section names follow in a final untitled section."
+              }
+            },
+            "required": ["entity"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["template"],
+        "additionalProperties": false
+      }
+    },
+    "navigation": {
+      "type": "array",
+      "description": "Navigation groups of this feature. When declared, they replace the feature's default group.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Group label."
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/navItem" },
+            "description": "Pages of the group."
+          }
+        },
+        "required": ["label", "items"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "name": {
+      "type": "string",
+      "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+      "description": "An element name, e.g. AllProducts, or Feature.Name for another feature."
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
+      "description": "A field of the entity, or a path through references such as brand.name."
+    },
+    "section": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Section title."
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$"
+          },
+          "description": "Fields of the form entity, in order."
+        }
+      },
+      "required": ["title", "fields"],
+      "additionalProperties": false
+    },
+    "navItem": {
+      "type": ["string", "object"],
+      "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+      "description": "A page name, an entity name (its list page), or { page: <Page> }; Feature.Name for another feature.",
+      "properties": {
+        "page": { "$ref": "#/definitions/name" }
+      },
+      "required": ["page"],
+      "additionalProperties": false
+    }
+  }
+}

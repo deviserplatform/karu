@@ -1,0 +1,10 @@
+entities:
+  Order:
+    fields:
+      number: { type: string, required: true }
+      customer: { ref: Customers.Customer }
+queries:
+  OrdersByCustomer:
+    from: Order
+    select: [number, customer.name]
+    orderBy: [customer.name]

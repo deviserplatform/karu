@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Analyzers/generators are loaded by the compiler, so they must target netstandard2.0. -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="4.14.0" PrivateAssets="all" />
+    <!-- GeneratePathProperty gives $(PKGYamlDotNet) so the DLL can be shipped next to the generator. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.0" PrivateAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\shared\ModelYaml.cs" Link="Shared\ModelYaml.cs" />
+  </ItemGroup>
+
+  <!--
+    Bundling the analyzer dependency (question 2's main risk).
+    A consuming project that references this generator with OutputItemType="Analyzer" only gets this
+    project's own DLL passed to csc as /analyzer. This target adds YamlDotNet.dll to the same item list,
+    so csc receives /analyzer:YamlDotNet.dll as well and the compiler's analyzer loader can resolve it.
+    (For NuGet packaging, the equivalent is packing the DLL into analyzers/dotnet/cs.)
+  -->
+  <PropertyGroup>
+    <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
+  </PropertyGroup>
+  <Target Name="GetDependencyTargetPaths" Condition="'$(KaruSkipAnalyzerBundle)' != 'true'">
+    <ItemGroup>
+      <TargetPathWithTargetPlatformMoniker Include="$(PKGYamlDotNet)\lib\netstandard2.0\YamlDotNet.dll" IncludeRuntimeDependency="false" />
+    </ItemGroup>
+  </Target>
+</Project>

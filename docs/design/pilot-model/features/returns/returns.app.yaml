@@ -1,0 +1,108 @@
+entities:
+  ReturnRequest:
+    aggregate: true
+    fields:
+      number:       { type: string, required: true, unique: true, max: 20 }
+      order:        { ref: Orders.Order, required: true }
+      reason:       { type: enum, required: true, values: [Defective, WrongItem, NotAsDescribed, ChangedMind, Other] }
+      comment:      { type: string, max: 1000, requiredWhen: { field: reason, op: eq, value: Other } }
+      resolution:   { type: enum, values: [Refund, Replacement, Repair], default: Refund }
+      status:       { type: enum, values: [Requested, Approved, Rejected, Received, Refunded, Closed], default: Requested }
+      requestedAt:  { type: datetime, required: true }
+      refundAmount: { type: decimal, precision: 12, scale: 2, computed: RefundAmount, stored: true }
+      decisionNote: { type: string, max: 200 }
+    children:
+      lines: ReturnLine
+
+  ReturnLine:
+    fields:
+      orderLine: { ref: Orders.OrderLine, required: true }
+      quantity:  { type: int, required: true, min: 1 }
+      condition: { type: enum, values: [New, Opened, Damaged], default: Opened }
+
+queries:
+  AllReturns:                                   # the return list page; views narrow it by status
+    from: ReturnRequest
+    select: [number, order.number, order.customer.name, reason, status, requestedAt]
+    orderBy: [requestedAt]
+
+approvals:
+  ReturnApproval:
+    on: ReturnRequest
+    trigger: { enters: Requested }
+    steps:
+      - { name: Manager, approvers: { role: Manager }, rule: any }
+      - { name: Finance, approvers: { role: Finance }, rule: any,
+          when: { field: refundAmount, op: ge, value: '500.00' } }
+    onApproved: ApproveReturn
+    onRejected: { command: RejectReturn, input: { note: $comment } }
+
+notifications:
+  ReturnApproverAsked:
+    trigger: { approval: ReturnApproval, event: requested }
+    to: { approvers: true }
+    message: { key: returns.notifications.approvalRequested, text: 'Return {number} needs your approval' }
+  ReturnDecided:
+    trigger: { approval: ReturnApproval, event: completed }
+    to: { requester: true }
+    message: { key: returns.notifications.decided, text: 'Return {number} was {status}' }
+
+stateMachines:
+  ReturnRequest.status:
+    Requested: [Approved, Rejected]
+    Approved:  [Received]
+    Received:  [Refunded, Closed]
+    Refunded:  [Closed]
+
+commands:
+  CreateReturn:
+    on: ReturnRequest
+    kind: create
+    rules: [ReturnWindowOpen, QuantitiesWithinOrder]       # checked once, before anyone is asked to approve
+  ApproveReturn:
+    on: ReturnRequest
+    transition: { from: Requested, to: Approved }          # run by the platform when ReturnApproval completes
+  RejectReturn:
+    on: ReturnRequest
+    transition: { from: Requested, to: Rejected }
+    input: { note: { type: string, required: true, max: 200 } }
+    sets:  { decisionNote: $input.note }
+  ReceiveReturn:
+    on: ReturnRequest
+    transition: { from: Approved, to: Received }
+    emits: ReturnReceived
+  IssueRefund:
+    on: ReturnRequest
+    transition: { from: Received, to: Refunded }
+    rules:   [RefundWithinPaidAmount]
+    handler: RefundThroughGateway                    # calls port PaymentGateway
+    emits:   RefundIssued
+  CloseReturn:
+    on: ReturnRequest
+    transition: { from: [Received, Refunded], to: Closed }
+
+events:
+  ReturnReceived: { fields: { number: string, orderNumber: string } }
+  RefundIssued:   { fields: { number: string, amount: decimal } }
+
+ports:
+  PaymentGateway:
+    kind: connector
+    operations:
+      Refund: { input: { orderNumber: string, amount: decimal }, output: { refundId: string } }
+
+contracts:
+  RefundAmount:           { kind: calculation,    input: ReturnRequest, output: decimal }
+  ReturnWindowOpen:       { kind: rule,           input: ReturnRequest }     # 30 days after delivery
+  QuantitiesWithinOrder:  { kind: rule,           input: ReturnRequest }
+  RefundWithinPaidAmount: { kind: rule,           input: ReturnRequest }
+  RefundThroughGateway:   { kind: commandHandler, input: ReturnRequest, uses: [PaymentGateway] }
+
+permissions:
+  ReturnRequest: { read: [Support, Warehouse, Manager], create: [Support], update: [Support] }
+  ReturnLine:    { read: [Support, Warehouse, Manager], create: [Support], update: [Support], delete: [Support] }
+  ApproveReturn: [System]
+  RejectReturn:  [System]
+  ReceiveReturn: [Warehouse]
+  IssueRefund:   [Manager]
+  CloseReturn:   [Support, Manager]

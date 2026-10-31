@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- PrivateAssets="compile": SqlKata's runtime DLL flows to consumers, its compile surface does not.
+         Callers physically cannot name a SqlKata type. -->
+    <PackageReference Include="SqlKata" Version="4.0.1" PrivateAssets="compile" />
+    <PackageReference Include="Dapper" Version="2.1.89" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Karu.DataAccess.Tests" />
+  </ItemGroup>
+</Project>

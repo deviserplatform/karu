@@ -1,0 +1,11 @@
+# Notification channels (ADR-0027). The channel contract is defined by the platform SDK; each channel is a
+# C# adapter bound here. Rules (who is told what) are in the features' `notifications:` blocks.
+channels:
+  inApp: { adapter: InAppChannel }            # built in: bell, unread count, "My notifications" page
+  log:   { adapter: LogChannel }              # development: writes notifications to the log
+  # Later, as adapters when needed:
+  # email:   { adapter: SmtpChannel,    settings: { host: { setting: Smtp__Host }, password: { secret: SMTP_PASSWORD } } }
+  # teams:   { adapter: TeamsChannel,   settings: { webhook: { secret: TEAMS_WEBHOOK } } }
+  # slack:   { adapter: SlackChannel,   settings: { webhook: { secret: SLACK_WEBHOOK } } }
+  # discord: { adapter: DiscordChannel, settings: { webhook: { secret: DISCORD_WEBHOOK } } }
+defaults: { channels: [inApp] }               # a rule's own `channels:` list overrides this

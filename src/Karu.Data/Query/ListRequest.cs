@@ -1,0 +1,21 @@
+namespace Karu.Data.Query;
+
+/// <summary>Raw list parameters as received; null means not supplied. Validation happens in QueryResolver.</summary>
+public sealed record ListRequest(string? Page = null, string? Size = null, string? Sort = null, string? Dir = null)
+{
+    /// <summary>Raw user filters <c>&lt;path&gt;:&lt;op&gt;:&lt;value&gt;</c> (every <c>f</c> value, in order); empty by
+    /// default. Only <see cref="QueryResolver.NamedQuery"/> reads them (design D7).</summary>
+    public IReadOnlyList<string> Filters { get; init; } = [];
+
+    /// <summary>The paths a filter may name (a list page's <c>userFilters</c>). Null, the default, means the caller
+    /// offers no filters, so any entry of <see cref="Filters"/> is a <c>filterNotAllowed</c> error.</summary>
+    public IReadOnlyList<string>? AllowedFilters { get; init; }
+}
+
+/// <summary>An invalid request parameter; <see cref="Parameter"/> names it.</summary>
+public sealed record QueryError(string Parameter, string Code, string Message);
+
+public sealed record QueryResolution(ResolvedQuery? Query, int Page, int Size, IReadOnlyList<QueryError> Errors)
+{
+    public bool IsValid => Errors.Count == 0;
+}

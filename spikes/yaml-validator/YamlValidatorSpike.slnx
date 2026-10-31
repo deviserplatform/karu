@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Karu.Validator/Karu.Validator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Karu.Validator.Tests/Karu.Validator.Tests.csproj" />
+  </Folder>
+</Solution>

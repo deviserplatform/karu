@@ -1,0 +1,225 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu condition (ADR-0002)",
+  "definitions": {
+    "condition": {
+      "description": "A structured condition: { field, op, value }, all / any / not, or the shorthand { field: value } (a list means 'in').",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/all"
+        },
+        {
+          "$ref": "#/definitions/any"
+        },
+        {
+          "$ref": "#/definitions/not"
+        },
+        {
+          "$ref": "#/definitions/compare"
+        },
+        {
+          "$ref": "#/definitions/inList"
+        },
+        {
+          "$ref": "#/definitions/isNull"
+        },
+        {
+          "$ref": "#/definitions/shorthand"
+        }
+      ]
+    },
+    "all": {
+      "type": "object",
+      "description": "True when every condition in the list is true.",
+      "properties": {
+        "all": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/condition"
+          }
+        }
+      },
+      "required": [
+        "all"
+      ],
+      "additionalProperties": false
+    },
+    "any": {
+      "type": "object",
+      "description": "True when at least one condition in the list is true.",
+      "properties": {
+        "any": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/condition"
+          }
+        }
+      },
+      "required": [
+        "any"
+      ],
+      "additionalProperties": false
+    },
+    "not": {
+      "type": "object",
+      "description": "True when the inner condition is false.",
+      "properties": {
+        "not": {
+          "$ref": "#/definitions/condition"
+        }
+      },
+      "required": [
+        "not"
+      ],
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
+      "description": "A field of the entity, or a path through references such as customer.name."
+    },
+    "scalar": {
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ],
+      "description": "A literal value. null is not allowed: use op: isNull."
+    },
+    "param": {
+      "type": "object",
+      "description": "A query parameter.",
+      "properties": {
+        "param": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        }
+      },
+      "required": [
+        "param"
+      ],
+      "additionalProperties": false
+    },
+    "compare": {
+      "type": "object",
+      "description": "Compare a field with one value.",
+      "properties": {
+        "field": {
+          "$ref": "#/definitions/field"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "le",
+            "gt",
+            "ge",
+            "contains",
+            "startsWith"
+          ],
+          "description": "eq, ne, lt, le, gt, ge, contains, startsWith (use in for a list, isNull for empty fields)."
+        },
+        "value": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/scalar"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "inList": {
+      "type": "object",
+      "description": "True when the field equals one of the listed values.",
+      "properties": {
+        "field": {
+          "$ref": "#/definitions/field"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "in"
+          ]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/scalar"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "isNull": {
+      "type": "object",
+      "description": "True when the field has no value. Wrap in not: for 'has a value'.",
+      "properties": {
+        "field": {
+          "$ref": "#/definitions/field"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "isNull"
+          ]
+        }
+      },
+      "required": [
+        "field",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "shorthand": {
+      "type": "object",
+      "description": "Shorthand: { status: Draft } means status eq Draft; { status: [Draft, Submitted] } means status in the list. Several keys must all be true.",
+      "minProperties": 1,
+      "patternProperties": {
+        "^(?!(all|any|not|field|op|value)$)[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/scalar"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/scalar"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,261 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu feature application model (*.app.yaml)",
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "object",
+      "description": "Entities by name (PascalCase).",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A domain entity.",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "Fields by name (camelCase).",
+            "additionalProperties": {
+              "type": "object",
+              "description": "A field. Give either type or ref.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"],
+                  "description": "Data type."
+                },
+                "ref": {
+                  "type": "string",
+                  "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+                  "description": "Reference to an entity instead of a type: Brand, or Feature.Entity for another feature."
+                },
+                "required": { "type": "boolean" },
+                "unique": { "type": "boolean" },
+                "min": {
+                  "type": "number",
+                  "description": "Minimum length (string) or value (number)."
+                },
+                "max": {
+                  "type": "number",
+                  "description": "Maximum length (string) or value (number)."
+                },
+                "values": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" },
+                  "description": "Allowed values for type: enum."
+                },
+                "precision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 28,
+                  "description": "Decimal fields only: total digits, 1 to 28 (default 15)."
+                },
+                "scale": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 28,
+                  "description": "Decimal fields only: digits after the point, 0 to precision (default 2)."
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["fields"],
+        "additionalProperties": false
+      }
+    },
+    "queries": {
+      "type": "object",
+      "description": "Named queries by name (PascalCase).",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A named, read-only query.",
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+            "description": "The entity to read rows from: Product, or Feature.Entity."
+          },
+          "select": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/path" },
+            "description": "Field paths to return, e.g. name or brand.name."
+          },
+          "where": { "$ref": "#/definitions/condition" },
+          "orderBy": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/orderItem" },
+            "description": "Sort items: a path (ascending) or { field: <path>, dir: asc | desc }."
+          }
+        },
+        "required": ["from", "select"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "condition": {
+      "description": "A structured condition: { field, op, value }, all / any / not, or the shorthand { field: value } (a list means 'in').",
+      "oneOf": [
+        { "$ref": "#/definitions/all" },
+        { "$ref": "#/definitions/any" },
+        { "$ref": "#/definitions/not" },
+        { "$ref": "#/definitions/compare" },
+        { "$ref": "#/definitions/inList" },
+        { "$ref": "#/definitions/isNull" },
+        { "$ref": "#/definitions/shorthand" }
+      ]
+    },
+    "all": {
+      "type": "object",
+      "description": "True when every condition in the list is true.",
+      "properties": {
+        "all": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/condition" }
+        }
+      },
+      "required": ["all"],
+      "additionalProperties": false
+    },
+    "any": {
+      "type": "object",
+      "description": "True when at least one condition in the list is true.",
+      "properties": {
+        "any": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/condition" }
+        }
+      },
+      "required": ["any"],
+      "additionalProperties": false
+    },
+    "not": {
+      "type": "object",
+      "description": "True when the inner condition is false.",
+      "properties": {
+        "not": { "$ref": "#/definitions/condition" }
+      },
+      "required": ["not"],
+      "additionalProperties": false
+    },
+    "compare": {
+      "type": "object",
+      "description": "Compare a field with one value.",
+      "properties": {
+        "field": { "$ref": "#/definitions/path" },
+        "op": {
+          "type": "string",
+          "enum": ["eq", "ne", "lt", "le", "gt", "ge", "contains", "startsWith"],
+          "description": "eq, ne, lt, le, gt, ge, contains, startsWith (use in for a list, isNull for empty fields)."
+        },
+        "value": {
+          "oneOf": [
+            { "$ref": "#/definitions/scalar" },
+            { "$ref": "#/definitions/param" }
+          ]
+        }
+      },
+      "required": ["field", "op", "value"],
+      "additionalProperties": false
+    },
+    "inList": {
+      "type": "object",
+      "description": "True when the field equals one of the listed values.",
+      "properties": {
+        "field": { "$ref": "#/definitions/path" },
+        "op": {
+          "type": "string",
+          "enum": ["in"]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/definitions/scalar" }
+            },
+            { "$ref": "#/definitions/param" }
+          ]
+        }
+      },
+      "required": ["field", "op", "value"],
+      "additionalProperties": false
+    },
+    "isNull": {
+      "type": "object",
+      "description": "True when the field has no value. Wrap in not: for 'has a value'.",
+      "properties": {
+        "field": { "$ref": "#/definitions/path" },
+        "op": {
+          "type": "string",
+          "enum": ["isNull"]
+        }
+      },
+      "required": ["field", "op"],
+      "additionalProperties": false
+    },
+    "shorthand": {
+      "type": "object",
+      "description": "Shorthand: { status: Draft } means status eq Draft; { status: [Draft, Submitted] } means status in the list. Several keys must all be true.",
+      "minProperties": 1,
+      "patternProperties": {
+        "^(?!(all|any|not|field|op|value)$)[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$": {
+          "oneOf": [
+            { "$ref": "#/definitions/scalar" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/definitions/scalar" }
+            },
+            { "$ref": "#/definitions/param" }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
+      "description": "A field of the entity, or a path through references such as brand.name."
+    },
+    "scalar": {
+      "type": ["string", "number", "boolean"],
+      "description": "A literal value. null is not allowed: use op: isNull."
+    },
+    "param": {
+      "type": "object",
+      "description": "A query parameter.",
+      "properties": {
+        "param": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        }
+      },
+      "required": ["param"],
+      "additionalProperties": false
+    },
+    "orderItem": {
+      "description": "A path (ascending) or { field: <path>, dir: asc | desc }.",
+      "oneOf": [
+        { "$ref": "#/definitions/path" },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "$ref": "#/definitions/path" },
+            "dir": {
+              "type": "string",
+              "enum": ["asc", "desc"]
+            }
+          },
+          "required": ["field"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

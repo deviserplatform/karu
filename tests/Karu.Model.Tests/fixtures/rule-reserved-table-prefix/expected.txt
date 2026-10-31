@@ -1,0 +1,1 @@
+error features/karu/karu.app.yaml:2:3 KARU306

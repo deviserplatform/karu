@@ -1,0 +1,151 @@
+# Spec Delta
+
+## Purpose
+
+Lets one entity point to another by name, so the model can express relations such as a product's brand. Covers
+declaring and resolving references at load, storing them, checking them on write, reading them back with a
+display text, and looking up candidate records.
+
+## ADDED Requirements
+
+### Requirement: Reference field declaration
+A field SHALL declare `ref: <Entity>` or `ref: <Feature>.<Entity>` instead of `type`, and MAY declare `required`.
+A reference field MUST NOT declare `type`, `unique`, `min`, `max`, `values`, `precision` or `scale`; each such key
+MUST be an error at that key.
+
+#### Scenario: Product brand as a reference
+- **GIVEN** `brand: { ref: Brand, required: true }` in entity `Product` and an entity `Brand` in the same feature
+- **WHEN** the model is loaded
+- **THEN** loading succeeds
+
+#### Scenario: Reference with a type
+- **GIVEN** `brand: { ref: Brand, type: string }`
+- **WHEN** the model is loaded
+- **THEN** loading fails with an error at `type` saying a field declares either `type` or `ref`
+
+#### Scenario: Unique reference
+- **GIVEN** `brand: { ref: Brand, unique: true }`
+- **WHEN** the model is loaded
+- **THEN** loading fails with an error at `unique` saying it does not apply to reference fields
+
+### Requirement: References resolved at load
+The loader SHALL resolve every `ref` when the model is loaded. An unqualified name MUST resolve only to an entity
+of the same feature; `<Feature>.<Entity>` MUST resolve to an entity of the named feature. An unresolved name MUST
+be an error at the value that suggests the closest entity name, or the qualified name when the entity exists in
+another feature.
+
+#### Scenario: Misspelt reference
+- **GIVEN** `brand: { ref: Brnd }` and an entity `Brand` in the same feature
+- **WHEN** the model is loaded
+- **THEN** loading fails with an error at `Brnd` saying no entity `Brnd` exists and asking "did you mean 'Brand'?"
+
+#### Scenario: Unqualified cross-feature reference
+- **GIVEN** a feature `orders` with `customer: { ref: Customer }` and the entity `Customer` only in feature `customers`
+- **WHEN** the model is loaded
+- **THEN** loading fails with an error at `Customer` telling the author to write `Customers.Customer`
+
+#### Scenario: Qualified reference
+- **GIVEN** a feature `orders` with `customer: { ref: Customers.Customer }` and feature `customers` declaring `Customer`
+- **WHEN** the model is loaded
+- **THEN** loading succeeds
+
+#### Scenario: Reference to a query
+- **GIVEN** `product: { ref: AllProducts }` where `AllProducts` is a query of the same feature
+- **WHEN** the model is loaded
+- **THEN** loading fails with an error at `AllProducts` saying a reference must name an entity, and `AllProducts` is a query
+
+### Requirement: Reference storage
+A reference field SHALL be stored in the column `<field in snake_case>_id`, holding the target's id, with a
+foreign key to the target table's `id`. The column MUST be nullable unless the field is required. A declared
+field whose column name equals a reference column MUST be a storage-collision error. A reference to the entity
+itself MUST be allowed.
+
+#### Scenario: Brand column
+- **WHEN** the metamodel is built for the pilot model
+- **THEN** Product's field `brand` maps to column `brand_id`, which references table `catalogue_brand`
+
+#### Scenario: Column collision
+- **GIVEN** entity `Product` with fields `brandId: { type: int }` and `brand: { ref: Brand }`
+- **WHEN** the model is loaded
+- **THEN** loading fails with a storage-collision error naming column `brand_id`
+
+#### Scenario: Self reference
+- **GIVEN** `parent: { ref: Category }` in entity `Category`
+- **WHEN** the model is loaded and migrated
+- **THEN** loading succeeds and a category can reference another category
+
+### Requirement: Reference values on write
+A create request SHALL give a reference as the target's id, a JSON integer. The server MUST check that the id
+belongs to a live record of the target entity and otherwise report a 422 error on the field with code
+`reference`, collected together with all other field errors.
+
+#### Scenario: Unknown brand
+- **GIVEN** no brand with id 999
+- **WHEN** a client posts a product with `brand` 999 and otherwise valid values
+- **THEN** the response is 422 with `{ "field": "brand", "code": "reference", "message": "Brand 999 does not exist." }` and nothing is inserted
+
+#### Scenario: Deleted brand
+- **GIVEN** a brand with id 3 whose `deletedAt` is set
+- **WHEN** a client posts a product with `brand` 3
+- **THEN** the response is 422 with code `reference` on `brand`
+
+#### Scenario: Reference that is not a number
+- **WHEN** a client posts a product with `brand` `"Lumina"`
+- **THEN** the response is 422 with code `type` on `brand`
+
+### Requirement: Reference values on read
+Every response that returns a reference field directly SHALL encode it as `{ "id": <number>, "display": <string> }`,
+where `display` is the display text of the target record, or as `null` when no record is referenced.
+
+#### Scenario: Product with brand
+- **GIVEN** a product whose brand is the brand `Lumina` with id 3
+- **WHEN** the product is listed
+- **THEN** its `brand` is `{ "id": 3, "display": "Lumina" }`
+
+#### Scenario: Category without parent
+- **GIVEN** a category `Televisions` with no parent
+- **WHEN** categories are listed
+- **THEN** its `parent` is `null`
+
+### Requirement: Display text convention
+The display text of a record SHALL be the value of its field `name` when the entity declares a string field
+`name`; otherwise the value of its first declared string field; otherwise its id as text. A null display value
+MUST be shown as the id as text. The model has no keyword to choose another field.
+
+#### Scenario: Entity with a name
+- **WHEN** a product is listed
+- **THEN** the display text of its brand is the brand's `name`
+
+#### Scenario: Entity without a name field
+- **GIVEN** an entity `Voucher` with fields `code: { type: string }` and `amount: { type: decimal }`
+- **WHEN** a record referencing voucher 7 with code `SPRING` is listed
+- **THEN** the reference's display text is `SPRING`
+
+#### Scenario: Entity without a string field
+- **GIVEN** an entity `Slot` with only `number: { type: int }`
+- **WHEN** a record referencing slot 12 is listed
+- **THEN** the reference's display text is `12`
+
+### Requirement: Lookup endpoint
+`GET /api/lookup/{feature}/{Entity}` SHALL return `{ items: [{ id, display }], total }` for live records of the
+entity, ordered by display text, then id. Parameter `q` MUST keep only records whose display text contains it
+(ADR-0002 `contains` rules), or, when the display text is the id, equal the id; `size` defaults to 20, maximum 100. An unknown entity MUST return 404.
+
+#### Scenario: Brands for a picker
+- **GIVEN** brands `Sonora`, `Lumina` and `Lumen`, and `Lumen` is deleted
+- **WHEN** a client sends `GET /api/lookup/catalogue/Brand`
+- **THEN** the items are `Lumina` then `Sonora`, each with its id, and `total` is 2
+
+#### Scenario: Search text
+- **GIVEN** brands `Lumina` and `Sonora`
+- **WHEN** a client sends `GET /api/lookup/catalogue/Brand?q=lum`
+- **THEN** the only item is `Lumina`
+
+#### Scenario: Wildcard in search text
+- **GIVEN** brands `Lumina` and `100% Audio`
+- **WHEN** a client sends `GET /api/lookup/catalogue/Brand?q=%25` (the text `%`)
+- **THEN** the only item is `100% Audio`
+
+#### Scenario: Invalid size
+- **WHEN** a client sends `GET /api/lookup/catalogue/Brand?size=500`
+- **THEN** the response is 400 with an error naming `size`

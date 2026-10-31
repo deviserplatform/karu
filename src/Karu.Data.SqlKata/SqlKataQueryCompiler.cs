@@ -1,0 +1,139 @@
+using Karu.Data.Dialect;
+using Karu.Data.Query;
+using global::SqlKata;
+using global::SqlKata.Compilers;
+using KataQuery = global::SqlKata.Query;
+
+namespace Karu.Data.SqlKata;
+
+/// <summary>Which SqlKata compiler to use. SQLite and PostgreSQL run; SQL Server exists for golden-SQL tests.</summary>
+public enum KataDialect { Sqlite, PostgreSql, SqlServer }
+
+/// <summary>
+/// The only file that references SqlKata (ADR-0003). Public so providers can use it; its API takes and returns only
+/// platform types, and SqlKata itself stays a compile-private dependency of this project. Renders a resolved query as is:
+/// <c>FROM table AS t0</c>, one LEFT JOIN per resolved join, alias-qualified columns, output names <c>c0, c1, ...</c>.
+/// Soft delete, joins and LIKE escaping are decided by the resolver, not here.
+/// </summary>
+public sealed class SqlKataQueryCompiler : IQueryCompiler
+{
+    private const string AsciiUpper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    private const string AsciiLowerLetters = "abcdefghijklmnopqrstuvwxyz";
+
+    private readonly KataDialect _dialect;
+    private readonly Compiler _compiler;
+
+    public SqlKataQueryCompiler(KataDialect dialect = KataDialect.Sqlite)
+    {
+        _dialect = dialect;
+        _compiler = dialect switch
+        {
+            KataDialect.Sqlite => new SqliteCompiler(),
+            KataDialect.PostgreSql => new PostgresCompiler(),
+            KataDialect.SqlServer => new SqlServerCompiler(),
+            _ => throw new NotSupportedException(dialect.ToString()),
+        };
+    }
+
+    public CompiledQuery Compile(ResolvedQuery rq)
+    {
+        var baseQuery = new KataQuery($"{rq.Table} as {rq.RootAlias}");
+        foreach (var j in rq.Joins)
+            baseQuery.LeftJoin($"{j.Table} as {j.Alias}", $"{j.ParentAlias}.{j.ForeignKeyColumn}", $"{j.Alias}.{j.TargetIdColumn}");
+        // A top-level AND is applied item by item, so the live-row filter stays a plain first condition.
+        if (rq.Where is RAll top) foreach (var item in top.Items) Apply(baseQuery, item, or: false);
+        else if (rq.Where is not null) Apply(baseQuery, rq.Where, or: false);
+
+        var data = baseQuery.Clone();
+        data.Select(rq.Select.Select(f => $"{Col(f)} as {f.OutputName}").ToArray());
+        foreach (var s in rq.OrderBy)
+        {
+            // SQLite sorts NULL first ascending and last descending; PostgreSQL does the opposite, so say it explicitly.
+            if (_dialect == KataDialect.PostgreSql && s.Field.Field.Type != Karu.Metamodel.FieldType.Id)
+                data.OrderByRaw($"[{s.Field.TableAlias}].[{s.Field.Column}] {(s.Descending ? "DESC NULLS LAST" : "NULLS FIRST")}");
+            else if (s.Descending) data.OrderByDesc(Col(s.Field));
+            else data.OrderBy(Col(s.Field));
+        }
+        if (rq.Limit is { } limit) data.Limit(limit);
+        if (rq.Offset is { } offset) data.Offset(offset);
+
+        var count = baseQuery.Clone().AsCount();
+        return new CompiledQuery(ToCompiled(_compiler.Compile(data)), ToCompiled(_compiler.Compile(count)), rq.Select);
+    }
+
+    private static string Col(ResolvedField f) => $"{f.TableAlias}.{f.Column}";
+
+    private static CompiledSql ToCompiled(SqlResult r) =>
+        new(r.Sql, r.NamedBindings.ToDictionary(kv => kv.Key.TrimStart('@'), kv => (object?)kv.Value));
+
+    private void Apply(KataQuery q, RCondition c, bool or)
+    {
+        var target = or ? q.Or() : q;
+        switch (c)
+        {
+            case RAll all:
+                target.Where(g => { foreach (var i in all.Items) Apply(g, i, or: false); return g; });
+                break;
+            case RAny any:
+                target.Where(g =>
+                {
+                    for (var i = 0; i < any.Items.Count; i++) Apply(g, any.Items[i], or: i > 0);
+                    return g;
+                });
+                break;
+            case RNot not:
+                target.Not().Where(g => { Apply(g, not.Inner, or: false); return g; });
+                break;
+            case RCompare cmp:
+                ApplyCompare(target, cmp);
+                break;
+            default:
+                throw new NotSupportedException(c.GetType().Name);
+        }
+    }
+
+    private void ApplyCompare(KataQuery q, RCompare c)
+    {
+        var col = Col(c.Field);
+        switch (c.Op)
+        {
+            case Op.Eq: q.Where(col, "=", c.Value); break;
+            case Op.Ne: q.Where(col, "<>", c.Value); break;
+            case Op.Lt: q.Where(col, "<", c.Value); break;
+            case Op.Le: q.Where(col, "<=", c.Value); break;
+            case Op.Gt: q.Where(col, ">", c.Value); break;
+            case Op.Ge: q.Where(col, ">=", c.Value); break;
+            case Op.In: q.WhereIn(col, ((System.Collections.IEnumerable)c.Value!).Cast<object?>().ToList()); break;
+            case Op.Contains or Op.StartsWith:
+                ApplyTextMatch(q, c.Field, (string)c.Value!);
+                break;
+            case Op.IsNull:
+                if (c.Value is not false) q.WhereNull(col); else q.WhereNotNull(col);
+                break;
+            default: throw new NotSupportedException(c.Op.ToString());
+        }
+    }
+
+    /// <summary>
+    /// ADR-0002 text match on an already escaped LIKE pattern: ASCII letters ignore case, every other character is exact.
+    /// SQLite's LIKE folds ASCII only, and caseSensitive: true stops SqlKata wrapping the column in LOWER(). PostgreSQL's
+    /// LIKE is case-sensitive, so the column is folded with translate() and the pattern is ASCII-lowered here (ILIKE and
+    /// lower() would fold non-ASCII letters too).
+    /// </summary>
+    private void ApplyTextMatch(KataQuery q, ResolvedField field, string pattern)
+    {
+        if (_dialect == KataDialect.PostgreSql)
+            q.WhereRaw(
+                $"translate([{field.TableAlias}].[{field.Column}], '{AsciiUpper}', '{AsciiLowerLetters}') LIKE ? ESCAPE '{LikePattern.EscapeChar}'",
+                AsciiLower(pattern));
+        else
+            q.WhereLike(Col(field), pattern, caseSensitive: true, escapeCharacter: LikePattern.EscapeChar);
+    }
+
+    /// <summary>Lowers only A-Z, so escape sequences in the pattern stay valid.</summary>
+    private static string AsciiLower(string s) =>
+        string.Create(s.Length, s, (span, src) =>
+        {
+            for (var i = 0; i < src.Length; i++) span[i] = src[i] is >= 'A' and <= 'Z' ? (char)(src[i] + 32) : src[i];
+        });
+}

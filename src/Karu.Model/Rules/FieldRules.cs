@@ -1,0 +1,91 @@
+using Karu.Metamodel;
+using Karu.Model.Diagnostics;
+using Karu.Model.Yaml;
+
+namespace Karu.Model.Rules;
+
+/// <summary>Per-field rules that depend on the field type or on the dialect.</summary>
+static class FieldRules
+{
+    /// <summary>Keys that apply to typed fields only; a reference field may declare ref and required.</summary>
+    static readonly string[] TypedOnly = ["unique", "min", "max", "values", "precision", "scale"];
+
+    /// <summary>The metamodel type of a YAML type name, or null for an unknown name.</summary>
+    public static FieldType? TypeOf(string type) => type switch
+    {
+        "string" => FieldType.String,
+        "int" => FieldType.Int,
+        "decimal" => FieldType.Decimal,
+        "bool" => FieldType.Bool,
+        "date" => FieldType.Date,
+        "datetime" => FieldType.DateTime,
+        "enum" => FieldType.Enum,
+        _ => null,
+    };
+
+    /// <param name="limits">The limits of every declared dialect, strictest first; the first one exceeded is reported.</param>
+    public static void Check(YScalar nameKey, YMap field, IReadOnlyList<DialectLimits> limits, List<Diagnostic> diags)
+    {
+        var typeKey = field.KeyOf("type");
+        var refKey = field.KeyOf("ref");
+        if (typeKey == null && refKey == null)
+        {
+            diags.Add(Diagnostic.Error(nameKey, Codes.TypeOrRef,
+                $"a field declares either 'type' or 'ref'; add one to '{nameKey.Value}', e.g. type: string or ref: Brand"));
+            return;
+        }
+        if (refKey != null)
+        {
+            if (typeKey != null)
+                diags.Add(Diagnostic.Error(typeKey, Codes.TypeOrRef,
+                    $"a field declares either 'type' or 'ref', not both; remove 'type' from the reference field '{nameKey.Value}'"));
+            foreach (var k in TypedOnly)
+                if (field.KeyOf(k) is { } key)
+                    diags.Add(Diagnostic.Error(key, Codes.NotForReference,
+                        $"'{k}' does not apply to reference fields; remove '{k}' from '{nameKey.Value}'"));
+            return;
+        }
+
+        // An unreadable type has already been reported by the schema check.
+        if (field["type"] is not YScalar { } typeNode) return;
+        var type = typeNode.Value;
+        if (TypeOf(type) == null) return;
+
+        if (type != "decimal")
+        {
+            foreach (var k in new[] { "precision", "scale" })
+                if (field.KeyOf(k) is { } key)
+                    diags.Add(Diagnostic.Error(key, Codes.DecimalOnly,
+                        $"'{k}' applies to decimal fields only, but '{nameKey.Value}' is of type {type}; remove '{k}'"));
+        }
+
+        if (type == "enum")
+        {
+            var values = field["values"] as YSeq;
+            if (values == null || (values.Items.Count == 0 && field.KeyOf("values") == null))
+                diags.Add(Diagnostic.Error(nameKey, Codes.EnumNeedsValues,
+                    $"an enum field needs 'values', e.g. values: [Draft, Published]; add them to '{nameKey.Value}'"));
+            else
+                foreach (var v in values.Items.OfType<YScalar>())
+                    NameRules.CheckEnumValue(v, diags);
+        }
+
+        if (type == "decimal")
+        {
+            var precisionNode = field["precision"] as YScalar;
+            var scaleNode = field["scale"] as YScalar;
+            var precision = ReadInt(precisionNode) ?? Karu.Metamodel.FieldDef.DefaultPrecision;
+            if (scaleNode != null && ReadInt(scaleNode) is { } scale && scale > precision)
+                diags.Add(Diagnostic.Error(scaleNode, Codes.ScaleExceedsPrecision,
+                    $"scale {scale} is larger than precision {precision}; scale must be between 0 and the precision"));
+            if (precisionNode != null && ReadInt(precisionNode) is { } p
+                && limits.FirstOrDefault(l => p > l.MaxDecimalPrecision) is { } exceeded)
+                diags.Add(Diagnostic.Error(precisionNode, Codes.PrecisionAboveDialect,
+                    $"{exceeded.Dialect} supports decimal precision up to {exceeded.MaxDecimalPrecision}, but '{nameKey.Value}' asks for {p}"));
+        }
+    }
+
+    static int? ReadInt(YScalar? s) =>
+        s != null && s.IsPlain && int.TryParse(s.Value, System.Globalization.NumberStyles.AllowLeadingSign,
+            System.Globalization.CultureInfo.InvariantCulture, out var i) ? i : null;
+}

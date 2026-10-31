@@ -1,0 +1,56 @@
+# YAML scenario tests (ADR-0017): data, not logic. Run against a fresh SQLite database.
+scenarios:
+  - name: An order without lines cannot be submitted
+    given:
+      Customers.Customer: [ { number: C-1, name: Ada, email: ada@example.com, status: Active } ]
+      Order:              [ { number: O-1, customer: C-1, status: Draft } ]
+    when:   { command: SubmitOrder, on: O-1, as: { role: Sales } }
+    expect: { rejected: true, errors: [ { rule: HasAtLeastOneLine } ], Order: [ { number: O-1, status: Draft } ] }
+
+  - name: A small order needs only the Manager step
+    given:
+      Order: [ { number: O-2, status: Draft, total: '800.00' } ]     # lines omitted for brevity
+    when:   { command: SubmitOrder, on: O-2, as: { role: Sales } }
+    expect: { Order: [ { number: O-2, status: Submitted } ], Approval: [ { record: O-2, step: Manager, state: Requested } ] }
+
+  - name: A large order needs the Manager step, then the Finance step
+    given:
+      Order: [ { number: O-3, status: Draft, total: '6000.00' } ]
+    when:
+      - { command: SubmitOrder, on: O-3, as: { role: Sales } }
+      - { approve: { record: O-3, step: Manager }, as: { user: manager.dev } }
+    expect: { Order: [ { number: O-3, status: Submitted } ], Approval: [ { step: Manager, state: Approved }, { step: Finance, state: Requested } ] }
+
+  - name: Finishing the last step approves the order
+    given:
+      Order: [ { number: O-4, status: Draft, total: '6000.00' } ]
+    when:
+      - { command: SubmitOrder, on: O-4, as: { role: Sales } }
+      - { approve: { record: O-4, step: Manager }, as: { user: manager.dev } }
+      - { approve: { record: O-4, step: Finance }, as: { user: finance.dev } }
+    expect: { Order: [ { number: O-4, status: Approved } ] }
+
+  - name: A rejection ends the approval and passes the comment on
+    given:
+      Order: [ { number: O-5, status: Submitted, total: '6000.00' } ]
+      Approval: [ { record: O-5, step: Manager, state: Requested } ]
+    when:   { reject: { record: O-5, step: Manager, comment: Price too low }, as: { user: manager.dev } }
+    expect: { Order: [ { number: O-5, status: Rejected, decisionReason: Price too low } ] }
+
+  - name: Nobody can approve an order by running the command directly
+    given:
+      Order: [ { number: O-6, status: Submitted } ]
+    when:   { command: ApproveOrder, on: O-6, as: { role: Manager } }
+    expect: { forbidden: true }
+
+  - name: A shipped order cannot be edited by a plain update
+    given:
+      Order: [ { number: O-7, status: Shipped } ]
+    when:   { update: O-7, entity: Order, set: { trackingNumber: X }, as: { role: Sales } }
+    expect: { rejected: true, errors: [ { rule: readonlyWhen } ] }
+
+  - name: Only Draft orders can be deleted, and delete is soft
+    given:
+      Order: [ { number: O-8, status: Draft }, { number: O-9, status: Submitted } ]
+    when:   [ { command: DeleteOrder, on: O-8, as: { role: Sales } }, { command: DeleteOrder, on: O-9, as: { role: Sales } } ]
+    expect: { results: [ { ok: true }, { rejected: true } ], Order: { live: [ O-9 ], deleted: [ O-8 ] } }

@@ -1,0 +1,14 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+      status: { type: enum, values: [Draft, Active, Discontinued] }
+queries:
+  AllProducts:
+    from: Prodcut
+    select: [name]

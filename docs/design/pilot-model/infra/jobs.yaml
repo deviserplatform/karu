@@ -1,0 +1,11 @@
+# Quartz.NET cron has a leading seconds field (ADR-0013).
+jobs:
+  NightlyStockReconciliation:
+    schedule: { cron: '0 0 2 * * ?' }       # 02:00 daily
+    contract: ReconcileStock
+  LowStockCheck:
+    schedule: { cron: '0 0 * * * ?' }       # hourly
+    contract: DetectLowStock                # emits Inventory.LowStockDetected
+contracts:
+  ReconcileStock:  { kind: job }
+  DetectLowStock:  { kind: job }

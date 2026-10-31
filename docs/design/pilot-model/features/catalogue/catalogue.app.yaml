@@ -1,0 +1,58 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+
+  Category:
+    fields:
+      name:   { type: string, required: true, unique: true, max: 100 }
+      parent: { ref: Category }                      # self reference, one level of nesting in the UI
+
+  Product:
+    aggregate: true
+    fields:
+      sku:            { type: string, required: true, unique: true, max: 32, pattern: '^[A-Z0-9-]+$' }
+      name:           { type: string, required: true, max: 200 }
+      brand:          { ref: Brand, required: true }
+      category:       { ref: Category, required: true } # was an enum in the walking skeleton (Q9)
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }
+      status:         { type: enum, values: [Draft, Active, Discontinued], default: Draft }
+      # Rename example: the generator reads this hint (ADR-0006), then it is removed.
+      # warrantyMonths: { type: int, renamedFrom: warranty }
+
+queries:
+  AllProducts:                                  # the product list page; views narrow it by status
+    from: Product
+    select: [sku, name, brand.name, category.name, price, status]
+    orderBy: [name]
+  ActiveProducts:                               # lookups, such as picking a product on an order line
+    from: Product
+    select: [sku, name, brand.name, category.name, price, status]
+    where: { status: Active }
+    orderBy: [name]
+
+stateMachines:
+  Product.status:
+    Draft:  [Active]
+    Active: [Discontinued]
+
+commands:
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  DiscontinueProduct:
+    on: Product
+    transition: { from: Active, to: Discontinued }
+    emits: ProductDiscontinued
+
+events:
+  ProductDiscontinued:
+    fields: { sku: string }
+
+permissions:
+  Product:            { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager] }
+  Category:           { read: [Sales, Manager], create: [Manager], update: [Manager] }
+  PublishProduct:     [Manager]
+  DiscontinueProduct: [Manager]

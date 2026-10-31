@@ -1,0 +1,160 @@
+entities:
+  Order:
+    aggregate: true
+    audit: true
+    rowFilter: OrdersVisibleToUser                 # ADR-0018: C# hook returning a condition
+    # Server-enforced: a plain update is refused in these states. Commands still run.
+    readonlyWhen: { field: status, op: in, value: [Rejected, Cancelled, Shipped, Delivered] }
+    fields:
+      number:          { type: string, required: true, unique: true, max: 20 }
+      customer:        { ref: Customers.Customer, required: true }
+      status:          { type: enum, values: [Draft, Submitted, Approved, Rejected, Cancelled, Shipped, Delivered], default: Draft }
+      placedAt:        { type: datetime }
+      shipTo:          { value: Customers.Address, requiredWhen: { field: status, op: ne, value: Draft } }
+      total:           { type: decimal, precision: 12, scale: 2, computed: OrderTotal, stored: true }
+      trackingNumber:  { type: string, max: 60 }
+      decisionReason:  { type: string, max: 200 }
+      decidedAt:       { type: datetime }
+    children:
+      lines:                                      # `lines: OrderLine` is the shorthand without options
+        entity: OrderLine
+        readonlyWhen: { field: status, op: ne, value: Draft }   # evaluated on the parent order
+
+  OrderLine:
+    fields:
+      product:   { ref: Catalogue.Product, required: true }
+      quantity:  { type: int, required: true, min: 1, max: 1000 }
+      unitPrice: { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      lineTotal: { type: decimal, precision: 12, scale: 2, computed: LineTotal, stored: true }
+
+queries:
+  AllOrders:                                    # the order list page; views narrow it by status
+    from: Order
+    select: [number, customer.name, status, total, placedAt]
+    orderBy: [placedAt]
+  OrdersByCustomer:
+    from: Order
+    select: [number, status, total, placedAt]
+    params: { customerId: { ref: Customers.Customer } }
+    where: { all: [ { field: customer, op: eq, value: { param: customerId } } ] }
+    orderBy: [placedAt]
+  # Developer-written SQL (ADR-0021: one file per dialect, SalesByBrand.sqlite.sql). Bypasses the row filter (Q7).
+  SalesByBrand:
+    sql: SalesByBrand
+    params:  { from: { type: date, required: true }, to: { type: date, required: true } }
+    columns: { brand: string, units: int, revenue: decimal }
+
+# Multi-step approval, modelled like ServiceNow approval records: one Approval row per approver and step,
+# stored in the platform table karu_approval (see README). Steps run in order; a step whose `when` is false is skipped.
+approvals:
+  OrderApproval:
+    on: Order
+    trigger: { enters: Submitted }                       # requested when an order enters Submitted
+    steps:
+      - { name: Manager, approvers: { role: Manager }, rule: any }
+      - { name: Finance, approvers: { role: Finance }, rule: any,
+          when: { field: total, op: ge, value: '5000.00' },
+          escalate: { after: P3D, to: { role: Admin } } }
+    onApproved: ApproveOrder                             # runs as the platform once every step approved
+    onRejected: { command: RejectOrder, input: { reason: $comment } }   # the first rejection ends the approval
+
+# Who is told what (ADR-0027). Channels are bound in infra/notifications.yaml.
+notifications:
+  ApproverAsked:
+    trigger: { approval: OrderApproval, event: requested }
+    to: { approvers: true }
+    message: { key: orders.notifications.approvalRequested, text: 'Order {number} ({total}) needs your approval' }
+  ApprovalEscalated:
+    trigger: { approval: OrderApproval, event: escalated }
+    to: { role: Admin }
+    message: { key: orders.notifications.approvalEscalated, text: 'Approval of order {number} is overdue' }
+  OrderShippedToSales:
+    trigger: { event: OrderShipped }
+    to: { role: Sales }
+    message: { key: orders.notifications.shipped, text: 'Order {number} was shipped ({trackingNumber})' }
+
+stateMachines:
+  Order.status:
+    Draft:     [Submitted, Cancelled]
+    Submitted: [Approved, Rejected, Cancelled]
+    Approved:  [Shipped, Cancelled]
+    Shipped:   [Delivered]
+
+commands:
+  # Optional explicit forms of the standard commands. Without them the platform's built-in create, update and
+  # delete apply, using the `permissions` entries create, update and delete.
+  CreateOrder:
+    on: Order
+    kind: create
+    rules: [CustomerIsActive]
+    emits: OrderCreated
+  DeleteOrder:                                    # soft delete: sets deletedAt
+    on: Order
+    kind: delete
+    availableWhen: { field: status, op: eq, value: Draft }
+  SubmitOrder:
+    on: Order
+    transition: { from: Draft, to: Submitted }
+    rules: [HasAtLeastOneLine, CustomerIsActive, WithinCreditLimit, StockIsAvailable]
+    sets:  { placedAt: $now }
+    emits: OrderSubmitted
+  ApproveOrder:
+    on: Order
+    transition: { from: Submitted, to: Approved }              # run by the platform when OrderApproval completes
+    sets:  { decidedAt: $now }
+    emits: OrderApproved
+  RejectOrder:
+    on: Order
+    transition: { from: Submitted, to: Rejected }
+    input: { reason: { type: string, required: true, max: 200 } }
+    sets:  { decisionReason: $input.reason, decidedAt: $now }
+  CancelOrder:
+    on: Order
+    transition: { from: [Draft, Submitted, Approved], to: Cancelled }
+    input: { reason: { type: string, required: true, max: 200 } }
+    sets:  { decisionReason: $input.reason }
+    emits: OrderCancelled
+  ShipOrder:
+    on: Order
+    transition: { from: Approved, to: Shipped }
+    input:   { trackingNumber: { type: string, max: 60 } }            # blank: the carrier port creates one
+    handler: CreateShipment                                           # C# handler calling port ShippingCarrier
+    emits:   OrderShipped
+  ConfirmDelivery:
+    on: Order
+    transition: { from: Shipped, to: Delivered }
+
+events:
+  OrderCreated:   { fields: { number: string } }
+  OrderSubmitted: { fields: { number: string, total: decimal } }
+  OrderApproved:  { fields: { number: string } }
+  OrderCancelled: { fields: { number: string } }
+  OrderShipped:   { fields: { number: string, trackingNumber: string } }
+
+# Ports are named in the application model and bound in infra/connectors.yaml (principle 2).
+ports:
+  ShippingCarrier:
+    kind: connector
+    operations:
+      CreateShipment: { input: { orderNumber: string, shipTo: Customers.Address }, output: { trackingNumber: string } }
+
+contracts:
+  OrderTotal:         { kind: calculation,    input: Order,     output: decimal }
+  LineTotal:          { kind: calculation,    input: OrderLine, output: decimal }
+  HasAtLeastOneLine:  { kind: rule,           input: Order }
+  CustomerIsActive:   { kind: rule,           input: Order }
+  WithinCreditLimit:  { kind: rule,           input: Order }
+  StockIsAvailable:   { kind: rule,           input: Order }
+  CreateShipment:     { kind: commandHandler, input: Order, uses: [ShippingCarrier] }
+  OrdersVisibleToUser: { kind: rowFilter,     entity: Order }
+
+permissions:
+  Order:           { read: [Sales, Warehouse, Support, Manager], create: [Sales], update: [Sales] , delete: [Admin] }
+  OrderLine:       { read: [Sales, Warehouse, Support, Manager], create: [Sales], update: [Sales], delete: [Sales] }
+  SubmitOrder:     [Sales]
+  ApproveOrder:    [System]             # only the approval engine runs these two; people decide on approvals
+  RejectOrder:     [System]
+  CancelOrder:     [Sales, Manager]
+  ShipOrder:       [Warehouse]
+  ConfirmDelivery: [Warehouse, Support]
+  SalesByBrand:    [Manager]

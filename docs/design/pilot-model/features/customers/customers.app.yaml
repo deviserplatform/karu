@@ -1,0 +1,63 @@
+valueObjects:
+  Address:
+    fields:
+      line1:      { type: string, required: true, max: 120 }
+      line2:      { type: string, max: 120 }
+      city:       { type: string, required: true, max: 80 }
+      postalCode: { type: string, required: true, max: 20 }
+      country:    { type: string, required: true, max: 2 }
+
+entities:
+  Customer:
+    aggregate: true
+    fields:
+      number:        { type: string, required: true, unique: true, max: 20 }
+      name:          { type: string, required: true, max: 200 }
+      email:         { type: string, required: true, unique: true, max: 200, pattern: '^[^@\s]+@[^@\s]+$' }
+      phone:         { type: string, max: 30 }
+      segment:       { type: enum, values: [Consumer, Business], default: Consumer }
+      billing:       { value: Address, required: true }     # flattened to billing_line1, billing_city, ...
+      creditLimit:   { type: decimal, min: 0, precision: 12, scale: 2, default: 0 }
+      # Required only for business customers: a structured condition (ADR-0002).
+      taxNumber:     { type: string, max: 30, requiredWhen: { field: segment, op: eq, value: Business } }
+      status:        { type: enum, values: [Active, Blocked], default: Active }
+      blockReason:   { type: string, max: 200 }
+    children:
+      addresses: CustomerAddress
+
+  CustomerAddress:
+    fields:
+      label:   { type: string, required: true, max: 40 }      # Home, Office...
+      address: { value: Address, required: true }
+      default: { type: bool, default: false }
+
+queries:
+  ActiveCustomers:
+    from: Customer
+    select: [number, name, email, segment, status]
+    where: { status: Active }
+    orderBy: [name]
+  CustomerSearch:                                             # used by reference lookups
+    from: Customer
+    select: [number, name, email]
+    orderBy: [name]
+
+stateMachines:
+  Customer.status:
+    Active:  [Blocked]
+    Blocked: [Active]
+
+commands:
+  BlockCustomer:
+    on: Customer
+    transition: { from: Active, to: Blocked }
+    input: { reason: { type: string, required: true, max: 200 } }
+    sets:  { blockReason: $input.reason }     # tokens: $input.<x>, $now, $user (no expressions)
+  UnblockCustomer:
+    on: Customer
+    transition: { from: Blocked, to: Active }
+
+permissions:
+  Customer:        { read: [Sales, Support, Manager], create: [Sales, Support], update: [Sales, Support] , delete: [Admin] }
+  BlockCustomer:   [Manager]
+  UnblockCustomer: [Manager]

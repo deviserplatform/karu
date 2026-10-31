@@ -1,0 +1,6 @@
+pages:
+  ProductList:
+    template: list
+    grid: { query: AllProducts }
+actions:
+  PublishProduct: { intent: primary }

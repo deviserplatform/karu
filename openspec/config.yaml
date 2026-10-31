@@ -1,0 +1,26 @@
+schema: spec-driven
+
+context: |
+  Product: Karu, a model-driven application platform. YAML models (application,
+  UI, infrastructure) are interpreted at runtime; no generated source code.
+  Backend: .NET 10, ASP.NET Core. Data: SqlKata compiles SQL, Dapper runs it.
+  SQLite for MVP; PostgreSQL and SQL Server later. Migrations are pure SQL.
+  Frontend: Angular 22, Tailwind CSS v4 custom theme; the UI model is semantic.
+  Extensions: C# libraries implementing contracts declared in YAML.
+  Rules: no logic in YAML. Open-source dependencies only; no commercial or
+  paid-tier libraries. Design decisions are ADRs in docs/adr/.
+
+rules:
+  proposal:
+    - Name the design decisions (ADR numbers) the change relies on
+    - List which models the change touches (application, UI, infrastructure)
+  specs:
+    - Use SHALL or MUST, with Given/When/Then scenarios
+  design:
+    - Keep layer rules; the application model never references UI or infrastructure
+    - Anything with loops or branching goes to a C# extension, never to YAML
+  tasks:
+    - Group tasks under numbered headings; each group must be buildable on its own
+    - For each group, list the files it touches and the exact test command
+    - State dependencies between groups explicitly, such as "after group 2"
+    - Split any group too large for one subagent session

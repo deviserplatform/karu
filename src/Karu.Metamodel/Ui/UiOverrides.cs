@@ -1,0 +1,55 @@
+namespace Karu.Metamodel.Ui;
+
+/// <summary>The UI overrides of every feature that has a <c>&lt;feature&gt;.ui.yaml</c> file (ADR-0007: overrides
+/// only). Kept apart from <see cref="AppModel"/>: the application model never references the UI model.</summary>
+/// <param name="Features">One entry per feature with a UI file, in manifest order.</param>
+public sealed record UiOverrides(IReadOnlyList<FeatureUi> Features)
+{
+    /// <summary>No feature has a UI file.</summary>
+    public static UiOverrides Empty { get; } = new([]);
+
+    /// <summary>The overrides of a feature by folder name (e.g. catalogue). A feature without a UI file gets no
+    /// pages and no declared navigation.</summary>
+    public FeatureUi For(string featureFolder) =>
+        Features.FirstOrDefault(f => f.Feature == featureFolder) ?? new FeatureUi(featureFolder, [], null);
+}
+
+/// <summary>The UI file of one feature.</summary>
+/// <param name="Feature">Feature folder name, e.g. catalogue.</param>
+/// <param name="Pages">Declared pages in file order.</param>
+/// <param name="Navigation">Declared navigation groups, or null when the feature declares no navigation.</param>
+public sealed record FeatureUi(string Feature, IReadOnlyList<PageDef> Pages, IReadOnlyList<NavGroupDef>? Navigation)
+{
+    public PageDef? FindPage(string name) => Pages.FirstOrDefault(p => p.Name == name);
+}
+
+/// <summary>The template of a declared page.</summary>
+public enum PageTemplate { List, Detail }
+
+/// <summary>A declared page. A list page has a <see cref="Grid"/>, a detail page a <see cref="Form"/>.</summary>
+/// <param name="Name">Page name, e.g. ProductList.</param>
+/// <param name="Feature">Feature folder name, e.g. catalogue.</param>
+public sealed record PageDef(string Name, string Feature, PageTemplate Template, GridDef? Grid, FormDef? Form);
+
+/// <summary>The rows of a list page.</summary>
+/// <param name="Query">Qualified query name, e.g. Catalogue.AllProducts.</param>
+/// <param name="Columns">Select paths to show; the query's whole select when the file omits <c>columns</c>.</param>
+/// <param name="UserFilters">Field paths of the query's entity that users may filter on; empty when omitted.</param>
+public sealed record GridDef(string Query, IReadOnlyList<string> Columns, IReadOnlyList<string> UserFilters);
+
+/// <summary>The fields of a detail page.</summary>
+/// <param name="Entity">Qualified entity name, e.g. Catalogue.Product.</param>
+/// <param name="Sections">Declared sections in file order; empty when omitted.</param>
+public sealed record FormDef(string Entity, IReadOnlyList<SectionDef> Sections);
+
+/// <summary>A titled group of form fields.</summary>
+public sealed record SectionDef(string Title, IReadOnlyList<string> Fields);
+
+/// <summary>A declared navigation group.</summary>
+public sealed record NavGroupDef(string Label, IReadOnlyList<NavItemDef> Items);
+
+/// <summary>A navigation item resolved to a page: an entity item becomes <c>&lt;Entity&gt;List</c> of the entity's
+/// feature.</summary>
+/// <param name="Feature">Folder name of the page's feature, e.g. catalogue.</param>
+/// <param name="Page">Page name, e.g. BrandList.</param>
+public sealed record NavItemDef(string Feature, string Page);

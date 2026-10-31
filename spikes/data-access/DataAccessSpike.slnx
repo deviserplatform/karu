@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Karu.DataAccess/Karu.DataAccess.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Karu.DataAccess.Tests/Karu.DataAccess.Tests.csproj" />
+  </Folder>
+</Solution>

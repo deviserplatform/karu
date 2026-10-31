@@ -1,0 +1,22 @@
+/* Second brand, loaded at runtime from /themes/ocean.css (served from this folder,
+ * outside the Angular build). Unlayered :root beats Tailwind's @layer theme defaults. */
+:root {
+  color-scheme: dark; /* native controls (date picker, scrollbars) follow the theme */
+  --color-primary-50: #e6fbf8;
+  --color-primary-100: #c2f2ea;
+  --color-primary-500: #14b8a6;
+  --color-primary-600: #0d9488;
+  --color-primary-700: #0f766e;
+  --color-on-primary: #ffffff;
+
+  --color-surface: #0f2233;
+  --color-canvas: #08131e;
+  --color-ink: #e2eef5;
+  --color-muted: #8fb3c7;
+  --color-line: #1f3a50;
+  --color-danger: #ff7a7a;
+  --color-danger-soft: #3a1c22;
+
+  --font-sans: 'DejaVu Serif', Georgia, serif;
+  --radius-card: 1rem;
+}

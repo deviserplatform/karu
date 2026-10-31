@@ -1,0 +1,22 @@
+# Visual Studio / IDE local state
+.vs/
+.idea/
+
+# Build output
+bin/
+obj/
+dist/
+node_modules/
+TestResults/
+
+# Local databases
+*.db
+
+# Karu
+web/node_modules/
+web/dist/
+web/.angular/
+web/.pw-libs/
+web/test-results/
+web/playwright-report/
+samples/*/data/

@@ -1,0 +1,210 @@
+# Pilot target model (draft for review)
+
+The back office of the consumer-electronics web shop (ADR-0020) written out completely as Karu YAML:
+five features, 11 entities, 20 commands, 4 state machines, 2 multi-step approvals, events, queries, views,
+permissions, scenario tests and the infrastructure files. It is the **target** that each OpenSpec change builds toward.
+
+**Status: design draft.** Nothing here is accepted by the validator yet and none of it is a decision
+until you accept it. The only syntax that runs today is `samples/backoffice` (flat entities, no
+references). Where the two differ, this folder shows where the language is going.
+
+## Layout (ADR-0001)
+
+```text
+app.yaml                          manifest, features, roles, defaults
+features/catalogue/               Brand, Category, Product + lifecycle
+features/customers/               Customer, CustomerAddress, Address (value object); no UI file (default UI, ADR-0007)
+features/inventory/               StockItem, StockMovement; reacts to order and return events
+features/orders/                  Order, OrderLine; 6 commands; scenarios; developer SQL report
+features/returns/                 ReturnRequest, ReturnLine; refund through a payment port
+infra/                            datasources, identity, connectors, jobs
+```
+
+## Conventions used
+
+- PascalCase for elements, camelCase for fields, `Feature.Element` across features (ADR-0015).
+- Field rules: `required unique min max pattern default precision scale values`; `requiredWhen` takes a
+  structured condition (ADR-0002). Same grammar for `where`, `visibleWhen` and `readonlyWhen`.
+- A command that changes state declares `transition: { from, to }` (`from` may be a list). The entity's
+  `stateMachines` entry is only the list of allowed moves. The validator checks that every command
+  transition is an allowed move and that every allowed move has at least one command. If an entity has more
+  than one state machine, the command adds `field:` to say which one.
+- Create, update and delete exist for every entity without being written (permissions `create`, `update`,
+  `delete`). An entity may declare an explicit command with `kind: create | update | delete` to attach rules,
+  a handler or `emits`; it still uses the same permission entries.
+- **No events unless declared:** create, update and delete emit an event only when the command lists it in `emits`.
+  The audit trail records every change regardless.
+- State fields (those with a state machine) are read-only to plain update. They change only through a command
+  with a `transition`, and start at their `default` on create.
+- `availableWhen` (is this command allowed now) and `readonlyWhen` (is this entity, child collection or field
+  editable now) take structured conditions and are **enforced on the server**. The UI only reflects them.
+  The UI file keeps presentation conditions only (`visibleWhen`).
+- Delete is always soft. The platform adds `deletedAt` to every entity (after `id`; reserved name, never
+  written in YAML). Compiled queries, counts, lookups and uniqueness checks see only live records
+  (`deletedAt` is null), and the engine adds this before the row filter. Deleting a root soft-deletes its
+  children, and a record that live records still reference cannot be deleted. Unique fields become unique
+  among live records only (partial unique index). Developer `.sql` queries must add the condition themselves.
+- Every contract (`calculation rule commandHandler eventHandler rowFilter`) is declared in the feature that
+  owns it, with input and output types, and implemented by a C# class of the same name (ADR-0004/0005).
+- The UI files hold overrides only: pages, columns, filters, views, sections, navigation. No CSS classes.
+- **Buttons are not listed per page.** The renderer shows, for each record, the create, edit, delete and
+  command buttons that its state, the user's role and `availableWhen` allow: row buttons on lists, header
+  buttons on the detail page. A feature's `actions:` block carries hints only (`intent: primary | neutral |
+  danger`, `confirm`, `placement`, `hidden`); a command with `input` opens a dialog built from that input.
+  The detail page also draws the state machine as a progress bar and lists related records (children and
+  reverse references), all by default.
+- **Views** are named filter presets on a list page (`views: { Drafts: { where: ... } }`). They use the
+  condition grammar and may use only the page's `userFilters`, so the query engine's allow-list still holds.
+  Navigation points at a page and a view: `{ page: OrderList, view: Drafts }`. One query per list page,
+  many views; queries for lookups, reports and related lists stay separate.
+- **Approvals** follow ServiceNow's approval records: `approvals:` declares ordered steps (approvers by role,
+  rule `any`, `all` or `{ atLeast: n }`, optional `when` and `escalate`). Entering the trigger state creates
+  one Approval row per approver and step in the platform table `karu_approval`. Approvers decide in a
+  platform page "My approvals" and in the Approvals list on the record. When the last step approves, the
+  platform runs `onApproved` as the system; the first rejection runs `onRejected` with the approver's
+  comment as `$comment`. Those commands have the permission `[System]`, so no user runs them directly.
+  Moving the record out of the trigger state (for example a cancel) cancels pending approvals.
+  The whole decision commits in one transaction, including the on-approved command; any failure rolls it back.
+- **Notifications** (ADR-0027): `notifications:` rules say which event notifies whom (`to: { role | approvers | requester }`)
+  with a localisation-ready message. Channels are C# adapters bound in `infra/notifications.yaml`; the MVP uses
+  `inApp` (and `log` in development). Notification rows are written in the same transaction as the change.
+- **Connectors** (ADR-0026): the application model declares ports with operations; `infra/connectors.yaml` binds adapters.
+- Labels, plurals and enum texts are computed from names; `label:` overrides when needed (ADR-0018).
+
+## What is new compared with what runs today
+
+| Area | Keywords | Built in |
+| --- | --- | --- |
+| References, children | `ref`, `children`, paths such as `brand.name` | `ref` and paths built (add-references-and-queries); `children` not yet |
+| Value objects | `valueObjects`, `value:` | not yet |
+| Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
+| Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | not yet |
+| Access | `roles`, `permissions`, `rowFilter` | not yet |
+| Extensions | `contracts`, `ports` | not yet |
+| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | not yet |
+| Standard commands | `kind` (create, update or delete), `availableWhen` | not yet |
+| UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `views`, `visibleWhen`, `parameters`, `actions` hints not yet |
+| Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | not yet |
+| Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | not yet |
+| Infrastructure | identity, connector bindings, jobs | not yet |
+| Tests | `scenarios` | not yet |
+
+## Decided during review
+
+Recorded as ADRs 0021 to 0027 in [../../adr/](../../adr/README.md).
+
+- A command declares its own `transition`; the state machine only lists allowed moves.
+- Delete is always soft (`deletedAt`); see Q14 for the consequences.
+- Create, update and delete are implicit, with an optional explicit command form; events only when in `emits`.
+- State fields change only by command; `availableWhen` and `readonlyWhen` are server-enforced app-model keywords.
+- Views (reusable named filters) replace one query and page per state. No page-level `actions` lists; buttons
+  follow state and role, and a feature-level `actions` block holds hints only.
+- Multi-step approvals work like ServiceNow approval records (see Conventions).
+- Approvals complete in one transaction and use generic normalised tables (ADR-0025, platform-tables.md).
+- Notifications are generic with pluggable channels; in-app only for the MVP (ADR-0027).
+- Connector contracts live in the application model; infrastructure only binds adapters (ADR-0026).
+
+## Questions for your review
+
+Most important first. Each is a place where the design plan or an ADR is silent, ambiguous or in
+tension, found while writing these files.
+
+1. ~~Where are connector contracts declared?~~ **Resolved ([ADR-0026](../../adr/0026-connector-ports-in-application-model.md)):**
+   in the application model, as ports; `infra/connectors.yaml` only binds adapters to them. Still to confirm:
+   data providers (non-SQL sources) probably follow the same rule.
+2. ~~Who owns the command-to-transition binding?~~ **Resolved:** the command, as in the plan's sketch
+   (`transition: { from, to }`). The state machine is only the list of allowed moves.
+3. **Value objects:** `value: Address` stored as flattened columns (`billing_line1`, ...). Alternatives: a JSON
+   column or a separate table. Flattened keeps queries and migrations plain SQL.
+4. **D2 cannot compare two fields or do arithmetic.** "Low stock" means `onHand - reserved <= reorderLevel`.
+   This draft stores calculated values (`stored: true`) and filters on a stored bool (`lowStock`). That
+   needs a rule for when stored values are recalculated (on save of the aggregate?) and how stale values are
+   avoided when a referenced record changes. The alternative is a field-to-field operator, which moves
+   toward a DSL.
+5. **`sets` tokens** (`$input.reason`, `$now`, `$user`) are the only expression-like thing in the files. Is
+   a fixed three-token list acceptable, or should every assignment be a C# handler?
+6. **Rules that read other features' data** (`StockIsAvailable` reads inventory, `WithinCreditLimit`
+   reads customers) create hidden dependencies. Proposal: a contract may declare `reads: [Inventory.StockItem]`
+   so the validator can check layer rules and cycles. The draft has no cycles today.
+7. **Developer SQL and the row filter** (`SalesByBrand` skips `rowFilter`). Proposal: a `sql` query
+   on an entity with a row filter must say `unfiltered: true` and be restricted to named roles. (Open
+   point from the data-access spike and ADR-0018.)
+8. **Event subscribers:** the draft assumes in-process, after the command commits. If a subscriber fails
+   (stock reservation), the order is already approved. Decide between same-transaction subscribers and a
+   stored event queue (outbox) before the first subscriber is built.
+9. **`Product.category` was an enum in the running skeleton**; here it is a reference to `Category`.
+   Changing a field's type is not a supported migration yet (only new tables are), so this waits on
+   alter-column migrations or is done by recreating the table in development.
+   **Settled for development (change add-references-and-queries):** the sample's migrations were regenerated
+   from an empty schema and the dev database is recreated. Alter-column migrations are still open.
+10. ~~Navigation mixes pages and entity names~~ (`items: [ProductList, Brand, Category]`). **Settled
+    ([ADR-0024](../../adr/0024-ui-actions-and-views.md), change add-ui-overrides):** entity names are allowed in
+    navigation and mean the entity's default list page; pages and `{ page: <Page> }` items can be mixed with them.
+11. **Settings and secrets** are written as `{ setting: Name }` and `{ secret: Name }`, resolved by the
+    runtime from environment or user secrets. This is a lookup, not string interpolation.
+12. **Money in SQLite** is REAL (decided in the walking skeleton). Stored totals such as `Order.total`
+    sum lines in C#, not in SQL, so they stay exact to two decimals; reports that `SUM` in SQL are not.
+13. **`on:` is a boolean in YAML 1.1.** Tools that read YAML 1.1 (PyYAML, some editors) turn the key `on`
+    into `true`, and values such as `yes`/`no` too. The validator spike's workspace settings already select
+    YAML 1.2, where `on` is plain text, and YamlDotNet read it correctly there. Keep YAML 1.2 mandatory
+    (state it in the agent guide and the editor settings), or rename the key (`entity:`) to remove the trap.
+
+14. **Soft delete consequences** (decided: always soft delete with `deletedAt`):
+    - The walking skeleton's table and unique index on `sku` have no `deletedAt` and a plain unique index.
+      Adding the column and replacing the index needs alter-column and index migrations, which only exist
+      for new tables today (same blocker as Q9). SQLite, PostgreSQL and SQL Server all support partial
+      (filtered) unique indexes, so the dialect providers can emit `UNIQUE ... WHERE deletedAt IS NULL`.
+      **Settled for development (change add-references-and-queries):** every table now has `deleted_at` and
+      partial unique indexes, by recreating the dev database; alter-column and index migrations are still open.
+    - Personal data: a soft-deleted customer is still stored. If erasure requests apply, Customer needs a
+      purge or anonymise operation (an admin-only command or job that really removes or blanks the row). The
+      audit trail must not keep the erased values either.
+    - Restore: is an Admin-only `Restore` command wanted, or are deleted records recoverable only through SQL?
+    - Only `deletedAt` is stored. Who deleted a record is in the audit trail, not on the row.
+
+15. ~~Approvals: platform table and generic record link.~~ **Resolved ([ADR-0025](../../adr/0025-multi-step-approvals.md),
+    [platform-tables.md](../platform-tables.md)):** generic normalised tables (registries of entity types and
+    approval definitions, request, step, assignment) that fit any entity type; the record is referenced by
+    definition and record id, with no foreign key.
+16. ~~A failing on-approved command.~~ **Resolved (ADR-0025):** the last decision, the on-approved or on-rejected
+    command, the audit entries and the notification rows commit in one transaction. If anything fails, all of
+    it rolls back and the approver sees the error; the approval stays pending. An Admin can cancel a stuck approval.
+17. ~~Notifications.~~ **Resolved ([ADR-0027](../../adr/0027-notifications.md)):** a generic mechanism. Rules in the
+    application model (`notifications:`), channels as adapters bound in `infra/notifications.yaml`. The MVP
+    delivers in-app only (plus a log channel for development); email, Teams, Slack and Discord come later as
+    adapters. Interpretation of "for MVP just simple notification": please confirm.
+18. **Approver resolution beyond roles.** `approvers: { role: Manager }` covers the pilot. "The customer's
+    account manager" or "the requester's manager" needs a contract of kind `approverResolver`
+    (`approvers: { resolver: AccountManagerOf }`), which is C#. Delegation and reassignment are left out of
+    the MVP. Is that acceptable?
+19. **Escalation** (`escalate: { after: P3D, to: { role: Admin } }`) uses an ISO 8601 duration and is carried
+    out by a platform job (Quartz, ADR-0013). Reassign to the escalation role, or only add them as approvers?
+    Anything more elaborate (several parallel groups inside one step) waits for a real case.
+20. **Views and permissions.** A view only narrows what the user may already read, so no extra check is
+    needed. Open: per-view default sort (`orderBy` in the view?), count badges in navigation, and
+    user-saved personal views (out of MVP).
+21. **Notification details.** Which channel is the first external one (email?), per-user channel preferences,
+    digests, and whether a message can carry a one-click approve link (not in the MVP).
+22. **Message placeholders** (`{number}`, `{total}`) are plain substitution of the triggering record's fields.
+    Is that acceptable, or should text be fixed and the record only linked? Formats for decimals and dates use the
+    recipient's language (ADR-0018).
+23. **Data providers** (non-SQL sources, extension table row) are expected to follow ADR-0026 and be declared as
+    ports in the application model. Confirm when the first one is built.
+
+## Suggested build order (one OpenSpec change each)
+
+1. **References and queries (done, archived 30 October 2026):** `ref`, lookups, `queries` with `select/where/orderBy`, Brand/Category/Product.
+2. **UI overrides (done):** `*.ui.yaml` pages, detail template, navigation (change add-ui-overrides). Children grids
+   are not built yet.
+3. **Commands and state machines:** `commands`, `stateMachines`, `permissions`, dev identity, default
+   buttons by state and role, `actions` hints.
+4. **Views:** `views` on list pages and navigation entries that use them.
+5. **Extensions:** contracts, calculations, rules, handlers, events and subscribers (Q4, Q6, Q8).
+6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
+   (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.
+7. **Value objects, `requiredWhen`, audit, row filter** (Q3, Q7).
+8. **Jobs, connectors, OIDC, escalation, notifications** (Q19, Q21). Ports first (ADR-0026), then the in-app channel (ADR-0027).
+9. **Scenario tests** runner.
+
+Each change should add only the keywords it builds to the JSON Schemas, so the schemas stay the real
+contract and the files here stay a plan.

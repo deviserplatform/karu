@@ -1,0 +1,135 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu feature UI model (*.ui.yaml)",
+  "type": "object",
+  "properties": {
+    "navigation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+            "description": "A page name."
+          }
+        },
+        "required": [
+          "label",
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pages": {
+      "type": "object",
+      "description": "Pages by name.",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*$": {
+          "type": "object",
+          "properties": {
+            "template": {
+              "type": "string",
+              "description": "A page template from the theme (list, detail, ...)."
+            },
+            "visibleWhen": {
+              "$ref": "condition.schema.json#/definitions/condition"
+            },
+            "grid": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+                  "description": "A query from the application model."
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+                  },
+                  "description": "Fields of the query's entity."
+                },
+                "userFilters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+                  },
+                  "description": "Fields users may filter on."
+                },
+                "actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+                    "description": "A command."
+                  }
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "additionalProperties": false
+            },
+            "form": {
+              "type": "object",
+              "properties": {
+                "entity": {
+                  "type": "string",
+                  "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+                  "description": "An entity."
+                },
+                "sections": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "fields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][A-Za-z0-9]*$"
+                        },
+                        "description": "Fields of the form's entity."
+                      },
+                      "grid": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9]*$",
+                        "description": "A child collection."
+                      },
+                      "visibleWhen": {
+                        "$ref": "condition.schema.json#/definitions/condition"
+                      }
+                    },
+                    "required": [
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "entity"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "template"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,40 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+  Category:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+      parent: { ref: Category }
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true, max: 32 }
+      name: { type: string, required: true, max: 200 }
+      brand: { ref: Brand, required: true }
+      category: { ref: Category, required: true }
+      price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }
+      status: { type: enum, values: [Draft, Active, Discontinued] }
+
+queries:
+  AllProducts:
+    from: Product
+    select: [sku, name, brand.name, category.name, price, status]
+    orderBy: [name]
+  ActiveProducts:
+    from: Product
+    select: [sku, name, brand.name, category.name, price, status]
+    where: { status: Active }
+    orderBy: [name]
+  ProductTree:
+    from: Catalogue.Product
+    select: [name, category.parent.name, brand]
+    where:
+      all:
+        - { field: brand.name, op: startsWith, value: Lum }
+        - any:
+            - { price: [10, 20.5] }
+            - { field: warrantyMonths, op: ge, value: 12 }
+        - not: { field: category.parent, op: isNull }
+        - { category.name: Televisions, status: [Draft, Active] }
+    orderBy: [{ field: price, dir: desc }, brand.name, { field: sku, dir: asc }]

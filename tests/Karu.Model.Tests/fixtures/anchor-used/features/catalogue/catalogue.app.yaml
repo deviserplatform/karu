@@ -1,0 +1,5 @@
+entities:
+  Product:
+    fields:
+      sku: &base { type: string, max: 32 }
+      code: *base

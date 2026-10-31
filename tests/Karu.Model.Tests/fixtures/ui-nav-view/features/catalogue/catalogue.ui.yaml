@@ -1,0 +1,4 @@
+navigation:
+  - label: Catalogue
+    items:
+      - { page: ProductList, view: Active }

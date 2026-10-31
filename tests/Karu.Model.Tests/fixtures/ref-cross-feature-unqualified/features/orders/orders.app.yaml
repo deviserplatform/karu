@@ -1,0 +1,5 @@
+entities:
+  Order:
+    fields:
+      number: { type: string, required: true }
+      customer: { ref: Customer }

@@ -1,0 +1,7 @@
+pages:
+  ProductDetail:
+    template: detail
+    form:
+      entity: Product
+      sections:
+        - { title: Identity, fields: [sku], visibleWhen: { status: Draft } }

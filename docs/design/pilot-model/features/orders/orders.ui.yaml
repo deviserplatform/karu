@@ -1,0 +1,43 @@
+pages:
+  OrderList:
+    template: list
+    grid:
+      query: AllOrders
+      columns: [number, customer.name, status, total, placedAt]
+      userFilters: [number, customer, status, placedAt]
+    views:
+      Drafts:           { where: { status: Draft } }
+      AwaitingApproval: { where: { status: Submitted } }
+      ReadyToShip:      { where: { status: Approved } }
+      Shipped:          { where: { status: Shipped } }
+  OrderDetail:
+    template: detail
+    form:
+      entity: Order
+      sections:
+        - { title: Header, fields: [number, customer, status, placedAt] }
+        - { title: Shipping, fields: [shipTo, trackingNumber], visibleWhen: { field: status, op: ne, value: Draft } }
+        - { title: Lines, grid: lines }               # read-only state comes from the application model
+        - { title: Decision, fields: [decisionReason, decidedAt], visibleWhen: { field: status, op: in, value: [Rejected, Cancelled] } }
+        # An Approvals related list appears by default because Order has an approval definition.
+  SalesByBrandReport:
+    template: list
+    grid:
+      query: SalesByBrand
+      columns: [brand, units, revenue]
+      parameters: [from, to]                      # rendered as a filter bar
+
+actions:
+  SubmitOrder:  { intent: primary }
+  ShipOrder:    { intent: primary }
+  CancelOrder:  { intent: danger, confirm: true }
+  DeleteOrder:  { intent: danger, confirm: true }
+
+navigation:
+  - label: Orders
+    items:
+      - { page: OrderList, view: Drafts }
+      - { page: OrderList, view: AwaitingApproval }
+      - { page: OrderList, view: ReadyToShip }
+      - { page: OrderList, view: Shipped }
+      - SalesByBrandReport

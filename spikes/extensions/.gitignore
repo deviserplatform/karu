@@ -1,0 +1,4 @@
+bin/
+obj/
+.rename-tmp/
+TestResults/
