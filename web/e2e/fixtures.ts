@@ -54,6 +54,15 @@ export interface MetadataOptions {
    * CancelOrder (danger, confirm, required input `reason`), served by /api/data/orders/Order. Default false.
    */
   orders?: boolean;
+  /**
+   * true: the query-based ProductList (implies `queryList`) carries `views` DraftProducts, ActiveProducts and
+   * DiscontinuedProducts (design D8), and its list mock applies them (`VIEW_TESTS`). Default false (today's runtime).
+   */
+  views?: boolean;
+  /** true: navigation items `Draft products`, `Active products`, `Discontinued products` after `Products` (D11). */
+  viewNav?: boolean;
+  /** The envelope's `startRoute`; default `catalogue/product`. */
+  startRoute?: string;
 }
 
 const STATUS_VALUES = ['Draft', 'Active', 'Discontinued'].map((v) => ({ value: v, label: L(`catalogue.ProductStatus.${v}`, v) }));
@@ -138,6 +147,14 @@ export const PRODUCT_FILTERS = [
   { field: 'category', label: L('catalogue.Product.category', 'Category'), type: 'ref', lookup: '/api/lookup/catalogue/Category', ops: ['eq', 'isNull'] },
   { field: 'status', label: L('catalogue.Product.status', 'Status'), type: 'enum', values: STATUS_VALUES, ops: ['eq', 'ne', 'isNull'] },
 ];
+/** ProductList's views as metadata serves them (design D8, D11), in declaration order. */
+export const PRODUCT_VIEWS = (['Draft', 'Active', 'Discontinued'] as const).map((s) => ({
+  name: `${s}Products`,
+  label: L(`catalogue.pages.ProductList.views.${s}Products`, `${s} products`),
+  where: { field: 'status', op: 'eq', value: s },
+}));
+/** The navigation item of a ProductList view (ui-metadata: View navigation items). */
+const viewNavItem = (v: (typeof PRODUCT_VIEWS)[number]) => ({ label: v.label, page: 'ProductList', view: v.name });
 const STALE_FILTER = { field: 'price', label: L('f.price', 'Price'), type: 'decimal', required: true, scale: 2, ops: ['eq', 'ne', 'lt', 'le', 'gt', 'ge'] };
 
 /** The query-based ProductList: grid on Catalogue.AllProducts (design D11). */
@@ -155,21 +172,23 @@ const queryProductList = (o: MetadataOptions) => ({
     { field: 'status', label: L('catalogue.Product.status', 'Status'), type: 'enum', values: STATUS_VALUES, sortable: true },
   ],
   filters: [...PRODUCT_FILTERS, ...(o.staleFilter ? [STALE_FILTER] : [])],
+  ...(o.views ? { views: PRODUCT_VIEWS } : {}),
 });
 
 export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
   app: { name: 'backoffice', label: L('app.label', 'Backoffice') },
   modelCommit,
-  startRoute: 'catalogue/product',
+  startRoute: o.startRoute ?? 'catalogue/product',
   navigation: [{
     label: L('catalogue.label', 'Catalogue'),
     items: [
       { label: L('catalogue.pages.ProductList', 'Products'), page: 'ProductList' },
+      ...(o.viewNav ? PRODUCT_VIEWS.map(viewNavItem) : []),
       ...(o.brands ? [{ label: L('catalogue.pages.BrandList', 'Brands'), page: 'BrandList' }] : []),
     ],
   }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : [])],
   pages: [
-    o.queryList ? queryProductList(o) : {
+    o.queryList || o.views ? queryProductList(o) : {
       name: 'ProductList', template: 'list', route: 'catalogue/product', title: L('catalogue.pages.ProductList', 'Products'),
       isDefault: true, entity: 'catalogue/Product', dataEndpoint: '/api/data/catalogue/Product',
       defaultSort: { field: 'id', dir: 'asc' },
@@ -438,7 +457,7 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
   await page.route('**/api/list/catalogue/ProductList**', (r) => {
     const url = new URL(r.request().url());
     mock.listRequests.push(url);
-    const res = queryList(mock.products, url);
+    const res = queryList(mock.products, url, !!opts.views);
     return 'errors' in res ? r.fulfill({ status: 400, json: res }) : r.fulfill({ json: res });
   });
   // GET {lookup}?q=&size= -> { items: [{ id, display }], total }, ordered by display.
@@ -551,10 +570,37 @@ export const queryRow = (p: Product): QueryRow => ({
   price: p.price, status: p.status,
 });
 
-/** The list page endpoint over the mock products: `f` split at the first two colons, checked against the allow-list. */
-function queryList(products: Product[], url: URL): { items: QueryRow[]; total: number; page: number; size: number } | { errors: unknown[] } {
+/** What each ProductList view keeps (design D11: `{ status: <State> }`). */
+export const VIEW_TESTS: Record<string, (p: Product) => boolean> = {
+  DraftProducts: (p) => p.status === 'Draft',
+  ActiveProducts: (p) => p.status === 'Active',
+  DiscontinuedProducts: (p) => p.status === 'Discontinued',
+};
+
+/**
+ * The `view` parameter as the runtime reads it (design D9): at most one value, empty means none, and a name the page
+ * does not declare is a 400 on the field `view`.
+ */
+function viewTest(url: URL, withViews: boolean): ((p: Product) => boolean) | { field: string; code: string; message: string } | null {
+  const names = url.searchParams.getAll('view');
+  if (names.length > 1) return { field: 'view', code: 'viewRepeated', message: `Give at most one view; this request names ${names.length}.` };
+  const name = names[0] ?? '';
+  if (!name) return null;
+  if (!withViews) return { field: 'view', code: 'unknownView', message: "List page 'catalogue/ProductList' declares no views." };
+  const t = VIEW_TESTS[name];
+  return t ?? { field: 'view', code: 'unknownView', message: `Unknown view '${name}' of list page 'catalogue/ProductList'. Views: ${Object.keys(VIEW_TESTS).join(', ')}.` };
+}
+
+/**
+ * The list page endpoint over the mock products: the view first (a bad one answers 400 alone, before the query), then
+ * `f` split at the first two colons, checked against the allow-list.
+ */
+function queryList(products: Product[], url: URL, withViews = false): { items: QueryRow[]; total: number; page: number; size: number } | { errors: unknown[] } {
   const errors: { field: string; code: string; message: string }[] = [];
   const tests: ((p: Product) => boolean)[] = [];
+  const view = viewTest(url, withViews);
+  if (view && typeof view !== 'function') return { errors: [view] };
+  if (view) tests.push(view);
   for (const raw of url.searchParams.getAll('f')) {
     const a = raw.indexOf(':'), b = a < 0 ? -1 : raw.indexOf(':', a + 1);
     if (b < 0) { errors.push({ field: 'f', code: 'filterSyntax', message: `Filter '${raw}' must be <path>:<op>:<value>.` }); continue; }

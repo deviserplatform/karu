@@ -2,4 +2,4 @@ pages:
   ProductList:
     template: list
     grid: { query: AllProducts }
-    views: { Drafts: { where: { status: Draft } } }
+    parameters: { brand: { type: string } }

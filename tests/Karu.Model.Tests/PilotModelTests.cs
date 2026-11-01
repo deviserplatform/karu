@@ -182,6 +182,12 @@ public class PilotModelTests
         Assert.Equal((PageTemplate.List, "Catalogue.AllProducts"), (list.Template, list.Grid!.Query));
         Assert.Equal(["sku", "name", "brand.name", "category.name", "price", "status"], list.Grid.Columns);
         Assert.Equal(["sku", "name", "brand", "category", "status"], list.Grid.UserFilters);
+        // metamodel "Sample overrides built" (add-views design D11): three views, one per lifecycle state
+        Assert.Equal(
+            [new ViewDef("DraftProducts", new CondCompare("status", CondOp.Eq, "Draft")),
+             new ViewDef("ActiveProducts", new CondCompare("status", CondOp.Eq, "Active")),
+             new ViewDef("DiscontinuedProducts", new CondCompare("status", CondOp.Eq, "Discontinued"))],
+            list.Views);
 
         var detail = ui.Pages[1];
         Assert.Equal((PageTemplate.Detail, "Catalogue.Product"), (detail.Template, detail.Form!.Entity));
@@ -192,7 +198,12 @@ public class PilotModelTests
         var group = Assert.Single(ui.Navigation!);
         Assert.Equal("Catalogue", group.Label);
         Assert.Equal(
-            [new NavItemDef("catalogue", "ProductList"), new NavItemDef("catalogue", "BrandList"), new NavItemDef("catalogue", "CategoryList")],
+            [new NavItemDef("catalogue", "ProductList"),
+             new NavItemDef("catalogue", "ProductList") { View = "DraftProducts" },
+             new NavItemDef("catalogue", "ProductList") { View = "ActiveProducts" },
+             new NavItemDef("catalogue", "ProductList") { View = "DiscontinuedProducts" },
+             new NavItemDef("catalogue", "BrandList"), new NavItemDef("catalogue", "CategoryList")],
             group.Items);
+        Assert.Empty(ui.Pages[1].Views);
     }
 }

@@ -1,0 +1,32 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, name, brand.name, category.name, price, status]
+      userFilters: [sku, name, brand, category, status]
+    views:
+      DraftProducts: { where: { status: Draft } }
+      ActiveProducts: { where: { status: Active } }
+      Open: { where: { status: [Draft, Active] } }
+      OpenTelevisions:
+        where:
+          all:
+            - { status: [Draft, Active] }
+            - { not: { field: name, op: contains, value: refurbished } }
+      DraftLumina: { where: { status: Draft, name: Lumina } }
+  ProductDetail:
+    template: detail
+    form:
+      entity: Product
+      sections:
+        - { title: Identity, fields: [sku, name, brand, category] }
+        - { title: Pricing and warranty, fields: [price, warrantyMonths] }
+navigation:
+  - label: Catalogue
+    items:
+      - ProductList
+      - { page: ProductList, view: DraftProducts }
+      - { page: ProductList, view: ActiveProducts }
+      - Brand
+      - { page: CategoryList }

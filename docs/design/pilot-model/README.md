@@ -83,7 +83,7 @@ infra/                            datasources, identity, connectors, jobs
 | Extensions | `contracts`, `ports` | not yet |
 | Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `stored`, `requiredWhen`, `readonlyWhen` on fields and child collections, `pattern`, `renamedFrom`, `audit` not yet |
 | Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules`, `handler`, `emits` on them not yet |
-| UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views`, `visibleWhen`, `parameters`, `placement` hints not yet |
+| UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | not yet |
 | Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | not yet |
 | Infrastructure | identity, connector bindings, jobs | `infra/identity.yaml` `devIdentity` (development only) built (add-commands-and-state-machines); identity `provider` (OIDC), connector bindings, jobs not yet |
@@ -185,8 +185,10 @@ tension, found while writing these files.
     out by a platform job (Quartz, ADR-0013). Reassign to the escalation role, or only add them as approvers?
     Anything more elaborate (several parallel groups inside one step) waits for a real case.
 20. **Views and permissions.** A view only narrows what the user may already read, so no extra check is
-    needed. Open: per-view default sort (`orderBy` in the view?), count badges in navigation, and
-    user-saved personal views (out of MVP).
+    needed. Views are built (change add-views): `where` on the page's `userFilters`, navigation items with a
+    `view`, the `view` parameter of `/api/list`, and a view picker on the list page. Still open: per-view default
+    sort (`orderBy` in the view?), a view `label:` override, count badges in navigation, and user-saved personal
+    views (out of MVP).
 21. **Notification details.** Which channel is the first external one (email?), per-user channel preferences,
     digests, and whether a message can carry a one-click approve link (not in the MVP).
 22. **Message placeholders** (`{number}`, `{total}`) are plain substitution of the triggering record's fields.
@@ -200,9 +202,9 @@ tension, found while writing these files.
 1. **References and queries (done, archived 30 October 2026):** `ref`, lookups, `queries` with `select/where/orderBy`, Brand/Category/Product.
 2. **UI overrides (done):** `*.ui.yaml` pages, detail template, navigation (change add-ui-overrides). Children grids
    are not built yet.
-3. **Commands and state machines (done, not yet archived):** `commands`, `stateMachines`, `permissions`, dev
+3. **Commands and state machines (done, archived 1 November 2026):** `commands`, `stateMachines`, `permissions`, dev
    identity, default buttons by state and role, `actions` hints (change add-commands-and-state-machines).
-4. **Views:** `views` on list pages and navigation entries that use them.
+4. **Views (done, change add-views):** `views` on list pages and navigation entries that use them.
 5. **Extensions:** contracts, calculations, rules, handlers, events and subscribers (Q4, Q6, Q8).
 6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
    (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.

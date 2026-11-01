@@ -32,11 +32,11 @@ public class UiLoadingTests
     }
 
     [Theory]
-    [InlineData("ui-page-views", 5, 5, Codes.UnknownKey, "unknown key 'views' in page 'ProductList'. Allowed keys: template, grid, form")]
+    [InlineData("ui-page-parameters", 5, 5, Codes.UnknownKey, "unknown key 'parameters' in page 'ProductList'. Allowed keys: template, grid, form, views")]
     [InlineData("ui-unknown-template", 3, 15, Codes.NotAllowedValue, "'kanban' is not allowed as 'template' in page 'ProductList'. Use one of: list, detail")]
     [InlineData("ui-section-visible-when", 7, 45, Codes.UnknownKey, "unknown key 'visibleWhen' in section 1 of page 'ProductDetail'. Allowed keys: title, fields")]
-    [InlineData("ui-nav-view", 4, 30, Codes.UnknownKey, "unknown key 'view' in item 1 of navigation group 1. Allowed keys: page")]
-    [InlineData("ui-nav-number", 3, 20, Codes.WrongType, "item 2 of navigation group 1 must be a page or entity name, or { page: <Page> }, but is 42")]
+    [InlineData("ui-nav-badge", 4, 30, Codes.UnknownKey, "unknown key 'badge' in item 1 of navigation group 1. Allowed keys: page, view")]
+    [InlineData("ui-nav-number", 3, 20, Codes.WrongType, "item 2 of navigation group 1 must be a page or entity name, or { page: <Page>, view: <View> }, but is 42")]
     public void Schema_errors_are_placed_at_the_offending_key_or_value(string fixture, int line, int col, string code, string message)
     {
         var d = Single(fixture);
@@ -137,7 +137,7 @@ public class UiLoadingTests
     [Fact]
     public void Ui_schema_errors_stop_the_build()
     {
-        var build = MetamodelBuilder.Build(Path.Combine(TestPaths.Fixtures, "ui-page-views"));
+        var build = MetamodelBuilder.Build(Path.Combine(TestPaths.Fixtures, "ui-page-parameters"));
         Assert.True(build.HasErrors);
         Assert.Null(build.Model);
         Assert.Same(UiOverrides.Empty, build.Ui);

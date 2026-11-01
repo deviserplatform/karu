@@ -5,8 +5,9 @@ using Karu.Model.Yaml;
 
 namespace Karu.Model.Rules;
 
-/// <summary>The field a path ends in: its type and, for enums, its values.</summary>
-readonly record struct Terminal(FieldType Type, IReadOnlyList<string> Values);
+/// <summary>The field a path ends in: its type, for enums its values, and whether the field is required (filled by
+/// <see cref="QueryRules.ResolvePath"/>; the view rules read it to know whether <c>isNull</c> is offered).</summary>
+readonly record struct Terminal(FieldType Type, IReadOnlyList<string> Values, bool Required = false);
 
 /// <summary>Checks named queries: the <c>from</c> entity, every path in <c>select</c>, <c>where</c> and
 /// <c>orderBy</c>, and condition values against the path's terminal field. <see cref="ReadCondition"/> is shared with
@@ -51,6 +52,9 @@ static class QueryRules
     /// fields to its last field, reporting at <paramref name="node"/>. Shared by the query rules and the UI rules
     /// (user filters). <paramref name="code"/> overrides the codes of the errors (default KARU320 for an unknown
     /// field and KARU321 for a path through a field that is not a reference).</summary>
+    /// <summary>The default tail of the KARU323 message for a <c>{ param }</c> value.</summary>
+    public const string QueryParamText = "query parameters are not supported yet; write a value instead";
+
     public static Terminal? ResolvePath(SymbolTable table, EntitySymbol entity, YScalar node, string ctx, List<Diagnostic> diags,
         string? code = null)
     {
@@ -81,10 +85,12 @@ static class QueryRules
             var r = body["ref"] as YScalar;
             if (last)
             {
-                if (r != null) return new Terminal(FieldType.Ref, []);
+                var required = body["required"] is YScalar req && YamlTreeLoader.ScalarToJson(req).Type == Newtonsoft.Json.Linq.JTokenType.Boolean
+                    && (bool)YamlTreeLoader.ScalarToJson(req);
+                if (r != null) return new Terminal(FieldType.Ref, [], required);
                 if (body["type"] is not YScalar t || FieldRules.TypeOf(t.Value) is not { } type) return null;
                 var values = (body["values"] as YSeq)?.Items.OfType<YScalar>().Select(v => v.Value).ToArray() ?? [];
-                return new Terminal(type, values);
+                return new Terminal(type, values, required);
             }
             if (r == null)
             {
@@ -101,24 +107,27 @@ static class QueryRules
     }
 
     /// <summary>Reads an ADR-0002 condition. Errors go to <paramref name="diags"/>; with null diagnostics (the
-    /// builder, after validation) any error is a bug and throws. Returns null when any part is invalid.</summary>
-    public static ConditionDef? ReadCondition(YNode node, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags)
+    /// builder, after validation) any error is a bug and throws. Returns null when any part is invalid.
+    /// <paramref name="paramText"/> ends the KARU323 message for a <c>{ param }</c> value (default
+    /// <see cref="QueryParamText"/>; the view rules say views take no parameters).</summary>
+    public static ConditionDef? ReadCondition(YNode node, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags,
+        string paramText = QueryParamText)
     {
         if (node is not YMap m) return null;
-        if (m["all"] is YSeq all) return Items(all, resolve, ctx, diags) is { } a ? new CondAll(a) : null;
-        if (m["any"] is YSeq any) return Items(any, resolve, ctx, diags) is { } b ? new CondAny(b) : null;
-        if (m.KeyOf("not") != null) return m["not"] is { } inner && ReadCondition(inner, resolve, ctx, diags) is { } c ? new CondNot(c) : null;
+        if (m["all"] is YSeq all) return Items(all, resolve, ctx, diags, paramText) is { } a ? new CondAll(a) : null;
+        if (m["any"] is YSeq any) return Items(any, resolve, ctx, diags, paramText) is { } b ? new CondAny(b) : null;
+        if (m.KeyOf("not") != null) return m["not"] is { } inner && ReadCondition(inner, resolve, ctx, diags, paramText) is { } c ? new CondNot(c) : null;
         if (m.KeyOf("field") != null)
         {
             if (m["field"] is not YScalar path || m["op"] is not YScalar opNode || !Ops.TryGetValue(opNode.Value, out var op)) return null;
-            return Compare(path, op, opNode, m["value"], resolve, ctx, diags);
+            return Compare(path, op, opNode, m["value"], resolve, ctx, diags, paramText);
         }
         // Shorthand { path: value | [values] }; several keys must all hold.
         var parts = new List<ConditionDef>();
         var ok = m.Entries.Count > 0;
         foreach (var (key, value) in m.Entries)
         {
-            var cond = Compare(key, value is YSeq ? CondOp.In : CondOp.Eq, null, value, resolve, ctx, diags);
+            var cond = Compare(key, value is YSeq ? CondOp.In : CondOp.Eq, null, value, resolve, ctx, diags, paramText);
             if (cond == null) ok = false;
             else parts.Add(cond);
         }
@@ -126,21 +135,21 @@ static class QueryRules
         return parts.Count == 1 ? parts[0] : new CondAll(parts);
     }
 
-    static List<ConditionDef>? Items(YSeq seq, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags)
+    static List<ConditionDef>? Items(YSeq seq, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags, string paramText)
     {
-        var items = seq.Items.Select(i => ReadCondition(i, resolve, ctx, diags)).ToList();
+        var items = seq.Items.Select(i => ReadCondition(i, resolve, ctx, diags, paramText)).ToList();
         return items.Count > 0 && items.All(i => i != null) ? items.Cast<ConditionDef>().ToList() : null;
     }
 
     static CondCompare? Compare(YScalar pathNode, CondOp op, YScalar? opNode, YNode? value, Func<YScalar, Terminal?> resolve,
-        string ctx, List<Diagnostic>? diags)
+        string ctx, List<Diagnostic>? diags, string paramText)
     {
         var path = pathNode.Value;
         var ok = true;
         foreach (var p in Params(value))
         {
             Report(diags, p.Key, Codes.QueryParamNotSupported,
-                $"{ctx} uses {{ param: {(p.Value as YScalar)?.Value} }} for '{path}', but query parameters are not supported yet; write a value instead");
+                $"{ctx} uses {{ param: {(p.Value as YScalar)?.Value} }} for '{path}', but {paramText}");
             ok = false;
         }
         var resolved = resolve(pathNode);

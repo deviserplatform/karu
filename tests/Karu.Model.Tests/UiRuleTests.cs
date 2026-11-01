@@ -500,7 +500,7 @@ public class UiRuleTests
             ProductList:
               template: list
               grid: { query: AllProduct }
-              views: {}
+              parameters: {}
             """);
         var d = Assert.Single(Diagnostics(ui));
         Assert.Equal(Codes.UnknownKey, d.Code);

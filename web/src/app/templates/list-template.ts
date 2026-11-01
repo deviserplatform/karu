@@ -6,6 +6,7 @@ import { displayValue, isNumeric } from '../core/format';
 import { FieldError, FieldMeta, MetadataService, PageMeta } from '../core/metadata';
 import { ActiveFilter, FilterBar, filterParam } from './filter-bar';
 import { ActionOutcome, RecordActions } from './record-actions';
+import { ViewPicker } from './view-picker';
 
 type Row = { id: number; _actions?: string[] } & Record<string, unknown>;
 interface QueryResult {
@@ -19,7 +20,7 @@ const PAGE_SIZE = 20;
 
 @Component({
   selector: 'karu-list-template',
-  imports: [CdkTableModule, FilterBar, RecordActions],
+  imports: [CdkTableModule, FilterBar, RecordActions, ViewPicker],
   template: `
     @let p = page();
     <div class="flex flex-wrap items-center gap-2">
@@ -31,6 +32,10 @@ const PAGE_SIZE = 20;
         }
       </span>
     </div>
+
+    @if (p.views?.length) {
+      <karu-view-picker [views]="p.views!" [route]="p.route" [view]="viewName()" />
+    }
 
     @if (p.filters?.length) {
       <karu-filter-bar [filters]="p.filters!" [active]="filters()" (activeChange)="setFilters($event)" />
@@ -45,7 +50,7 @@ const PAGE_SIZE = 20;
     }
 
     @if (empty()) {
-      <p data-testid="empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">{{ filters().length ? 'No records match the filters.' : 'No records yet. Use the create action to add the first one.' }}</p>
+      <p data-testid="empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">{{ filters().length || viewName() ? 'No records match the filters.' : 'No records yet. Use the create action to add the first one.' }}</p>
     }
 
     <!-- md and up: CDK table -->
@@ -136,13 +141,18 @@ export class ListTemplate {
   private md = inject(MetadataService);
 
   readonly page = input.required<PageMeta>();
+  /** The `view` query parameter (component input binding); sent as `view` on every list request. */
+  readonly view = input<string | null | undefined>();
+  /** The view to send: empty or absent means none. */
+  protected viewName = computed(() => this.view() || '');
 
   protected readonly pageSize = PAGE_SIZE;
   /** A query list page has no default sort (its `orderBy` applies) and cannot sort by an unselected `id`. */
   protected sortField = linkedSignal<string | null>(() => this.page().defaultSort?.field ?? (this.page().query ? null : 'id'));
   protected sortDir = linkedSignal<'asc' | 'desc'>(() => this.page().defaultSort?.dir ?? 'asc');
-  protected pageNo = signal(1);
-  protected filters = linkedSignal<ActiveFilter[]>(() => (this.page(), []));
+  /** Page 1 and no user filters again whenever the page or the view changes (web-renderer: Switching the view clears filters). */
+  protected pageNo = linkedSignal<number>(() => (this.page(), this.viewName(), 1));
+  protected filters = linkedSignal<ActiveFilter[]>(() => (this.page(), this.viewName(), []));
 
   /** Server-side sort and paging; re-fetches whenever a signal changes. */
   protected data = httpResource<QueryResult>(() => ({
@@ -150,9 +160,14 @@ export class ListTemplate {
     params: this.params(),
   }));
 
-  /** Sort, paging and one repeated `f=<path>:<op>:<value>` per applied filter (data-api: User filter parameters). */
+  /**
+   * `view` (when one is shown), sort, paging and one repeated `f=<path>:<op>:<value>` per applied filter (data-api: User
+   * filter parameters), so the view and the user's filters combine on the server.
+   */
   private params() {
     let params = new HttpParams();
+    const view = this.viewName();
+    if (view) params = params.set('view', view);
     const sort = this.sortField();
     if (sort) params = params.set('sort', sort).set('dir', this.sortDir());
     params = params.set('page', this.pageNo()).set('size', PAGE_SIZE);

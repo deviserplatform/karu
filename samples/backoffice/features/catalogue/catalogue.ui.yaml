@@ -5,6 +5,10 @@ pages:
       query: AllProducts
       columns: [sku, name, brand.name, category.name, price, status]
       userFilters: [sku, name, brand, category, status]
+    views:
+      DraftProducts:        { where: { status: Draft } }
+      ActiveProducts:       { where: { status: Active } }
+      DiscontinuedProducts: { where: { status: Discontinued } }
   ProductDetail:
     template: detail
     form:
@@ -14,7 +18,13 @@ pages:
         - { title: Pricing and warranty, fields: [price, warrantyMonths] }
 navigation:
   - label: Catalogue
-    items: [ProductList, Brand, Category]
+    items:
+      - ProductList
+      - { page: ProductList, view: DraftProducts }
+      - { page: ProductList, view: ActiveProducts }
+      - { page: ProductList, view: DiscontinuedProducts }
+      - Brand
+      - Category
 actions:
   PublishProduct:     { intent: primary }
   DiscontinueProduct: { intent: danger, confirm: true }

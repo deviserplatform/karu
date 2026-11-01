@@ -77,7 +77,10 @@ public static partial class MetamodelBuilder
                     .ToArray();
                 form = new FormDef(Qualify(feature, Text(fm["entity"])), sections);
             }
-            pages.Add(new PageDef(key.Value, feature, template, grid, form));
+            var views = template == PageTemplate.List && grid != null && p["views"] is YMap vs
+                ? Views(key.Value, vs, grid.Query, model)
+                : [];
+            pages.Add(new PageDef(key.Value, feature, template, grid, form) { Views = views });
         }
 
         List<NavGroupDef>? navigation = null;
@@ -87,7 +90,7 @@ public static partial class MetamodelBuilder
             foreach (var group in nav.Items.Cast<YMap>())
             {
                 var items = ((YSeq)group["items"]!).Items
-                    .Select(i => i is YMap m ? NavItem(feature, Text(m["page"]), declared, model, entityItem: false)
+                    .Select(i => i is YMap m ? NavItem(feature, Text(m["page"]), declared, model, entityItem: false) with { View = OptionalText(m["view"]) }
                                              : NavItem(feature, Text(i), declared, model, entityItem: true))
                     .ToArray();
                 navigation.Add(new NavGroupDef(Text(group["label"]), items));
@@ -120,6 +123,19 @@ public static partial class MetamodelBuilder
         if (!isDeclaredPage && entityItem && model.Features.FirstOrDefault(f => f.Name == target)?.Entities.Any(e => e.Name == name) == true)
             return new NavItemDef(target, name + "List");
         return new NavItemDef(target, name);
+    }
+
+    /// <summary>The views of a list page in declaration order, each condition read on the grid query's source entity
+    /// (shorthand → eq / in, several keys → all). The UI rules have checked them; anything else throws.</summary>
+    static IReadOnlyList<ViewDef> Views(string page, YMap views, string query, AppModel model)
+    {
+        var source = FindQuery(model, query)?.From is { } from ? model.FindEntity(from) : null;
+        if (source == null) throw new InvalidOperationException($"Unvalidated grid query '{query}' of page '{page}'");
+        var entities = model.Entities.ToDictionary(e => e.QualifiedName);
+        return views.Entries
+            .Select(e => new ViewDef(e.Key.Value,
+                Condition(source, ((YMap)e.Value)["where"]!, $"view '{e.Key.Value}' of page '{page}'", entities)))
+            .ToArray();
     }
 
     static AppModel BuildModel(LoadedModel loaded)

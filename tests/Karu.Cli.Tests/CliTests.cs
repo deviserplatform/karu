@@ -121,7 +121,7 @@ public sealed class CliTests : IDisposable
     public void Validate_reports_an_error_in_the_sample_ui_file()
     {
         var ui = Path.Combine(Model, "features", "catalogue", "catalogue.ui.yaml");
-        File.WriteAllText(ui, File.ReadAllText(ui).Replace("items: [ProductList, Brand, Category]", "items: [ProductList, Brnd, Category]"));
+        File.WriteAllText(ui, File.ReadAllText(ui).Replace("      - Brand\n", "      - Brnd\n"));
         var r = Run("validate", Model);
         Assert.Equal(1, r.Code);
         Assert.Contains("features/catalogue/catalogue.ui.yaml:", r.Out);
@@ -140,6 +140,32 @@ public sealed class CliTests : IDisposable
         Assert.True((bool)pages["BrandList"]!["isDefault"]!);
     }
 
+    // ui-metadata "Views printed": the product list's views with labels and conditions, and the items' views
+    [Fact]
+    public void Ui_on_the_sample_catalogue_prints_the_product_views_and_the_navigation_views()
+    {
+        var r = Run("ui", PilotPath(), "catalogue");
+        Assert.True(r.Code == 0, r.Err);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(r.Out)!;
+        var pages = json["pages"]!.AsArray().ToDictionary(p => (string)p!["name"]!);
+        var views = pages["ProductList"]!["views"]!.AsArray();
+        Assert.Equal(["DraftProducts", "ActiveProducts", "DiscontinuedProducts"], views.Select(v => (string)v!["name"]!));
+        foreach (var (view, state) in views.Zip(new[] { "Draft", "Active", "Discontinued" }))
+        {
+            Assert.Equal($"catalogue.pages.ProductList.views.{state}Products", (string?)view!["label"]!["key"]);
+            Assert.Equal($"{state} products", (string?)view["label"]!["text"]);
+            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+                System.Text.Json.Nodes.JsonNode.Parse($$"""{"field":"status","op":"eq","value":"{{state}}"}"""), view["where"]),
+                view["where"]!.ToJsonString());
+        }
+        Assert.Null(pages["BrandList"]!["views"]);
+        var items = Assert.Single(json["navigation"]!.AsArray())!["items"]!.AsArray();
+        Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList"],
+            items.Select(i => (string)i!["page"]!));
+        Assert.Equal([null, "DraftProducts", "ActiveProducts", "DiscontinuedProducts", null, null],
+            items.Select(i => (string?)i!["view"]));
+    }
+
     // ui-metadata "Warehouse metadata" through the CLI: the sample's warehouse.dev may read products only. The runtime
     // side of "Same as the runtime" (this JSON equals that session's GET /api/metadata) is
     // Karu.Runtime.Tests.SampleUiTests, which can host the runtime.
@@ -153,7 +179,9 @@ public sealed class CliTests : IDisposable
         Assert.Equal(["ProductList", "ProductDetail"], pages.Keys);
         Assert.True(pages["ProductList"]!["actions"] is null || pages["ProductList"]!["actions"]!.AsArray().Count == 0);
         var group = Assert.Single(json["navigation"]!.AsArray());
-        Assert.Equal(["ProductList"], group!["items"]!.AsArray().Select(i => (string)i!["page"]!));
+        Assert.Equal(["Products", "Draft products", "Active products", "Discontinued products"],
+            group!["items"]!.AsArray().Select(i => (string)i!["label"]!["text"]!));
+        Assert.Equal(3, pages["ProductList"]!["views"]!.AsArray().Count);
     }
 
     // ui-metadata "Unknown user" on the sample

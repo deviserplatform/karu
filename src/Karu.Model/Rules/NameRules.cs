@@ -117,6 +117,16 @@ static partial class NameRules
         return false;
     }
 
+    /// <summary>Checks a view name (a key of a page's <c>views</c>): PascalCase (KARU305). Returns false when the name
+    /// is reported.</summary>
+    public static bool CheckView(YScalar key, List<Diagnostic> diags)
+    {
+        if (PascalRx().IsMatch(key.Value)) return true;
+        diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+            $"view names are PascalCase, e.g. {Suggest(key.Value, pascal: true)}; '{key.Value}' is not"));
+        return false;
+    }
+
     public static void CheckEnumValue(YScalar value, List<Diagnostic> diags)
     {
         if (!PascalRx().IsMatch(value.Value))

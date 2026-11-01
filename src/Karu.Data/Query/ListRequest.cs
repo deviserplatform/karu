@@ -1,3 +1,5 @@
+using Karu.Metamodel;
+
 namespace Karu.Data.Query;
 
 /// <summary>Raw list parameters as received; null means not supplied. Validation happens in QueryResolver.</summary>
@@ -10,6 +12,11 @@ public sealed record ListRequest(string? Page = null, string? Size = null, strin
     /// <summary>The paths a filter may name (a list page's <c>userFilters</c>). Null, the default, means the caller
     /// offers no filters, so any entry of <see cref="Filters"/> is a <c>filterNotAllowed</c> error.</summary>
     public IReadOnlyList<string>? AllowedFilters { get; init; }
+
+    /// <summary>The condition of the list page's selected view (add-views design D7), already validated at load;
+    /// null, the default, means no view. Only <see cref="QueryResolver.NamedQuery"/> reads it: it is ANDed after the
+    /// query's <c>where</c> and before <see cref="Filters"/>, so a view only narrows.</summary>
+    public ConditionDef? View { get; init; }
 }
 
 /// <summary>An invalid request parameter; <see cref="Parameter"/> names it.</summary>

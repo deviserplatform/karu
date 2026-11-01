@@ -33,7 +33,14 @@ ASP.NET Core host. Endpoints:
   query's `where`). The path must be one of the page's `userFilters` and the op one its type offers; a reference takes
   an id, `isNull` takes `true`/`false`. Invalid filters are 400 with field `f` and code `filterSyntax`,
   `filterNotAllowed`, `filterOp` or `filterValue`. A page without a declared grid (a computed page such as
-  `BrandList`) is 404 `Unknown list page 'catalogue/BrandList'.`
+  `BrandList`) is 404 `Unknown list page 'catalogue/BrandList'.` One `view=<View>` names a view the page declares
+  (`views:` in the UI file); its condition is ANDed with the query's `where` and the `f` filters, after the live-record
+  rule, so a view only narrows (paging, sort and totals as without it). An empty `view=` is no view. A view needs no
+  permission of its own: the 404 page check and the 403 read check come first, then the view. A repeated `view` is 400
+  `{"field":"view","code":"viewRepeated","message":"Give at most one view; this request names 2."}`; an undeclared one
+  is 400 `unknownView`, `Unknown view 'Drafts' of list page 'catalogue/ProductList'. Views: DraftProducts,
+  ActiveProducts, DiscontinuedProducts.` or `List page 'catalogue/BrandList' declares no views.` No query runs on
+  either error. See [Views](#views).
 - `GET /api/lookup/{feature}/{Entity}`: live records as `{ items: [{ id, display }], total }` for pickers (`q`, `size`).
 - `GET|POST|DELETE /api/session`: the development session (see [Development identity](#development-identity)).
 - Optional static web root with SPA fallback.
@@ -233,6 +240,35 @@ Expected: Brand and Category 201 with `"_actions":["update"]` (manager.dev may n
 brand lookup 403 `Your roles do not allow read on Brand.`; deleting product 1 is 204, after which brand 1 deletes with
 204 and a second product delete is 404 `catalogue/Product 1 was not found.` Every response carries
 `X-Karu-Model-Commit`.
+
+### Views
+
+The test fixture `tests/Karu.Runtime.Tests/fixtures/catalogue-views` is `catalogue-access` plus the views
+`DraftProducts`, `ActiveProducts` and `DiscontinuedProducts` on `ProductList` (`{ where: { status: Draft } }`, ...), a
+declared `BrandList` without views and `BrandSearch` with the views `Ale` and `Quoted`. `status` is a plain field there.
+Copy, migrate and start it as for `catalogue-access`, then:
+
+```bash
+J='content-type: application/json'; M='-b karu_dev_user=manager.dev'
+curl -si $M -X POST localhost:5180/api/data/catalogue/Brand -H "$J" -d '{"name":"Lumina"}'
+curl -si $M -X POST localhost:5180/api/data/catalogue/Category -H "$J" -d '{"name":"Televisions"}'
+for p in 'TV-55-OLED OLED 55 Active' 'TV-65-OLED OLED 65 Draft' 'SB-200 Soundbar 200 Draft'; do set -- $p
+  curl -s $M -X POST localhost:5180/api/data/catalogue/Product -H "$J" \
+    -d "{\"sku\":\"$1\",\"name\":\"$2 $3\",\"brand\":1,\"category\":1,\"price\":\"1.00\",\"warrantyMonths\":24,\"status\":\"$4\"}"; done
+curl -si $M 'localhost:5180/api/list/catalogue/ProductList?view=DraftProducts'
+curl -si $M 'localhost:5180/api/list/catalogue/ProductList?view=DraftProducts&f=sku:startsWith:tv'
+curl -si $M 'localhost:5180/api/list/catalogue/ProductList?view=Drafts'
+curl -si $M 'localhost:5180/api/list/catalogue/ProductList?view=DraftProducts&view=ActiveProducts'
+curl -si $M 'localhost:5180/api/list/catalogue/BrandList?view=DraftProducts'
+curl -si -b karu_dev_user=finance.dev 'localhost:5180/api/list/catalogue/ProductList?view=Bogus'
+```
+
+Expected: the draft view is 200 with `TV-65-OLED` then `SB-200` (the query's order on name), each row ending with
+`"_actions":["update"]`, and `"total":2`; with the filter only `TV-65-OLED` and `"total":1`; `Drafts` is 400
+`unknownView` `Unknown view 'Drafts' of list page 'catalogue/ProductList'. Views: DraftProducts, ActiveProducts,
+DiscontinuedProducts.`; two views are 400 `viewRepeated` `Give at most one view; this request names 2.`; `BrandList` is
+400 `unknownView` `List page 'catalogue/BrandList' declares no views.`; finance.dev is 403 `forbidden`
+`Your roles do not allow read on Product.`, not 400. Every response carries `X-Karu-Model-Commit`.
 
 ## Run on PostgreSQL
 

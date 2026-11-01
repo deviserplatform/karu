@@ -60,7 +60,7 @@ public sealed class UiCommandTests
     {
         var (code, stdout, stderr) = Run("ui", SchemaError);
         Assert.Equal(1, code);
-        Assert.Contains("features/catalogue/catalogue.ui.yaml:5:5: error KARU201: unknown key 'views'", stderr);
+        Assert.Contains("features/catalogue/catalogue.ui.yaml:5:5: error KARU201: unknown key 'parameters'", stderr);
         Assert.Contains("1 error(s), 0 warning(s)", stderr);
         Assert.Equal("", stdout);
     }

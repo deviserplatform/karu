@@ -1,0 +1,13 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, name, brand.name, category.name, price, status]
+      userFilters: [sku, name, brand, category, status]
+    views:
+      DraftProducts: { where: { status: Draft } }
+navigation:
+  - label: Catalogue
+    items:
+      - { page: ProductList, view: DraftProducts, badge: count }

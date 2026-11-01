@@ -96,13 +96,28 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         }
         Assert.Equal("create", Assert.Single(pages["ProductList"].GetProperty("actions").EnumerateArray()).GetProperty("name").GetString());
 
-        // design D11: the declared navigation equals the default group, so the start route and labels stay the same
+        // ui-metadata "Pilot navigation" and "Draft products item" (add-views design D11): the product list, its three
+        // views in lifecycle order, then brands and categories; the start route stays the product list
         Assert.Equal("catalogue/product", body.GetProperty("startRoute").GetString());
         var group = Assert.Single(body.GetProperty("navigation").EnumerateArray());
         Assert.Equal("Catalogue", group.GetProperty("label").GetProperty("text").GetString());
         var items = group.GetProperty("items").EnumerateArray().ToList();
-        Assert.Equal(["ProductList", "BrandList", "CategoryList"], items.Select(i => i.GetProperty("page").GetString()));
-        Assert.Equal(["Products", "Brands", "Categories"], items.Select(i => i.GetProperty("label").GetProperty("text").GetString()));
+        Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList"],
+            items.Select(i => i.GetProperty("page").GetString()));
+        Assert.Equal([null, "DraftProducts", "ActiveProducts", "DiscontinuedProducts", null, null],
+            items.Select(i => i.TryGetProperty("view", out var v) ? v.GetString() : null));
+        Assert.Equal(["Products", "Draft products", "Active products", "Discontinued products", "Brands", "Categories"],
+            items.Select(i => i.GetProperty("label").GetProperty("text").GetString()));
+        Assert.Equal("catalogue.pages.ProductList.views.DraftProducts", items[1].GetProperty("label").GetProperty("key").GetString());
+
+        // ui-metadata "Product views in metadata" and "No views"
+        var views = list.GetProperty("views").EnumerateArray().ToList();
+        Assert.Equal(["DraftProducts", "ActiveProducts", "DiscontinuedProducts"], views.Select(v => v.GetProperty("name").GetString()));
+        Assert.Equal(("catalogue.pages.ProductList.views.DraftProducts", "Draft products"),
+            (views[0].GetProperty("label").GetProperty("key").GetString(), views[0].GetProperty("label").GetProperty("text").GetString()));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"field":"status","op":"eq","value":"Draft"}"""),
+            JsonNode.Parse(views[0].GetProperty("where").GetRawText())), views[0].GetProperty("where").GetRawText());
+        foreach (var name in new[] { "BrandList", "ProductDetail" }) Assert.False(pages[name].TryGetProperty("views", out _), name);
     }
 
     [Fact]
@@ -140,7 +155,10 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.False(pages["ProductList"].TryGetProperty("recordActions", out var r) && r.GetArrayLength() > 0);
         var group = Assert.Single(body.GetProperty("navigation").EnumerateArray());
         Assert.Equal("Catalogue", group.GetProperty("label").GetProperty("text").GetString());
-        Assert.Equal(["Products"], group.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("label").GetProperty("text").GetString()));
+        Assert.Equal(["Products", "Draft products", "Active products", "Discontinued products"],
+            group.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("label").GetProperty("text").GetString()));
+        Assert.Equal(["DraftProducts", "ActiveProducts", "DiscontinuedProducts"],
+            pages["ProductList"].GetProperty("views").EnumerateArray().Select(v => v.GetProperty("name").GetString()));
         Assert.Equal("catalogue/product", body.GetProperty("startRoute").GetString());
     }
 
@@ -172,6 +190,46 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
         var error = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors")[0];
         Assert.Equal("unauthenticated", error.GetProperty("code").GetString());
+    }
+}
+
+/// <summary>
+/// data-api "Draft products" on the sample (add-views design D11): a fresh runtime over a copy of samples/backoffice
+/// with the products of the spec scenario, created as Draft and published through PublishProduct (state fields
+/// change only through commands).
+/// </summary>
+public sealed class SampleViewTests : IDisposable
+{
+    private readonly RuntimeFactory _factory = new();
+
+    public void Dispose() => _factory.Dispose();
+
+    [Fact]
+    public async Task Draft_products_view_lists_the_draft_products_by_name()
+    {
+        var api = CommandsApi.For(_factory);
+        var brand = await api.Create("Brand", new { name = "Lumina" });
+        var category = await api.Create("Category", new { name = "Televisions" });
+        object Product(string sku, string name) => new { sku, name, brand, category, price = "1299.00", warrantyMonths = 12 };
+        var oled55 = await api.Create("Product", Product("TV-55-OLED", "OLED 55"));
+        await api.Create("Product", Product("TV-65-OLED", "OLED 65"));
+        await api.Create("Product", Product("SB-200", "Soundbar 200"));
+        var published = await api.Command("PublishProduct", oled55, CommandsApi.Manager);
+        Assert.True(published.Status == HttpStatusCode.OK, $"{(int)published.Status} {published.Text}");
+
+        static List<string> Skus(Reply r)
+        {
+            Assert.True(r.Status == HttpStatusCode.OK, $"{(int)r.Status} {r.Text}");
+            return r.Body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("sku").GetString()!).ToList();
+        }
+        var drafts = await api.Get("/api/list/catalogue/ProductList?view=DraftProducts", CommandsApi.Manager);
+        Assert.Equal(["TV-65-OLED", "SB-200"], Skus(drafts));
+        Assert.Equal(2, drafts.Body.GetProperty("total").GetInt32());
+
+        var active = await api.Get("/api/list/catalogue/ProductList?view=ActiveProducts", CommandsApi.Manager);
+        Assert.Equal(["TV-55-OLED"], Skus(active));
+        var combined = await api.Get("/api/list/catalogue/ProductList?view=DraftProducts&f=sku:startsWith:tv", CommandsApi.Manager);
+        Assert.Equal(["TV-65-OLED"], Skus(combined));
     }
 }
 

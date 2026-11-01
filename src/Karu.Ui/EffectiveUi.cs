@@ -53,9 +53,10 @@ public static class EffectiveUi
     private static UiMetadata Envelope(AppModel model, IReadOnlyList<Placed> pages, IReadOnlyList<UiNavGroup> groups)
     {
         var first = groups.SelectMany(g => g.Items).FirstOrDefault();
-        var start = first != null
+        var route = first != null
             ? pages.FirstOrDefault(p => p.Page.Name == first.Page)?.Page.Route
             : null;
+        var start = route != null && first!.View != null ? $"{route}?view={first.View}" : route;
         return new UiMetadata(
             new UiApp(model.Name, new UiLabel("app.label", model.Label)),
             ModelCommit: "",
@@ -283,9 +284,18 @@ public static class EffectiveUi
             Query = query.QualifiedName,
             DetailPage = $"{source.Name}Detail",
             Filters = grid.UserFilters.Count == 0 ? null : grid.UserFilters.Select(path => PathFilter(model, source, path)).ToList(),
+            Views = def.Views.Count == 0 ? null : def.Views.Select(v => View(def, v)).ToList(),
             RecordActions = RecordActions(model, ui, source, caller),
         };
     }
+
+    /// <summary>A view of a list page (design D8): label key <c>&lt;feature&gt;.pages.&lt;Page&gt;.views.&lt;View&gt;</c>, text
+    /// the name split into words, and the condition in explicit form.</summary>
+    private static UiView View(PageDef page, ViewDef view) =>
+        new(view.Name, ViewLabel(page.Feature, page.Name, view.Name), ViewWhere.From(view.Where));
+
+    private static UiLabel ViewLabel(string feature, string page, string view) =>
+        new($"{feature}.pages.{page}.views.{view}", Naming.LabelText(view));
 
     /// <summary>The create action of a list page, or null when the caller may not create.</summary>
     private static List<UiAction>? CreateActions(AppModel model, EntityDef entity, Caller caller) =>
@@ -333,7 +343,8 @@ public static class EffectiveUi
     // ---- navigation ----
 
     /// <summary>The declared groups of a feature (label key <c>&lt;feature&gt;.navigation.&lt;n&gt;</c>), or its default
-    /// group with the list page of each entity. Items carry the title of the page they point to. Items whose page the
+    /// group with the list page of each entity. Items carry the title of the page they point to, or the view's label
+    /// for an item that names a view. Items whose page the
     /// caller may not see are left out, and so are groups left empty (the label number keeps the declared
     /// position).</summary>
     private static IEnumerable<UiNavGroup> Navigation(UiOverrides ui, FeatureDef feature, IReadOnlyList<Placed> pages)
@@ -342,20 +353,29 @@ public static class EffectiveUi
             pages.FirstOrDefault(p => p.Feature == featureFolder && p.Page.Name == name)
             ?? throw new ArgumentException($"Navigation of {feature.Name} points to page {featureFolder}.{name}, which does not exist");
 
-        List<UiNavItem> Items(IEnumerable<Placed> placed) =>
-            placed.ToList().Where(p => p.Visible).Select(p => new UiNavItem(p.Page.Title, p.Page.Name)).ToList();
+        List<UiNavItem> Items(IEnumerable<(Placed Placed, string? View)> placed) =>
+            placed.ToList().Where(p => p.Placed.Visible).Select(p => Item(p.Placed, p.View)).ToList();
+
+        // An item with a view opens the page with that view and carries the view's label.
+        UiNavItem Item(Placed placed, string? view)
+        {
+            if (view == null) return new UiNavItem(placed.Page.Title, placed.Page.Name);
+            var shown = placed.Page.Views?.FirstOrDefault(v => v.Name == view)
+                ?? throw new ArgumentException($"Navigation of {feature.Name} points to view {view} of page {placed.Feature}.{placed.Page.Name}, which it does not declare");
+            return new UiNavItem(shown.Label, placed.Page.Name) { View = view };
+        }
 
         if (ui.For(feature.Name).Navigation is { } declared)
         {
             foreach (var (group, i) in declared.Select((g, i) => (g, i)))
             {
-                var items = Items(group.Items.Select(it => Find(it.Feature, it.Page)));
+                var items = Items(group.Items.Select(it => (Find(it.Feature, it.Page), it.View)));
                 if (items.Count > 0)
                     yield return new UiNavGroup(new UiLabel($"{feature.Name}.navigation.{i + 1}", group.Label), items);
             }
             yield break;
         }
-        var defaults = Items(feature.Entities.Select(e => Find(feature.Name, $"{e.Name}List")));
+        var defaults = Items(feature.Entities.Select(e => (Find(feature.Name, $"{e.Name}List"), (string?)null)));
         if (defaults.Count > 0)
             yield return new UiNavGroup(new UiLabel($"{feature.Name}.label", feature.Qualifier), defaults);
     }

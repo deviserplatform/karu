@@ -42,7 +42,22 @@ public enum PageTemplate { List, Detail }
 /// <summary>A declared page. A list page has a <see cref="Grid"/>, a detail page a <see cref="Form"/>.</summary>
 /// <param name="Name">Page name, e.g. ProductList.</param>
 /// <param name="Feature">Feature folder name, e.g. catalogue.</param>
-public sealed record PageDef(string Name, string Feature, PageTemplate Template, GridDef? Grid, FormDef? Form);
+public sealed record PageDef(string Name, string Feature, PageTemplate Template, GridDef? Grid, FormDef? Form)
+{
+    /// <summary>The named filter presets of a list page (<c>views</c>), in declaration order; empty when the page
+    /// declares none (always empty for a detail page).</summary>
+    public IReadOnlyList<ViewDef> Views { get; init; } = [];
+
+    /// <summary>The view of this page by name (case-sensitive), or null when the page declares no such view.</summary>
+    public ViewDef? FindView(string name) => Views.FirstOrDefault(v => v.Name == name);
+}
+
+/// <summary>A named filter preset of a list page (ADR-0024). Its condition uses only the page's user filters, so a
+/// view only narrows what a user may already read.</summary>
+/// <param name="Name">View name, e.g. DraftProducts; scoped to its page.</param>
+/// <param name="Where">The view's condition on the grid query's entity, with the shorthand expanded and values typed by
+/// the field.</param>
+public sealed record ViewDef(string Name, ConditionDef Where);
 
 /// <summary>The rows of a list page.</summary>
 /// <param name="Query">Qualified query name, e.g. Catalogue.AllProducts.</param>
@@ -65,4 +80,8 @@ public sealed record NavGroupDef(string Label, IReadOnlyList<NavItemDef> Items);
 /// feature.</summary>
 /// <param name="Feature">Folder name of the page's feature, e.g. catalogue.</param>
 /// <param name="Page">Page name, e.g. BrandList.</param>
-public sealed record NavItemDef(string Feature, string Page);
+public sealed record NavItemDef(string Feature, string Page)
+{
+    /// <summary>The view of the page the item opens with (<c>{ page, view }</c>), or null for the whole list.</summary>
+    public string? View { get; init; }
+}
