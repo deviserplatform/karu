@@ -41,7 +41,7 @@ public sealed class SampleMigrationTests
             _ => null,
         };
         await using var app = RuntimeHost.Build(new RuntimeOptions(model, DataSource: "postgres"),
-            ["--urls", "http://127.0.0.1:0"], b => b.AddProvider(logs), env);
+            TestSupport.Development("--urls", "http://127.0.0.1:0"), b => b.AddProvider(logs), env);
         await app.StartAsync();
         try
         {
@@ -51,6 +51,7 @@ public sealed class SampleMigrationTests
 
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
             using var client = new HttpClient { BaseAddress = new Uri(address) };
+            await TestSupport.SignIn(client);
 
             var brand = await client.PostAsJsonAsync("/api/data/catalogue/Brand", new { name = "Lumina" });
             Assert.Equal(HttpStatusCode.Created, brand.StatusCode);

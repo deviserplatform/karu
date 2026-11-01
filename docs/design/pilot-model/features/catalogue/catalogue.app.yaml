@@ -20,6 +20,7 @@ entities:
       status:         { type: enum, values: [Draft, Active, Discontinued], default: Draft }
       # Rename example: the generator reads this hint (ADR-0006), then it is removed.
       # warrantyMonths: { type: int, renamedFrom: warranty }
+    readonlyWhen: { status: Discontinued }       # a plain update is refused; commands still run (ADR-0023)
 
 queries:
   AllProducts:                                  # the product list page; views narrow it by status
@@ -52,7 +53,7 @@ events:
 
 permissions:
   Product:            { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
-  Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager] }
-  Category:           { read: [Sales, Manager], create: [Manager], update: [Manager] }
+  Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Category:           { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   PublishProduct:     [Manager]
   DiscontinueProduct: [Manager]

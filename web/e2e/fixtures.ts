@@ -3,8 +3,11 @@ import { Page, test as base } from '@playwright/test';
 export const COMMIT = '3f9c2a1b7d4e5f60718293a4b5c6d7e8f9012345';
 const L = (key: string, text: string) => ({ key, text });
 
-/** Product form fields, in section order; the detail page has the same fields (ui-metadata: Detail page content). */
-const productFields = () => [
+/**
+ * Product form fields, in section order; the detail page has the same fields (ui-metadata: Detail page content).
+ * `readOnlyStatus` marks `status` `readOnly: true`, as metadata does for a state field on a detail page (design D10).
+ */
+const productFields = (readOnlyStatus = false) => [
   { field: 'sku', label: L('f.sku', 'Sku'), type: 'string', required: true, maxLength: 32 },
   { field: 'name', label: L('f.name', 'Name'), type: 'string', required: true, maxLength: 120 },
   { field: 'brand', label: L('catalogue.Product.brand', 'Brand'), type: 'ref', required: true, lookup: '/api/lookup/catalogue/Brand' },
@@ -13,7 +16,7 @@ const productFields = () => [
   { field: 'warrantyMonths', label: L('f.warranty', 'Warranty months'), type: 'int', min: 0, max: 120 },
   {
     field: 'status', label: L('catalogue.Product.status', 'Status'), type: 'enum',
-    values: STATUS_VALUES,
+    values: STATUS_VALUES, ...(readOnlyStatus ? { readOnly: true } : {}),
   },
 ];
 
@@ -36,9 +39,96 @@ export interface MetadataOptions {
   queryList?: boolean;
   /** Query list only: also offer a `price` filter that the server does not allow (stale metadata -> 400). */
   staleFilter?: boolean;
+  /**
+   * true: the Product state machine is in the model (design D10): ProductDetail's `status` has `readOnly: true` and the
+   * page carries `stateField`; ProductList and ProductDetail carry `recordActions`. The mock PUT then answers 422
+   * `readOnly` to a body with `status`. Default false (today's runtime).
+   */
+  lifecycle?: boolean;
+  /** true: a Brands list page and navigation item (for per-user navigation). Default false. */
+  brands?: boolean;
+  /** Record action names that metadata marks `hidden: true` (ui-overrides `actions`), e.g. ['PublishProduct']. */
+  hiddenActions?: string[];
+  /**
+   * true: an Orders feature (folder `orders`) with an OrderList page whose `recordActions` hold SubmitOrder and
+   * CancelOrder (danger, confirm, required input `reason`), served by /api/data/orders/Order. Default false.
+   */
+  orders?: boolean;
 }
 
 const STATUS_VALUES = ['Draft', 'Active', 'Discontinued'].map((v) => ({ value: v, label: L(`catalogue.ProductStatus.${v}`, v) }));
+
+/** ProductDetail's `stateField` (ui-metadata: State fields in metadata). */
+export const PRODUCT_STATE_FIELD = { field: 'status', values: STATUS_VALUES };
+
+/** Product's record actions for a caller with every role, in `_actions` order (design D10). */
+export const PRODUCT_RECORD_ACTIONS = [
+  { name: 'update', label: L('karu.actions.update', 'Edit') },
+  { name: 'delete', label: L('karu.actions.delete', 'Delete'), intent: 'danger', confirm: true },
+  { name: 'PublishProduct', label: L('catalogue.commands.PublishProduct', 'Publish product'), intent: 'primary' },
+  { name: 'DiscontinueProduct', label: L('catalogue.commands.DiscontinueProduct', 'Discontinue product'), intent: 'danger', confirm: true },
+];
+
+/** The `_actions` the runtime would compute for a product in a state, for a caller with every role (design D8). */
+export const actionsFor = (status: Status | null, readonlyWhenDiscontinued = true): string[] => [
+  ...(readonlyWhenDiscontinued && status === 'Discontinued' ? [] : ['update']),
+  'delete',
+  ...(status === 'Draft' ? ['PublishProduct'] : status === 'Active' ? ['DiscontinueProduct'] : []),
+];
+
+/** Brand's record actions (with the lifecycle): update and delete. */
+export const BRAND_RECORD_ACTIONS = [
+  { name: 'update', label: L('karu.actions.update', 'Edit') },
+  { name: 'delete', label: L('karu.actions.delete', 'Delete'), intent: 'danger', confirm: true },
+];
+
+/** The `_actions` of every mock brand row (design D8): delete is listed without the reference check. */
+export const BRAND_ACTIONS = ['update', 'delete'];
+
+/** Marks the named record actions `hidden: true`. */
+const hide = <T extends { name: string }>(actions: T[], hidden: string[] = []) => actions.map((a) => (hidden.includes(a.name) ? { ...a, hidden: true } : a));
+
+/** The default BrandList page (ui-metadata), linked from navigation when `brands` is on. */
+const brandList = (o: MetadataOptions = {}) => ({
+  name: 'BrandList', template: 'list', route: 'catalogue/brand', title: L('catalogue.pages.BrandList', 'Brands'),
+  isDefault: true, entity: 'catalogue/Brand', dataEndpoint: '/api/data/catalogue/Brand', defaultSort: { field: 'id', dir: 'asc' },
+  columns: [{ field: 'name', label: L('catalogue.Brand.name', 'Name'), type: 'string', sortable: true }],
+  ...(o.lifecycle ? { recordActions: hide(BRAND_RECORD_ACTIONS, o.hiddenActions) } : {}),
+});
+
+export type OrderStatus = 'Draft' | 'Submitted' | 'Cancelled';
+export interface Order { id: number; number: string; status: OrderStatus; reason: string | null; _actions?: string[] }
+
+/** Order's record actions (design D10 example): SubmitOrder, and CancelOrder with a required input `reason`. */
+export const ORDER_RECORD_ACTIONS = [
+  { name: 'update', label: L('karu.actions.update', 'Edit') },
+  { name: 'delete', label: L('karu.actions.delete', 'Delete'), intent: 'danger', confirm: true },
+  { name: 'SubmitOrder', label: L('orders.commands.SubmitOrder', 'Submit order'), intent: 'primary' },
+  {
+    name: 'CancelOrder', label: L('orders.commands.CancelOrder', 'Cancel order'), intent: 'danger', confirm: true,
+    input: [{ field: 'reason', label: L('orders.CancelOrder.reason', 'Reason'), type: 'string', required: true, maxLength: 200 }],
+  },
+];
+
+/** The `_actions` of an order in a state (CancelOrder from Draft or Submitted). */
+export const orderActionsFor = (status: OrderStatus): string[] =>
+  status === 'Draft' ? ['update', 'delete', 'SubmitOrder', 'CancelOrder'] : status === 'Submitted' ? ['CancelOrder'] : [];
+
+export const order = (id: number, status: OrderStatus = 'Draft'): Order => ({ id, number: `SO-${1000 + id}`, status, reason: null, _actions: orderActionsFor(status) });
+
+const ORDER_STATUS_VALUES = ['Draft', 'Submitted', 'Cancelled'].map((v) => ({ value: v, label: L(`orders.OrderStatus.${v}`, v) }));
+
+/** The default OrderList page of the `orders` feature. */
+const orderList = (o: MetadataOptions) => ({
+  name: 'OrderList', template: 'list', route: 'orders/order', title: L('orders.pages.OrderList', 'Orders'),
+  isDefault: true, entity: 'orders/Order', dataEndpoint: '/api/data/orders/Order', defaultSort: { field: 'id', dir: 'asc' },
+  columns: [
+    { field: 'number', label: L('orders.Order.number', 'Number'), type: 'string', sortable: true },
+    { field: 'status', label: L('orders.Order.status', 'Status'), type: 'enum', values: ORDER_STATUS_VALUES, sortable: true },
+    { field: 'reason', label: L('orders.Order.reason', 'Reason'), type: 'string', sortable: true },
+  ],
+  recordActions: hide(ORDER_RECORD_ACTIONS, o.hiddenActions),
+});
 
 /** ProductList's user filters, as GET /api/metadata sends them for `userFilters: [sku, name, brand, category, status]`. */
 export const PRODUCT_FILTERS = [
@@ -71,7 +161,13 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
   app: { name: 'backoffice', label: L('app.label', 'Backoffice') },
   modelCommit,
   startRoute: 'catalogue/product',
-  navigation: [{ label: L('catalogue.label', 'Catalogue'), items: [{ label: L('catalogue.pages.ProductList', 'Products'), page: 'ProductList' }] }],
+  navigation: [{
+    label: L('catalogue.label', 'Catalogue'),
+    items: [
+      { label: L('catalogue.pages.ProductList', 'Products'), page: 'ProductList' },
+      ...(o.brands ? [{ label: L('catalogue.pages.BrandList', 'Brands'), page: 'BrandList' }] : []),
+    ],
+  }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : [])],
   pages: [
     o.queryList ? queryProductList(o) : {
       name: 'ProductList', template: 'list', route: 'catalogue/product', title: L('catalogue.pages.ProductList', 'Products'),
@@ -87,6 +183,7 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
         { field: 'price', label: L('f.price', 'Price'), type: 'decimal', scale: 2, sortable: true },
         { field: 'warrantyMonths', label: L('f.warranty', 'Warranty months'), type: 'int', sortable: true },
       ],
+      ...(o.lifecycle ? { recordActions: hide(PRODUCT_RECORD_ACTIONS, o.hiddenActions) } : {}),
     },
     {
       name: 'ProductCreate', template: 'form', route: 'catalogue/product/new', title: L('catalogue.pages.ProductCreate', 'New product'),
@@ -97,9 +194,12 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
     {
       name: 'ProductDetail', template: 'detail', route: 'catalogue/product/:id', title: L('catalogue.pages.ProductDetail', 'Product'),
       isDefault: false, entity: 'catalogue/Product', dataEndpoint: '/api/data/catalogue/Product', listPage: 'ProductList',
-      fields: productFields(),
+      fields: productFields(!!o.lifecycle),
       ...(o.sections === false ? {} : { sections: PRODUCT_SECTIONS }),
+      ...(o.lifecycle ? { recordActions: hide(PRODUCT_RECORD_ACTIONS, o.hiddenActions), stateField: PRODUCT_STATE_FIELD } : {}),
     },
+    ...(o.brands ? [brandList(o)] : []),
+    ...(o.orders ? [orderList(o)] : []),
     {
       name: 'MysteryPage', template: 'kanban', route: 'catalogue/mystery', title: L('p.mystery', 'Mystery'),
       isDefault: false, entity: 'catalogue/Product', dataEndpoint: '/api/data/catalogue/Product',
@@ -109,7 +209,14 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
 
 export interface Ref { id: number; display: string }
 export type Status = 'Draft' | 'Active' | 'Discontinued';
-export interface Product { id: number; sku: string; name: string; brand: Ref | null; category: Ref | null; price: string; warrantyMonths: number | null; status: Status | null }
+export interface Product {
+  id: number; sku: string; name: string; brand: Ref | null; category: Ref | null; price: string; warrantyMonths: number | null; status: Status | null;
+  /** The record actions available now (design D8); absent like today's runtime unless a test sets it. */
+  _actions?: string[];
+}
+
+/** A product with `_actions` set (e.g. `withActions(product(8, 'X'), ['delete'])`). */
+export const withActions = (p: Product, actions: string[]): Product => ({ ...p, _actions: actions });
 
 /** Records the lookup endpoints offer, ordered by display (data-api lookup). */
 export const BRANDS: Ref[] = [{ id: 3, display: 'Lumina' }, { id: 5, display: 'Sonora' }];
@@ -130,18 +237,53 @@ export interface Mock {
   reads: string[];
   /** PUT /api/data/catalogue/Product/<id> bodies, by raw id segment. */
   puts: { id: string; body: Record<string, unknown> }[];
+  orders: Order[];
+  /** POST /api/command/... requests, in order: path, feature, command, raw id and body. */
+  commands: { path: string; feature: string; command: string; id: string; body: unknown }[];
+  /** DELETE /api/data/... request paths, in order. */
+  deletes: string[];
+  /** One-shot canned answers, keyed `<METHOD> <path>` (see `reply`); checked before the mock's own logic. */
+  replies: Map<string, Reply>;
 }
+
+/** A canned HTTP answer for `reply`. */
+export interface Reply { status: number; json?: unknown }
+const err = (status: number, code: string, message: string, field: string | null = null): Reply => ({ status, json: { errors: [{ field, code, message }] } });
+/** 403 as the runtime answers a refused role (design D10); `action` is read, create, update, delete or a command label. */
+export const forbidden = (action: string, entityLabel: string) => err(403, 'forbidden', `Your roles do not allow ${action} on ${entityLabel}.`);
+/** 409 `notAvailable` (design D7). */
+export const notAvailable = (message: string) => err(409, 'notAvailable', message);
+/** 409 `referenced` (data-api: Referenced records cannot be deleted). */
+export const referenced = (message: string) => err(409, 'referenced', message);
+/** Answers the next `method path` request (e.g. 'DELETE', '/api/data/catalogue/Product/7') with `r`, once. */
+export const reply = (mock: Mock, method: string, path: string, r: Reply) => void mock.replies.set(`${method.toUpperCase()} ${path}`, r);
+
+/** The canned reply for this request, if any (removed once used). */
+function cannedReply(mock: Mock, method: string, path: string): Reply | undefined {
+  const key = `${method} ${path}`;
+  const r = mock.replies.get(key);
+  if (r) mock.replies.delete(key);
+  return r;
+}
+const fulfill = (r: { fulfill: (o: { status: number; json?: unknown }) => Promise<void> }, x: Reply) => (x.json === undefined ? r.fulfill({ status: x.status }) : r.fulfill({ status: x.status, json: x.json }));
 
 export interface MockOptions extends MetadataOptions {
   metadataStatus?: number;
   commit?: string;
+  /** The orders /api/data/orders/Order serves (with `orders: true`). */
+  orderRecords?: Order[];
 }
 
 const sortKey = (v: unknown) => (v !== null && typeof v === 'object' ? (v as Ref).display : v) as string | number;
 
 /** Mocks /api/* the way the runtime answers (design §11, data-api spec). */
 export async function mockApi(page: Page, products: Product[], opts: MockOptions = {}): Promise<Mock> {
-  const mock: Mock = { products: [...products], brands: [...BRANDS], categories: [...CATEGORIES], listRequests: [], lookupRequests: [], posts: [], reads: [], puts: [] };
+  const mock: Mock = {
+    products: [...products], brands: [...BRANDS], categories: [...CATEGORIES], listRequests: [], lookupRequests: [], posts: [], reads: [], puts: [],
+    orders: [...(opts.orderRecords ?? [])], commands: [], deletes: [], replies: new Map(),
+  };
+  // A runtime without sessions by default (404 = access checks off); mockSession, registered later, takes precedence.
+  await page.route('**/api/session', (r) => r.fulfill({ status: 404, json: { errors: [{ field: null, code: 'notFound', message: 'Not found.' }] } }));
   await page.route('**/api/metadata', (r) =>
     opts.metadataStatus && opts.metadataStatus !== 200
       ? r.fulfill({ status: opts.metadataStatus, json: { errors: [{ field: null, code: 'error', message: 'boom' }] } })
@@ -165,6 +307,15 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
       const id = /^[1-9][0-9]*$/.test(raw) ? Number(raw) : NaN;
       const at = mock.products.findIndex((p) => p.id === id);
       const notFound = () => r.fulfill({ status: 404, json: { errors: [{ field: null, code: 'notFound', message: `catalogue/Product ${raw} was not found.` }] } });
+      if (req.method() === 'DELETE') {
+        // DELETE (data-api: Delete a record): 204, or 404 for a missing record.
+        mock.deletes.push(url.pathname);
+        const canned = cannedReply(mock, 'DELETE', url.pathname);
+        if (canned) return fulfill(r, canned);
+        if (at < 0) return notFound();
+        mock.products.splice(at, 1);
+        return r.fulfill({ status: 204 });
+      }
       if (req.method() === 'PUT') {
         const body = req.postDataJSON() as Record<string, unknown>;
         mock.puts.push({ id: raw, body });
@@ -173,7 +324,11 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
           return r.fulfill({ status: 422, json: { errors: [{ field: 'sku', code: 'unique', message: 'Sku is already used.' }] } });
         const errs = refErrors(body);
         if (errs.length) return r.fulfill({ status: 422, json: { errors: errs } });
-        mock.products[at] = stored(id, body);
+        // With the lifecycle, status is a state field: read-only on update (422 `readOnly`), and the stored state is kept.
+        if (opts.lifecycle && 'status' in body)
+          return r.fulfill({ status: 422, json: { errors: [{ field: 'status', code: 'readOnly', message: 'Status changes only through commands.' }] } });
+        const prev = mock.products[at];
+        mock.products[at] = { ...stored(id, body), ...('status' in body ? {} : { status: prev.status }), ...(prev._actions ? { _actions: prev._actions } : {}) };
         return r.fulfill({ json: mock.products[at] });
       }
       mock.reads.push(raw);
@@ -201,6 +356,84 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
     });
     return r.fulfill({ json: { items: items.slice((pg - 1) * size, pg * size), total: items.length, page: pg, size } });
   });
+  // Brands as records { id, name } (BrandList); DELETE refused with 409 `referenced` while a product uses the brand.
+  await page.route('**/api/data/catalogue/Brand**', (r) => {
+    const req = r.request();
+    const url = new URL(req.url());
+    const byId = url.pathname.match(/\/api\/data\/catalogue\/Brand\/([^/]+)$/);
+    if (byId && req.method() === 'DELETE') {
+      mock.deletes.push(url.pathname);
+      const canned = cannedReply(mock, 'DELETE', url.pathname);
+      if (canned) return fulfill(r, canned);
+      const id = Number(byId[1]);
+      const at = mock.brands.findIndex((b) => b.id === id);
+      if (at < 0) return fulfill(r, err(404, 'notFound', `catalogue/Brand ${byId[1]} was not found.`));
+      const uses = mock.products.filter((p) => p.brand?.id === id).length;
+      if (uses) return fulfill(r, referenced(`Brand ${mock.brands[at].display} is used by ${uses} Products.`));
+      mock.brands.splice(at, 1);
+      return r.fulfill({ status: 204 });
+    }
+    mock.listRequests.push(url);
+    const items = mock.brands.map((b) => ({ id: b.id, name: b.display, ...(opts.lifecycle ? { _actions: BRAND_ACTIONS } : {}) }));
+    return r.fulfill({ json: { items, total: items.length, page: 1, size: 20 } });
+  });
+  // Orders (with `orders`): list and DELETE.
+  await page.route('**/api/data/orders/Order**', (r) => {
+    const req = r.request();
+    const url = new URL(req.url());
+    const byId = url.pathname.match(/\/api\/data\/orders\/Order\/([^/]+)$/);
+    if (byId && req.method() === 'DELETE') {
+      mock.deletes.push(url.pathname);
+      const canned = cannedReply(mock, 'DELETE', url.pathname);
+      if (canned) return fulfill(r, canned);
+      const at = mock.orders.findIndex((o) => o.id === Number(byId[1]));
+      if (at < 0) return fulfill(r, err(404, 'notFound', `orders/Order ${byId[1]} was not found.`));
+      mock.orders.splice(at, 1);
+      return r.fulfill({ status: 204 });
+    }
+    if (byId) {
+      const o = mock.orders.find((x) => x.id === Number(byId[1]));
+      return o ? r.fulfill({ json: o }) : fulfill(r, err(404, 'notFound', `orders/Order ${byId[1]} was not found.`));
+    }
+    mock.listRequests.push(url);
+    return r.fulfill({ json: { items: mock.orders, total: mock.orders.length, page: 1, size: 20 } });
+  });
+  // POST /api/command/{feature}/{Command}/{id} (design D10): 200 with the record and its new `_actions`; 404 for a
+  // missing record; 409 `notAvailable` in the wrong state; CancelOrder needs `reason` (422 on the field).
+  await page.route('**/api/command/**', (r) => {
+    const req = r.request();
+    const url = new URL(req.url());
+    const [feature, command, raw] = url.pathname.replace(/^\/api\/command\//, '').split('/').map(decodeURIComponent);
+    const body = req.postDataJSON() as Record<string, unknown> | null;
+    mock.commands.push({ path: url.pathname, feature, command, id: raw, body });
+    const canned = cannedReply(mock, 'POST', url.pathname);
+    if (canned) return fulfill(r, canned);
+    const id = Number(raw);
+    const moves: Record<string, { from: string[]; to: string; label: string }> = {
+      PublishProduct: { from: ['Draft'], to: 'Active', label: 'Publish product' },
+      DiscontinueProduct: { from: ['Active'], to: 'Discontinued', label: 'Discontinue product' },
+      SubmitOrder: { from: ['Draft'], to: 'Submitted', label: 'Submit order' },
+      CancelOrder: { from: ['Draft', 'Submitted'], to: 'Cancelled', label: 'Cancel order' },
+    };
+    const move = moves[command];
+    if (!move) return fulfill(r, err(404, 'notFound', `Command ${feature}/${command} was not found.`));
+    if (feature === 'catalogue') {
+      const at = mock.products.findIndex((p) => p.id === id);
+      if (at < 0) return fulfill(r, err(404, 'notFound', `catalogue/Product ${raw} was not found.`));
+      const p = mock.products[at];
+      if (!move.from.includes(p.status ?? '')) return fulfill(r, notAvailable(`${move.label} is not available for Product ${id} in state ${p.status}.`));
+      mock.products[at] = { ...p, status: move.to as Status, _actions: actionsFor(move.to as Status) };
+      return r.fulfill({ json: mock.products[at] });
+    }
+    const at = mock.orders.findIndex((o) => o.id === id);
+    if (at < 0) return fulfill(r, err(404, 'notFound', `orders/Order ${raw} was not found.`));
+    const o = mock.orders[at];
+    if (!move.from.includes(o.status)) return fulfill(r, notAvailable(`${move.label} is not available for Order ${id} in state ${o.status}.`));
+    const reason = typeof body?.['reason'] === 'string' ? (body['reason'] as string).trim() : '';
+    if (command === 'CancelOrder' && !reason) return fulfill(r, err(422, 'required', 'Reason is required.', 'reason'));
+    mock.orders[at] = { ...o, status: move.to as OrderStatus, ...(command === 'CancelOrder' ? { reason } : {}), _actions: orderActionsFor(move.to as OrderStatus) };
+    return r.fulfill({ json: mock.orders[at] });
+  });
   // GET /api/list/catalogue/ProductList: the AllProducts rows keyed by path, filtered by repeated `f` (data-api).
   await page.route('**/api/list/catalogue/ProductList**', (r) => {
     const url = new URL(r.request().url());
@@ -220,6 +453,92 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
     });
   }
   return mock;
+}
+
+/** A development user as `/api/session` lists it (design D5). */
+export interface DevUser { name: string; roles: string[] }
+
+/** The pilot's six dev users (docs/design/pilot-model/infra/identity.yaml). */
+export const DEV_USERS: DevUser[] = [
+  { name: 'sales.dev', roles: ['Sales'] },
+  { name: 'warehouse.dev', roles: ['Warehouse'] },
+  { name: 'support.dev', roles: ['Support'] },
+  { name: 'manager.dev', roles: ['Manager', 'Sales'] },
+  { name: 'finance.dev', roles: ['Finance'] },
+  { name: 'admin.dev', roles: ['Admin', 'Manager'] },
+];
+
+export interface SessionMockOptions {
+  /** `/api/session` answers this status to GET, e.g. 404 for a runtime without sessions. Default 200. */
+  status?: number;
+  /** Default true. */
+  accessChecks?: boolean;
+  /** The signed-in user's name at start; default null (no session). */
+  user?: string | null;
+  /** Default DEV_USERS. */
+  devUsers?: DevUser[];
+  /**
+   * The metadata a signed-in user gets; default: the product metadata, plus Brands unless every role is Warehouse
+   * (ui-metadata: Warehouse metadata). Without a user and with access checks on, /api/metadata answers 401.
+   */
+  metadataFor?: (u: DevUser) => MetadataOptions;
+  /** Metadata options every user gets (e.g. `{ lifecycle: true }`); pass the same options as to mockApi. */
+  metadata?: MetadataOptions;
+}
+
+export interface SessionMock {
+  /** The signed-in user's name (the cookie), or null. */
+  user: string | null;
+  /** GET /api/session requests. */
+  gets: number;
+  /** POST /api/session bodies. */
+  posts: Record<string, unknown>[];
+  /** DELETE /api/session requests. */
+  deletes: number;
+  /** /api/metadata requests, with the user signed in at that time. */
+  metadataRequests: (string | null)[];
+}
+
+/**
+ * Mocks /api/session (design D5) and the per-user /api/metadata. Call it AFTER mockApi: the later route wins. The
+ * session state survives page reloads, like the dev cookie.
+ */
+export async function mockSession(page: Page, o: SessionMockOptions = {}): Promise<SessionMock> {
+  const users = o.devUsers ?? DEV_USERS;
+  // A runtime without sessions (status 404) has no access checks.
+  const accessChecks = o.status && o.status !== 200 ? false : (o.accessChecks ?? true);
+  const s: SessionMock = { user: o.user ?? null, gets: 0, posts: [], deletes: 0, metadataRequests: [] };
+  const find = (name: string | null) => users.find((u) => u.name === name) ?? null;
+  const body = () => ({ accessChecks, user: find(s.user), devUsers: users });
+  await page.route('**/api/session', async (r) => {
+    const req = r.request();
+    if (req.method() === 'POST') {
+      const b = req.postDataJSON() as Record<string, unknown>;
+      s.posts.push(b);
+      const u = find(String(b['user'] ?? ''));
+      if (!u) return r.fulfill({ status: 422, json: { errors: [{ field: 'user', code: 'unknownUser', message: `${b['user']} is not a development user.` }] } });
+      s.user = u.name;
+      return r.fulfill({ json: body() });
+    }
+    if (req.method() === 'DELETE') {
+      s.deletes++;
+      s.user = null;
+      return r.fulfill({ status: 204 });
+    }
+    s.gets++;
+    if (o.status && o.status !== 200) return r.fulfill({ status: o.status, json: { errors: [{ field: null, code: 'notFound', message: 'Not found.' }] } });
+    return r.fulfill({ json: body() });
+  });
+  const metaFor = o.metadataFor ?? ((u: DevUser) => ({ brands: u.roles.some((x) => x !== 'Warehouse') }));
+  const base = o.metadata ?? {};
+  await page.route('**/api/metadata', (r) => {
+    s.metadataRequests.push(s.user);
+    const u = find(s.user);
+    if (accessChecks && !u)
+      return r.fulfill({ status: 401, json: { errors: [{ field: null, code: 'unauthenticated', message: 'Sign in to use this application.' }] } });
+    return r.fulfill({ json: metadata(COMMIT, { ...base, ...(u ? metaFor(u) : {}) }) });
+  });
+  return s;
 }
 
 type QueryRow = { id: number } & Record<string, unknown>;

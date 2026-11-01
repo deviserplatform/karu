@@ -13,51 +13,11 @@
           "fields": {
             "type": "object",
             "description": "Fields by name (camelCase).",
-            "additionalProperties": {
-              "type": "object",
-              "description": "A field. Give either type or ref.",
-              "properties": {
-                "type": {
-                  "type": "string",
-                  "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"],
-                  "description": "Data type."
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
-                  "description": "Reference to an entity instead of a type: Brand, or Feature.Entity for another feature."
-                },
-                "required": { "type": "boolean" },
-                "unique": { "type": "boolean" },
-                "min": {
-                  "type": "number",
-                  "description": "Minimum length (string) or value (number)."
-                },
-                "max": {
-                  "type": "number",
-                  "description": "Maximum length (string) or value (number)."
-                },
-                "values": {
-                  "type": "array",
-                  "minItems": 1,
-                  "items": { "type": "string" },
-                  "description": "Allowed values for type: enum."
-                },
-                "precision": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 28,
-                  "description": "Decimal fields only: total digits, 1 to 28 (default 15)."
-                },
-                "scale": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 28,
-                  "description": "Decimal fields only: digits after the point, 0 to precision (default 2)."
-                }
-              },
-              "additionalProperties": false
-            }
+            "additionalProperties": { "$ref": "#/definitions/field" }
+          },
+          "readonlyWhen": {
+            "$ref": "#/definitions/condition",
+            "description": "While this condition is true for a record, the record cannot be updated."
           }
         },
         "required": ["fields"],
@@ -92,10 +52,173 @@
         "required": ["from", "select"],
         "additionalProperties": false
       }
+    },
+    "stateMachines": {
+      "type": "object",
+      "description": "State machines by Entity.field (an enum field with a default): each state maps to its next states.",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$": {
+          "type": "object",
+          "description": "The allowed moves: a state maps to the states it may move to.",
+          "patternProperties": {
+            "^[A-Z][A-Za-z0-9]*$": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string" },
+              "description": "The next states."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "commands": {
+      "type": "object",
+      "description": "Commands by name (PascalCase).",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*$": {
+          "type": "object",
+          "description": "A command on one record. Give transition, sets, or kind (an explicit standard command).",
+          "properties": {
+            "on": {
+              "type": "string",
+              "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+              "description": "The entity the command runs on: Product, or Feature.Entity."
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["create", "update", "delete"],
+              "description": "Replaces the built-in standard command of this kind for the entity."
+            },
+            "transition": {
+              "type": "object",
+              "description": "The state move the command makes.",
+              "properties": {
+                "from": {
+                  "type": ["string", "array"],
+                  "pattern": "^[A-Z][A-Za-z0-9]*$",
+                  "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+                  "description": "The state, or a list of states, the command starts from."
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Za-z0-9]*$",
+                  "description": "The state the command moves to."
+                }
+              },
+              "required": ["from", "to"],
+              "additionalProperties": false
+            },
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "description": "The state field of the transition, when the entity has several state machines."
+            },
+            "availableWhen": {
+              "$ref": "#/definitions/condition",
+              "description": "The command is available only while this condition is true for the record."
+            },
+            "input": {
+              "type": "object",
+              "description": "Input fields by name (camelCase), declared like entity fields.",
+              "patternProperties": {
+                "^[a-z][A-Za-z0-9]*$": { "$ref": "#/definitions/field" }
+              },
+              "additionalProperties": false
+            },
+            "sets": {
+              "type": "object",
+              "description": "Fields of the entity the command sets, by name: $input.<name>, $now or $user.",
+              "patternProperties": {
+                "^[a-z][A-Za-z0-9]*$": {
+                  "type": "string",
+                  "pattern": "^\\$(now|user|input\\.[a-z][A-Za-z0-9]*)$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["on"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "description": "Who may do what: an entity maps to { read, create, update, delete } role lists, a command to a role list.",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*$": {
+          "type": ["array", "object"],
+          "description": "A role list for a command, or { read, create, update, delete } role lists for an entity.",
+          "items": { "$ref": "#/definitions/role" },
+          "properties": {
+            "read": { "type": "array", "items": { "$ref": "#/definitions/role" } },
+            "create": { "type": "array", "items": { "$ref": "#/definitions/role" } },
+            "update": { "type": "array", "items": { "$ref": "#/definitions/role" } },
+            "delete": { "type": "array", "items": { "$ref": "#/definitions/role" } }
+          },
+          "additionalProperties": false
+        }
+      }
     }
   },
   "additionalProperties": false,
   "definitions": {
+    "field": {
+    "type": "object",
+    "description": "A field. Give either type or ref.",
+    "properties": {
+      "type": {
+        "type": "string",
+        "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"],
+        "description": "Data type."
+      },
+      "ref": {
+        "type": "string",
+        "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+        "description": "Reference to an entity instead of a type: Brand, or Feature.Entity for another feature."
+      },
+      "required": { "type": "boolean" },
+      "unique": { "type": "boolean" },
+      "min": {
+        "type": "number",
+        "description": "Minimum length (string) or value (number)."
+      },
+      "max": {
+        "type": "number",
+        "description": "Maximum length (string) or value (number)."
+      },
+      "values": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string" },
+        "description": "Allowed values for type: enum."
+      },
+      "precision": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 28,
+        "description": "Decimal fields only: total digits, 1 to 28 (default 15)."
+      },
+      "scale": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 28,
+        "description": "Decimal fields only: digits after the point, 0 to precision (default 2)."
+      },
+      "default": {
+        "type": "string",
+        "description": "Enum fields only: the value of a new record, one of values."
+      }
+    },
+    "additionalProperties": false
+  },
+    "role": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$",
+      "description": "A role declared in app.yaml."
+    },
     "condition": {
       "description": "A structured condition: { field, op, value }, all / any / not, or the shorthand { field: value } (a list means 'in').",
       "oneOf": [

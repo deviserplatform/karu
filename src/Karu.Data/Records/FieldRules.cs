@@ -19,7 +19,26 @@ public static class FieldRules
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+    /// <summary>Validates a record body against every field of <paramref name="entity"/>; an unknown key names the
+    /// entity (<see cref="ValidateFields"/> with the entity's fields and label). A state field in the body gets
+    /// <c>readOnly</c> with the message <c>"&lt;Label&gt; changes only through commands."</c> (design D6).</summary>
     public static ValidationResult Validate(EntityDef entity, JsonElement body)
+    {
+        var result = ValidateFields(entity.Fields, body, entity.Label.Text);
+        if (entity.StateMachines.Count == 0 || !result.Errors.Any(e => e.Code == "readOnly")) return result;
+        var errors = result.Errors.Select(e =>
+            e is { Code: "readOnly", Field: { } name } && entity.Field(name) is { } f && entity.IsStateField(f)
+                ? e with { Message = $"{f.Label.Text} changes only through commands." }
+                : e).ToList();
+        return result with { Errors = errors };
+    }
+
+    /// <summary>
+    /// The field-list core of <see cref="Validate"/> (design D7, D9): checks <paramref name="body"/> against
+    /// <paramref name="fields"/> (for example a command's input fields) with the same rules and codes. A key that names
+    /// none of the fields gets <c>unknownField</c> with the message <c>"&lt;ownerLabel&gt; has no field '&lt;key&gt;'."</c>.
+    /// </summary>
+    public static ValidationResult ValidateFields(IReadOnlyList<FieldDef> fields, JsonElement body, string ownerLabel)
     {
         var errors = new List<FieldError>();
         var values = new Dictionary<string, object?>();
@@ -33,7 +52,7 @@ public static class FieldRules
         var sent = new Dictionary<string, JsonElement>();
         foreach (var p in body.EnumerateObject()) sent[p.Name] = p.Value;
 
-        foreach (var field in entity.Fields)
+        foreach (var field in fields)
         {
             var present = sent.TryGetValue(field.Name, out var json);
             if (field.ReadOnly)
@@ -53,8 +72,8 @@ public static class FieldRules
         }
 
         foreach (var name in sent.Keys)
-            if (entity.Field(name) is null)
-                errors.Add(new(name, "unknownField", $"{entity.Label.Text} has no field '{name}'."));
+            if (!fields.Any(f => f.Name == name))
+                errors.Add(new(name, "unknownField", $"{ownerLabel} has no field '{name}'."));
 
         return new ValidationResult(values, errors);
     }

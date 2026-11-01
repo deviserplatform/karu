@@ -58,7 +58,11 @@ public sealed class ListPageApiTests : IDisposable
         var items = body.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(["Alpha", "Beta"], items.Select(i => i.GetProperty("name").GetString()));
         foreach (var item in items)
-            Assert.Equal(["id", "sku", "name", "brand.name", "category.name", "price", "status"], item.EnumerateObject().Select(p => p.Name));
+        {
+            // Design D8: list-page rows end with _actions; without roles every standard action is listed.
+            Assert.Equal(["id", "sku", "name", "brand.name", "category.name", "price", "status", "_actions"], item.EnumerateObject().Select(p => p.Name));
+            Assert.Equal("""["update","delete"]""", item.GetProperty("_actions").GetRawText());
+        }
         Assert.Equal("Lumina", items[0].GetProperty("brand.name").GetString());
         Assert.Equal("20.00", items[0].GetProperty("price").GetString());
     }

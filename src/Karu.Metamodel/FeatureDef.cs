@@ -9,4 +9,7 @@ public sealed record FeatureDef(string Name, string Qualifier, IReadOnlyList<Ent
 
     /// <summary>Named queries in declaration order.</summary>
     public IReadOnlyList<QueryDef> Queries { get; init; } = [];
+
+    /// <summary>Commands in declaration order.</summary>
+    public IReadOnlyList<CommandDef> Commands { get; init; } = [];
 }

@@ -295,12 +295,12 @@ public class EffectiveUiTests(ITestOutputHelper output)
         var brandCreate = Get("BrandCreate");
         foreach (var (name, node) in new[] { ("ProductList", list), ("ProductDetail", detail), ("BrandCreate", brandCreate) })
             output.WriteLine($"{name}: {node.ToJsonString()}");
-        Assert.Equal(["name", "template", "route", "title", "isDefault", "entity", "dataEndpoint", "columns", "actions", "query", "detailPage", "filters"],
+        Assert.Equal(["name", "template", "route", "title", "isDefault", "entity", "dataEndpoint", "columns", "actions", "query", "detailPage", "filters", "recordActions"],
             list.Select(p => p.Key));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
             {"field":"brand","label":{"key":"catalogue.Product.brand","text":"Brand"},"type":"ref","lookup":"/api/lookup/catalogue/Brand","ops":["eq"]}
             """), list["filters"]![2]), list["filters"]![2]!.ToJsonString());
-        Assert.Equal(["name", "template", "route", "title", "isDefault", "entity", "dataEndpoint", "fields", "sections", "listPage"],
+        Assert.Equal(["name", "template", "route", "title", "isDefault", "entity", "dataEndpoint", "fields", "sections", "listPage", "recordActions"],
             detail.Select(p => p.Key));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"fields":["name"]}]"""), brandCreate["sections"]), brandCreate["sections"]!.ToJsonString());
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"title":{"key":"catalogue.pages.ProductDetail.sections.1","text":"Identity"},"fields":["sku","name","brand","category"]}"""),

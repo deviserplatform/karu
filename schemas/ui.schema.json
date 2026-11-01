@@ -76,6 +76,33 @@
         "required": ["label", "items"],
         "additionalProperties": false
       }
+    },
+    "actions": {
+      "type": "object",
+      "description": "Presentation hints for the feature's commands, keyed by command name (PascalCase), including an explicit standard command (kind: create, update or delete).",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*$": {
+          "type": "object",
+          "description": "How the renderer shows the command's button.",
+          "properties": {
+            "intent": {
+              "type": "string",
+              "enum": ["primary", "neutral", "danger"],
+              "description": "Button emphasis: primary (filled), neutral (outlined) or danger."
+            },
+            "confirm": {
+              "type": "boolean",
+              "description": "Ask the user to confirm before running the command. Default: false."
+            },
+            "hidden": {
+              "type": "boolean",
+              "description": "Do not show a button for the command. Default: false."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

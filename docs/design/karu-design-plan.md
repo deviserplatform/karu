@@ -344,15 +344,15 @@ Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
 
 No ADR is superseded. The spikes proposed amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018). All were applied on 29 October 2026; ADR-0011 stays open until the VS Code check is done.
 
-Build status (updated 31 October 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
+Build status (updated 1 November 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
 
 | Phase | Change | Status |
 | --- | --- | --- |
 | 1 · Walking skeleton | `add-walking-skeleton` | Done, merged and archived (243 backend tests, 28 browser tests on 29 October) |
 | 1 · Walking skeleton | `add-postgresql-dialect` | Done and archived: PostgreSQL provider beside SQLite |
 | 2 · Application core | `add-references-and-queries` (build step 1) | Done and archived: `ref` fields, lookups, named queries, soft-delete storage |
-| 2 · Application core | `add-ui-overrides` (build step 2) | Done, not yet archived: `*.ui.yaml` list and detail pages, query columns and user filters, form sections, navigation, record read and update, `karu ui` |
-| 2 · Application core | Build steps 3 to 4: commands and state machines, views | Next; no OpenSpec change yet |
+| 2 · Application core | `add-ui-overrides` (build step 2) | Done and archived: `*.ui.yaml` list and detail pages, query columns and user filters, form sections, navigation, record read and update, `karu ui` |
+| 2 · Application core | `add-commands-and-state-machines` (build steps 3 to 4) | Done, not yet archived: all 14 groups are merged (model loading, identity, command and permission rules, record service, command engine, effective UI per user, runtime session, renderer action buttons, runtime enforcement and endpoints, `karu ui --user`, and the sample with roles, the Product lifecycle and six dev users) |
 | 3 to 5 | Build steps 5 to 9 | Not started |
 
 The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter-column migrations do not exist yet (pilot-model questions 9 and 14), so a slice that changes existing tables must either build them or recreate the dev database, as `add-references-and-queries` did.

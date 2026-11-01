@@ -122,6 +122,45 @@ public static class QueryResolver
         return Build(scope, [idField], Live(target, new RCompare(idField, Op.Eq, id)), [], null, null);
     }
 
+    /// <summary>
+    /// The ids among <paramref name="ids"/> of live <paramref name="entity"/> rows for which
+    /// <paramref name="condition"/> holds (design D9): selects only the root <c>id</c>, with
+    /// <c>Live(All(id IN ids, condition))</c>, so the live filter comes first, then <c>id IN</c>, then the condition.
+    /// A null condition matches every live id. Reference paths in the condition add LEFT JOINs, and condition values
+    /// are converted to storage form with <paramref name="values"/>, so the null and case rules are those of
+    /// <see cref="NamedQuery"/> (ADR-0002). Rows are ordered by id; there is no LIMIT. Run the compiled <c>Data</c>
+    /// statement for the ids (column <c>c0</c>) or <c>Count</c> for how many match. An empty
+    /// <paramref name="ids"/> matches nothing.
+    /// </summary>
+    public static ResolvedQuery Matching(AppModel model, EntityDef entity, IReadOnlyList<long> ids, ConditionDef? condition,
+        IValueConverter values)
+    {
+        var scope = new Scope(Finder(model), entity);
+        var id = scope.Field(entity.Id.Name);
+        var inIds = new RCompare(id, Op.In, ids.Cast<object?>().ToList());
+        RCondition rest = condition is null ? inIds : new RAll([inIds, Condition(condition, scope, values)]);
+        return Build(scope, [id], Live(entity, rest), [new ResolvedSort(id, false)], null, null);
+    }
+
+    /// <summary>
+    /// Live rows of <paramref name="referencing"/> whose reference field <paramref name="reference"/> holds
+    /// <paramref name="id"/> (design D6, D9); run the compiled <c>Count</c> statement. When the reference targets
+    /// <paramref name="referencing"/> itself, the row whose own id is <paramref name="id"/> is left out, so a record
+    /// that references itself does not count as used.
+    /// </summary>
+    public static ResolvedQuery ReferencedBy(EntityDef referencing, FieldDef reference, long id)
+    {
+        if (reference.Type != FieldType.Ref || referencing.Field(reference.Name) != reference)
+            throw new ArgumentException($"{reference.Name} is not a reference field of {referencing.Name}.", nameof(reference));
+        var scope = new Scope(NoFinder, referencing);
+        var idField = scope.Field(referencing.Id.Name);
+        var fk = new RCompare(scope.Field(reference.Name), Op.Eq, id);
+        RCondition rest = reference.Target!.QualifiedName == referencing.QualifiedName
+            ? new RAll([fk, new RCompare(idField, Op.Ne, id)])
+            : fk;
+        return Build(scope, [idField], Live(referencing, rest), [], null, null);
+    }
+
     private static QueryResolution ListQuery(Func<string, EntityDef> find, EntityDef entity, ListRequest request)
     {
         var errors = new List<QueryError>();

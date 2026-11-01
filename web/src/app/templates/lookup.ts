@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, DestroyRef, ElementRef, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, effect, inject, input, signal } from '@angular/core';
 import { FormControl } from '@angular/forms';
-import { Subject, debounceTime, switchMap } from 'rxjs';
+import { Subject, debounceTime, merge, switchMap } from 'rxjs';
 import { FieldMeta } from '../core/metadata';
 
 /** A chosen reference: the form holds this, the create request posts `id`. */
@@ -37,7 +37,7 @@ const SIZE = 10;
       [attr.aria-invalid]="invalid()"
       [attr.data-testid]="'field-' + field().field"
       [value]="text()"
-      [disabled]="control().disabled"
+      [disabled]="disabled()"
       (input)="onInput($any($event.target).value)"
       (focus)="query(text())"
       (keydown.enter)="onEnter($event)"
@@ -71,7 +71,18 @@ export class LookupControl {
 
   private queries = new Subject<string>();
 
+  /** The control's disabled state as a signal. `setEditable` disables controls without events and then emits a status
+   * event on the form, so the form's status changes are followed too; reading `control().disabled` in the template
+   * alone would not re-render this view when a command makes the record read-only (zoneless change detection). */
+  protected disabled = signal(false);
+
   constructor() {
+    effect((onCleanup) => {
+      const c = this.control();
+      this.disabled.set(c.disabled);
+      const s = merge(c.statusChanges, c.root.statusChanges).subscribe(() => this.disabled.set(c.disabled));
+      onCleanup(() => s.unsubscribe());
+    });
     const sub = this.queries
       .pipe(
         debounceTime(DEBOUNCE_MS),

@@ -1,9 +1,12 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
 using Karu.Data.Migrations;
 using Karu.Data.PostgreSql;
 using Karu.Data.Providers;
 using Karu.Data.Sqlite;
 using Karu.Model;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
 
@@ -41,6 +44,23 @@ internal static class TestSupport
         Directory.CreateDirectory(path);
         lock (TempDirs) TempDirs.Add(path);
         return path;
+    }
+
+    /// <summary>Runtime arguments for a copy of samples/backoffice: its <c>infra/identity.yaml</c> declares
+    /// <c>devIdentity</c>, which the runtime refuses outside Development (design D5).</summary>
+    public static string[] Development(params string[] args) => ["--environment", "Development", .. args];
+
+    /// <summary>The dev user the sample-based tests act as by default: roles Manager and Sales, so it may read, create and
+    /// update every catalogue entity and run the Product commands, but delete nothing.</summary>
+    public const string Manager = "manager.dev";
+
+    /// <summary>Signs <paramref name="user"/> in through <c>POST /api/session</c>; the client's cookie container keeps
+    /// the <c>karu_dev_user</c> cookie for its later requests. Returns the client.</summary>
+    public static async Task<HttpClient> SignIn(HttpClient client, string user = Manager)
+    {
+        using var r = await client.PostAsJsonAsync("/api/session", new { user });
+        Assert.True(r.StatusCode == HttpStatusCode.OK, $"sign in as {user}: {(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+        return client;
     }
 
     /// <summary>Copies samples/backoffice (without its data folder) into a new temp folder.</summary>
@@ -165,9 +185,11 @@ public class RuntimeFactory : WebApplicationFactory<Program>
     public RuntimeFactory() : this(null) { }
 
     /// <param name="fixture">A folder under tests/Karu.Runtime.Tests/fixtures; null for samples/backoffice.</param>
-    protected RuntimeFactory(string? webRoot, string? fixture = null)
+    /// <param name="prepare">Edits the fixture copy before its migrations are generated (fixtures only).</param>
+    protected RuntimeFactory(string? webRoot, string? fixture = null, Action<string>? prepare = null)
     {
-        ModelFolder = fixture is null ? TestSupport.CopyBackoffice() : TestSupport.CopyFixture(fixture);
+        _sample = fixture is null;
+        ModelFolder = fixture is null ? TestSupport.CopyBackoffice() : TestSupport.CopyFixture(fixture, prepare);
         TestSupport.Migrate(ModelFolder);
         WebRoot = webRoot;
         using (TestSupport.SetEnv(
@@ -176,6 +198,19 @@ public class RuntimeFactory : WebApplicationFactory<Program>
             _ = Server; // build now, while the environment is set
         }
     }
+
+    /// <summary>A sample copy runs in Development, as `serve.sh` starts it (its dev identity is refused elsewhere).
+    /// Fixture runtimes keep the default environment unless a subclass says otherwise.</summary>
+    private readonly bool _sample;
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        if (_sample) builder.UseEnvironment("Development");
+    }
+
+    /// <summary>A client (with cookies) signed in as <paramref name="user"/>.</summary>
+    public HttpClient SignedInClient(string user = TestSupport.Manager) =>
+        TestSupport.SignIn(CreateClient(), user).GetAwaiter().GetResult();
 
     protected override void Dispose(bool disposing)
     {

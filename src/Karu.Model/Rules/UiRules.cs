@@ -5,8 +5,9 @@ using Karu.Model.Yaml;
 namespace Karu.Model.Rules;
 
 /// <summary>Checks the UI files (design D3) after the application rules: page names (KARU305, KARU505), page shape
-/// (KARU403), default page names (KARU404), and every query, entity, field and page a UI file names (KARU401, KARU402,
-/// KARU405). A feature whose application or UI file has any error gets no reference checks, and references into a
+/// (KARU403), default page names (KARU404), every query, entity, field and page a UI file names (KARU401, KARU402,
+/// KARU405), and every action hint's command (KARU406, checked whenever the feature's application file has no errors).
+/// A feature whose application or UI file has any error gets no reference checks, and references into a
 /// feature whose application file has errors are not reported, so one mistake does not cascade. The metamodel builder
 /// relies on these rules: whatever passes here, it can resolve.</summary>
 static class UiRules
@@ -38,6 +39,7 @@ static class UiRules
             var named = new HashSet<string>();
             foreach (var (key, _) in file.Pages?.Entries ?? [])
                 if (NameRules.CheckPage(key, file.Symbols, diags)) named.Add(key.Value);
+            if (AppValid(file.Symbols)) CheckActionHints(ctx, file);
             if (!AppValid(file.Symbols) || !UiValid(file.Symbols)) continue;
             foreach (var (key, node) in file.Pages?.Entries ?? [])
                 if (named.Contains(key.Value) && node is YMap page) CheckPage(ctx, file.Symbols, key, page);
@@ -254,6 +256,31 @@ static class UiRules
                         $"'{f}' is already in section '{first}' of page '{page}'; a field appears in one section only");
                 else seen[f] = title;
             }
+        }
+    }
+
+    // ---- action hints ----
+
+    static readonly System.Text.RegularExpressions.Regex CommandName = new("^[A-Z][A-Za-z0-9]*$");
+
+    /// <summary>KARU406: every <c>actions</c> key names a command of the same feature's application file, an explicit
+    /// standard command (kind) included. Runs only when that application file has no errors (it does not depend on the
+    /// rest of the UI file); keys that are not PascalCase are left to the schema check.</summary>
+    static void CheckActionHints(Context c, FeatureUiFile file)
+    {
+        if (file.Root["actions"] is not YMap actions) return;
+        var commands = ((file.Symbols.App?["commands"] as YMap)?.Entries ?? []).Select(e => e.Key.Value).Distinct().ToList();
+        var feature = file.Symbols.Qualifier;
+        foreach (var (key, _) in actions.Entries)
+        {
+            var name = key.Value;
+            if (!CommandName.IsMatch(name) || commands.Contains(name)) continue;
+            string hint;
+            if (Suggest(name, commands) is { } s) hint = $"; did you mean '{s}'?";
+            else if (commands.Count > 0) hint = $". Commands: {string.Join(", ", commands)}";
+            else hint = $"; feature '{feature}' declares no commands, so declare '{name}' under commands in {file.Loaded.Folder}.app.yaml or remove the hint";
+            var what = file.Symbols.Entities.ContainsKey(name) ? $"an entity, not a command of feature '{feature}'" : $"no command of feature '{feature}'";
+            c.Error(key, Codes.UiActionUnresolved, $"action hint '{name}' names {what}{hint}");
         }
     }
 

@@ -9,7 +9,7 @@ using Karu.Metamodel;
 namespace Karu.Data.Records;
 
 /// <summary>
-/// List, read, create and update records, run named queries and lookups for any entity of <paramref name="model"/>:
+/// List, read, create, update and delete records, run named queries and lookups for any entity of <paramref name="model"/>:
 /// resolver → compiler → Dapper → value conversion (design §8, D4).
 /// </summary>
 public sealed class RecordService(IDialectProvider dialect, AppModel model)
@@ -59,9 +59,13 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
         return new LookupResult(items, total, []);
     }
 
+    /// <summary>
+    /// Validate and insert one record. A field with a <c>default</c> that the body leaves out (every state field, which
+    /// the body may not contain) starts at its default (design D6).
+    /// </summary>
     public CreateResult Create(EntityDef entity, JsonElement body)
     {
-        var validation = FieldRules.Validate(entity, body);
+        var validation = WithDefaults(entity, body, FieldRules.Validate(entity, body));
         var errors = validation.Errors.ToList();
 
         using var connection = dialect.Connections.Open();
@@ -101,9 +105,12 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
     }
 
     /// <summary>
-    /// Replace every declared field of the live record <paramref name="id"/> with the create rules: a field left out is
-    /// null, and <c>required</c> still applies (design D6). Validation, the live check, reference checks, the write and
-    /// the unique mapping share one transaction; nothing is written unless the result is valid.
+    /// Replace every declared field of the live record <paramref name="id"/> except its state fields with the create
+    /// rules: a field left out is null, and <c>required</c> still applies (design D6). A state field in the body is a
+    /// <c>readOnly</c> error, and the stored state is kept. When the entity's <c>readonlyWhen</c> holds for the record,
+    /// or an explicit <c>kind: update</c> command's <c>availableWhen</c> does not, the result is
+    /// <see cref="UpdateResult.NotAvailable"/>. Validation, the live check, the availability check, reference checks,
+    /// the write and the unique mapping share one transaction; nothing is written unless the result is valid.
     /// </summary>
     public UpdateResult Update(EntityDef entity, long id, JsonElement body)
     {
@@ -118,6 +125,13 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
         {
             tx.Rollback();
             return UpdateResult.Missing;
+        }
+
+        // readonlyWhen and the explicit update availableWhen, with the same builder as _actions (design D6, D8).
+        if (ActionConditions.Update(model, entity) is { } condition && !Matches(connection, tx, entity, id, condition))
+        {
+            tx.Rollback();
+            return UpdateResult.Refused(NotAvailable("Update", entity, id));
         }
 
         CheckReferences(connection, tx, entity, validation, errors);
@@ -145,6 +159,104 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
 
         var record = Get(connection, entity, id) ?? throw new InvalidOperationException($"Updated {entity.Name} {id} could not be read back.");
         return new UpdateResult(record, [], false);
+    }
+
+    /// <summary>
+    /// Soft-delete the live record <paramref name="id"/> (design D6), in one transaction: the live check
+    /// (<see cref="DeleteStatus.Missing"/>), an explicit <c>kind: delete</c> command's <c>availableWhen</c>
+    /// (<see cref="DeleteStatus.NotAvailable"/>), the live records of every entity that reference it through a reference
+    /// field, a self reference by the same id left out (<see cref="DeleteStatus.Referenced"/>, one error per referencing
+    /// entity in model order), then <c>deleted_at</c> = now (UTC, truncated to milliseconds). Nothing is written unless
+    /// the result is <see cref="DeleteStatus.Deleted"/>.
+    /// </summary>
+    public DeleteResult Delete(EntityDef entity, long id)
+    {
+        using var connection = dialect.Connections.Open();
+        using var tx = connection.BeginTransaction();
+
+        var live = dialect.QueryCompiler.Compile(QueryResolver.Exists(entity, id)).Count;
+        if (Convert.ToInt64(connection.ExecuteScalar(live.Sql, Params(live), tx), CultureInfo.InvariantCulture) == 0)
+        {
+            tx.Rollback();
+            return DeleteResult.Missing;
+        }
+
+        if (ActionConditions.Delete(model, entity) is { } condition && !Matches(connection, tx, entity, id, condition))
+        {
+            tx.Rollback();
+            return new DeleteResult(DeleteStatus.NotAvailable, [NotAvailable("Delete", entity, id)]);
+        }
+
+        var referenced = new List<FieldError>();
+        string? display = null;
+        foreach (var referencing in model.Entities)
+        {
+            long count = 0;
+            foreach (var field in referencing.Fields.Where(f => f.Type == FieldType.Ref && f.Target!.QualifiedName == entity.QualifiedName))
+            {
+                var sql = dialect.QueryCompiler.Compile(QueryResolver.ReferencedBy(referencing, field, id)).Count;
+                count += Convert.ToInt64(connection.ExecuteScalar(sql.Sql, Params(sql), tx), CultureInfo.InvariantCulture);
+            }
+            if (count == 0) continue;
+            display ??= Display(connection, tx, entity, id);
+            referenced.Add(new FieldError(null, "referenced",
+                $"{entity.Label.Text} {display} is used by {Text(count)} {Naming.Plural(referencing.Label.Text)}."));
+        }
+        if (referenced.Count > 0)
+        {
+            tx.Rollback();
+            return new DeleteResult(DeleteStatus.Referenced, referenced);
+        }
+
+        var now = DateTime.UtcNow;
+        var deletedAt = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        var delete = dialect.Writes.SoftDelete(entity, id, dialect.Values.ToDb(entity.DeletedAt, deletedAt)!);
+        if (connection.Execute(delete.Sql, Params(delete), tx) == 0)
+        {
+            tx.Rollback();
+            return DeleteResult.Missing;
+        }
+        tx.Commit();
+        return DeleteResult.Deleted;
+    }
+
+    /// <summary>True when the live record <paramref name="id"/> satisfies <paramref name="condition"/> (QueryResolver.Matching).</summary>
+    private bool Matches(DbConnection connection, DbTransaction tx, EntityDef entity, long id, ConditionDef condition)
+    {
+        var count = dialect.QueryCompiler.Compile(QueryResolver.Matching(model, entity, [id], condition, dialect.Values)).Count;
+        return Convert.ToInt64(connection.ExecuteScalar(count.Sql, Params(count), tx), CultureInfo.InvariantCulture) > 0;
+    }
+
+    /// <summary>The <c>notAvailable</c> error of a refused standard action (design D6).</summary>
+    private static FieldError NotAvailable(string action, EntityDef entity, long id) =>
+        new(null, "notAvailable", $"{action} is not available for {entity.Label.Text} {Text(id)}.");
+
+    /// <summary>The display text of the live record <paramref name="id"/>, read in <paramref name="tx"/>; its id when the
+    /// entity displays its id or the value is null.</summary>
+    private string Display(DbConnection connection, DbTransaction tx, EntityDef entity, long id)
+    {
+        var compiled = dialect.QueryCompiler.Compile(QueryResolver.ById(model, entity, id));
+        var row = Query(connection, compiled.Data, tx).FirstOrDefault();
+        var value = row is null ? null : ToRecord(entity, compiled, row)[entity.DisplayField.Name];
+        return Text(value is RefValue r ? r.Display : value) ?? Text(id)!;
+    }
+
+    /// <summary>
+    /// Create rule for defaults (design D6): each field with a <c>default</c> that <paramref name="body"/> leaves out
+    /// takes the default, and its <c>required</c> error is dropped. Without such fields the validation is returned as is.
+    /// </summary>
+    private static ValidationResult WithDefaults(EntityDef entity, JsonElement body, ValidationResult validation)
+    {
+        var defaulted = entity.Fields
+            .Where(f => f.Default is not null && !(body.ValueKind == JsonValueKind.Object && body.TryGetProperty(f.Name, out _)))
+            .ToList();
+        if (defaulted.Count == 0) return validation;
+
+        var values = validation.Values.ToDictionary(kv => kv.Key, kv => kv.Value);
+        foreach (var f in defaulted) values[f.Name] = f.Default;
+        var names = defaulted.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        var errors = validation.Errors.Where(e => !(e.Code == "required" && e.Field is { } n && names.Contains(n))).ToList();
+        return new ValidationResult(values, errors);
     }
 
     /// <summary>A <c>reference</c> error for each reference value whose target has no live record.</summary>

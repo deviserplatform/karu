@@ -2,9 +2,19 @@ import { type APIRequestContext, type Page, expect, test } from '@playwright/tes
 
 // Real runtime, freshly migrated pilot database (see serve.sh). Both projects share the database,
 // so every test uses its own SKU, brand and category names.
+// The sample declares roles (design D13): every /api call but /api/session needs a signed-in dev user. Tests sign in
+// through `page.request`, which shares its cookie jar with the page, so the app and the seeding calls act as the same
+// user; the first test signs in through the sign-in page itself.
 type Ti = { project: { name: string } };
 const unique = (ti: Ti, tag: string) => `${tag}-${ti.project.name}-${Date.now()}`;
 const sku = unique;
+
+/** Signs `user` in for the page's browser context (the `karu_dev_user` cookie) and returns its API context. */
+async function signIn(page: Page, user = 'manager.dev'): Promise<APIRequestContext> {
+  const res = await page.request.post('/api/session', { data: { user } });
+  expect(res.status(), await res.text()).toBe(200);
+  return page.request;
+}
 
 /** The database starts empty: creates a brand and a category through the data API and returns their names. */
 async function seed(request: APIRequestContext, ti: Ti) {
@@ -24,6 +34,8 @@ async function pick(page: Page, field: string, option: string) {
   await expect(page.getByTestId('field-' + field)).toHaveValue(option);
 }
 
+/** Fills the create form. There is no Status control: a new product starts as Draft (state fields change only
+ * through commands). */
 async function fill(page: Page, refs: { brand: string; category: string }, sku: string, name = '55" OLED TV') {
   await page.getByTestId('field-sku').fill(sku);
   await page.getByTestId('field-name').fill(name);
@@ -31,25 +43,36 @@ async function fill(page: Page, refs: { brand: string; category: string }, sku: 
   await pick(page, 'category', refs.category);
   await page.getByTestId('field-price').fill('1299.00');
   await page.getByTestId('field-warrantyMonths').fill('24');
-  await page.getByTestId('field-status').selectOption('Draft');
 }
 
-test('start page shows Products and navigation', async ({ page }) => {
-  // The sample's declared navigation (catalogue.ui.yaml) equals the default group: same start page, group and items.
+const navLinks = (page: Page) => page.getByTestId('nav').getByRole('link');
+
+test('sign in as manager.dev; the start page shows Products and navigation', async ({ page }) => {
+  // No session yet: the sign-in page lists the sample's six dev users.
   await page.goto('/');
+  await expect(page.getByTestId('sign-in-page')).toBeVisible();
+  await expect(page.getByTestId('dev-users').getByRole('button')).toHaveCount(6);
+  await expect(page.getByTestId('sign-in-manager.dev').getByTestId('dev-user-roles')).toHaveText('Manager, Sales');
+  await page.getByTestId('sign-in-manager.dev').click();
+  await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
+
+  // The sample's declared navigation (catalogue.ui.yaml) equals the default group: same start page, group and items.
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   await expect(page.getByTestId('page-title')).toHaveText('Products');
   await expect(page.getByTestId('nav-group')).toHaveText('Catalogue');
   for (const name of ['Products', 'Brands', 'Categories'])
     await expect(page.getByTestId('nav').getByRole('link', { name })).toBeVisible();
-  await expect(page.getByTestId('nav').getByRole('link')).toHaveText(['Products', 'Brands', 'Categories']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Brands', 'Categories']);
   await page.getByTestId('nav').getByRole('link', { name: 'Brands' }).click();
   await expect(page).toHaveURL(/\/catalogue\/brand$/);
   await expect(page.getByTestId('page-title')).toHaveText('Brands');
 });
 
-/** Creates a brand, a category and the given products through the data API; returns the product ids by SKU. */
-async function seedProducts(request: APIRequestContext, ti: Ti, products: { sku: string; status: string; price?: string }[]) {
+type Seeded = { sku: string; status?: 'Draft' | 'Active' | 'Discontinued'; price?: string };
+
+/** Creates a brand, a category and the given products through the data API; returns the product ids by SKU. Products
+ * start as Draft and reach their status through the PublishProduct and DiscontinueProduct commands. */
+async function seedProducts(request: APIRequestContext, ti: Ti, products: Seeded[]) {
   const ids: Record<string, number> = {};
   const refs: Record<string, number> = {};
   const names = { brand: unique(ti, 'Brand'), category: unique(ti, 'Category') };
@@ -60,12 +83,18 @@ async function seedProducts(request: APIRequestContext, ti: Ti, products: { sku:
   }
   for (const p of products) {
     const res = await request.post('/api/data/catalogue/Product', {
-      data: { sku: p.sku, name: `Product ${p.sku}`, brand: refs['brand'], category: refs['category'], price: p.price ?? '100.00', warrantyMonths: 12, status: p.status },
+      data: { sku: p.sku, name: `Product ${p.sku}`, brand: refs['brand'], category: refs['category'], price: p.price ?? '100.00', warrantyMonths: 12 },
     });
     expect(res.status(), await res.text()).toBe(201);
-    ids[p.sku] = (await res.json()).id;
+    const id = (await res.json()).id;
+    ids[p.sku] = id;
+    const moves = p.status === 'Active' ? ['PublishProduct'] : p.status === 'Discontinued' ? ['PublishProduct', 'DiscontinueProduct'] : [];
+    for (const command of moves) {
+      const r = await request.post(`/api/command/catalogue/${command}/${id}`);
+      expect(r.status(), await r.text()).toBe(200);
+    }
   }
-  return { ids, ...names };
+  return { ids, refIds: refs, ...names };
 }
 
 /** The list rows of the viewport: table rows on desktop, cards on the phone. */
@@ -80,9 +109,14 @@ async function addFilter(page: Page, field: string, op: string, value: string, k
   await bar.getByTestId('filter-add').click();
 }
 
-test('Products list shows the Brand name column from its query', async ({ page, request }, ti) => {
+const current = (page: Page) => page.locator('[data-testid="state-step"][aria-current="step"]');
+const header = (page: Page) => page.getByTestId('detail-page').getByTestId('record-actions');
+const FIELDS = ['sku', 'name', 'brand', 'category', 'price', 'warrantyMonths', 'status'];
+
+test('Products list shows the Brand name column from its query', async ({ page }, ti) => {
+  const request = await signIn(page);
   const s = sku(ti, 'COL');
-  const refs = await seedProducts(request, ti, [{ sku: s, status: 'Draft' }]);
+  const refs = await seedProducts(request, ti, [{ sku: s }]);
   await page.goto('/catalogue/product');
   await addFilter(page, 'sku', 'eq', s, 'text');
   const row = rows(page, ti).filter({ hasText: s });
@@ -100,23 +134,31 @@ test('Products list shows the Brand name column from its query', async ({ page, 
   }
 });
 
-test('create a product and see it in the list', async ({ page, request }, ti) => {
+test('create a product (no Status control) and see it in the list as Draft', async ({ page }, ti) => {
+  const request = await signIn(page);
   const refs = await seed(request, ti);
   const s = sku(ti, 'NEW');
   await page.goto('/');
   await page.getByTestId('action-create').click();
   await expect(page).toHaveURL(/\/catalogue\/product\/new$/);
+  await expect(page.getByTestId('field-sku')).toBeVisible();
+  await expect(page.getByTestId('field-status')).toHaveCount(0);
   await fill(page, refs, s);
   await page.getByTestId('save').click();
   await expect(page).toHaveURL(/\/catalogue\/product$/);
-  const row = ti.project.name === 'phone' ? page.getByTestId('card') : page.getByTestId('grid-row');
-  await expect(row.filter({ hasText: s })).toBeVisible();
-  await expect(row.filter({ hasText: s })).toContainText('1,299.00');
-  await expect(row.filter({ hasText: s })).toContainText(refs.brand);
-  await expect(row.filter({ hasText: s })).toContainText(refs.category);
+  const row = rows(page, ti).filter({ hasText: s });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('1,299.00');
+  await expect(row).toContainText(refs.brand);
+  await expect(row).toContainText(refs.category);
+  await expect(row).toContainText('Draft');
+  if (ti.project.name !== 'phone') await expect(row.locator('[data-col="status"]')).toHaveText('Draft');
+  // manager.dev may publish a Draft product from its row
+  await expect(row.getByTestId('record-action-PublishProduct')).toBeVisible();
 });
 
-test('duplicate SKU shows the server message under Sku and clears on edit', async ({ page, request }, ti) => {
+test('duplicate SKU shows the server message under Sku and clears on edit', async ({ page }, ti) => {
+  const request = await signIn(page);
   const refs = await seed(request, ti);
   const s = sku(ti, 'DUP');
   for (const attempt of [1, 2]) {
@@ -133,12 +175,14 @@ test('duplicate SKU shows the server message under Sku and clears on edit', asyn
 });
 
 test('empty Sku is rejected in the browser', async ({ page }) => {
+  await signIn(page);
   await page.goto('/catalogue/product/new');
   await page.getByTestId('save').click();
   await expect(page.getByTestId('error-sku')).toHaveText('Sku is required.');
 });
 
-test('footer stamp equals the X-Karu-Model-Commit header', async ({ page, request }) => {
+test('footer stamp equals the X-Karu-Model-Commit header', async ({ page }) => {
+  const request = await signIn(page);
   const res = await request.get('/api/metadata');
   expect(res.status()).toBe(200);
   const commit = res.headers()['x-karu-model-commit'];
@@ -149,7 +193,8 @@ test('footer stamp equals the X-Karu-Model-Commit header', async ({ page, reques
   await expect(footer).toHaveAttribute('title', commit);
 });
 
-test('filter the Products list by status and by SKU startsWith', async ({ page, request }, ti) => {
+test('filter the Products list by status and by SKU startsWith', async ({ page }, ti) => {
+  const request = await signIn(page);
   const prefix = sku(ti, 'FLT');
   await seedProducts(request, ti, [
     { sku: `${prefix}-A`, status: 'Active' },
@@ -175,9 +220,11 @@ test('filter the Products list by status and by SKU startsWith', async ({ page, 
   await expect(rows(page, ti).filter({ hasText: `${prefix}-B` })).toHaveCount(0);
 });
 
-test('open a product, change its price and save; the new price survives a reload and shows in the list', async ({ page, request }, ti) => {
+// web-renderer "Edit a product end to end"
+test('open a product, change its price and save; the new price survives a reload and shows in the list', async ({ page }, ti) => {
+  const request = await signIn(page);
   const s = sku(ti, 'EDIT');
-  const { ids } = await seedProducts(request, ti, [{ sku: s, status: 'Draft', price: '1299.00' }]);
+  const { ids } = await seedProducts(request, ti, [{ sku: s, price: '1299.00' }]);
   await page.goto('/catalogue/product');
   await addFilter(page, 'sku', 'eq', s, 'text');
   await rows(page, ti).filter({ hasText: s }).click();
@@ -187,6 +234,9 @@ test('open a product, change its price and save; the new price survives a reload
   await expect(page.getByTestId('section')).toHaveCount(3);
   await expect(page.getByTestId('field-sku')).toHaveValue(s);
   await expect(page.getByTestId('field-price')).toHaveValue('1299.00');
+  // the state field is shown read-only and is not sent
+  await expect(page.getByTestId('field-status')).toBeDisabled();
+  await expect(page.getByTestId('field-status')).toHaveValue('Draft');
 
   await page.getByTestId('field-price').fill('1499.50');
   await page.getByTestId('save').click();
@@ -202,8 +252,98 @@ test('open a product, change its price and save; the new price survives a reload
   await expect(rows(page, ti).filter({ hasText: s })).toContainText('1,499.50');
 });
 
-test('phone layout has no horizontal scroll', async ({ page, request }, ti) => {
+// web-renderer "Product lifecycle end to end"
+test('product lifecycle: publish, then discontinue with confirm, then read-only', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const s = sku(ti, 'LIFE');
+  const { ids } = await seedProducts(request, ti, [{ sku: s }]);
+  await page.goto(`/catalogue/product/${ids[s]}`);
+  await expect(page.getByTestId('field-sku')).toHaveValue(s);
+  const progress = page.getByTestId('state-progress');
+  await expect(progress.getByTestId('state-step-label')).toHaveText(['Draft', 'Active', 'Discontinued']);
+  await expect(current(page)).toHaveAttribute('data-value', 'Draft');
+  await expect(header(page).getByTestId('record-action-DiscontinueProduct')).toHaveCount(0);
+
+  await header(page).getByTestId('record-action-PublishProduct').click();
+  await expect(current(page)).toHaveAttribute('data-value', 'Active');
+  await expect(page.getByTestId('field-status')).toHaveValue('Active');
+  await expect(header(page).getByTestId('record-action-PublishProduct')).toHaveCount(0);
+  await expect(page.getByTestId('save')).toBeVisible();
+
+  // Discontinue asks first; cancelling sends nothing
+  await header(page).getByTestId('record-action-DiscontinueProduct').click();
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId('confirm-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(current(page)).toHaveAttribute('data-value', 'Active');
+  await header(page).getByTestId('record-action-DiscontinueProduct').click();
+  await page.getByTestId('confirm-dialog').getByTestId('confirm-ok').click();
+  await expect(current(page)).toHaveAttribute('data-value', 'Discontinued');
+
+  // readonlyWhen { status: Discontinued }: manager.dev may no longer update it, and no command starts there
+  for (const f of FIELDS) await expect(page.getByTestId('field-' + f)).toBeDisabled();
+  await expect(page.getByTestId('save')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="record-action-"]')).toHaveCount(0);
+
+  await page.reload();
+  await expect(current(page)).toHaveAttribute('data-value', 'Discontinued');
+  await expect(page.getByTestId('field-price')).toBeDisabled();
+  await expect(page.getByTestId('save')).toHaveCount(0);
+});
+
+// web-renderer "Switch user"
+test('switch to warehouse.dev: no Brands in the navigation and no create button', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/');
+  await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
+  await expect(page.getByTestId('action-create')).toBeVisible();
+  await expect(navLinks(page)).toHaveText(['Products', 'Brands', 'Categories']);
+
+  await page.getByTestId('user-menu').click();
+  const reloaded = page.waitForEvent('load');
+  await page.getByTestId('switch-warehouse.dev').click();
+  await reloaded;
+  await expect(page.getByTestId('user-name')).toHaveText('warehouse.dev');
+  await expect(page.getByTestId('page-title')).toHaveText('Products');
+  await expect(navLinks(page)).toHaveText(['Products']);
+  await expect(page.getByTestId('nav').getByRole('link', { name: 'Brands' })).toHaveCount(0);
+  await expect(page.getByTestId('action-create')).toHaveCount(0);
+});
+
+// web-renderer "Referenced brand", against the runtime
+test('as admin.dev, deleting a referenced brand shows the referenced message', async ({ page }, ti) => {
+  // manager.dev seeds the brand and its product; only Admin may delete brands (delete: [Admin])
+  const request = await signIn(page);
+  const s = sku(ti, 'REF');
+  const refs = await seedProducts(request, ti, [{ sku: s }]);
+  await signIn(page, 'admin.dev');
+
+  await page.goto('/catalogue/brand');
+  await expect(page.getByTestId('user-name')).toHaveText('admin.dev');
+  // Brands are listed by id, 20 to a page, and both projects share the database: page on until the brand shows.
+  const row = rows(page, ti).filter({ hasText: refs.brand });
+  await expect(rows(page, ti).first()).toBeVisible();
+  for (let i = 0; i < 10 && !(await row.count()); i++) {
+    await page.getByTestId('next').click();
+    await page.waitForTimeout(300);
+  }
+  await expect(row).toHaveCount(1);
+
+  await row.getByTestId('record-action-delete').click();
+  await expect(page.getByTestId('confirm-dialog')).toBeVisible();
+  await page.getByTestId('confirm-dialog').getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('list-errors')).toHaveText(`Brand ${refs.brand} is used by 1 Products.`);
+  await expect(row).toHaveCount(1);
+
+  // the brand is still live
+  const read = await page.request.get(`/api/data/catalogue/Brand/${refs.refIds['brand']}`);
+  expect(read.status()).toBe(200);
+});
+
+test('phone layout has no horizontal scroll', async ({ page }, ti) => {
   test.skip(ti.project.name !== 'phone', 'phone only');
+  const request = await signIn(page);
   const noScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   const s = sku(ti, 'PHONE');
   const { ids } = await seedProducts(request, ti, [{ sku: s, status: 'Active' }]);

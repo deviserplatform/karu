@@ -14,7 +14,7 @@ public sealed class CatalogueFactory : RuntimeFactory
 
     public CatalogueFactory()
     {
-        var client = CreateClient();
+        var client = SignedInClient();
         Lumina = Create(client, "Brand", "Lumina");
         Televisions = Create(client, "Category", "Televisions");
         Audio = Create(client, "Category", "Audio");
@@ -36,17 +36,17 @@ public class ApiTests : IClassFixture<CatalogueFactory>
     public ApiTests(CatalogueFactory factory)
     {
         _factory = factory;
-        _client = factory.CreateClient();
+        _client = factory.SignedInClient();
     }
 
     private object Product(string sku, string name = "Phone", string price = "10.00") => new
     {
-        sku, name, brand = _factory.Lumina, category = _factory.Audio, price, warrantyMonths = 12, status = "Draft",
+        sku, name, brand = _factory.Lumina, category = _factory.Audio, price, warrantyMonths = 12,
     };
 
     /// <summary>A product body as raw JSON; <paramref name="extra"/> is spliced in before the closing brace.</summary>
     private string Raw(string sku, string price = "\"1\"", string extra = "") =>
-        $$"""{"sku":"{{sku}}","name":"N","brand":{{_factory.Lumina}},"category":{{_factory.Audio}},"price":{{price}},"warrantyMonths":1,"status":"Draft"{{extra}}}""";
+        $$"""{"sku":"{{sku}}","name":"N","brand":{{_factory.Lumina}},"category":{{_factory.Audio}},"price":{{price}},"warrantyMonths":1{{extra}}}""";
 
     private static async Task<JsonElement> Json(HttpResponseMessage r) => (await r.Content.ReadFromJsonAsync<JsonElement>());
 
@@ -87,7 +87,7 @@ public class ApiTests : IClassFixture<CatalogueFactory>
         var r = await Post(new
         {
             sku = "TV-55-OLED", name = "55\" OLED TV", brand = _factory.Lumina, category = _factory.Televisions, price = "1299.00",
-            warrantyMonths = 24, status = "Draft",
+            warrantyMonths = 24,
         });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         var created = await Json(r);
@@ -100,8 +100,14 @@ public class ApiTests : IClassFixture<CatalogueFactory>
         Assert.Equal("1299.00", created.GetProperty("price").GetString());
         Assert.Equal(24, created.GetProperty("warrantyMonths").GetInt32());
 
+        // Design D8: _actions is the last key. manager.dev (Manager, Sales) may update a Draft product and publish it,
+        // but not delete it (delete: [Admin]).
+        Assert.Equal("_actions", created.EnumerateObject().Last().Name);
+        Assert.Equal("""["update","PublishProduct"]""", created.GetProperty("_actions").GetRawText());
+
         var list = await Json(await _client.GetAsync("/api/data/catalogue/Product?size=100"));
-        Assert.Contains(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("sku").GetString() == "TV-55-OLED");
+        var item = Assert.Single(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("sku").GetString() == "TV-55-OLED");
+        Assert.Equal(created.GetRawText(), item.GetRawText());
     }
 
     [Fact]
@@ -122,7 +128,8 @@ public class ApiTests : IClassFixture<CatalogueFactory>
         var body = await Json(r);
         AssertError(body, "sku", "required");
         AssertError(body, "price", "min");
-        AssertError(body, "status", "enum");
+        // status is the sample's state field: any value in a create body is readOnly (commands "Status in a create body")
+        AssertError(body, "status", "readOnly");
         AssertError(body, "category", "reference");
         Assert.Equal(4, body.GetProperty("errors").GetArrayLength());
         Assert.Equal(before, (await Json(await _client.GetAsync("/api/data/catalogue/Product"))).GetProperty("total").GetInt32());
@@ -131,7 +138,7 @@ public class ApiTests : IClassFixture<CatalogueFactory>
     [Fact]
     public async Task Missing_name_has_the_documented_error()
     {
-        var r = await Post(new { sku = "M-1", brand = _factory.Lumina, category = _factory.Audio, price = "1", warrantyMonths = 1, status = "Draft" });
+        var r = await Post(new { sku = "M-1", brand = _factory.Lumina, category = _factory.Audio, price = "1", warrantyMonths = 1 });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
         var e = (await Json(r)).GetProperty("errors").EnumerateArray().Single(x => x.GetProperty("field").GetString() == "name");
         Assert.Equal("required", e.GetProperty("code").GetString());
@@ -184,7 +191,7 @@ public class ApiTests : IClassFixture<CatalogueFactory>
             var id = CatalogueFactory.Create(_client, "Brand", brand);
             Assert.Equal(HttpStatusCode.Created, (await Post(new
             {
-                sku = $"SORT-{brand}", name = "S", brand = id, category = _factory.Audio, price = "1", warrantyMonths = 1, status = "Active",
+                sku = $"SORT-{brand}", name = "S", brand = id, category = _factory.Audio, price = "1", warrantyMonths = 1,
             })).StatusCode);
         }
         Assert.Equal(HttpStatusCode.Created, (await Post(Product("SORT-Lumina"))).StatusCode);
@@ -206,6 +213,11 @@ public class ApiTests : IClassFixture<CatalogueFactory>
         Assert.True(all.TryGetProperty("total", out _));
         var lookup = await Json(await _client.GetAsync("/api/lookup/catalogue/Brand?q=lum"));
         Assert.Contains(lookup.GetProperty("items").EnumerateArray(), i => i.GetProperty("display").GetString() == "Lumina");
+        // Design D8: query rows and lookup items carry no _actions.
+        Assert.Equal(["id", "display"], lookup.GetProperty("items")[0].EnumerateObject().Select(p => p.Name));
+        Assert.Equal(HttpStatusCode.Created, (await Post(Product("Q-1"))).StatusCode);
+        all = await Json(await _client.GetAsync("/api/query/catalogue/AllProducts?size=100"));
+        Assert.All(all.GetProperty("items").EnumerateArray(), i => Assert.False(i.TryGetProperty("_actions", out _)));
     }
 
     [Fact]
@@ -268,7 +280,7 @@ public sealed class ListingFactory : RuntimeFactory
 {
     public ListingFactory()
     {
-        var client = CreateClient();
+        var client = SignedInClient();
         var brand = CatalogueFactory.Create(client, "Brand", "B");
         var category = CatalogueFactory.Create(client, "Category", "Audio");
         for (var i = 1; i <= 25; i++)
@@ -276,7 +288,7 @@ public sealed class ListingFactory : RuntimeFactory
             // names repeat in pairs so that sorting needs the id tie-break
             var r = client.PostAsJsonAsync("/api/data/catalogue/Product", new
             {
-                sku = $"SKU-{i:00}", name = $"Name {(i + 1) / 2:00}", brand, category, price = $"{i}.50", warrantyMonths = i, status = "Draft",
+                sku = $"SKU-{i:00}", name = $"Name {(i + 1) / 2:00}", brand, category, price = $"{i}.50", warrantyMonths = i,
             }).Result;
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         }
@@ -287,7 +299,7 @@ public class ListingTests : IClassFixture<ListingFactory>
 {
     private readonly HttpClient _client;
 
-    public ListingTests(ListingFactory factory) => _client = factory.CreateClient();
+    public ListingTests(ListingFactory factory) => _client = factory.SignedInClient();
 
     [Fact]
     public async Task Default_list_is_first_20_by_id()
@@ -328,6 +340,10 @@ public class StaticFilesTests
         File.WriteAllText(Path.Combine(web, "main.js"), "console.log(1)");
         using var factory = new WebRootRuntimeFactory(web);
         var client = factory.CreateClient();
+
+        // the sample declares roles: static files stay public, every /api call but /api/session needs a user
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/nope")).StatusCode);
+        await TestSupport.SignIn(client);
 
         var page = await client.GetAsync("/catalogue/product");
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);

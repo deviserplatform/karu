@@ -5,8 +5,9 @@ import { Router } from '@angular/router';
 import { displayValue, isNumeric } from '../core/format';
 import { FieldError, FieldMeta, MetadataService, PageMeta } from '../core/metadata';
 import { ActiveFilter, FilterBar, filterParam } from './filter-bar';
+import { ActionOutcome, RecordActions } from './record-actions';
 
-type Row = { id: number } & Record<string, unknown>;
+type Row = { id: number; _actions?: string[] } & Record<string, unknown>;
 interface QueryResult {
   items: Row[];
   total: number;
@@ -18,7 +19,7 @@ const PAGE_SIZE = 20;
 
 @Component({
   selector: 'karu-list-template',
-  imports: [CdkTableModule, FilterBar],
+  imports: [CdkTableModule, FilterBar, RecordActions],
   template: `
     @let p = page();
     <div class="flex flex-wrap items-center gap-2">
@@ -65,6 +66,14 @@ const PAGE_SIZE = 20;
             <td cdk-cell *cdkCellDef="let r" class="border-b border-line px-3 py-2" [class.text-right]="num(c)" [class.tabular-nums]="num(c)" [attr.data-col]="c.field">{{ show(c, r[c.field]) }}</td>
           </ng-container>
         }
+        @if (hasRecordActions()) {
+          <ng-container cdkColumnDef="karu-actions">
+            <th cdk-header-cell *cdkHeaderCellDef class="border-b border-line px-3 py-2 font-semibold text-muted"><span class="sr-only">Actions</span></th>
+            <td cdk-cell *cdkCellDef="let r" class="border-b border-line px-3 py-2" data-col="karu-actions">
+              <karu-record-actions class="justify-end" [actions]="p.recordActions" [record]="r" [entity]="p.entity" placement="row" (result)="actionDone($event)" />
+            </td>
+          </ng-container>
+        }
         <tr cdk-header-row *cdkHeaderRowDef="displayed()"></tr>
         <tr
           cdk-row
@@ -101,6 +110,9 @@ const PAGE_SIZE = 20;
                 <span class="min-w-0 text-right break-words" [class.tabular-nums]="num(c)">{{ show(c, r[c.field]) }}</span>
               </div>
             }
+          }
+          @if (hasRecordActions()) {
+            <karu-record-actions class="mt-2" [actions]="p.recordActions" [record]="r" [entity]="p.entity" placement="row" (result)="actionDone($event)" />
           }
         </li>
       }
@@ -157,11 +169,21 @@ export class ListTemplate {
   protected rows = computed(() => (this.data.hasValue() ? this.data.value().items : []));
   protected total = computed(() => (this.data.hasValue() ? this.data.value().total : 0));
   protected empty = computed(() => this.data.hasValue() && this.total() === 0);
+  /** Messages of the last refused record action (403, 409, 404, ...), kept across the reload that follows it. */
+  protected actionErrors = signal<FieldError[]>([]);
   protected errors = computed<FieldError[]>(() => {
     const e = this.data.error() as HttpErrorResponse | undefined;
-    return e ? (e.error?.errors ?? [{ field: null, message: e.message }]) : [];
+    return [...this.actionErrors(), ...(e ? (e.error?.errors ?? [{ field: null, message: e.message }]) : [])];
   });
-  protected displayed = computed(() => (this.page().columns ?? []).map((c) => c.field));
+  /** A column (and a card strip) of record action buttons when the page has any action other than `update`. */
+  protected hasRecordActions = computed(() => (this.page().recordActions ?? []).some((a) => a.name !== 'update' && !a.hidden));
+  protected displayed = computed(() => [...(this.page().columns ?? []).map((c) => c.field), ...(this.hasRecordActions() ? ['karu-actions'] : [])]);
+
+  /** After any action result: show a refusal's messages above the list (a success clears them) and load the page again. */
+  protected actionDone(o: ActionOutcome) {
+    this.actionErrors.set(o.ok ? [] : o.errors);
+    this.data.reload();
+  }
   protected rangeText = computed(() => {
     const t = this.total();
     if (!t) return 'No rows';

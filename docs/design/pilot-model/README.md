@@ -78,15 +78,15 @@ infra/                            datasources, identity, connectors, jobs
 | References, children | `ref`, `children`, paths such as `brand.name` | `ref` and paths built (add-references-and-queries); `children` not yet |
 | Value objects | `valueObjects`, `value:` | not yet |
 | Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
-| Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | not yet |
-| Access | `roles`, `permissions`, `rowFilter` | not yet |
+| Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules`, `handler`, `emits`, `events`, `subscribers` not yet |
+| Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` not yet |
 | Extensions | `contracts`, `ports` | not yet |
-| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | not yet |
-| Standard commands | `kind` (create, update or delete), `availableWhen` | not yet |
-| UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `views`, `visibleWhen`, `parameters`, `actions` hints not yet |
+| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `stored`, `requiredWhen`, `readonlyWhen` on fields and child collections, `pattern`, `renamedFrom`, `audit` not yet |
+| Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules`, `handler`, `emits` on them not yet |
+| UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views`, `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | not yet |
 | Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | not yet |
-| Infrastructure | identity, connector bindings, jobs | not yet |
+| Infrastructure | identity, connector bindings, jobs | `infra/identity.yaml` `devIdentity` (development only) built (add-commands-and-state-machines); identity `provider` (OIDC), connector bindings, jobs not yet |
 | Tests | `scenarios` | not yet |
 
 ## Decided during review
@@ -121,8 +121,12 @@ tension, found while writing these files.
    needs a rule for when stored values are recalculated (on save of the aggregate?) and how stale values are
    avoided when a referenced record changes. The alternative is a field-to-field operator, which moves
    toward a DSL.
-5. **`sets` tokens** (`$input.reason`, `$now`, `$user`) are the only expression-like thing in the files. Is
-   a fixed three-token list acceptable, or should every assignment be a C# handler?
+5. ~~**`sets` tokens** (`$input.reason`, `$now`, `$user`) are the only expression-like thing in the files. Is
+   a fixed three-token list acceptable, or should every assignment be a C# handler?~~ **Resolved
+   (add-commands-and-state-machines, [ADR-0023](../../adr/0023-standard-commands-and-conditions.md)):** the fixed
+   three tokens. `sets` takes exactly `$input.<name>` (a declared input of the same type), `$now` (date or datetime
+   fields) and `$user` (string fields, only when roles are declared); anything else is a load error. An assignment
+   that needs logic waits for handlers (build step 5).
 6. **Rules that read other features' data** (`StockIsAvailable` reads inventory, `WithinCreditLimit`
    reads customers) create hidden dependencies. Proposal: a contract may declare `reads: [Inventory.StockItem]`
    so the validator can check layer rules and cycles. The draft has no cycles today.
@@ -196,8 +200,8 @@ tension, found while writing these files.
 1. **References and queries (done, archived 30 October 2026):** `ref`, lookups, `queries` with `select/where/orderBy`, Brand/Category/Product.
 2. **UI overrides (done):** `*.ui.yaml` pages, detail template, navigation (change add-ui-overrides). Children grids
    are not built yet.
-3. **Commands and state machines:** `commands`, `stateMachines`, `permissions`, dev identity, default
-   buttons by state and role, `actions` hints.
+3. **Commands and state machines (done, not yet archived):** `commands`, `stateMachines`, `permissions`, dev
+   identity, default buttons by state and role, `actions` hints (change add-commands-and-state-machines).
 4. **Views:** `views` on list pages and navigation entries that use them.
 5. **Extensions:** contracts, calculations, rules, handlers, events and subscribers (Q4, Q6, Q8).
 6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state

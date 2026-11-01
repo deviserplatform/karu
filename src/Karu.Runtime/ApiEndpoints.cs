@@ -1,74 +1,138 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
+using Karu.Data.Commands;
 using Karu.Data.Query;
 using Karu.Data.Records;
 using Karu.Metamodel;
 using Karu.Metamodel.Ui;
+using Karu.Ui;
 
 namespace Karu.Runtime;
 
-/// <summary>Metadata, generic data, record by id, named query, list page and lookup endpoints (specs data-api,
-/// ui-metadata, named-queries, entity-references; design D8 of add-ui-overrides).</summary>
+/// <summary>Metadata, generic data, record by id, delete, command, named query, list page and lookup endpoints (specs
+/// data-api, ui-metadata, named-queries, entity-references, commands, access-control; design D4, D8, D10).</summary>
+/// <remarks>Every endpoint resolves its element (404 when unknown), then checks the caller's permission with
+/// <see cref="Access"/> (403 <c>forbidden</c>) before it parses the id or body or reads or writes a record (design D4),
+/// so a caller without permission cannot probe which ids exist.</remarks>
 public static class ApiEndpoints
 {
-    public static void Map(WebApplication app, AppModel model, UiOverrides ui, string metadataJson)
-    {
-        app.MapGet("/api/metadata", () => Results.Text(metadataJson, "application/json"));
+    /// <summary>The key of the per-record actions, always the last key of a record or row (design D8).</summary>
+    public const string ActionsKey = "_actions";
 
-        app.MapGet("/api/data/{feature}/{entity}", (string feature, string entity, HttpRequest request, RecordService records) =>
+    /// <summary>The root id key of records and query rows.</summary>
+    private const string IdKey = "id";
+
+    public static void Map(WebApplication app, AppModel model, UiOverrides ui, MetadataCache metadata)
+    {
+        app.MapGet("/api/metadata", (HttpContext context) =>
+            Results.Text(metadata.For(context.GetCaller(model)), "application/json"));
+
+        app.MapGet("/api/data/{feature}/{entity}", (string feature, string entity, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
-            var q = request.Query;
+            var caller = context.GetCaller(model);
+            if (Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
+            var q = context.Request.Query;
             var result = records.List(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")));
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
+            var allowed = actions.For(def, result.Items.Select(IdOf).ToList(), caller);
             return Results.Json(new
             {
-                items = result.Items.Select(r => RecordJson.ToJson(def, r)).ToList(),
+                items = result.Items.Select(r => WithActions(RecordJson.ToJson(def, r), allowed[IdOf(r)])).ToList(),
                 total = result.Total,
                 page = result.Page,
                 size = result.Size,
             });
         });
 
-        app.MapPost("/api/data/{feature}/{entity}", async (string feature, string entity, HttpRequest request, RecordService records) =>
+        app.MapPost("/api/data/{feature}/{entity}", async (string feature, string entity, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
-            var (body, malformed) = await ReadBody(request);
+            var caller = context.GetCaller(model);
+            if (Refused(model, def, StandardAction.Create, caller) is { } forbidden) return forbidden;
+            var (body, malformed) = await ReadBody(context.Request);
             if (malformed is not null) return malformed;
             using (body)
             {
                 var result = records.Create(def, body!.RootElement);
                 if (!result.IsValid) return Errors(StatusCodes.Status422UnprocessableEntity, result.Errors);
-                return Results.Json(RecordJson.ToJson(def, result.Record!), statusCode: StatusCodes.Status201Created);
+                return Results.Json(RecordWithActions(def, result.Record!, actions, caller), statusCode: StatusCodes.Status201Created);
             }
         });
 
-        app.MapGet("/api/data/{feature}/{entity}/{id}", (string feature, string entity, string id, RecordService records) =>
+        app.MapGet("/api/data/{feature}/{entity}/{id}", (string feature, string entity, string id, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            var caller = context.GetCaller(model);
+            if (Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key || records.Get(def, key) is not { } record) return RecordNotFound(feature, entity, id);
-            return Results.Json(RecordJson.ToJson(def, record));
+            return Results.Json(RecordWithActions(def, record, actions, caller));
         });
 
-        app.MapPut("/api/data/{feature}/{entity}/{id}", async (string feature, string entity, string id, HttpRequest request, RecordService records) =>
+        app.MapPut("/api/data/{feature}/{entity}/{id}", async (string feature, string entity, string id, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            var caller = context.GetCaller(model);
+            if (Refused(model, def, StandardAction.Update, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key) return RecordNotFound(feature, entity, id);
-            var (body, malformed) = await ReadBody(request);
+            var (body, malformed) = await ReadBody(context.Request);
             if (malformed is not null) return malformed;
             using (body)
             {
                 var result = records.Update(def, key, body!.RootElement);
                 if (result.NotFound) return RecordNotFound(feature, entity, id);
+                if (result.NotAvailable) return Errors(StatusCodes.Status409Conflict, result.Errors);
                 if (!result.IsValid) return Errors(StatusCodes.Status422UnprocessableEntity, result.Errors);
-                return Results.Json(RecordJson.ToJson(def, result.Record!));
+                return Results.Json(RecordWithActions(def, result.Record!, actions, caller));
             }
         });
 
-        app.MapGet("/api/query/{feature}/{query}", (string feature, string query, HttpRequest request, RecordService records) =>
+        app.MapDelete("/api/data/{feature}/{entity}/{id}", (string feature, string entity, string id, HttpContext context, RecordService records) =>
         {
-            if (model.FindQuery(feature, query) is not { } def)
+            if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            if (Refused(model, def, StandardAction.Delete, context.GetCaller(model)) is { } forbidden) return forbidden;
+            if (ParseId(id) is not { } key) return RecordNotFound(feature, entity, id);
+            var result = records.Delete(def, key);
+            return result.Status switch
+            {
+                DeleteStatus.Deleted => Results.NoContent(),
+                DeleteStatus.Missing => RecordNotFound(feature, entity, id),
+                _ => Errors(StatusCodes.Status409Conflict, result.Errors), // NotAvailable, Referenced
+            };
+        });
+
+        app.MapPost("/api/command/{feature}/{command}/{id}", async (string feature, string command, string id, HttpContext context,
+            CommandService commands, RecordActions actions) =>
+        {
+            // A kind command replaces a standard action (PUT or DELETE on /api/data); it does not run here.
+            if (model.FindCommand(feature, command) is not { Kind: CommandKind.Custom } def || model.FindEntity(def.Entity) is not { } entity)
+                return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown command '{feature}/{command}'.")]);
+            var caller = context.GetCaller(model);
+            if (!Access.Allows(model, def, caller)) return Forbidden(def.Label.Text, entity);
+            if (ParseId(id) is not { } key)
+                return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id} was not found.")]);
+            var (body, malformed) = await ReadBody(context.Request, allowEmpty: true);
+            if (malformed is not null) return malformed;
+            using (body)
+            {
+                var result = commands.Run(def, key, body?.RootElement ?? default, caller);
+                return result.Status switch
+                {
+                    CommandStatus.Ok => Results.Json(RecordWithActions(entity, result.Record!, actions, caller)),
+                    CommandStatus.NotFound => Errors(StatusCodes.Status404NotFound, result.Errors),
+                    CommandStatus.NotAvailable => Errors(StatusCodes.Status409Conflict, result.Errors),
+                    _ => Errors(StatusCodes.Status422UnprocessableEntity, result.Errors),
+                };
+            }
+        });
+
+        app.MapGet("/api/query/{feature}/{query}", (string feature, string query, HttpContext context, RecordService records) =>
+        {
+            if (model.FindQuery(feature, query) is not { } def || model.FindEntity(def.From) is not { } source)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown query '{feature}/{query}'.")]);
-            var q = request.Query;
+            if (Refused(model, source, StandardAction.Read, context.GetCaller(model)) is { } forbidden) return forbidden;
+            var q = context.Request.Query;
             var result = records.Query(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")));
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
             return Results.Json(new
@@ -80,11 +144,14 @@ public static class ApiEndpoints
             });
         });
 
-        app.MapGet("/api/list/{feature}/{page}", (string feature, string page, HttpRequest request, RecordService records) =>
+        app.MapGet("/api/list/{feature}/{page}", (string feature, string page, HttpContext context, RecordService records, RecordActions actions) =>
         {
-            if (ui.For(feature).FindPage(page)?.Grid is not { } grid || FindQuery(model, grid.Query) is not { } def)
+            if (ui.For(feature).FindPage(page)?.Grid is not { } grid || FindQuery(model, grid.Query) is not { } def
+                || model.FindEntity(def.From) is not { } source)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown list page '{feature}/{page}'.")]);
-            var q = request.Query;
+            var caller = context.GetCaller(model);
+            if (Refused(model, source, StandardAction.Read, caller) is { } forbidden) return forbidden;
+            var q = context.Request.Query;
             var listRequest = new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir"))
             {
                 Filters = q.TryGetValue("f", out var f) ? f.Where(v => v is not null).Select(v => v!).ToList() : [],
@@ -92,19 +159,22 @@ public static class ApiEndpoints
             };
             var result = records.Query(def, listRequest);
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
+            // Every row carries the root id; the actions are those of the query's source entity.
+            var allowed = actions.For(source, result.Items.Select(IdOf).ToList(), caller);
             return Results.Json(new
             {
-                items = result.Items.Select(i => RecordJson.ToJson(i)).ToList(),
+                items = result.Items.Select(i => WithActions(RecordJson.ToJson(i), allowed[IdOf(i)])).ToList(),
                 total = result.Total,
                 page = result.Page,
                 size = result.Size,
             });
         });
 
-        app.MapGet("/api/lookup/{feature}/{entity}", (string feature, string entity, HttpRequest request, RecordService records) =>
+        app.MapGet("/api/lookup/{feature}/{entity}", (string feature, string entity, HttpContext context, RecordService records) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
-            var result = records.Lookup(def, Q(request.Query, "q"), Q(request.Query, "size"));
+            if (Refused(model, def, StandardAction.Read, context.GetCaller(model)) is { } forbidden) return forbidden;
+            var result = records.Lookup(def, Q(context.Request.Query, "q"), Q(context.Request.Query, "size"));
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
             return Results.Json(new
             {
@@ -118,18 +188,51 @@ public static class ApiEndpoints
             Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"No such endpoint: /api/{rest}")]));
     }
 
+    /// <summary>The 403 <c>forbidden</c> message of design D10; <paramref name="action"/> is read, create, update, delete
+    /// or a command label.</summary>
+    public static string ForbiddenMessage(string action, EntityDef entity) => $"Your roles do not allow {action} on {entity.Label.Text}.";
+
+    private static IResult? Refused(AppModel model, EntityDef entity, StandardAction action, Caller caller) =>
+        Access.Allows(model, entity, action, caller) ? null : Forbidden(action.ToString().ToLowerInvariant(), entity);
+
+    private static IResult Forbidden(string action, EntityDef entity) =>
+        Errors(StatusCodes.Status403Forbidden, [new FieldError(null, "forbidden", ForbiddenMessage(action, entity))]);
+
+    private static long IdOf(IReadOnlyDictionary<string, object?> row) => Convert.ToInt64(row[IdKey], CultureInfo.InvariantCulture);
+
+    private static long IdOf(Record record) => IdOf((IReadOnlyDictionary<string, object?>)record);
+
+    private static long IdOf(QueryRow row) => IdOf((IReadOnlyDictionary<string, object?>)row);
+
+    private static Dictionary<string, object?> RecordWithActions(EntityDef entity, Record record, RecordActions actions, Caller caller)
+    {
+        var id = IdOf(record);
+        return WithActions(RecordJson.ToJson(entity, record), actions.For(entity, [id], caller)[id]);
+    }
+
+    /// <summary>Adds <c>_actions</c> as the last key (a dictionary keeps insertion order when nothing is removed).</summary>
+    private static Dictionary<string, object?> WithActions(Dictionary<string, object?> json, IReadOnlyList<string> actions)
+    {
+        json[ActionsKey] = actions;
+        return json;
+    }
+
     private static string? Q(IQueryCollection q, string key) => q.TryGetValue(key, out var v) && v.Count > 0 ? v[0] : null;
 
     /// <summary>A positive whole-number id, or null (answered as 404).</summary>
     private static long? ParseId(string id) =>
-        long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
+        long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
 
-    /// <summary>The body as JSON, or a 400 in the error shape when it is not valid JSON.</summary>
-    private static async Task<(JsonDocument? Body, IResult? Malformed)> ReadBody(HttpRequest request)
+    /// <summary>The body as JSON, or a 400 in the error shape when it is not valid JSON. With
+    /// <paramref name="allowEmpty"/>, an empty (or whitespace-only) body gives a null document, which counts as <c>{}</c>.</summary>
+    private static async Task<(JsonDocument? Body, IResult? Malformed)> ReadBody(HttpRequest request, bool allowEmpty = false)
     {
         try
         {
-            return (await JsonDocument.ParseAsync(request.Body), null);
+            if (!allowEmpty) return (await JsonDocument.ParseAsync(request.Body), null);
+            using var reader = new StreamReader(request.Body);
+            var text = await reader.ReadToEndAsync();
+            return (string.IsNullOrWhiteSpace(text) ? null : JsonDocument.Parse(text), null);
         }
         catch (JsonException e)
         {
@@ -159,4 +262,29 @@ public static class ApiEndpoints
 
     private static IResult Errors(int status, IEnumerable<FieldError> errors) =>
         Results.Json(new { errors = errors.Select(e => new { field = e.Field, code = e.Code, message = e.Message }).ToList() }, statusCode: status);
+}
+
+/// <summary>
+/// The serialised <c>/api/metadata</c> body per role set (design D10): computed on first use with
+/// <see cref="EffectiveUi.Compute(AppModel, UiOverrides, Caller)"/> and kept in a
+/// <see cref="ConcurrentDictionary{TKey, TValue}"/>, so every caller with the same roles gets identical bytes. The key
+/// is the caller's roles sorted ordinally and joined with <c>,</c>; the unrestricted caller (access checks off) has the
+/// key <c>*</c>. The metadata is computed for the roles only (no name), so the key holds everything that varies.
+/// </summary>
+public sealed class MetadataCache(AppModel model, UiOverrides ui, string modelCommit)
+{
+    private readonly ConcurrentDictionary<string, string> _bodies = new(StringComparer.Ordinal);
+
+    public static string KeyOf(Caller caller) =>
+        caller.IsUnrestricted ? "*" : string.Join(",", caller.Roles.Order(StringComparer.Ordinal));
+
+    public string For(Caller caller) => _bodies.GetOrAdd(KeyOf(caller), _ =>
+    {
+        var roles = caller.IsUnrestricted ? caller : new Caller(null, caller.Roles);
+        var metadata = EffectiveUi.Compute(model, ui, roles) with { ModelCommit = modelCommit };
+        return JsonSerializer.Serialize(metadata, UiMetadata.JsonOptions);
+    });
+
+    /// <summary>The number of cached bodies, one per distinct role set seen.</summary>
+    public int Count => _bodies.Count;
 }

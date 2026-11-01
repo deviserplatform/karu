@@ -1,7 +1,7 @@
 namespace Karu.Model.Diagnostics;
 
 /// <summary>Every diagnostic code with its meaning. Ranges: 1xx YAML, 2xx schema, 3xx values, 4xx UI references, 5xx duplicates,
-/// 6xx layout and version, 7xx infrastructure and dialect limits.</summary>
+/// 6xx layout and version, 7xx infrastructure and dialect limits, 8xx state machines, commands and permissions.</summary>
 public static class Codes
 {
     // 1xx YAML syntax and safety
@@ -59,6 +59,8 @@ public static class Codes
     public const string PathNotReference = "KARU321";
     /// <summary>A condition value or operator does not fit the type of the path's field.</summary>
     public const string ConditionValue = "KARU322";
+    /// <summary>An enum field's default is not one of its values, or a field that is not an enum declares a default.</summary>
+    public const string DefaultValue = "KARU312";
     /// <summary>A query uses a { param: ... } value; query parameters are not supported yet.</summary>
     public const string QueryParamNotSupported = "KARU323";
 
@@ -77,6 +79,8 @@ public static class Codes
     public const string UiPageName = "KARU404";
     /// <summary>A field is listed in two sections of one page.</summary>
     public const string UiFieldTwice = "KARU405";
+    /// <summary>An actions hint in a UI file names no command of the feature.</summary>
+    public const string UiActionUnresolved = "KARU406";
 
     // 5xx duplicates
     /// <summary>A key is defined twice in the same block.</summary>
@@ -87,6 +91,8 @@ public static class Codes
     public const string StorageCollision = "KARU504";
     /// <summary>Two elements of one feature share a name: an entity and a query, or a page and an entity or query.</summary>
     public const string DuplicateElementName = "KARU505";
+    /// <summary>Two dev users in infra/identity.yaml share a name.</summary>
+    public const string DuplicateDevUser = "KARU506";
 
     // 6xx layout and version
     /// <summary>A feature listed in app.yaml has no folder or no app file.</summary>
@@ -112,4 +118,36 @@ public static class Codes
     public const string KeyOfOtherDialect = "KARU704";
     /// <summary>infra/datasources.yaml does not declare the data source named default.</summary>
     public const string DefaultDatasourceMissing = "KARU705";
+    /// <summary>app.yaml declares roles and infra/identity.yaml is missing.</summary>
+    public const string IdentityMissing = "KARU706";
+
+    // 8xx state machines, commands and permissions
+    /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>
+    public const string StateMachineTarget = "KARU801";
+    /// <summary>A state or next state of a state machine is not a value of its field.</summary>
+    public const string StateValue = "KARU802";
+    /// <summary>A state field declares no default.</summary>
+    public const string StateDefault = "KARU803";
+    /// <summary>A transition on an entity without a state machine, a command field without a state machine, or an
+    /// entity with several state machines and no field.</summary>
+    public const string TransitionTarget = "KARU804";
+    /// <summary>A transition's from → to is not an allowed move of the state machine.</summary>
+    public const string MoveNotAllowed = "KARU805";
+    /// <summary>An allowed move of a state machine that no command makes.</summary>
+    public const string MoveWithoutCommand = "KARU806";
+    /// <summary>A command with none of transition, sets or kind; kind with transition, input or sets; availableWhen on
+    /// kind: create; or two commands of one kind on one entity.</summary>
+    public const string CommandShape = "KARU807";
+    /// <summary>A sets target that is not a declared field of the entity, or is a state field.</summary>
+    public const string SetsTarget = "KARU808";
+    /// <summary>A sets value that is an unknown token, an undeclared $input, of a type that does not fit the target, or
+    /// $user without roles.</summary>
+    public const string SetsValue = "KARU809";
+    /// <summary>A permissions key that names no entity or command of the feature, names a kind command, or has the
+    /// wrong shape (a list for an entity, a block for a command).</summary>
+    public const string PermissionTarget = "KARU810";
+    /// <summary>A role in permissions or in a dev user that app.yaml does not declare.</summary>
+    public const string UndeclaredRole = "KARU811";
+    /// <summary>Roles are declared and a custom command has no permissions entry, so no role may run it (warning).</summary>
+    public const string CommandWithoutRoles = "KARU812";
 }

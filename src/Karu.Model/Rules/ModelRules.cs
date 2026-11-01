@@ -29,6 +29,8 @@ public static class ModelRules
                     foreach (var (key, _) in queries.Entries) NameRules.CheckQuery(key, diags);
             }
         ReferenceRules.Check(model, diags);
+        CommandRules.Check(model, limits, diags);
+        AccessRules.Check(model, diags);
         DatasourceRules.Check(model.Datasources, diags);
         UiRules.Check(model, diags);
     }

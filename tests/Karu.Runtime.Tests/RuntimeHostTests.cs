@@ -7,7 +7,7 @@ public class RuntimeHostTests
     private static RuntimeStartupException Fails(string model, int code)
     {
         using var env = TestSupport.SetEnv(("KARU_MODEL_COMMIT", "test"));
-        var ex = Assert.Throws<RuntimeStartupException>(() => RuntimeHost.Build(new RuntimeOptions(model)));
+        var ex = Assert.Throws<RuntimeStartupException>(() => RuntimeHost.Build(new RuntimeOptions(model), TestSupport.Development()));
         Assert.Equal(code, ex.ExitCode);
         return ex;
     }
@@ -85,7 +85,7 @@ public class RuntimeHostTests
         TestSupport.Migrate(model);
         var logs = new CapturingLoggerProvider();
         using var env = TestSupport.SetEnv(("KARU_MODEL_COMMIT", "abc123"));
-        using var app = RuntimeHost.Build(new RuntimeOptions(model), [], b => b.AddProvider(logs));
+        using var app = RuntimeHost.Build(new RuntimeOptions(model), TestSupport.Development(), b => b.AddProvider(logs));
         var lines = logs.Messages.Where(m => m.Contains("commit abc123")).ToList();
         var line = Assert.Single(lines);
         Assert.Contains("backoffice", line);

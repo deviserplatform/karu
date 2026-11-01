@@ -16,10 +16,11 @@ public static class Program
 
         Commands:
           validate <folder>                                           Check the model folder and print every problem
-          ui <folder> [feature]                                       Print the effective UI (pages and navigation) as JSON
+          ui <folder> [feature] [--user <name>]                       Print the effective UI (pages and navigation) as JSON
           migrations add <folder> [name]                              Write the next SQL migration script for every declared dialect
           migrate <folder> [--datasource <name>] [--database <file>]  Apply pending migration scripts to the data source
 
+        ui prints the UI as a user with every role sees it, or with --user as that dev user (infra/identity.yaml) sees it.
         migrate uses the data source named by --datasource, else KARU_DATASOURCE, else default;
         --database overrides the file of a sqlite data source.
         """;
@@ -34,7 +35,7 @@ public static class Program
         switch (args[0])
         {
             case "validate" when args.Length == 2: return Validate(args[1], io);
-            case "ui" when args.Length is 2 or 3: return Ui(args[1], args.Length == 3 ? args[2] : null, io);
+            case "ui": return UiCommand(args, io);
             case "migrations" when args.Length is 3 or 4 && args[1] == "add": return MigrationsAdd(args[2], args.Length == 4 ? args[3] : null, io);
             case "migrate": return MigrateCommand(args, io);
             default: return io.UsageError($"unknown or incomplete command: {string.Join(' ', args)}");
@@ -69,12 +70,36 @@ public static class Program
         return 0;
     }
 
+    /// <summary>Design D12: <c>ui &lt;folder&gt; [feature] [--user &lt;name&gt;]</c>; <c>--user</c> may stand anywhere after <c>ui</c>.</summary>
+    static int UiCommand(string[] args, Io io)
+    {
+        string? folder = null, feature = null, user = null;
+        var userSeen = false;
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (args[i] == "--user")
+            {
+                if (i + 1 >= args.Length || userSeen || args[i + 1].StartsWith("--")) return io.UsageError("--user needs a user name");
+                user = args[++i];
+                userSeen = true;
+            }
+            else if (args[i].StartsWith("--")) return io.UsageError($"unexpected argument: {args[i]}");
+            else if (folder == null) folder = args[i];
+            else if (feature == null) feature = args[i];
+            else return io.UsageError($"unexpected argument: {args[i]}");
+        }
+        if (folder == null) return io.UsageError("ui needs a model folder");
+        return Ui(folder, feature, user, io);
+    }
+
     /// <summary>
     /// Design D9: builds the model as <c>validate</c> does and prints the effective UI as indented JSON on stdout
     /// (<c>modelCommit</c> empty). Diagnostics go to stderr so stdout stays JSON; errors add the summary and exit 1,
-    /// a feature the model does not list exits 2.
+    /// a feature the model does not list exits 2. Design D12: with <paramref name="user"/> the UI is computed for that dev
+    /// user of <c>infra/identity.yaml</c> (an unknown name, or a model without dev users, exits 2), without it for
+    /// <see cref="Caller.Unrestricted"/>.
     /// </summary>
-    static int Ui(string folder, string? feature, Io io)
+    static int Ui(string folder, string? feature, string? user, Io io)
     {
         var build = MetamodelBuilder.Build(Path.GetFullPath(folder), DataSources.Known);
         var errors = PrintDiagnostics(build.Diagnostics, io.Err, summary: build.HasErrors);
@@ -84,9 +109,22 @@ public static class Program
             io.Err.WriteLine($"unknown feature '{feature}'");
             return 2;
         }
+        var caller = Caller.Unrestricted;
+        if (user != null)
+        {
+            var devUsers = build.Identity?.DevUsers ?? [];
+            if (devUsers.FirstOrDefault(u => u.Name == user) is not { } dev)
+            {
+                io.Err.WriteLine(devUsers.Count == 0
+                    ? $"unknown user '{user}': the model has no dev users (declare them in infra/identity.yaml)"
+                    : $"unknown user '{user}'; dev users: {string.Join(", ", devUsers.Select(u => u.Name))}");
+                return 2;
+            }
+            caller = new Caller(dev.Name, new HashSet<string>(dev.Roles, StringComparer.Ordinal));
+        }
         var ui = feature is null
-            ? EffectiveUi.Compute(build.Model, build.Ui)
-            : EffectiveUi.ComputeFeature(build.Model, build.Ui, feature);
+            ? EffectiveUi.Compute(build.Model, build.Ui, caller)
+            : EffectiveUi.ComputeFeature(build.Model, build.Ui, feature, caller);
         io.Out.WriteLine(System.Text.Json.JsonSerializer.Serialize(ui, IndentedJson));
         return 0;
     }

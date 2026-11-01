@@ -11,7 +11,8 @@ namespace Karu.Runtime.Tests;
 /// <summary>
 /// Task 10.2: the runtime over a copy of samples/backoffice, which now holds the catalogue UI file of design D11. The
 /// effective UI is what the metadata serves, the product list reads from <c>/api/list/...</c> with query-path columns,
-/// and the CLI's <c>karu ui</c> prints the same JSON.
+/// and the CLI's <c>karu ui</c> prints the same JSON. Since add-commands-and-state-machines (design D13) the sample
+/// declares roles, so the runtime runs in Development and every client signs in first (manager.dev unless stated).
 /// </summary>
 public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
 {
@@ -21,7 +22,7 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
     public SampleUiTests(RuntimeFactory factory)
     {
         _factory = factory;
-        _client = factory.CreateClient();
+        _client = factory.SignedInClient();
     }
 
     private static Dictionary<string, JsonElement> Pages(JsonElement metadata) =>
@@ -49,17 +50,51 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.True(pages["BrandList"].GetProperty("isDefault").GetBoolean());
         Assert.Equal("/api/data/catalogue/Brand", pages["BrandList"].GetProperty("dataEndpoint").GetString());
 
-        foreach (var name in new[] { "ProductDetail", "ProductCreate" })
+        // ui-metadata "Product detail sections": the detail page ends with an untitled section (status); the create page
+        // leaves the state field out and drops the section it empties
+        foreach (var (name, count) in new[] { ("ProductDetail", 3), ("ProductCreate", 2) })
         {
             var sections = pages[name].GetProperty("sections").EnumerateArray().ToList();
-            Assert.Equal(3, sections.Count);
+            Assert.Equal(count, sections.Count);
             Assert.Equal("Identity", sections[0].GetProperty("title").GetProperty("text").GetString());
             Assert.Equal(["sku", "name", "brand", "category"], Strings(sections[0].GetProperty("fields")));
             Assert.Equal("Pricing and warranty", sections[1].GetProperty("title").GetProperty("text").GetString());
             Assert.Equal(["price", "warrantyMonths"], Strings(sections[1].GetProperty("fields")));
-            Assert.False(sections[2].TryGetProperty("title", out var t) && t.ValueKind != JsonValueKind.Null);
-            Assert.Equal(["status"], Strings(sections[2].GetProperty("fields")));
         }
+        var trailing = pages["ProductDetail"].GetProperty("sections")[2];
+        Assert.False(trailing.TryGetProperty("title", out var t) && t.ValueKind != JsonValueKind.Null);
+        Assert.Equal(["status"], Strings(trailing.GetProperty("fields")));
+
+        // ui-metadata "Product form fields"
+        var create = pages["ProductCreate"].GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("field").GetString()!);
+        Assert.Equal(["sku", "name", "brand", "category", "price", "warrantyMonths"], create.Keys);
+        Assert.True(create["sku"].GetProperty("required").GetBoolean());
+        Assert.Equal(32, create["sku"].GetProperty("maxLength").GetInt32());
+        Assert.Equal(("decimal", "0", 2), (create["price"].GetProperty("type").GetString(), create["price"].GetProperty("min").GetString(),
+            create["price"].GetProperty("scale").GetInt32()));
+        Assert.Equal(("ref", true, "/api/lookup/catalogue/Category"), (create["category"].GetProperty("type").GetString(),
+            create["category"].GetProperty("required").GetBoolean(), create["category"].GetProperty("lookup").GetString()));
+
+        // ui-metadata "Product status" and "Entity without a state machine"
+        var status = pages["ProductDetail"].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "status");
+        Assert.True(status.GetProperty("readOnly").GetBoolean());
+        var stateField = pages["ProductDetail"].GetProperty("stateField");
+        Assert.Equal("status", stateField.GetProperty("field").GetString());
+        Assert.Equal(["Draft", "Active", "Discontinued"], stateField.GetProperty("values").EnumerateArray().Select(v => v.GetProperty("value").GetString()));
+        Assert.False(pages["BrandDetail"].TryGetProperty("stateField", out _));
+        Assert.DoesNotContain(pages["BrandDetail"].GetProperty("fields").EnumerateArray(), f => f.TryGetProperty("readOnly", out _));
+
+        // ui-metadata "Manager actions on products": update and both commands with their hints, no delete
+        foreach (var name in new[] { "ProductList", "ProductDetail" })
+        {
+            var actions = pages[name].GetProperty("recordActions").EnumerateArray().ToList();
+            Assert.Equal(["update", "PublishProduct", "DiscontinueProduct"], actions.Select(a => a.GetProperty("name").GetString()));
+            Assert.Equal(("catalogue.commands.PublishProduct", "Publish product", "primary"),
+                (actions[1].GetProperty("label").GetProperty("key").GetString(), actions[1].GetProperty("label").GetProperty("text").GetString(),
+                    actions[1].GetProperty("intent").GetString()));
+            Assert.Equal(("danger", true), (actions[2].GetProperty("intent").GetString(), actions[2].GetProperty("confirm").GetBoolean()));
+        }
+        Assert.Equal("create", Assert.Single(pages["ProductList"].GetProperty("actions").EnumerateArray()).GetProperty("name").GetString());
 
         // design D11: the declared navigation equals the default group, so the start route and labels stay the same
         Assert.Equal("catalogue/product", body.GetProperty("startRoute").GetString());
@@ -78,7 +113,7 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         var category = await api.Create("Category", new { name = "Sample UI category" });
         var id = await api.Create("Product", new
         {
-            sku = "SUI-001", name = "Sample UI product", brand, category, price = "12.50", warrantyMonths = 6, status = "Active",
+            sku = "SUI-001", name = "Sample UI product", brand, category, price = "12.50", warrantyMonths = 6,
         });
 
         var body = await _client.GetFromJsonAsync<JsonElement>("/api/list/catalogue/ProductList?f=sku:startsWith:SUI-");
@@ -93,22 +128,50 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.Equal(("f", "filterNotAllowed"), (error.GetProperty("field").GetString(), error.GetProperty("code").GetString()));
     }
 
-    // ui-metadata "Same as the runtime": `karu ui samples/backoffice` equals GET /api/metadata apart from modelCommit
+    // ui-metadata "Warehouse metadata": Warehouse may read products only
     [Fact]
-    public async Task Karu_ui_on_the_sample_equals_the_runtime_metadata()
+    public async Task Warehouse_metadata_holds_the_products_pages_only_and_no_create_action()
+    {
+        var client = _factory.SignedInClient("warehouse.dev");
+        var body = await client.GetFromJsonAsync<JsonElement>("/api/metadata");
+        var pages = Pages(body);
+        Assert.Equal(["ProductList", "ProductDetail"], pages.Keys);
+        Assert.False(pages["ProductList"].TryGetProperty("actions", out var a) && a.GetArrayLength() > 0);
+        Assert.False(pages["ProductList"].TryGetProperty("recordActions", out var r) && r.GetArrayLength() > 0);
+        var group = Assert.Single(body.GetProperty("navigation").EnumerateArray());
+        Assert.Equal("Catalogue", group.GetProperty("label").GetProperty("text").GetString());
+        Assert.Equal(["Products"], group.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("label").GetProperty("text").GetString()));
+        Assert.Equal("catalogue/product", body.GetProperty("startRoute").GetString());
+    }
+
+    // ui-metadata "Same as the runtime": `karu ui samples/backoffice --user <name>` equals GET /api/metadata of that
+    // user's session apart from modelCommit
+    [Theory]
+    [InlineData("warehouse.dev")]
+    [InlineData("manager.dev")]
+    public async Task Karu_ui_on_the_sample_for_a_dev_user_equals_the_runtime_metadata_of_that_session(string user)
     {
         var o = new StringWriter(); var e = new StringWriter();
-        var code = Karu.Cli.Program.Run(["ui", Path.Combine(TestSupport.RepoRoot, "samples", "backoffice")], o, e);
+        var code = Karu.Cli.Program.Run(["ui", Path.Combine(TestSupport.RepoRoot, "samples", "backoffice"), "--user", user], o, e);
         Assert.True(code == 0, e.ToString());
 
         var cli = JsonNode.Parse(o.ToString())!.AsObject();
-        var runtime = JsonNode.Parse(await _client.GetStringAsync("/api/metadata"))!.AsObject();
+        var runtime = JsonNode.Parse(await _factory.SignedInClient(user).GetStringAsync("/api/metadata"))!.AsObject();
         Assert.Equal("", (string?)cli["modelCommit"]);
         Assert.Equal(RuntimeFactory.Commit, (string?)runtime["modelCommit"]);
         cli.Remove("modelCommit");
         runtime.Remove("modelCommit");
         Assert.True(JsonNode.DeepEquals(cli, runtime), $"cli {cli.ToJsonString()}\nruntime {runtime.ToJsonString()}");
-        Assert.NotNull(_factory.ModelFolder);
+    }
+
+    // access-control "No session": the sample's metadata needs a user
+    [Fact]
+    public async Task Sample_metadata_without_a_session_is_401_unauthenticated()
+    {
+        var r = await _factory.CreateClient().GetAsync("/api/metadata");
+        Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+        var error = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors")[0];
+        Assert.Equal("unauthenticated", error.GetProperty("code").GetString());
     }
 }
 
@@ -125,8 +188,8 @@ public sealed class SampleNewFieldTests
         if (!keepUiFile) File.Delete(Path.Combine(model, "features", "catalogue", "catalogue.ui.yaml"));
         var app = Path.Combine(model, "features", "catalogue", "catalogue.app.yaml");
         var text = File.ReadAllText(app);
-        Assert.Contains("\n\n  Brand:", text);
-        File.WriteAllText(app, text.Replace("\n\n  Brand:", "\n      ean:            { type: string, max: 13 }\n\n  Brand:"));
+        Assert.Contains("\n    readonlyWhen:", text);
+        File.WriteAllText(app, text.Replace("\n    readonlyWhen:", "\n      ean:            { type: string, max: 13 }\n    readonlyWhen:"));
 
         // Adding a field to an existing table is not a supported migration yet, so the copy's migrations are
         // regenerated from scratch for a new database (the copy has no data folder).
@@ -137,13 +200,14 @@ public sealed class SampleNewFieldTests
         Assert.Contains("ean", File.ReadAllText(Path.Combine(model, "migrations", "sqlite", "0001_create_catalogue.sql")));
         TestSupport.Migrate(model);
 
-        await using var host = RuntimeHost.Build(new RuntimeOptions(model), ["--urls", "http://127.0.0.1:0"], null,
+        await using var host = RuntimeHost.Build(new RuntimeOptions(model), TestSupport.Development("--urls", "http://127.0.0.1:0"), null,
             n => n == "KARU_MODEL_COMMIT" ? RuntimeFactory.Commit : null);
         await host.StartAsync();
         try
         {
             var address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
             using var client = new HttpClient { BaseAddress = new Uri(address) };
+            await TestSupport.SignIn(client);
             var metadata = await client.GetFromJsonAsync<JsonElement>("/api/metadata");
 
             // the new column is stored: a product with an ean is created and read back
@@ -151,7 +215,7 @@ public sealed class SampleNewFieldTests
             var category = await new CatalogueApi(client).Create("Category", new { name = "C" });
             var id = await new CatalogueApi(client).Create("Product", new
             {
-                sku = "EAN-1", name = "With ean", brand, category, price = "1.00", warrantyMonths = 0, status = "Draft", ean = "4006381333931",
+                sku = "EAN-1", name = "With ean", brand, category, price = "1.00", warrantyMonths = 0, ean = "4006381333931",
             });
             var read = await client.GetFromJsonAsync<JsonElement>($"/api/data/catalogue/Product/{id}");
             Assert.Equal("4006381333931", read.GetProperty("ean").GetString());
@@ -182,13 +246,15 @@ public sealed class SampleNewFieldTests
     public async Task New_field_with_overrides_is_last_in_the_trailing_section_and_the_list_is_unchanged()
     {
         var pages = Pages(await MetadataWithEan(keepUiFile: true));
-        foreach (var name in new[] { "ProductDetail", "ProductCreate" })
+        // the create page leaves the state field out of the trailing section (ui-metadata "Sections with a final
+        // untitled section")
+        foreach (var (name, trailingFields) in new[] { ("ProductDetail", new[] { "status", "ean" }), ("ProductCreate", new[] { "ean" }) })
         {
             var sections = pages[name].GetProperty("sections").EnumerateArray().ToList();
             Assert.Equal(3, sections.Count);
             var trailing = sections[^1];
             Assert.False(trailing.TryGetProperty("title", out var t) && t.ValueKind != JsonValueKind.Null, name);
-            Assert.Equal(["status", "ean"], trailing.GetProperty("fields").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(trailingFields, trailing.GetProperty("fields").EnumerateArray().Select(f => f.GetString()));
             Assert.Equal("ean", pages[name].GetProperty("fields").EnumerateArray().Last().GetProperty("field").GetString());
         }
         Assert.Equal(["sku", "name", "brand.name", "category.name", "price", "status"],

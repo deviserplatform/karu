@@ -1,0 +1,3 @@
+devIdentity:
+  users:
+    - { name: sales.dev, roles: [Sales], password: x }

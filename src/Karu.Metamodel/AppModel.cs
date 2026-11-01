@@ -15,7 +15,21 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
     /// <summary>Every declared data source in declaration order; just <see cref="DataSource"/> when built from one.</summary>
     public IReadOnlyList<DataSourceDef> DataSources { get; init; } = [DataSource];
 
+    /// <summary>The manifest's roles in declaration order; empty when it declares none.</summary>
+    public IReadOnlyList<string> Roles { get; init; } = [];
+
+    /// <summary>True when the model declares roles: access is then denied unless a permission list allows it
+    /// (design D4). Without roles every caller is allowed everything.</summary>
+    public bool AccessChecks => Roles.Count > 0;
+
     public IEnumerable<EntityDef> Entities => Features.SelectMany(f => f.Entities);
+
+    /// <summary>Every command, feature by feature, each feature's in declaration order.</summary>
+    public IEnumerable<CommandDef> Commands => Features.SelectMany(f => f.Commands);
+
+    /// <summary>A command by feature folder name (e.g. catalogue) and command name (e.g. PublishProduct).</summary>
+    public CommandDef? FindCommand(string feature, string name) =>
+        Features.FirstOrDefault(f => f.Name == feature)?.Commands.FirstOrDefault(c => c.Name == name);
 
     public IEnumerable<QueryDef> Queries => Features.SelectMany(f => f.Queries);
 

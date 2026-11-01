@@ -43,4 +43,32 @@ public sealed record EntityDef
     public FieldDef DisplayField { get; }
 
     public FieldDef? Field(string name) => Fields.FirstOrDefault(f => f.Name == name);
+
+    /// <summary>The entity's state machines in declaration order; empty when it has none. Each machine's field must be a
+    /// declared enum field of this entity (the builder also makes it read-only and gives it a default).</summary>
+    public IReadOnlyList<StateMachineDef> StateMachines
+    {
+        get => _stateMachines;
+        init
+        {
+            foreach (var m in value)
+                if (DeclaredFields.FirstOrDefault(f => f.Name == m.Field) is not { Type: FieldType.Enum })
+                    throw new ArgumentException($"Entity {Name}: the state machine field '{m.Field}' is not a declared enum field");
+            _stateMachines = value.ToArray();
+        }
+    }
+    readonly IReadOnlyList<StateMachineDef> _stateMachines = [];
+
+    /// <summary>While this condition is true for a record, the record cannot be updated; null when absent.</summary>
+    public ConditionDef? ReadonlyWhen { get; init; }
+
+    /// <summary>The entity's read, create, update and delete role lists; <see cref="EntityPermissions.None"/> when
+    /// the feature has no entry for it.</summary>
+    public EntityPermissions Permissions { get; init; } = EntityPermissions.None;
+
+    /// <summary>True when <paramref name="field"/> is the field of one of the entity's state machines.</summary>
+    public bool IsStateField(FieldDef field) => StateMachines.Any(m => m.Field == field.Name);
+
+    /// <summary>The state machine on <paramref name="field"/>, or null.</summary>
+    public StateMachineDef? StateMachine(string field) => StateMachines.FirstOrDefault(m => m.Field == field);
 }

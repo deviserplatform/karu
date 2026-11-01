@@ -1,16 +1,22 @@
 using System.Reflection;
 using Karu.Metamodel;
+using Karu.Metamodel.Infra;
 using Karu.Metamodel.Ui;
 
 namespace Karu.Metamodel.Tests;
 
-/// <summary>The application model never references the UI model: no public member of a type in namespace
-/// Karu.Metamodel (outside Karu.Metamodel.Ui) may use a Karu.Metamodel.Ui type.</summary>
+/// <summary>The application model never references the UI or infrastructure models: no public member of a type in
+/// namespace Karu.Metamodel (outside Karu.Metamodel.Ui and Karu.Metamodel.Infra) may use a Karu.Metamodel.Ui or
+/// Karu.Metamodel.Infra type.</summary>
 public class LayerBoundaryTests
 {
     const string UiNamespace = "Karu.Metamodel.Ui";
+    const string InfraNamespace = "Karu.Metamodel.Infra";
 
-    static bool IsUi(Type t) => t.Namespace == UiNamespace || (t.Namespace?.StartsWith(UiNamespace + ".") ?? false);
+    static bool In(Type t, string ns) => t.Namespace == ns || (t.Namespace?.StartsWith(ns + ".") ?? false);
+
+    /// <summary>A type of the UI or infrastructure model, which the application model must not use.</summary>
+    static bool IsUi(Type t) => In(t, UiNamespace) || In(t, InfraNamespace);
 
     static bool UsesUi(Type t)
     {
@@ -19,7 +25,8 @@ public class LayerBoundaryTests
         return t.IsGenericType && t.GetGenericArguments().Any(UsesUi);
     }
 
-    /// <summary>Every public member of <paramref name="types"/> that uses a UI type, as "Type.Member".</summary>
+    /// <summary>Every public member of <paramref name="types"/> that uses a UI or infrastructure type, as
+    /// "Type.Member".</summary>
     public static List<string> Violations(IEnumerable<Type> types)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -55,7 +62,15 @@ public class LayerBoundaryTests
         Assert.Contains(typeof(AppModel), types);
         Assert.Contains(typeof(QueryDef), types);
         var found = Violations(types);
-        Assert.True(found.Count == 0, "application metamodel uses UI types: " + string.Join(", ", found));
+        Assert.True(found.Count == 0, "application metamodel uses UI or infrastructure types: " + string.Join(", ", found));
+    }
+
+    [Fact]
+    public void Identity_types_live_in_the_infra_namespace()
+    {
+        var infra = typeof(AppModel).Assembly.GetTypes().Where(t => t.Namespace == InfraNamespace && t.IsPublic).Select(t => t.Name).ToHashSet();
+        foreach (var name in new[] { "IdentityDef", "DevUserDef" })
+            Assert.Contains(name, infra);
     }
 
     [Fact]
@@ -72,6 +87,9 @@ public class LayerBoundaryTests
     public sealed class PlantedConstructor { public PlantedConstructor(UiOverrides ui) { _ = ui; } }
     public sealed class PlantedMethod { public PageTemplate? Template() => null; public void Use(GridDef[] grids) { _ = grids; } }
     public sealed class Clean { public string Name { get; init; } = ""; public AppModel? Model() => null; }
+    // Planted infrastructure violations.
+    public sealed class PlantedIdentity { public IdentityDef? Identity { get; init; } }
+    public sealed class PlantedDevUsers { public PlantedDevUsers(IReadOnlyList<DevUserDef> users) { _ = users; } public DevUserDef? Find(string name) => null; }
 
     [Fact]
     public void Guard_detects_a_planted_violation()
@@ -81,5 +99,7 @@ public class LayerBoundaryTests
         Assert.Equal(["PlantedConstructor..ctor(ui)"], Violations([typeof(PlantedConstructor)]));
         Assert.Equal(["PlantedMethod.Template (returns)", "PlantedMethod.Use(grids)"], Violations([typeof(PlantedMethod)]).Order().ToList());
         Assert.Empty(Violations([typeof(Clean)]));
+        Assert.Equal(["PlantedIdentity.Identity"], Violations([typeof(PlantedIdentity)]));
+        Assert.Equal(["PlantedDevUsers..ctor(users)", "PlantedDevUsers.Find (returns)"], Violations([typeof(PlantedDevUsers)]).Order().ToList());
     }
 }

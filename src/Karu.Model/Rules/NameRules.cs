@@ -87,9 +87,33 @@ static partial class NameRules
             return false;
         }
         var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query" : null;
-        if (kind == null) return true;
+        if (kind == null)
+        {
+            if ((feature.App?["commands"] as YMap)?.KeyOf(key.Value) == null) return true;
+            diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+                $"'{key.Value}' is already a command in this feature; pages, entities, queries and commands of a feature need unique names, so rename the page"));
+            return false;
+        }
         diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
             $"'{key.Value}' is already {kind} in this feature; pages, entities and queries of a feature need unique names, so rename the page"));
+        return false;
+    }
+
+    /// <summary>Checks a command name: PascalCase (KARU305), and not the name of an entity or query of its feature
+    /// (KARU505; a page named like a command is reported at the page by <see cref="CheckPage"/>). Returns false when
+    /// the name is reported.</summary>
+    public static bool CheckCommand(YScalar key, FeatureSymbols feature, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(key.Value))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"command name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
+            return false;
+        }
+        var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query" : null;
+        if (kind == null) return true;
+        diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+            $"'{key.Value}' is already {kind} in this feature; entities, queries, pages and commands of a feature need unique names, so rename the command"));
         return false;
     }
 
