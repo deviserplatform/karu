@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MetadataService, shortCommit } from './core/metadata';
 import { SessionService } from './core/session';
 
@@ -54,10 +54,14 @@ import { SessionService } from './core/session';
           @for (g of nav(); track g.label.key) {
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 md:flex-col md:items-stretch">
               <span class="px-3 pt-1 text-xs font-semibold tracking-wide text-muted uppercase" data-testid="nav-group">{{ g.label.text }}</span>
-              @for (i of g.items; track i.page) {
+              @for (i of g.items; track i.page + '?' + (i.view ?? '')) {
                 <a
                   [routerLink]="'/' + i.route"
+                  [queryParams]="i.view ? { view: i.view } : null"
                   routerLinkActive="bg-primary-100 text-primary-700 font-semibold"
+                  [routerLinkActiveOptions]="activeOptions"
+                  ariaCurrentWhenActive="page"
+                  [attr.data-view]="i.view ?? null"
                   class="rounded px-3 py-2 text-sm whitespace-nowrap hover:bg-primary-50"
                   >{{ i.label.text }}</a
                 >
@@ -96,6 +100,11 @@ export class App {
   protected meta = this.md.meta;
   protected loadError = this.md.loadError;
   protected stamp = computed(() => shortCommit(this.meta()?.modelCommit));
+  /**
+   * An item is current on its route and below it (a product's detail keeps `Products` current), and only with exactly
+   * its query parameters, so `Products` is not current while a view is shown (design D10).
+   */
+  protected readonly activeOptions: IsActiveMatchOptions = { paths: 'subset', queryParams: 'exact', matrixParams: 'ignored', fragment: 'ignored' };
   protected nav = computed(() => {
     const m = this.meta();
     if (!m) return [];

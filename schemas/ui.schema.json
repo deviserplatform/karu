@@ -49,6 +49,20 @@
             },
             "required": ["entity"],
             "additionalProperties": false
+          },
+          "views": {
+            "type": "object",
+            "description": "Named filter presets of a list page by view name (PascalCase), in display order. A view's condition may use only the page's userFilters.",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "object",
+              "description": "A view: the rows of the page that match where.",
+              "properties": {
+                "where": { "$ref": "#/definitions/condition" }
+              },
+              "required": ["where"],
+              "additionalProperties": false
+            }
           }
         },
         "required": ["template"],
@@ -117,6 +131,144 @@
       "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
       "description": "A field of the entity, or a path through references such as brand.name."
     },
+    "scalar": {
+      "type": ["string", "number", "boolean"],
+      "description": "A literal value. null is not allowed: use op: isNull."
+    },
+    "param": {
+      "type": "object",
+      "description": "A query parameter.",
+      "properties": {
+        "param": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        }
+      },
+      "required": ["param"],
+      "additionalProperties": false
+    },
+    "condition": {
+      "description": "A structured condition: { field, op, value }, all / any / not, or the shorthand { field: value } (a list means 'in').",
+      "oneOf": [
+        { "$ref": "#/definitions/all" },
+        { "$ref": "#/definitions/any" },
+        { "$ref": "#/definitions/not" },
+        { "$ref": "#/definitions/compare" },
+        { "$ref": "#/definitions/inList" },
+        { "$ref": "#/definitions/isNull" },
+        { "$ref": "#/definitions/shorthand" }
+      ]
+    },
+    "all": {
+      "type": "object",
+      "description": "True when every condition in the list is true.",
+      "properties": {
+        "all": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/condition" }
+        }
+      },
+      "required": ["all"],
+      "additionalProperties": false
+    },
+    "any": {
+      "type": "object",
+      "description": "True when at least one condition in the list is true.",
+      "properties": {
+        "any": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/condition" }
+        }
+      },
+      "required": ["any"],
+      "additionalProperties": false
+    },
+    "not": {
+      "type": "object",
+      "description": "True when the inner condition is false.",
+      "properties": {
+        "not": { "$ref": "#/definitions/condition" }
+      },
+      "required": ["not"],
+      "additionalProperties": false
+    },
+    "compare": {
+      "type": "object",
+      "description": "Compare a field with one value.",
+      "properties": {
+        "field": { "$ref": "#/definitions/path" },
+        "op": {
+          "type": "string",
+          "enum": ["eq", "ne", "lt", "le", "gt", "ge", "contains", "startsWith"],
+          "description": "eq, ne, lt, le, gt, ge, contains, startsWith (use in for a list, isNull for empty fields)."
+        },
+        "value": {
+          "oneOf": [
+            { "$ref": "#/definitions/scalar" },
+            { "$ref": "#/definitions/param" }
+          ]
+        }
+      },
+      "required": ["field", "op", "value"],
+      "additionalProperties": false
+    },
+    "inList": {
+      "type": "object",
+      "description": "True when the field equals one of the listed values.",
+      "properties": {
+        "field": { "$ref": "#/definitions/path" },
+        "op": {
+          "type": "string",
+          "enum": ["in"]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/definitions/scalar" }
+            },
+            { "$ref": "#/definitions/param" }
+          ]
+        }
+      },
+      "required": ["field", "op", "value"],
+      "additionalProperties": false
+    },
+    "isNull": {
+      "type": "object",
+      "description": "True when the field has no value. Wrap in not: for 'has a value'.",
+      "properties": {
+        "field": { "$ref": "#/definitions/path" },
+        "op": {
+          "type": "string",
+          "enum": ["isNull"]
+        }
+      },
+      "required": ["field", "op"],
+      "additionalProperties": false
+    },
+    "shorthand": {
+      "type": "object",
+      "description": "Shorthand: { status: Draft } means status eq Draft; { status: [Draft, Submitted] } means status in the list. Several keys must all be true.",
+      "minProperties": 1,
+      "patternProperties": {
+        "^(?!(all|any|not|field|op|value)$)[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$": {
+          "oneOf": [
+            { "$ref": "#/definitions/scalar" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/definitions/scalar" }
+            },
+            { "$ref": "#/definitions/param" }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "section": {
       "type": "object",
       "properties": {
@@ -142,9 +294,14 @@
     "navItem": {
       "type": ["string", "object"],
       "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
-      "description": "A page name, an entity name (its list page), or { page: <Page> }; Feature.Name for another feature.",
+      "description": "A page name, an entity name (its list page), or { page: <Page>, view: <View> }; Feature.Name for another feature.",
       "properties": {
-        "page": { "$ref": "#/definitions/name" }
+        "page": { "$ref": "#/definitions/name" },
+        "view": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "description": "A view of the page; the item opens the list with the view applied."
+        }
       },
       "required": ["page"],
       "additionalProperties": false

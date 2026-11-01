@@ -81,6 +81,16 @@ public static class Codes
     public const string UiFieldTwice = "KARU405";
     /// <summary>An actions hint in a UI file names no command of the feature.</summary>
     public const string UiActionUnresolved = "KARU406";
+    /// <summary>A navigation item's <c>view</c> that its page does not declare (did-you-mean, listing the page's views),
+    /// or a <c>view</c> on a page that declares no views (computed, create or list page without <c>views</c>).</summary>
+    public const string UiViewUnresolved = "KARU407";
+    /// <summary>A view condition path that is not one of the page's <c>userFilters</c> (did-you-mean, listing them; the
+    /// message says so when the page declares no userFilters).</summary>
+    public const string UiViewField = "KARU408";
+    /// <summary>A view operator that the user-filter allow-list (<c>FilterOps.ForView</c>) does not offer for the field,
+    /// listing the offered ones; also a reference compared with a value, because record ids are not written in YAML
+    /// (suggests a user filter on a field of the referenced entity, e.g. brand.name).</summary>
+    public const string UiViewOperator = "KARU409";
 
     // 5xx duplicates
     /// <summary>A key is defined twice in the same block.</summary>

@@ -81,6 +81,22 @@ export interface RecordBase {
   id: number;
   _actions?: string[];
 }
+/**
+ * A view condition in explicit form (design D8): `{ field, op, value }` (no `value` for `isNull`, an array for `in`),
+ * `{ all }`, `{ any }` or `{ not }`. Shown for review only; the renderer sends the view name, never the condition.
+ */
+export type ViewOp = FilterOp | 'in';
+export type ViewWhere =
+  | { field: string; op: ViewOp; value?: string | number | boolean | (string | number | boolean)[] }
+  | { all: ViewWhere[] }
+  | { any: ViewWhere[] }
+  | { not: ViewWhere };
+/** A named filter preset of a list page (design D8), sent to the list endpoint as `view=<name>`. */
+export interface ViewMeta {
+  name: string;
+  label: Label;
+  where: ViewWhere;
+}
 export interface PageMeta {
   name: string;
   template: string;
@@ -100,6 +116,8 @@ export interface PageMeta {
   detailPage?: string;
   /** List pages: user filters, one per `userFilters` item. */
   filters?: FilterMeta[];
+  /** Query list pages that declare views: the views in declaration order; absent when the page has none. */
+  views?: ViewMeta[];
   // form and detail
   fields?: FieldMeta[];
   /** Fields grouped in order; absent means one untitled section with `fields`. */
@@ -111,14 +129,22 @@ export interface PageMeta {
   /** Detail pages: the field drawn as a state progress bar. */
   stateField?: StateFieldMeta;
 }
+/** A navigation item: a page, and optionally one of its views (labelled with the view's label). */
+export interface NavItem {
+  label: Label;
+  page: string;
+  /** A view of `page`; the link opens the page's route with `?view=<view>`. */
+  view?: string;
+}
 export interface NavGroup {
   label: Label;
-  items: { label: Label; page: string }[];
+  items: NavItem[];
 }
 export interface AppMeta {
   app: { name: string; label: Label };
   modelCommit: string;
   navigation: NavGroup[];
+  /** Route of the first navigation item, e.g. `catalogue/product` or `catalogue/product?view=DraftProducts`. */
   startRoute: string;
   pages: PageMeta[];
 }

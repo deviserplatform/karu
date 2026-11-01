@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Karu.Ui;
@@ -58,6 +59,8 @@ public sealed record UiPage
     /// <summary>List pages: one user filter per <c>userFilters</c> item, with <see cref="UiField.Ops"/>; null when the
     /// page offers none.</summary>
     public IReadOnlyList<UiField>? Filters { get; init; }
+    /// <summary>Query list pages that declare views: the views in declaration order (design D8); null otherwise.</summary>
+    public IReadOnlyList<UiView>? Views { get; init; }
     /// <summary>Form and detail pages: <see cref="Fields"/> grouped in order; the last section may be untitled.</summary>
     public IReadOnlyList<UiSection>? Sections { get; init; }
     /// <summary>Detail pages: the name of the entity's list page, e.g. ProductList.</summary>
@@ -92,7 +95,16 @@ public sealed record UiStateField(string Field, IReadOnlyList<UiEnumValue> Value
 /// one in the page's fields.</summary>
 public sealed record UiSection(UiLabel? Title, IReadOnlyList<string> Fields);
 
-public sealed record UiNavItem(UiLabel Label, string Page);
+/// <summary>A named filter preset of a list page: its name, label (key <c>&lt;feature&gt;.pages.&lt;Page&gt;.views.&lt;View&gt;</c>)
+/// and condition in explicit form (<see cref="ViewWhere"/>).</summary>
+public sealed record UiView(string Name, UiLabel Label, JsonObject Where);
+
+/// <summary>A navigation item: the page it opens and, for an item that names a view, the view (labelled with the
+/// view's label); <see cref="View"/> is null otherwise.</summary>
+public sealed record UiNavItem(UiLabel Label, string Page)
+{
+    public string? View { get; init; }
+}
 
 public sealed record UiNavGroup(UiLabel Label, IReadOnlyList<UiNavItem> Items);
 

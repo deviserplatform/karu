@@ -1,0 +1,44 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, name, brand.name, category.name, price, status]
+      userFilters: [sku, name, brand, category, status]
+    views:
+      DraftProducts:        { where: { status: Draft } }
+      ActiveProducts:       { where: { status: Active } }
+      DiscontinuedProducts: { where: { status: Discontinued } }
+  ProductDetail:
+    template: detail
+    form:
+      entity: Product
+      sections:
+        - { title: Identity, fields: [sku, name, brand, category] }
+        - { title: Pricing and warranty, fields: [price, warrantyMonths] }
+  # A declared list page without views (the unknownView "declares no views" message).
+  BrandList:
+    template: list
+    grid:
+      query: AllBrands
+      columns: [name]
+      userFilters: [name]
+  # The parameter checks of spec data-api "View results on every provider".
+  BrandSearch:
+    template: list
+    grid:
+      query: AllBrands
+      columns: [name]
+      userFilters: [name]
+    views:
+      Ale:    { where: { field: name, op: contains, value: ALE } }
+      Quoted: { where: { field: name, op: eq, value: "'; DROP TABLE x; --" } }
+navigation:
+  - label: Catalogue
+    items:
+      - ProductList
+      - { page: ProductList, view: DraftProducts }
+      - { page: ProductList, view: ActiveProducts }
+      - { page: ProductList, view: DiscontinuedProducts }
+      - Brand
+      - Category

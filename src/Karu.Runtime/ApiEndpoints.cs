@@ -146,16 +146,20 @@ public static class ApiEndpoints
 
         app.MapGet("/api/list/{feature}/{page}", (string feature, string page, HttpContext context, RecordService records, RecordActions actions) =>
         {
-            if (ui.For(feature).FindPage(page)?.Grid is not { } grid || FindQuery(model, grid.Query) is not { } def
+            if (ui.For(feature).FindPage(page) is not { Grid: { } grid } pageDef || FindQuery(model, grid.Query) is not { } def
                 || model.FindEntity(def.From) is not { } source)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown list page '{feature}/{page}'.")]);
             var caller = context.GetCaller(model);
             if (Refused(model, source, StandardAction.Read, caller) is { } forbidden) return forbidden;
             var q = context.Request.Query;
+            // Design D9: the view is looked up after the 404 and 403 checks, and a bad view runs no query.
+            if (ViewOf(q, pageDef, $"{feature}/{page}", out var view) is { } viewError)
+                return Errors(StatusCodes.Status400BadRequest, [viewError]);
             var listRequest = new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir"))
             {
                 Filters = q.TryGetValue("f", out var f) ? f.Where(v => v is not null).Select(v => v!).ToList() : [],
                 AllowedFilters = grid.UserFilters,
+                View = view?.Where,
             };
             var result = records.Query(def, listRequest);
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
@@ -215,6 +219,27 @@ public static class ApiEndpoints
     {
         json[ActionsKey] = actions;
         return json;
+    }
+
+    /// <summary>The list page's <c>view</c> parameter (design D9): null with no view when it is absent or empty, the
+    /// declared view otherwise; the error when it is repeated (<c>viewRepeated</c>) or names no view of the page
+    /// (<c>unknownView</c>).</summary>
+    private static FieldError? ViewOf(IQueryCollection q, PageDef page, string pageId, out ViewDef? view)
+    {
+        view = null;
+        if (!q.TryGetValue("view", out var values) || values.Count == 0) return null;
+        if (values.Count > 1)
+            return new FieldError("view", "viewRepeated", $"Give at most one view; this request names {values.Count}.");
+        var name = values[0];
+        if (string.IsNullOrEmpty(name)) return null;
+        if (page.FindView(name) is { } found)
+        {
+            view = found;
+            return null;
+        }
+        return new FieldError("view", "unknownView", page.Views.Count == 0
+            ? $"List page '{pageId}' declares no views."
+            : $"Unknown view '{name}' of list page '{pageId}'. Views: {string.Join(", ", page.Views.Select(v => v.Name))}.");
     }
 
     private static string? Q(IQueryCollection q, string key) => q.TryGetValue(key, out var v) && v.Count > 0 ? v[0] : null;

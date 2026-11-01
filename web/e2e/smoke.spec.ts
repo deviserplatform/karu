@@ -46,6 +46,7 @@ async function fill(page: Page, refs: { brand: string; category: string }, sku: 
 }
 
 const navLinks = (page: Page) => page.getByTestId('nav').getByRole('link');
+const navLink = (page: Page, name: string) => page.getByTestId('nav').getByRole('link', { name, exact: true });
 
 test('sign in as manager.dev; the start page shows Products and navigation', async ({ page }) => {
   // No session yet: the sign-in page lists the sample's six dev users.
@@ -56,13 +57,15 @@ test('sign in as manager.dev; the start page shows Products and navigation', asy
   await page.getByTestId('sign-in-manager.dev').click();
   await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
 
-  // The sample's declared navigation (catalogue.ui.yaml) equals the default group: same start page, group and items.
+  // The sample's declared navigation (catalogue.ui.yaml, add-views design D11): the product list first, so the start
+  // page stays Products, then its three views in lifecycle order, then brands and categories.
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   await expect(page.getByTestId('page-title')).toHaveText('Products');
   await expect(page.getByTestId('nav-group')).toHaveText('Catalogue');
-  for (const name of ['Products', 'Brands', 'Categories'])
-    await expect(page.getByTestId('nav').getByRole('link', { name })).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Brands', 'Categories']);
+  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories'])
+    await expect(navLink(page, name)).toBeVisible();
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories']);
+  await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
   await page.getByTestId('nav').getByRole('link', { name: 'Brands' }).click();
   await expect(page).toHaveURL(/\/catalogue\/brand$/);
   await expect(page.getByTestId('page-title')).toHaveText('Brands');
@@ -298,7 +301,7 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
   await page.goto('/');
   await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
   await expect(page.getByTestId('action-create')).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Brands', 'Categories']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories']);
 
   await page.getByTestId('user-menu').click();
   const reloaded = page.waitForEvent('load');
@@ -306,9 +309,74 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
   await reloaded;
   await expect(page.getByTestId('user-name')).toHaveText('warehouse.dev');
   await expect(page.getByTestId('page-title')).toHaveText('Products');
-  await expect(navLinks(page)).toHaveText(['Products']);
+  // the four product items only (add-views): the views stay, since warehouse.dev may read products
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products']);
   await expect(page.getByTestId('nav').getByRole('link', { name: 'Brands' })).toHaveCount(0);
+  await expect(page.getByTestId('nav').getByRole('link', { name: 'Categories' })).toHaveCount(0);
+  await navLink(page, 'Discontinued products').click();
+  await expect(page).toHaveURL(/\/catalogue\/product\?view=DiscontinuedProducts$/);
+  await expect(navLink(page, 'Discontinued products')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('action-create')).toHaveCount(0);
+});
+
+// web-renderer "Views end to end" (add-views): both projects share the database, so the view is narrowed to this
+// test's SKUs with a user filter, which the view keeps (views and user filters only narrow).
+test('views end to end: publish the Draft product from Draft products; Active products lists both', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const prefix = sku(ti, 'VIEW');
+  await seedProducts(request, ti, [
+    { sku: `${prefix}-A`, status: 'Active' },
+    { sku: `${prefix}-D`, status: 'Draft' },
+  ]);
+  await page.goto('/');
+  await navLink(page, 'Draft products').click();
+  await expect(page).toHaveURL(/\/catalogue\/product\?view=DraftProducts$/);
+  await expect(navLink(page, 'Draft products')).toHaveAttribute('aria-current', 'page');
+  await expect(navLink(page, 'Products')).not.toHaveAttribute('aria-current', /.*/);
+  await expect(page.getByTestId('view-picker').getByTestId('view-DraftProducts')).toHaveAttribute('aria-current', 'page');
+
+  await addFilter(page, 'sku', 'startsWith', prefix, 'text');
+  await expect(rows(page, ti)).toHaveCount(1);
+  const draft = rows(page, ti).filter({ hasText: `${prefix}-D` });
+  await expect(draft).toHaveCount(1);
+  await draft.getByTestId('record-action-PublishProduct').click();
+  // the list reloads with the view and the filter: the published product left the view
+  await expect(rows(page, ti)).toHaveCount(0);
+  await expect(page.getByTestId('empty')).toHaveText('No records match the filters.');
+
+  // switching the view clears the filters
+  await navLink(page, 'Active products').click();
+  await expect(page).toHaveURL(/\/catalogue\/product\?view=ActiveProducts$/);
+  await expect(page.getByTestId('filter-chip')).toHaveCount(0);
+  await addFilter(page, 'sku', 'startsWith', prefix, 'text');
+  await expect(rows(page, ti)).toHaveCount(2);
+  for (const s of [`${prefix}-A`, `${prefix}-D`]) await expect(rows(page, ti).filter({ hasText: s })).toHaveCount(1);
+});
+
+// web-renderer "Views and user filters combine", against the runtime: a filter inside a view narrows it, and a filter
+// that contradicts the view returns nothing
+test('a user filter inside the Draft products view', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const prefix = sku(ti, 'VFLT');
+  await seedProducts(request, ti, [
+    { sku: `${prefix}-D1`, status: 'Draft' },
+    { sku: `${prefix}-D2`, status: 'Draft' },
+    { sku: `${prefix}-A`, status: 'Active' },
+  ]);
+  await page.goto('/catalogue/product?view=DraftProducts');
+  await addFilter(page, 'sku', 'startsWith', prefix, 'text');
+  await expect(rows(page, ti)).toHaveCount(2);
+  await expect(rows(page, ti).filter({ hasText: `${prefix}-A` })).toHaveCount(0);
+  await expect(page.getByTestId('view-picker').getByTestId('view-DraftProducts')).toHaveAttribute('aria-current', 'page');
+
+  await addFilter(page, 'sku', 'eq', `${prefix}-D2`, 'text');
+  await expect(rows(page, ti)).toHaveCount(1);
+  await expect(rows(page, ti).filter({ hasText: `${prefix}-D2` })).toHaveCount(1);
+
+  await page.getByTestId('filter-remove').last().click();
+  await addFilter(page, 'status', 'eq', 'Active', 'select');
+  await expect(rows(page, ti)).toHaveCount(0);
+  await expect(page.getByTestId('empty')).toHaveText('No records match the filters.');
 });
 
 // web-renderer "Referenced brand", against the runtime
@@ -352,6 +420,13 @@ test('phone layout has no horizontal scroll', async ({ page }, ti) => {
   await expect(page.getByTestId('filter-bar')).toBeVisible();
   expect(await noScroll()).toBe(true);
 
+  await addFilter(page, 'sku', 'startsWith', s, 'text');
+  await expect(page.getByTestId('card')).toHaveCount(1);
+  expect(await noScroll()).toBe(true);
+
+  // the view picker of a view opened from the navigation
+  await page.goto('/catalogue/product?view=ActiveProducts');
+  await expect(page.getByTestId('view-picker')).toBeVisible();
   await addFilter(page, 'sku', 'startsWith', s, 'text');
   await expect(page.getByTestId('card')).toHaveCount(1);
   expect(await noScroll()).toBe(true);

@@ -137,7 +137,7 @@ public sealed class SchemaCheck
             case ValidationErrorKind.NoTypeValidates:
                 // A UI navigation item is the only node typed [string, object]; the scalar message below does not fit it.
                 return (e.Schema?.ActualSchema.Type ?? JsonObjectType.None) == (JsonObjectType.String | JsonObjectType.Object)
-                    ? TypeError(e, file, "a page or entity name, or { page: <Page> }")
+                    ? TypeError(e, file, "a page or entity name, or { page: <Page>, view: <View> }")
                     : TypeError(e, file, "text, a number or true/false (not empty; use op: isNull for 'no value')");
             case ValidationErrorKind.NotInEnumeration:
             {

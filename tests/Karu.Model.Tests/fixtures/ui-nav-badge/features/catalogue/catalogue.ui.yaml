@@ -1,4 +1,4 @@
 navigation:
   - label: Catalogue
     items:
-      - { page: ProductList, view: Active }
+      - { page: ProductList, badge: count }

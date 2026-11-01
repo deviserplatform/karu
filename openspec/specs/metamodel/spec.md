@@ -85,7 +85,7 @@ declared navigation.
 #### Scenario: Sample overrides built
 - **GIVEN** the pilot model with `catalogue.ui.yaml`
 - **WHEN** the metamodel is built
-- **THEN** the catalogue overrides hold page `ProductList` on query `Catalogue.AllProducts` and page `ProductDetail` on entity `Catalogue.Product`, and one navigation group `Catalogue` with three items
+- **THEN** the catalogue overrides hold page `ProductList` on query `Catalogue.AllProducts` with the views `DraftProducts`, `ActiveProducts` and `DiscontinuedProducts`, page `ProductDetail` on entity `Catalogue.Product`, and one navigation group `Catalogue` with six items
 
 #### Scenario: Application model does not reference the UI
 - **WHEN** the backend tests inspect the public types of the application metamodel
@@ -133,3 +133,23 @@ without `infra/identity.yaml` MUST have no identity.
 #### Scenario: Application model does not reference the identity
 - **WHEN** the backend tests inspect the public types of the application metamodel
 - **THEN** no property, constructor parameter or method of them uses an identity type
+
+### Requirement: Views in the UI overrides
+Each list page in the UI overrides SHALL hold its views in declaration order, each with its name and its condition
+resolved to the database-neutral condition form, with the shorthand expanded and values typed by the field. Each
+navigation item SHALL hold the view it names, or none.
+
+#### Scenario: Draft products view built
+- **GIVEN** page `ProductList` with the view `DraftProducts: { where: { status: Draft } }`
+- **WHEN** the metamodel is built
+- **THEN** `ProductList` holds the view `DraftProducts` whose condition compares `status` with `eq` and the value `Draft`
+
+#### Scenario: Shorthand list built
+- **GIVEN** the view `Open: { where: { status: [Draft, Active] } }`
+- **WHEN** the metamodel is built
+- **THEN** its condition compares `status` with `in` and the values `Draft` and `Active`
+
+#### Scenario: Navigation item with a view
+- **GIVEN** the navigation item `{ page: ProductList, view: DraftProducts }`
+- **WHEN** the metamodel is built
+- **THEN** the item points to the catalogue page `ProductList` with the view `DraftProducts`, and an item without `view` holds no view

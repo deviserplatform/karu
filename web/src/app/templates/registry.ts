@@ -1,5 +1,5 @@
-import { Type } from '@angular/core';
-import { Routes } from '@angular/router';
+import { Type, inject } from '@angular/core';
+import { Router, Routes, UrlTree } from '@angular/router';
 import { AppMeta } from '../core/metadata';
 import { DetailTemplate } from './detail-template';
 import { FormTemplate } from './form-template';
@@ -25,7 +25,15 @@ export function buildRoutes(meta: AppMeta): Routes {
       data: { page: p },
       title: p.title.text,
     })),
-    { path: '', pathMatch: 'full' as const, redirectTo: meta.startRoute },
+    { path: '', pathMatch: 'full' as const, redirectTo: startRedirect(meta) },
     { path: '**', component: UnknownTemplate, data: { page: null } },
   ];
+}
+
+/**
+ * The `''` route's redirect (design D10): the start route parsed as a URL, so a `?view=<View>` in it survives as a
+ * query parameter instead of being read as part of the path.
+ */
+export function startRedirect(meta: AppMeta): () => UrlTree {
+  return () => inject(Router).parseUrl('/' + meta.startRoute);
 }

@@ -40,7 +40,9 @@ public static class QueryResolver
     /// rows end with the root id. Condition values are converted to storage form with <paramref name="values"/>.
     /// <see cref="ListRequest.Filters"/> are parsed with <see cref="UserFilters"/> against
     /// <see cref="ListRequest.AllowedFilters"/> and ANDed after the query's <c>where</c> (design D7); <c>eq</c> on a
-    /// path ending in a reference field compares its foreign-key column with the id.
+    /// path ending in a reference field compares its foreign-key column with the id. <see cref="ListRequest.View"/>,
+    /// when set, is resolved like <c>where</c> and ANDed between <c>where</c> and the filters (add-views D7):
+    /// <c>Live(All(where, view, f1, f2, ...))</c>.
     /// </summary>
     public static QueryResolution NamedQuery(AppModel model, QueryDef query, ListRequest request, IValueConverter values)
     {
@@ -66,9 +68,11 @@ public static class QueryResolver
         else sort.AddRange(query.OrderBy.Select(o => new ResolvedSort(SortKey(scope, scope.Field(o.Path)), o.Descending)));
         AddIdTieBreak(scope, sort);
 
-        // Design D7: Live(entity, All(where, f1, f2, ...)); the filters are ANDed after where, so they only narrow it.
+        // Design D7: Live(entity, All(where, view, f1, f2, ...)); the view and the filters are ANDed after where, so
+        // they only narrow it.
         var parts = new List<RCondition>();
         if (query.Where is not null) parts.Add(Condition(query.Where, scope, values));
+        if (request.View is not null) parts.Add(Condition(request.View, scope, values));
         parts.AddRange(filters.Conditions.Select(f => Compare(f, scope, values)));
         var rest = parts.Count switch { 0 => null, 1 => parts[0], _ => new RAll(parts) };
         var where = Live(entity, rest);

@@ -6,7 +6,8 @@ namespace Karu.Model.Rules;
 
 /// <summary>Checks the UI files (design D3) after the application rules: page names (KARU305, KARU505), page shape
 /// (KARU403), default page names (KARU404), every query, entity, field and page a UI file names (KARU401, KARU402,
-/// KARU405), and every action hint's command (KARU406, checked whenever the feature's application file has no errors).
+/// KARU405), every action hint's command (KARU406, checked whenever the feature's application file has no errors), and
+/// the views of list pages and navigation items (add-views design D5: KARU305, KARU403, KARU407-409, KARU322, KARU323).
 /// A feature whose application or UI file has any error gets no reference checks, and references into a
 /// feature whose application file has errors are not reported, so one mistake does not cascade. The metamodel builder
 /// relies on these rules: whatever passes here, it can resolve.</summary>
@@ -38,7 +39,11 @@ static class UiRules
         {
             var named = new HashSet<string>();
             foreach (var (key, _) in file.Pages?.Entries ?? [])
+            {
                 if (NameRules.CheckPage(key, file.Symbols, diags)) named.Add(key.Value);
+                foreach (var (view, _) in ((file.Page(key.Value)?["views"]) as YMap)?.Entries ?? [])
+                    NameRules.CheckView(view, diags);
+            }
             if (AppValid(file.Symbols)) CheckActionHints(ctx, file);
             if (!AppValid(file.Symbols) || !UiValid(file.Symbols)) continue;
             foreach (var (key, node) in file.Pages?.Entries ?? [])
@@ -47,7 +52,7 @@ static class UiRules
                 foreach (var item in ((group as YMap)?["items"] as YSeq)?.Items ?? [])
                 {
                     if (item is YScalar bare) CheckNavItem(ctx, file.Symbols, bare, entityItem: true);
-                    else if (item is YMap m && m["page"] is YScalar page) CheckNavItem(ctx, file.Symbols, page, entityItem: false);
+                    else if (item is YMap m && m["page"] is YScalar page) CheckNavItem(ctx, file.Symbols, page, entityItem: false, m["view"] as YScalar);
                 }
         }
     }
@@ -90,6 +95,9 @@ static class UiRules
         }
         if (page["template"] is not YScalar { Value: "list" or "detail" } template) return;   // reported by the schema check
         var list = template.Value == "list";
+        if (!list && page.KeyOf("views") is { } viewsKey)
+            c.Error(viewsKey, Codes.UiPageShape,
+                $"page '{name}' is a detail page, and views belong to a list page; move 'views' to a list page or remove them");
         var hasGrid = page.KeyOf("grid") != null;
         var hasForm = page.KeyOf("form") != null;
         if (list && (!hasGrid || hasForm))
@@ -110,7 +118,8 @@ static class UiRules
                 $"page '{name}' overrides the detail page of '{detailOf.Name}', so it must use template detail with a form on '{detailOf.Name}'");
             return;
         }
-        if (list && page["grid"] is YMap grid) CheckGrid(c, feature, key, grid);
+        if (list && page["grid"] is YMap grid && CheckGrid(c, feature, key, grid) is { } scope && page["views"] is YMap views)
+            CheckViews(c, name, scope, views);
         if (!list && page["form"] is YMap form) CheckForm(c, feature, key, form);
     }
 
@@ -120,19 +129,23 @@ static class UiRules
             ? feature.Entities.GetValueOrDefault(name[..^suffix.Length])
             : null;
 
-    static void CheckGrid(Context c, FeatureSymbols feature, YScalar pageKey, YMap grid)
+    /// <summary>The user filters of a list page whose grid query and source resolved: every listed path in order, and
+    /// the terminal of each one that resolved to a field a user may filter on (failed ones are missing).</summary>
+    sealed record GridScope(List<string> Filters, Dictionary<string, Terminal> Resolved);
+
+    static GridScope? CheckGrid(Context c, FeatureSymbols feature, YScalar pageKey, YMap grid)
     {
-        if (grid["query"] is not YScalar queryNode) return;   // reported by the schema check
+        if (grid["query"] is not YScalar queryNode) return null;   // reported by the schema check
         var page = pageKey.Value;
         var where = $"the grid of page '{page}'";
-        if (Split(c, feature, queryNode, where) is not (var target, var name) || !c.AppValid(target)) return;
+        if (Split(c, feature, queryNode, where) is not (var target, var name) || !c.AppValid(target)) return null;
         if (!target.Queries.ContainsKey(name))
         {
             ReportQuery(c, feature, target, queryNode, name, where);
-            return;
+            return null;
         }
         var query = (YMap)((YMap)target.App!["queries"]!)[name]!;
-        if (query["from"] is not YScalar from || ReferenceRules.Resolve(c.Table, target, from, "", null) is not { } source) return;
+        if (query["from"] is not YScalar from || ReferenceRules.Resolve(c.Table, target, from, "", null) is not { } source) return null;
         var select = ((query["select"] as YSeq)?.Items ?? []).OfType<YScalar>().Select(s => s.Value).ToList();
 
         if (DefaultPageEntity(feature, page, "List") is { } listOf && listOf != source)
@@ -148,8 +161,10 @@ static class UiRules
                     (s != null ? $"; did you mean '{s}'?" : "") + $". Select paths: {string.Join(", ", select)}");
             }
 
+        var scope = new GridScope([], []);
         foreach (var filter in ((grid["userFilters"] as YSeq)?.Items ?? []).OfType<YScalar>())
         {
+            scope.Filters.Add(filter.Value);
             var last = filter.Value.Split('.')[^1];
             if (last == "deletedAt")
             {
@@ -158,8 +173,99 @@ static class UiRules
             }
             var t = QueryRules.ResolvePath(c.Table, source, filter, where, c.Diags, Codes.UiFieldUnresolved);
             if (t is { Type: FieldType.Id }) ReportPlatformFilter(c, filter, page);
+            else if (t is { } ok) scope.Resolved.TryAdd(filter.Value, ok);
+        }
+        return scope;
+    }
+
+    // ---- views ----
+
+    const string ViewParamText = "views take no parameters; write a value instead";
+
+    /// <summary>Design D5 steps 3 and 4: every path a view compares is one of the page's user filters (KARU408) and
+    /// every operator is one <see cref="FilterOps.ForView"/> offers for it (KARU409); a view on a user filter that
+    /// failed itself is skipped. Only a view with no such error gets its values checked (KARU322, KARU323), so a view
+    /// with errors never reaches the builder.</summary>
+    static void CheckViews(Context c, string page, GridScope scope, YMap views)
+    {
+        foreach (var (key, node) in views.Entries)
+        {
+            if (node is not YMap view || view["where"] is not { } where) continue;   // reported by the schema check
+            var ctx = $"view '{key.Value}' of page '{page}'";
+            var before = c.Diags.Count;
+            var skip = false;
+            WalkView(c, ctx, page, scope, where, ref skip);
+            if (skip || c.Diags.Count > before) continue;
+            QueryRules.ReadCondition(where, p => scope.Resolved.TryGetValue(p.Value, out var t) ? t : null, ctx, c.Diags, ViewParamText);
         }
     }
+
+    /// <summary>Walks a view condition like <see cref="QueryRules.ReadCondition"/> reads it: <c>all</c>, <c>any</c>,
+    /// <c>not</c>, the compare form, and the shorthand (a list value is <c>in</c>, any other <c>eq</c>).</summary>
+    static void WalkView(Context c, string ctx, string page, GridScope scope, YNode node, ref bool skip)
+    {
+        if (node is not YMap m) return;   // reported by the schema check
+        if ((m["all"] as YSeq ?? m["any"] as YSeq) is { } items)
+        {
+            foreach (var item in items.Items) WalkView(c, ctx, page, scope, item, ref skip);
+            return;
+        }
+        if (m.KeyOf("not") != null)
+        {
+            if (m["not"] is { } inner) WalkView(c, ctx, page, scope, inner, ref skip);
+            return;
+        }
+        if (m.KeyOf("field") != null)
+        {
+            if (m["field"] is YScalar path && m["op"] is YScalar op) CheckViewCompare(c, ctx, page, scope, path, op.Value, op, ref skip);
+            return;
+        }
+        foreach (var (key, value) in m.Entries)
+            CheckViewCompare(c, ctx, page, scope, key, value is YSeq ? FilterOps.In : FilterOps.Eq, key, ref skip);
+    }
+
+    static void CheckViewCompare(Context c, string ctx, string page, GridScope scope, YScalar pathNode, string op, YScalar at, ref bool skip)
+    {
+        var path = pathNode.Value;
+        if (!scope.Filters.Contains(path))
+        {
+            if (scope.Filters.Count == 0)
+            {
+                c.Error(pathNode, Codes.UiViewField,
+                    $"{ctx} compares '{path}', but page '{page}' declares no userFilters, and a view may use only the page's user filters; add '{path}' to its userFilters");
+                return;
+            }
+            var s = Suggest(path, scope.Filters);
+            c.Error(pathNode, Codes.UiViewField,
+                $"{ctx} compares '{path}', which is not a user filter of the page" + (s != null ? $"; did you mean '{s}'? " : ". ") +
+                $"Views of page '{page}' may use only its user filters {And(scope.Filters)}");
+            return;
+        }
+        if (!scope.Resolved.TryGetValue(path, out var t))
+        {
+            skip = true;   // the user filter itself is reported
+            return;
+        }
+        var ops = FilterOps.ForView(t.Type, t.Required);
+        if (ops.Contains(op)) return;
+        if (t.Type == FieldType.Ref)
+        {
+            var on = t.Required ? "" : $"; on '{path}' itself a view can only use isNull";
+            c.Error(at, Codes.UiViewOperator, op == FilterOps.IsNull
+                ? $"{ctx} uses 'isNull' on '{path}', a required reference, which is never empty, so views offer no operators on it; " +
+                  $"use a user filter on a field of the referenced entity instead, such as '{path}.name'"
+                : $"{ctx} compares the reference '{path}' with '{op}', but a view cannot compare a reference with a record id " +
+                  $"(ids are not written in YAML); add a user filter on a field of the referenced entity, such as '{path}.name', and use it in the view{on}");
+            return;
+        }
+        c.Error(at, Codes.UiViewOperator,
+            $"{ctx} uses '{op}' on '{path}', which the user filters of page '{page}' do not offer for this field; " +
+            (ops.Count > 0 ? $"the operators for '{path}' are {And(ops)}" : $"views offer no operators on '{path}'"));
+    }
+
+    /// <summary>"a, b and c".</summary>
+    static string And(IReadOnlyList<string> items) =>
+        items.Count <= 1 ? string.Join("", items) : $"{string.Join(", ", items.Take(items.Count - 1))} and {items[^1]}";
 
     static void ReportPlatformFilter(Context c, YScalar filter, string page) =>
         c.Error(filter, Codes.UiFieldUnresolved,
@@ -289,7 +395,7 @@ static class UiRules
     /// <summary>Accepts exactly what the builder resolves: a declared page of the target feature, a computed page
     /// (&lt;Entity&gt;List, &lt;Entity&gt;Create), or, for a bare item only, an entity (its list page). Detail pages
     /// are rejected because they need a record.</summary>
-    static void CheckNavItem(Context c, FeatureSymbols feature, YScalar node, bool entityItem)
+    static void CheckNavItem(Context c, FeatureSymbols feature, YScalar node, bool entityItem, YScalar? view = null)
     {
         var text = node.Value;
         var where = entityItem ? $"navigation item '{text}'" : $"navigation item {{ page: {text} }}";
@@ -300,9 +406,20 @@ static class UiRules
         {
             if (declared?["template"] is YScalar { Value: "detail" })
                 ReportDetailItem(c, node, name, (declared["form"] as YMap)?["entity"] is YScalar e ? e.Value.Split('.')[^1] : null);
+            else if (view != null) CheckNavView(c, text, name, view, declared?["views"] as YMap, "");
             return;
         }
-        if (DefaultPageEntity(target, name, "List") != null || DefaultPageEntity(target, name, "Create") != null) return;
+        if (DefaultPageEntity(target, name, "List") != null)
+        {
+            if (view != null)
+                CheckNavView(c, text, name, view, null, $"; '{name}' is a computed list page, so declare it under pages in {target.Folder}.ui.yaml with a grid, userFilters and views to add one");
+            return;
+        }
+        if (DefaultPageEntity(target, name, "Create") != null)
+        {
+            if (view != null) CheckNavView(c, text, name, view, null, $"; '{name}' is a create page, and views belong to a list page");
+            return;
+        }
         if (DefaultPageEntity(target, name, "Detail") is { } detailOf)
         {
             ReportDetailItem(c, node, name, detailOf.Name);
@@ -324,6 +441,25 @@ static class UiRules
         c.Error(node, Codes.UiReferenceUnresolved,
             $"{where} names no {(entityItem ? "page or entity" : "page")} of feature '{target.Qualifier}'" +
             (s != null ? $"; did you mean '{qualifier}{s}'?" : pages.Count > 0 ? $". Pages: {string.Join(", ", pages)}" : ""));
+    }
+
+    /// <summary>KARU407: the <c>view</c> of a navigation item names a view declared on its page.</summary>
+    static void CheckNavView(Context c, string pageText, string page, YScalar view, YMap? views, string noViewsHint)
+    {
+        var where = $"navigation item {{ page: {pageText}, view: {view.Value} }}";
+        var names = views?.Entries.Select(e => e.Key.Value).ToList() ?? [];
+        if (names.Contains(view.Value)) return;
+        if (names.Count == 0)
+        {
+            c.Error(view, Codes.UiViewUnresolved,
+                $"{where} names view '{view.Value}', but page '{page}' declares no views" +
+                (noViewsHint != "" ? noViewsHint : $"; declare '{view.Value}' under 'views' of page '{page}'"));
+            return;
+        }
+        var s = Suggest(view.Value, names);
+        c.Error(view, Codes.UiViewUnresolved,
+            $"{where} names no view '{view.Value}' of page '{page}'" + (s != null ? $"; did you mean '{s}'? " : ". ") +
+            $"Views: {string.Join(", ", names)}");
     }
 
     static void ReportDetailItem(Context c, YScalar node, string name, string? entity) =>

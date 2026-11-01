@@ -9,9 +9,9 @@ pages:
       columns: [sku, name, brand.name, category.name, price, status]
       userFilters: [sku, name, brand, category, status]      # the views below may use only these
     views:                                                   # named filter presets, reusable in navigation
-      Active:       { where: { status: Active } }
-      Drafts:       { where: { status: Draft } }
-      Discontinued: { where: { status: Discontinued } }
+      DraftProducts:        { where: { status: Draft } }        # names say what they list: a navigation
+      ActiveProducts:       { where: { status: Active } }       # item shows the view's label alone
+      DiscontinuedProducts: { where: { status: Discontinued } }
   ProductDetail:
     template: detail
     form:
@@ -27,8 +27,9 @@ actions:                                                     # hints by command;
 navigation:
   - label: Catalogue
     items:
-      - { page: ProductList, view: Active }
-      - { page: ProductList, view: Drafts }
-      - { page: ProductList, view: Discontinued }
+      - ProductList                                          # all products; first, so the start page
+      - { page: ProductList, view: DraftProducts }           # views in lifecycle order
+      - { page: ProductList, view: ActiveProducts }
+      - { page: ProductList, view: DiscontinuedProducts }
       - Brand                                                # an entity name means its default list page
       - Category
