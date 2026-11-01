@@ -1,0 +1,11 @@
+entities:
+  Product:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      decidedAt: { type: datetime }
+
+commands:
+  DecideProduct:
+    on: Product
+    sets: { decidedAt: $now }
+    handler: CreateShipment

@@ -43,6 +43,9 @@ static class FieldRules
                 if (field.KeyOf(k) is { } key)
                     diags.Add(Diagnostic.Error(key, Codes.NotForReference,
                         $"'{k}' does not apply to reference fields; remove '{k}' from '{nameKey.Value}'"));
+            if (field.KeyOf("default") is { } refDefault)
+                diags.Add(Diagnostic.Error(refDefault, Codes.DefaultValue,
+                    $"'default' applies to enum fields only for now, but '{nameKey.Value}' is a reference; remove 'default'"));
             return;
         }
 
@@ -66,9 +69,15 @@ static class FieldRules
                 diags.Add(Diagnostic.Error(nameKey, Codes.EnumNeedsValues,
                     $"an enum field needs 'values', e.g. values: [Draft, Published]; add them to '{nameKey.Value}'"));
             else
+            {
                 foreach (var v in values.Items.OfType<YScalar>())
                     NameRules.CheckEnumValue(v, diags);
+                CheckDefault(nameKey, field["default"] as YScalar, values, diags);
+            }
         }
+        else if (field.KeyOf("default") is { } defaultKey)
+            diags.Add(Diagnostic.Error(defaultKey, Codes.DefaultValue,
+                $"'default' applies to enum fields only for now, but '{nameKey.Value}' is of type {type}; remove 'default'"));
 
         if (type == "decimal")
         {
@@ -83,6 +92,19 @@ static class FieldRules
                 diags.Add(Diagnostic.Error(precisionNode, Codes.PrecisionAboveDialect,
                     $"{exceeded.Dialect} supports decimal precision up to {exceeded.MaxDecimalPrecision}, but '{nameKey.Value}' asks for {p}"));
         }
+    }
+
+    /// <summary>KARU312: an enum field's <c>default</c> must be one of its values (a non-text default has already
+    /// been reported by the schema check).</summary>
+    static void CheckDefault(YScalar nameKey, YScalar? value, YSeq values, List<Diagnostic> diags)
+    {
+        if (value == null || YamlTreeLoader.ScalarToJson(value).Type != Newtonsoft.Json.Linq.JTokenType.String) return;
+        var names = values.Items.OfType<YScalar>().Select(v => v.Value).ToList();
+        if (names.Contains(value.Value)) return;
+        var s = ReferenceRules.Suggest(value.Value, names);
+        diags.Add(Diagnostic.Error(value, Codes.DefaultValue,
+            $"the default '{value.Value}' of '{nameKey.Value}' is not one of its values: {string.Join(", ", names)}" +
+            (s != null ? $"; did you mean '{s}'?" : "")));
     }
 
     static int? ReadInt(YScalar? s) =>

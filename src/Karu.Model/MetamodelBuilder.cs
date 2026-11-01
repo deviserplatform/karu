@@ -1,4 +1,5 @@
 using Karu.Metamodel;
+using Karu.Metamodel.Infra;
 using Karu.Metamodel.Ui;
 using Karu.Model.Diagnostics;
 using Karu.Model.Yaml;
@@ -12,11 +13,15 @@ public sealed record BuildResult(AppModel? Model, IReadOnlyList<Diagnostic> Diag
 {
     public UiOverrides Ui { get; init; } = UiOverrides.Empty;
 
+    /// <summary>The identity from infra/identity.yaml, kept apart from the application metamodel; null when the model
+    /// has no identity file or when building failed.</summary>
+    public IdentityDef? Identity { get; init; }
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
 /// <summary>Turns a loaded, valid model into the immutable metamodel. Never builds a partial metamodel.</summary>
-public static class MetamodelBuilder
+public static partial class MetamodelBuilder
 {
     /// <summary>Loads <paramref name="folder"/> and builds the metamodel when loading reported no errors.</summary>
     public static BuildResult Build(string folder, DialectLimits? limits) => Build(ModelLoader.Load(folder, limits));
@@ -30,7 +35,7 @@ public static class MetamodelBuilder
         var diagnostics = loaded.Diagnostics.ToArray();
         if (loaded.HasErrors) return new BuildResult(null, diagnostics);
         var model = BuildModel(loaded);
-        return new BuildResult(model, diagnostics) { Ui = BuildUi(loaded, model) };
+        return new BuildResult(model, diagnostics) { Ui = BuildUi(loaded, model), Identity = BuildIdentity(loaded) };
     }
 
     // ---- UI overrides (the UI rules have already checked every reference) ----
@@ -88,7 +93,11 @@ public static class MetamodelBuilder
                 navigation.Add(new NavGroupDef(Text(group["label"]), items));
             }
         }
-        return new FeatureUi(feature, pages, navigation);
+        var actions = ((root["actions"] as YMap)?.Entries ?? [])
+            .Select(e => (Command: e.Key.Value, Hint: e.Value as YMap))
+            .Select(a => new ActionHintDef(a.Command, OptionalText(a.Hint?["intent"]), Bool(a.Hint?["confirm"]), Bool(a.Hint?["hidden"])))
+            .ToArray();
+        return new FeatureUi(feature, pages, navigation) { Actions = actions };
     }
 
     static QueryDef? FindQuery(AppModel model, string qualified) =>
@@ -118,6 +127,7 @@ public static class MetamodelBuilder
         var manifest = (YMap)loaded.Manifest!.Root!;
         var name = Text(manifest["name"]);
         var label = manifest["label"] is YScalar l ? l.Value : name;
+        var roles = (manifest["roles"] as YSeq)?.Items.Select(Text).ToArray() ?? [];
 
         // Qualifier (Catalogue) → folder (catalogue), to compute reference targets without object cycles.
         var folders = loaded.Features.ToDictionary(f => Naming.PascalCase(f.Folder), f => f.Folder);
@@ -126,38 +136,73 @@ public static class MetamodelBuilder
         {
             var entities = new List<EntityDef>();
             if (f.App!.Root is YMap root && root["entities"] is YMap map)
+            {
+                var machines = StateMachinesByEntity(root);
+                var permissions = root["permissions"] as YMap;
                 foreach (var (key, node) in map.Entries)
-                    entities.Add(BuildEntity(f.Folder, key.Value, (YMap)((YMap)node)["fields"]!, folders));
+                    entities.Add(BuildEntity(f.Folder, key.Value, (YMap)node, folders,
+                        machines.GetValueOrDefault(key.Value) ?? [], permissions?[key.Value] as YMap));
+            }
             built.Add((f, entities));
         }
 
+        // readonlyWhen paths may run through references into other features, so they resolve once every entity exists.
         var byName = built.SelectMany(b => b.Entities).ToDictionary(e => e.QualifiedName);
+        for (var i = 0; i < built.Count; i++)
+        {
+            var (f, entities) = built[i];
+            if ((f.App!.Root as YMap)?["entities"] is not YMap map) continue;
+            for (var j = 0; j < entities.Count; j++)
+                if ((map[entities[j].Name] as YMap)?["readonlyWhen"] is { } w)
+                {
+                    var entity = entities[j] with { ReadonlyWhen = Condition(entities[j], w, $"entity '{entities[j].Name}' readonlyWhen", byName) };
+                    entities[j] = entity;
+                    byName[entity.QualifiedName] = entity;
+                }
+        }
+
         var features = new List<FeatureDef>();
         foreach (var (f, entities) in built)
         {
             var queries = new List<QueryDef>();
-            if (f.App!.Root is YMap root && root["queries"] is YMap map)
-                foreach (var (key, node) in map.Entries)
-                    queries.Add(BuildQuery(f.Folder, key.Value, (YMap)node, byName));
-            features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries));
+            var commands = new List<CommandDef>();
+            if (f.App!.Root is YMap root)
+            {
+                if (root["queries"] is YMap map)
+                    foreach (var (key, node) in map.Entries)
+                        queries.Add(BuildQuery(f.Folder, key.Value, (YMap)node, byName));
+                if (root["commands"] is YMap cmds)
+                    foreach (var (key, node) in cmds.Entries)
+                        commands.Add(BuildCommand(f.Folder, key.Value, (YMap)node, root["permissions"] as YMap, byName, folders));
+            }
+            features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries) { Commands = commands });
         }
 
         var sources = ((YMap)loaded.Datasources!.Root!).Entries
             .Select(e => (Name: e.Key.Value, Entry: (YMap)e.Value))
             .Select(e => new DataSourceDef(e.Name, Text(e.Entry["dialect"]), OptionalText(e.Entry["file"]), OptionalText(e.Entry["connectionEnv"])))
             .ToList();
-        return new AppModel(name, label, features, sources);
+        return new AppModel(name, label, features, sources) { Roles = roles };
     }
 
-    static EntityDef BuildEntity(string feature, string entity, YMap fields, IReadOnlyDictionary<string, string> folders)
+    static EntityDef BuildEntity(string feature, string entity, YMap node, IReadOnlyDictionary<string, string> folders,
+        IReadOnlyList<StateMachineDef> machines, YMap? permissions)
     {
+        var fields = (YMap)node["fields"]!;
+        var stateFields = machines.Select(m => m.Field).ToHashSet();
         var defs = new List<FieldDef>();
-        foreach (var (key, node) in fields.Entries)
-            defs.Add(BuildField(feature, entity, key.Value, (YMap)node, folders));
-        return new EntityDef(feature, entity, defs);
+        foreach (var (key, f) in fields.Entries)
+            defs.Add(BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value)));
+        return new EntityDef(feature, entity, defs)
+        {
+            StateMachines = machines,
+            Permissions = permissions == null ? EntityPermissions.None : new EntityPermissions(
+                Roles(permissions["read"]), Roles(permissions["create"]), Roles(permissions["update"]), Roles(permissions["delete"])),
+        };
     }
 
-    static FieldDef BuildField(string feature, string entity, string name, YMap f, IReadOnlyDictionary<string, string> folders)
+    static FieldDef BuildField(string feature, string entity, string name, YMap f, IReadOnlyDictionary<string, string> folders,
+        bool readOnly = false)
     {
         var fieldLabel = Label.ForField(feature, entity, name);
         if (f["ref"] is YScalar r)
@@ -166,7 +211,7 @@ public static class MetamodelBuilder
             var dot = qualified.IndexOf('.');
             var target = new ReferenceTarget(qualified, Naming.Table(folders[qualified[..dot]], qualified[(dot + 1)..]));
             return new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), fieldLabel,
-                required: Bool(f["required"]), target: target);
+                required: Bool(f["required"]), readOnly: readOnly, target: target);
         }
         var type = Rules.FieldRules.TypeOf(Text(f["type"]))
             ?? throw new InvalidOperationException($"Unvalidated field type '{Text(f["type"])}'");
@@ -178,8 +223,69 @@ public static class MetamodelBuilder
             enumValues: values,
             enumLabels: values.Select(v => Label.ForEnumValue(feature, entity, name, v)).ToArray(),
             precision: (int?)Number(f["precision"]) ?? FieldDef.DefaultPrecision,
-            scale: (int?)Number(f["scale"]) ?? FieldDef.DefaultScale);
+            scale: (int?)Number(f["scale"]) ?? FieldDef.DefaultScale,
+            readOnly: readOnly,
+            defaultValue: OptionalText(f["default"]));
     }
+
+    // ---- state machines, commands and permissions (validated by CommandRules and AccessRules) ----
+
+    /// <summary>The feature's <c>stateMachines</c> by entity name (<c>Product.status</c> → Product), in declaration order.</summary>
+    static Dictionary<string, List<StateMachineDef>> StateMachinesByEntity(YMap root)
+    {
+        var result = new Dictionary<string, List<StateMachineDef>>();
+        foreach (var (key, node) in (root["stateMachines"] as YMap)?.Entries ?? [])
+        {
+            var dot = key.Value.IndexOf('.');
+            var moves = ((YMap)node).Entries
+                .Select(e => new StateMoves(e.Key.Value, ((YSeq)e.Value).Items.Select(Text).ToArray()))
+                .ToArray();
+            var entity = key.Value[..dot];
+            if (!result.TryGetValue(entity, out var list)) result[entity] = list = [];
+            list.Add(new StateMachineDef(key.Value[(dot + 1)..], moves));
+        }
+        return result;
+    }
+
+    static CommandDef BuildCommand(string feature, string name, YMap c, YMap? permissions,
+        IReadOnlyDictionary<string, EntityDef> entities, IReadOnlyDictionary<string, string> folders)
+    {
+        var entity = entities[Qualify(feature, Text(c["on"]))];
+        var kind = OptionalText(c["kind"]) switch
+        {
+            null => CommandKind.Custom,
+            "create" => CommandKind.Create,
+            "update" => CommandKind.Update,
+            "delete" => CommandKind.Delete,
+            var k => throw new InvalidOperationException($"Unvalidated command kind '{k}'"),
+        };
+        TransitionDef? transition = null;
+        if (c["transition"] is YMap t)
+        {
+            var field = OptionalText(c["field"])
+                ?? (entity.StateMachines.Count == 1 ? entity.StateMachines[0].Field
+                    : throw new InvalidOperationException($"Unvalidated transition field of command '{name}'"));
+            string[] from = t["from"] is YSeq seq ? seq.Items.Select(Text).ToArray() : [Text(t["from"])];
+            transition = new TransitionDef(field, from, Text(t["to"]));
+        }
+        var availableWhen = c["availableWhen"] is { } w ? Condition(entity, w, $"command '{name}' availableWhen", entities) : null;
+        var input = ((c["input"] as YMap)?.Entries ?? [])
+            .Select(e => BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders))
+            .ToArray();
+        var sets = ((c["sets"] as YMap)?.Entries ?? [])
+            .Select(e => new SetDef(e.Key.Value, SetToken.TryParse(Text(e.Value))
+                ?? throw new InvalidOperationException($"Unvalidated sets value '{Text(e.Value)}' in command '{name}'")))
+            .ToArray();
+        IReadOnlyList<string> roles = kind == CommandKind.Custom ? Roles(permissions?[name]) : [];
+        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles);
+    }
+
+    /// <summary>A validated condition (readonlyWhen, availableWhen) on <paramref name="entity"/>'s field paths.</summary>
+    static ConditionDef Condition(EntityDef entity, YNode node, string ctx, IReadOnlyDictionary<string, EntityDef> entities) =>
+        Rules.QueryRules.ReadCondition(node, p => Terminal(entity, p.Value, entities), ctx, null)
+            ?? throw new InvalidOperationException($"Unvalidated condition in {ctx}");
+
+    static IReadOnlyList<string> Roles(YNode? n) => (n as YSeq)?.Items.Select(Text).ToArray() ?? [];
 
     /// <summary>Brand in feature catalogue → Catalogue.Brand; Customers.Customer stays as it is.</summary>
     static string Qualify(string feature, string reference) =>

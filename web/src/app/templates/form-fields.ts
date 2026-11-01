@@ -44,11 +44,31 @@ export function validatorsFor(f: FieldMeta): ValidatorFn[] {
 /** The empty value of a control by type. */
 const emptyValue = (f: FieldMeta) => (f.type === 'bool' ? false : f.type === 'int' || f.type === 'ref' ? null : '');
 
-/** One control per field, with its browser rules. */
+/** One control per field, with its browser rules. A `readOnly` field's control starts (and stays) disabled. */
 export function buildForm(fields: FieldMeta[]): FieldsForm {
   const controls: Record<string, AbstractControl> = {};
-  for (const f of fields) controls[f.field] = new FormControl(emptyValue(f), validatorsFor(f));
+  for (const f of fields) controls[f.field] = new FormControl({ value: emptyValue(f), disabled: !!f.readOnly }, validatorsFor(f));
   return new FormGroup(controls);
+}
+
+/**
+ * Editable: every control enabled except `readOnly` fields. Not editable (a record whose `_actions` lacks `update`):
+ * every control disabled. Neither emits a value change.
+ */
+export function setEditable(fg: FieldsForm, fields: FieldMeta[], editable: boolean): void {
+  for (const f of fields) {
+    const c = fg.controls[f.field];
+    if (!c) continue;
+    if (editable && !f.readOnly) c.enable({ emitEvent: false });
+    else c.disable({ emitEvent: false });
+  }
+  // A status event so the field controls re-render (zoneless change detection, see FormFields).
+  fg.updateValueAndValidity({ emitEvent: true });
+}
+
+/** One untitled section of the given fields, e.g. for a command's `input` dialog. */
+export function singleSection(fields: FieldMeta[]): FormSection[] {
+  return [{ title: null, fields }];
 }
 
 /**
@@ -115,20 +135,28 @@ export function applyServerErrors(fg: FieldsForm, errors: FieldError[]): string[
 const outValue = (f: FieldMeta, v: unknown) => (f.type === 'decimal' ? String(v).trim() : f.type === 'ref' ? (v as RefValue).id : v);
 const isEmpty = (v: unknown) => v === null || v === '' || v === undefined;
 
-/** Create body: empty optional values are omitted; decimals stay strings; a reference posts its id. */
+/**
+ * Create body (also usable for a command's input): empty optional values are omitted; decimals stay strings; a
+ * reference posts its id; `readOnly` fields are never sent.
+ */
 export function createPayload(fields: FieldMeta[], fg: FieldsForm): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
+    if (f.readOnly) continue;
     const v = fg.controls[f.field].value;
     if (!isEmpty(v)) out[f.field] = outValue(f, v);
   }
   return out;
 }
 
-/** Update body (PUT replaces every field): every field is sent, an empty one as null. */
+/**
+ * Update body (PUT replaces every field): every field except `readOnly` ones is sent, an empty one as null. The
+ * server rejects a read-only field in the body (422 `readOnly`), so state fields change only through commands.
+ */
 export function updatePayload(fields: FieldMeta[], fg: FieldsForm): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
+    if (f.readOnly) continue;
     const v = fg.controls[f.field].value;
     out[f.field] = isEmpty(v) ? null : outValue(f, v);
   }
@@ -151,7 +179,7 @@ export function formValue(fields: FieldMeta[], rec: Record<string, unknown>): Re
 }
 
 const INPUT_CLASS =
-  'w-full rounded border border-line bg-surface px-3 py-2 text-ink focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100 aria-[invalid=true]:border-danger';
+  'w-full rounded border border-line bg-surface px-3 py-2 text-ink focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100 aria-[invalid=true]:border-danger disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted';
 
 /** The field controls of a form or detail page, one block per section, in section order. */
 @Component({
@@ -172,7 +200,7 @@ const INPUT_CLASS =
             <div class="flex flex-col gap-1">
               @if (f.type === 'bool') {
                 <label class="flex items-center gap-2 pt-6">
-                  <input type="checkbox" [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" class="size-4 accent-primary-600" />
+                  <input type="checkbox" [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" class="size-4 accent-primary-600 disabled:cursor-not-allowed" />
                   <span class="text-sm font-medium">{{ f.label.text }}</span>
                 </label>
               } @else {

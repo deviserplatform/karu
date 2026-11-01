@@ -94,5 +94,6 @@ Chosen options: implicit standard commands with an optional explicit form; trans
 
 * Source: pilot-model review on 2026-10-29, design plan decision D23, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 2.
 * Related: ADR-0002 (condition grammar), ADR-0006, ADR-0009, ADR-0018, ADR-0022, ADR-0024.
-* Not decided here: the fixed value tokens in `sets` (`$input.<name>`, `$now`, `$user`), which the pilot model uses (pilot-model README question 5).
+* Settled: the fixed value tokens in `sets` (`$input.<name>`, `$now`, `$user`), which the pilot model uses (pilot-model README question 5). `sets` takes exactly these three tokens; any other value is a load error.
+* Amended 2026-11-01 with change add-commands-and-state-machines: the `sets` tokens open point is settled as above, and the decision is built (implicit and explicit standard commands, transitions on commands, `availableWhen` and `readonlyWhen` enforced on the server).
 * Reference point: platforms such as ServiceNow keep a browser-side UI policy and a separate server-side data policy for the same rule; this decision keeps one.

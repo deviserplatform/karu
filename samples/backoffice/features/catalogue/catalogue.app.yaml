@@ -7,7 +7,8 @@ entities:
       category:       { ref: Category, required: true }
       price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
       warrantyMonths: { type: int, required: true, min: 0, max: 120 }
-      status:         { type: enum, required: true, values: [Draft, Active, Discontinued] }
+      status:         { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
+    readonlyWhen: { status: Discontinued }
 
   Brand:
     fields:
@@ -28,3 +29,23 @@ queries:
     select: [sku, name, brand.name, category.name, price, status]
     where: { status: Active }
     orderBy: [name]
+
+stateMachines:
+  Product.status:
+    Draft:  [Active]
+    Active: [Discontinued]
+
+commands:
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  DiscontinueProduct:
+    on: Product
+    transition: { from: Active, to: Discontinued }
+
+permissions:
+  Product:            { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Category:           { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  PublishProduct:     [Manager]
+  DiscontinueProduct: [Manager]

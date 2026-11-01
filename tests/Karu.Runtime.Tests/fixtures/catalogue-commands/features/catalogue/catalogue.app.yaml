@@ -1,0 +1,74 @@
+entities:
+  Product:
+    fields:
+      sku:            { type: string, required: true, unique: true, max: 32 }
+      name:           { type: string, required: true, max: 200 }
+      brand:          { ref: Brand, required: true }
+      category:       { ref: Category, required: true }
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }
+      status:         { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
+      note:           { type: string, max: 200 }
+      discontinuedAt: { type: datetime }
+      discontinuedBy: { type: string, max: 100 }
+    readonlyWhen: { status: Discontinued }
+
+  Brand:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+
+  Category:
+    fields:
+      name:   { type: string, required: true, unique: true, max: 100 }
+      parent: { ref: Category }
+
+queries:
+  AllProducts:
+    from: Product
+    select: [sku, name, brand.name, category.name, price, status]
+    orderBy: [name]
+  ActiveProducts:
+    from: Product
+    select: [sku, name, brand.name, category.name, price, status]
+    where: { status: Active }
+    orderBy: [name]
+
+stateMachines:
+  Product.status:
+    Draft:  [Active]
+    Active: [Discontinued]
+
+commands:
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  DiscontinueProduct:
+    on: Product
+    transition: { from: Active, to: Discontinued }
+    input:
+      reason: { type: string, required: true, max: 200 }
+    sets:
+      note: $input.reason
+      discontinuedAt: $now
+      discontinuedBy: $user
+  ArchiveProduct:
+    on: Product
+    availableWhen: { status: Discontinued }
+    sets: { discontinuedAt: $now }
+  CheckNote:
+    on: Product
+    availableWhen: { field: note, op: startsWith, value: ok }
+    sets: { discontinuedBy: $user }
+  DeleteProduct:
+    on: Product
+    kind: delete
+    availableWhen: { field: status, op: ne, value: Active }
+
+permissions:
+  Product:            { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Category:           { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  PublishProduct:     [Manager]
+  DiscontinueProduct: [Manager]
+  ArchiveProduct:     [Support]
+  CheckNote:          [Support]

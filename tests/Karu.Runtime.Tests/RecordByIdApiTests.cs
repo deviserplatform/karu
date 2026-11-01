@@ -81,6 +81,10 @@ public sealed class RecordByIdApiTests : IDisposable
         Assert.Equal("TV-55-OLED", body.GetProperty("sku").GetString());
         Assert.Equal("1299.00", body.GetProperty("price").GetString());
         Assert.Equal($$"""{"id":{{s.Lumina}},"display":"Lumina"}""", body.GetProperty("brand").GetRawText());
+        // Design D8: _actions last; without roles every standard action.
+        Assert.Equal(["id", "sku", "name", "brand", "category", "price", "warrantyMonths", "status", "_actions"],
+            body.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("""["update","delete"]""", body.GetProperty("_actions").GetRawText());
         // Same shape as a list item.
         var item = (await Get("/api/data/catalogue/Product")).Body.GetProperty("items")[0];
         Assert.Equal(item.GetRawText(), body.GetRawText());

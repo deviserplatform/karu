@@ -18,9 +18,10 @@ cp -r "$ROOT/samples/backoffice" "$TMP/backoffice"
 rm -rf "$TMP/backoffice/data"
 dotnet "$ROOT/src/Karu.Cli/bin/Debug/net10.0/karu.dll" migrate "$TMP/backoffice"
 
+# The sample declares devIdentity (infra/identity.yaml), which the runtime refuses outside Development.
 # The copy lives outside Git, so give the runtime the repository's commit for the footer stamp.
 export KARU_MODEL_COMMIT="${KARU_MODEL_COMMIT:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}"
 dotnet "$ROOT/src/Karu.Runtime/bin/Debug/net10.0/Karu.Runtime.dll" \
-  --model "$TMP/backoffice" --web-root "$WEB/dist/karu-web/browser" --urls "http://localhost:$PORT" &
+  --model "$TMP/backoffice" --web-root "$WEB/dist/karu-web/browser" --urls "http://localhost:$PORT" --environment Development &
 PID=$!
 wait "$PID"

@@ -30,6 +30,8 @@ public sealed record UiField
     public bool? Sortable { get; init; }
     /// <summary>User filters only: the operators offered for this field (<c>FilterOps.For</c>).</summary>
     public IReadOnlyList<string>? Ops { get; init; }
+    /// <summary>Detail pages: true on a field the user cannot edit (state fields); absent otherwise.</summary>
+    public bool? ReadOnly { get; init; }
 }
 
 public sealed record UiAction(string Name, UiLabel Label, string Page);
@@ -60,7 +62,31 @@ public sealed record UiPage
     public IReadOnlyList<UiSection>? Sections { get; init; }
     /// <summary>Detail pages: the name of the entity's list page, e.g. ProductList.</summary>
     public string? ListPage { get; init; }
+    /// <summary>List and detail pages: the record actions of the page's entity that the caller's roles allow, in
+    /// <c>_actions</c> order (design D10); null when the caller may run none.</summary>
+    public IReadOnlyList<UiRecordAction>? RecordActions { get; init; }
+    /// <summary>Detail pages: the field of the entity's first state machine with its values; null without one.</summary>
+    public UiStateField? StateField { get; init; }
 }
+
+/// <summary>A record action of a list or detail page: <c>update</c>, <c>delete</c> or a command name, with its label,
+/// the hints (absent when not given) and, for a command with <c>input</c>, the input form fields.</summary>
+public sealed record UiRecordAction
+{
+    public required string Name { get; init; }
+    public required UiLabel Label { get; init; }
+    /// <summary><c>primary</c>, <c>neutral</c> or <c>danger</c>; null when no hint gives one.</summary>
+    public string? Intent { get; init; }
+    /// <summary>True to ask before running; null otherwise.</summary>
+    public bool? Confirm { get; init; }
+    /// <summary>True when the hint hides the button; null otherwise.</summary>
+    public bool? Hidden { get; init; }
+    /// <summary>Commands with <c>input</c>: the input fields as form fields; null otherwise.</summary>
+    public IReadOnlyList<UiField>? Input { get; init; }
+}
+
+/// <summary>The state field drawn as progress on a detail page: its name and values in declaration order.</summary>
+public sealed record UiStateField(string Field, IReadOnlyList<UiEnumValue> Values);
 
 /// <summary>A block of a form or detail page: an optional title (null for the untitled section) and field names, each
 /// one in the page's fields.</summary>

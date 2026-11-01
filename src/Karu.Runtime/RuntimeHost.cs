@@ -1,9 +1,9 @@
+using Karu.Data.Commands;
 using Karu.Data.Migrations;
 using Karu.Data.Providers;
 using Karu.Data.Records;
 using Karu.Metamodel;
 using Karu.Model;
-using Karu.Ui;
 using Microsoft.Extensions.FileProviders;
 
 namespace Karu.Runtime;
@@ -11,10 +11,14 @@ namespace Karu.Runtime;
 /// <summary>Builds the web application in the order of design §9.</summary>
 public static class RuntimeHost
 {
+    /// <summary>Logged as a warning at startup when the model declares no roles (design D4).</summary>
+    public const string NoRolesWarning = "the model declares no roles: access checks are off";
+
     /// <param name="env">Environment lookup (model commit, the KARU_DATASOURCE fallback, the data source's connection
     /// variable); null reads the process environment.</param>
     /// <exception cref="RuntimeStartupException">Exit 2 for option, model and data source selection errors; exit 3 for
-    /// migration status problems, including a data source that cannot be reached.</exception>
+    /// migration status problems, including a data source that cannot be reached. Exit 2 also when infra/identity.yaml
+    /// declares devIdentity and the environment (args <c>--environment</c>, ASPNETCORE_ENVIRONMENT) is not Development.</exception>
     public static WebApplication Build(RuntimeOptions options, string[]? args = null, Action<ILoggingBuilder>? configureLogging = null,
         Func<string, string?>? env = null)
     {
@@ -50,6 +54,12 @@ public static class RuntimeHost
             var provider = active.Provider;
             provider.RegisterTypeHandlers();
 
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args });
+            // Design D5: the development identity never runs outside Development (checked before migrations, so a
+            // production start is refused for what it is).
+            if (build.Identity is { DevUsers.Count: > 0 } && !builder.Environment.IsDevelopment())
+                throw new RuntimeStartupException(2, [DevIdentity.RefusedMessage]);
+
             var problems = MigrationStatus.Check(
                 provider, active.DatabaseFile,
                 active.DialectDir(root),
@@ -59,14 +69,19 @@ public static class RuntimeHost
             if (problems.Count > 0)
                 throw new RuntimeStartupException(3, problems.Select(p => p.Message).ToList());
 
-            var ui = EffectiveUi.Compute(model, build.Ui) with { ModelCommit = commit.Commit };
-            var metadataJson = System.Text.Json.JsonSerializer.Serialize(ui, UiMetadata.JsonOptions);
+            // Design D10: the metadata body per role set, computed on first use. Without roles there is one body, the
+            // unrestricted one, computed now as before.
+            var metadata = new MetadataCache(model, build.Ui, commit.Commit);
+            if (!model.AccessChecks) _ = metadata.For(Caller.Unrestricted);
 
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args });
             configureLogging?.Invoke(builder.Logging);
             // A factory registration: the container disposes what its factories return (not instances given to AddSingleton).
             builder.Services.AddSingleton(_ => active);
             builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model));
+            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model));
+            builder.Services.AddSingleton(sp => new RecordActions(sp.GetRequiredService<ActiveDataSource>().Provider, model));
+            builder.Services.AddSingleton(metadata);
+            if (build.Identity is { } identity) builder.Services.AddDevIdentity(identity);
             var built = builder.Build();
             _ = built.Services.GetRequiredService<ActiveDataSource>(); // resolved now, so the container owns it from here
             app = built;
@@ -74,12 +89,16 @@ public static class RuntimeHost
             var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Karu.Runtime");
             if (commit.Warning is not null) logger.LogWarning("{Warning}", commit.Warning);
             foreach (var w in build.Diagnostics) logger.LogWarning("{Diagnostic}", w.ToString());
+            if (!model.AccessChecks) logger.LogWarning("{Warning}", NoRolesWarning);
             logger.LogInformation(
                 "Karu runtime starting: model {Model} at {ModelFolder}, commit {ModelCommit}, data source {DataSource}, dialect {Dialect}",
                 model.Name, root, commit.Commit, active.Name, active.Dialect);
 
             app.UseMiddleware<ModelCommitMiddleware>(commit.Commit);
-            ApiEndpoints.Map(app, model, build.Ui, metadataJson);
+            if (build.Identity is not null) app.UseAuthentication();
+            app.UseAccessGate(model);
+            SessionEndpoints.Map(app, model, build.Identity);
+            ApiEndpoints.Map(app, model, build.Ui, metadata);
 
             if (webRoot is not null)
             {

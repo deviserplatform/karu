@@ -44,8 +44,26 @@ public interface IWriteBuilder
     /// "deleted_at" IS NULL</c>; values are keyed by field name and already in storage form. The affected row count is
     /// 0 when no live record has the id.
     /// </summary>
-    CompiledSql Update(EntityDef entity, long id, IReadOnlyDictionary<string, object?> values);
+    /// <remarks>With a <paramref name="guard"/> (design D7), the WHERE clause ends with <c>AND "&lt;guard column&gt;"
+    /// IN (@g0, @g1, ...)</c>, so a row whose state changed in the meantime is not written (0 rows affected). Without
+    /// one the statement is exactly the unguarded UPDATE.</remarks>
+    CompiledSql Update(EntityDef entity, long id, IReadOnlyDictionary<string, object?> values, UpdateGuard? guard = null);
+
+    /// <summary>
+    /// The soft delete of the live record <paramref name="id"/> (design D9): <c>UPDATE ... SET "deleted_at" = @p0
+    /// WHERE "id" = @id AND "deleted_at" IS NULL</c>. <paramref name="deletedAtStored"/> is the deletion time already in
+    /// storage form (<c>Values.ToDb(entity.DeletedAt, utcNow)</c>). The affected row count is 0 when no live record has
+    /// the id.
+    /// </summary>
+    CompiledSql SoftDelete(EntityDef entity, long id, object deletedAtStored);
 }
+
+/// <summary>
+/// The optimistic guard of a guarded <see cref="IWriteBuilder.Update"/>: the row is written only while
+/// <paramref name="Field"/> (a field name of the entity, typically its state field) holds one of
+/// <paramref name="Values"/>, which are already in storage form. <paramref name="Values"/> must not be empty.
+/// </summary>
+public sealed record UpdateGuard(string Field, IReadOnlyList<object?> Values);
 
 public interface IDbErrorMapper
 {

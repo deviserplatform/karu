@@ -33,7 +33,6 @@ public class UiLoadingTests
 
     [Theory]
     [InlineData("ui-page-views", 5, 5, Codes.UnknownKey, "unknown key 'views' in page 'ProductList'. Allowed keys: template, grid, form")]
-    [InlineData("ui-top-level-actions", 5, 1, Codes.UnknownKey, "unknown key 'actions' at the top level of the file. Allowed keys: pages, navigation")]
     [InlineData("ui-unknown-template", 3, 15, Codes.NotAllowedValue, "'kanban' is not allowed as 'template' in page 'ProductList'. Use one of: list, detail")]
     [InlineData("ui-section-visible-when", 7, 45, Codes.UnknownKey, "unknown key 'visibleWhen' in section 1 of page 'ProductDetail'. Allowed keys: title, fields")]
     [InlineData("ui-nav-view", 4, 30, Codes.UnknownKey, "unknown key 'view' in item 1 of navigation group 1. Allowed keys: page")]

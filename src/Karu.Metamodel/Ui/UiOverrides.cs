@@ -20,8 +20,21 @@ public sealed record UiOverrides(IReadOnlyList<FeatureUi> Features)
 /// <param name="Navigation">Declared navigation groups, or null when the feature declares no navigation.</param>
 public sealed record FeatureUi(string Feature, IReadOnlyList<PageDef> Pages, IReadOnlyList<NavGroupDef>? Navigation)
 {
+    /// <summary>The action hints of the <c>actions</c> block, in file order; empty when the file declares none.</summary>
+    public IReadOnlyList<ActionHintDef> Actions { get; init; } = [];
+
     public PageDef? FindPage(string name) => Pages.FirstOrDefault(p => p.Name == name);
+
+    /// <summary>The hint for a command of this feature by (unqualified) name, or null.</summary>
+    public ActionHintDef? FindAction(string command) => Actions.FirstOrDefault(a => a.Command == command);
 }
+
+/// <summary>A presentation hint for a command's button (an <c>actions</c> entry of the UI file).</summary>
+/// <param name="Command">Command name as written in the feature's application file, e.g. PublishProduct.</param>
+/// <param name="Intent">primary, neutral or danger; null when the hint declares no intent.</param>
+/// <param name="Confirm">Ask for confirmation before running; false when omitted.</param>
+/// <param name="Hidden">Show no button; false when omitted.</param>
+public sealed record ActionHintDef(string Command, string? Intent, bool Confirm, bool Hidden);
 
 /// <summary>The template of a declared page.</summary>
 public enum PageTemplate { List, Detail }

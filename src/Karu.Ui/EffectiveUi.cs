@@ -9,30 +9,46 @@ namespace Karu.Ui;
 /// overrides (ADR-0007, design D4). The runtime metadata and <c>karu ui</c> both use it. Pure, no I/O. The overrides
 /// are expected to have passed the UI rules (KARU401 to KARU405); a reference that does not resolve throws
 /// <see cref="ArgumentException"/>.
+/// <para>The UI is computed for a <see cref="Caller"/> (design D10): pages whose entity the caller may not read are
+/// left out with their navigation items (and groups left empty), create pages and actions need create permission,
+/// and list and detail pages carry the record actions the caller's roles allow. The overloads without a caller use
+/// <see cref="Caller.Unrestricted"/>.</para>
 /// </summary>
 public static class EffectiveUi
 {
-    /// <summary>The effective UI of the whole model. <see cref="UiMetadata.ModelCommit"/> is empty.</summary>
-    public static UiMetadata Compute(AppModel model, UiOverrides ui)
+    /// <summary>The effective UI of the whole model for <see cref="Caller.Unrestricted"/>.
+    /// <see cref="UiMetadata.ModelCommit"/> is empty.</summary>
+    public static UiMetadata Compute(AppModel model, UiOverrides ui) => Compute(model, ui, Caller.Unrestricted);
+
+    /// <summary>The effective UI of the whole model for <paramref name="caller"/>. <see cref="UiMetadata.ModelCommit"/>
+    /// is empty.</summary>
+    public static UiMetadata Compute(AppModel model, UiOverrides ui, Caller caller)
     {
-        var pages = Pages(model, ui);
-        var groups = model.Features.SelectMany(f => Navigation(model, ui, f, pages)).ToList();
-        return Envelope(model, pages, groups);
+        var pages = Pages(model, ui, caller);
+        var groups = model.Features.SelectMany(f => Navigation(ui, f, pages)).ToList();
+        return Envelope(model, pages.Where(p => p.Visible).ToList(), groups);
     }
 
     /// <summary>The effective UI restricted to one feature's pages and navigation groups, for
-    /// <c>karu ui &lt;folder&gt; &lt;feature&gt;</c>. <paramref name="feature"/> is the folder name (e.g. catalogue);
-    /// a feature that the model does not list throws <see cref="ArgumentException"/>.</summary>
-    public static UiMetadata ComputeFeature(AppModel model, UiOverrides ui, string feature)
+    /// <c>karu ui &lt;folder&gt; &lt;feature&gt;</c>, for <see cref="Caller.Unrestricted"/>.
+    /// <paramref name="feature"/> is the folder name (e.g. catalogue); a feature that the model does not list throws
+    /// <see cref="ArgumentException"/>.</summary>
+    public static UiMetadata ComputeFeature(AppModel model, UiOverrides ui, string feature) =>
+        ComputeFeature(model, ui, feature, Caller.Unrestricted);
+
+    /// <summary>As <see cref="ComputeFeature(AppModel, UiOverrides, string)"/>, for <paramref name="caller"/>.</summary>
+    public static UiMetadata ComputeFeature(AppModel model, UiOverrides ui, string feature, Caller caller)
     {
         var def = model.Features.FirstOrDefault(f => f.Name == feature)
             ?? throw new ArgumentException($"Feature '{feature}' is not listed in the model", nameof(feature));
-        var pages = Pages(model, ui);
-        var groups = Navigation(model, ui, def, pages).ToList();
-        return Envelope(model, pages.Where(p => p.Feature == feature).ToList(), groups);
+        var pages = Pages(model, ui, caller);
+        var groups = Navigation(ui, def, pages).ToList();
+        return Envelope(model, pages.Where(p => p.Visible && p.Feature == feature).ToList(), groups);
     }
 
-    private sealed record Placed(string Feature, UiPage Page);
+    /// <summary>A computed or declared page of a feature; <paramref name="Visible"/> is false when the caller may not
+    /// see it (no read, or no create for a create page). Hidden pages still resolve navigation references.</summary>
+    private sealed record Placed(string Feature, UiPage Page, bool Visible);
 
     private static UiMetadata Envelope(AppModel model, IReadOnlyList<Placed> pages, IReadOnlyList<UiNavGroup> groups)
     {
@@ -52,7 +68,7 @@ public static class EffectiveUi
 
     /// <summary>Per feature in manifest order: per entity List, Create, Detail (each replaced by the override of the
     /// same name), then the feature's added pages in UI-file order.</summary>
-    private static List<Placed> Pages(AppModel model, UiOverrides ui)
+    private static List<Placed> Pages(AppModel model, UiOverrides ui, Caller caller)
     {
         var result = new List<Placed>();
         foreach (var feature in model.Features)
@@ -61,26 +77,46 @@ public static class EffectiveUi
             var computedNames = new HashSet<string>();
             foreach (var entity in feature.Entities)
             {
-                foreach (var page in EntityPages(model, fui, entity))
+                foreach (var page in EntityPages(model, ui, fui, entity, caller))
                 {
                     computedNames.Add(page.Name);
                     var def = fui.FindPage(page.Name);
-                    result.Add(new(feature.Name, def == null ? page : Declared(model, fui, def, page.Route, page.Title)));
+                    var placed = def == null ? page : Declared(model, ui, def, page.Route, page.Title, caller);
+                    result.Add(new(feature.Name, placed, Visible(model, placed, caller)));
                 }
             }
             foreach (var def in fui.Pages.Where(p => !computedNames.Contains(p.Name)))
             {
                 var route = $"{feature.Name}/{Naming.KebabCase(def.Name)}";
                 var title = new UiLabel($"{feature.Name}.pages.{def.Name}", Naming.LabelText(def.Name));
-                result.Add(new(feature.Name, Declared(model, fui, def, route, title)));
+                var placed = Declared(model, ui, def, route, title, caller);
+                result.Add(new(feature.Name, placed, Visible(model, placed, caller)));
             }
         }
         return result;
     }
 
+    /// <summary>A page is shown when the caller may read its entity; a form (create) page also needs create.</summary>
+    private static bool Visible(AppModel model, UiPage page, Caller caller)
+    {
+        var entity = EntityOf(model, page.Entity);
+        return Access.Allows(model, entity, StandardAction.Read, caller)
+            && (page.Template != "form" || Access.Allows(model, entity, StandardAction.Create, caller));
+    }
+
+    /// <summary>The entity of a page's <c>feature/Entity</c> reference.</summary>
+    private static EntityDef EntityOf(AppModel model, string pageEntity)
+    {
+        var slash = pageEntity.IndexOf('/');
+        var feature = pageEntity[..slash];
+        var name = pageEntity[(slash + 1)..];
+        return model.Features.FirstOrDefault(f => f.Name == feature)?.Entities.FirstOrDefault(e => e.Name == name)
+            ?? throw new ArgumentException($"Page entity {pageEntity} is not in the model");
+    }
+
     /// <summary>The computed List, Create and Detail pages of an entity. The create and detail pages share the
     /// sections of the entity's declared detail page, if any.</summary>
-    private static UiPage[] EntityPages(AppModel model, FeatureUi fui, EntityDef entity)
+    private static UiPage[] EntityPages(AppModel model, UiOverrides ui, FeatureUi fui, EntityDef entity, Caller caller)
     {
         var feature = entity.Feature;
         var route = $"{feature}/{Naming.KebabCase(entity.Name)}";
@@ -98,6 +134,7 @@ public static class EffectiveUi
             ? Sections(entity, declaredDetail.Form!, declaredDetail.Name)
             : Sections(entity, null, detailName);
         var fields = FormFields(model, entity, sections);
+        var createSections = CreateSections(entity, sections);
 
         var list = new UiPage
         {
@@ -109,9 +146,10 @@ public static class EffectiveUi
             Entity = qualified,
             DataEndpoint = endpoint,
             DefaultSort = new UiSort("id", "asc"),
-            Actions = [CreateAction(entity)],
+            Actions = CreateActions(model, entity, caller),
             Columns = shown.Select(f => Map(model, f, column: true)).ToList(),
             DetailPage = detailName,
+            RecordActions = RecordActions(model, ui, entity, caller),
         };
         var create = new UiPage
         {
@@ -122,34 +160,36 @@ public static class EffectiveUi
             IsDefault = true,
             Entity = qualified,
             DataEndpoint = endpoint,
-            Fields = fields,
-            Sections = sections,
+            Fields = FormFields(model, entity, createSections),
+            Sections = createSections,
         };
-        var detail = DetailPage(entity, detailName, $"{route}/:id",
-            new UiLabel($"{feature}.pages.{detailName}", entity.Label.Text), isDefault: true, fields, sections);
+        var detail = DetailPage(model, ui, entity, detailName, $"{route}/:id",
+            new UiLabel($"{feature}.pages.{detailName}", entity.Label.Text), isDefault: true, fields, sections, caller);
         return [list, create, detail];
     }
 
     /// <summary>A page declared in a UI file, with the route and title it gets (kept from the replaced page, or
     /// derived from its name).</summary>
-    private static UiPage Declared(AppModel model, FeatureUi fui, PageDef def, string route, UiLabel title)
+    private static UiPage Declared(AppModel model, UiOverrides ui, PageDef def, string route, UiLabel title, Caller caller)
     {
         switch (def.Template)
         {
             case PageTemplate.List when def.Grid != null:
-                return QueryList(model, def, def.Grid, route, title);
+                return QueryList(model, ui, def, def.Grid, route, title, caller);
             case PageTemplate.Detail when def.Form != null:
                 var entity = model.FindEntity(def.Form.Entity)
                     ?? throw new ArgumentException($"Page {def.Name} names entity {def.Form.Entity}, which is not in the model");
                 var sections = Sections(entity, def.Form, def.Name);
-                return DetailPage(entity, def.Name, route, title, isDefault: false, FormFields(model, entity, sections), sections);
+                return DetailPage(model, ui, entity, def.Name, route, title, isDefault: false, FormFields(model, entity, sections), sections, caller);
             default:
                 throw new ArgumentException($"Page {def.Name} has template {def.Template} without its grid or form");
         }
     }
 
-    private static UiPage DetailPage(EntityDef entity, string name, string route, UiLabel title, bool isDefault,
-        IReadOnlyList<UiField> fields, IReadOnlyList<UiSection> sections) => new()
+    /// <summary>A detail page: state fields are marked read-only, and the page carries the caller's record actions
+    /// and the first state machine's field as <see cref="UiPage.StateField"/>.</summary>
+    private static UiPage DetailPage(AppModel model, UiOverrides ui, EntityDef entity, string name, string route, UiLabel title,
+        bool isDefault, IReadOnlyList<UiField> fields, IReadOnlyList<UiSection> sections, Caller caller) => new()
     {
         Name = name,
         Template = "detail",
@@ -158,14 +198,72 @@ public static class EffectiveUi
         IsDefault = isDefault,
         Entity = $"{entity.Feature}/{entity.Name}",
         DataEndpoint = $"/api/data/{entity.Feature}/{entity.Name}",
-        Fields = fields,
+        Fields = fields.Select(f => entity.StateMachine(f.Field) != null ? f with { ReadOnly = true } : f).ToList(),
         Sections = sections,
         ListPage = $"{entity.Name}List",
+        RecordActions = RecordActions(model, ui, entity, caller),
+        StateField = StateField(entity),
     };
+
+    /// <summary>The field of the entity's first state machine with its values and labels in declaration order.</summary>
+    private static UiStateField? StateField(EntityDef entity)
+    {
+        if (entity.StateMachines.Count == 0) return null;
+        var field = entity.Field(entity.StateMachines[0].Field)
+            ?? throw new ArgumentException($"State machine of {entity.QualifiedName} names field {entity.StateMachines[0].Field}, which it does not declare");
+        return new UiStateField(field.Name, Base(field).Values ?? []);
+    }
+
+    // ---- record actions ----
+
+    private static readonly UiLabel UpdateLabel = new("karu.actions.update", "Edit");
+    private static readonly UiLabel DeleteLabel = new("karu.actions.delete", "Delete");
+
+    /// <summary>The record actions of <paramref name="entity"/> that the caller's roles allow, in <c>_actions</c> order
+    /// (design D8): update, delete, then the entity's custom commands in declaration order. Hints come from the
+    /// declaring feature's UI file; the hints of an explicit <c>kind</c> command apply to its standard action. A delete
+    /// is danger and confirmed by default. Null when the caller may run none.</summary>
+    private static List<UiRecordAction>? RecordActions(AppModel model, UiOverrides ui, EntityDef entity, Caller caller)
+    {
+        var result = new List<UiRecordAction>();
+        if (Access.Allows(model, entity, StandardAction.Update, caller))
+            result.Add(Standard(ui, "update", UpdateLabel, Access.ExplicitCommand(model, entity, CommandKind.Update), null, false));
+        if (Access.Allows(model, entity, StandardAction.Delete, caller))
+            result.Add(Standard(ui, "delete", DeleteLabel, Access.ExplicitCommand(model, entity, CommandKind.Delete), "danger", true));
+        foreach (var command in model.Commands.Where(c => c.Kind == CommandKind.Custom && c.Entity == entity.QualifiedName))
+        {
+            if (!Access.Allows(model, command, caller)) continue;
+            var hint = ui.For(command.Feature).FindAction(command.Name);
+            result.Add(new UiRecordAction
+            {
+                Name = command.Name,
+                Label = ToUi(command.Label),
+                Intent = hint?.Intent,
+                Confirm = hint is { Confirm: true } ? true : null,
+                Hidden = hint is { Hidden: true } ? true : null,
+                Input = command.Input.Count == 0 ? null : command.Input.Select(f => Map(model, f, column: false)).ToList(),
+            });
+        }
+        return result.Count == 0 ? null : result;
+    }
+
+    private static UiRecordAction Standard(UiOverrides ui, string name, UiLabel label, CommandDef? explicitCommand,
+        string? defaultIntent, bool defaultConfirm)
+    {
+        var hint = explicitCommand == null ? null : ui.For(explicitCommand.Feature).FindAction(explicitCommand.Name);
+        return new UiRecordAction
+        {
+            Name = name,
+            Label = label,
+            Intent = hint?.Intent ?? defaultIntent,
+            Confirm = defaultConfirm || hint is { Confirm: true } ? true : null,
+            Hidden = hint is { Hidden: true } ? true : null,
+        };
+    }
 
     /// <summary>A list page on a named query: rows from /api/list, path columns, the source entity's create action and
     /// detail page, and the user filters.</summary>
-    private static UiPage QueryList(AppModel model, PageDef def, GridDef grid, string route, UiLabel title)
+    private static UiPage QueryList(AppModel model, UiOverrides ui, PageDef def, GridDef grid, string route, UiLabel title, Caller caller)
     {
         var query = model.Queries.FirstOrDefault(q => q.QualifiedName == grid.Query)
             ?? throw new ArgumentException($"Page {def.Name} names query {grid.Query}, which is not in the model");
@@ -180,13 +278,18 @@ public static class EffectiveUi
             IsDefault = false,
             Entity = $"{source.Feature}/{source.Name}",
             DataEndpoint = $"/api/list/{def.Feature}/{def.Name}",
-            Actions = [CreateAction(source)],
+            Actions = CreateActions(model, source, caller),
             Columns = grid.Columns.Select(path => PathColumn(model, source, path)).ToList(),
             Query = query.QualifiedName,
             DetailPage = $"{source.Name}Detail",
             Filters = grid.UserFilters.Count == 0 ? null : grid.UserFilters.Select(path => PathFilter(model, source, path)).ToList(),
+            RecordActions = RecordActions(model, ui, source, caller),
         };
     }
+
+    /// <summary>The create action of a list page, or null when the caller may not create.</summary>
+    private static List<UiAction>? CreateActions(AppModel model, EntityDef entity, Caller caller) =>
+        Access.Allows(model, entity, StandardAction.Create, caller) ? [CreateAction(entity)] : null;
 
     private static UiAction CreateAction(EntityDef entity) =>
         new("create", new UiLabel($"{entity.Feature}.actions.create", CreateText(entity)), $"{entity.Name}Create");
@@ -217,6 +320,12 @@ public static class EffectiveUi
         return result;
     }
 
+    /// <summary>The create page's sections: the detail sections without state fields, dropping sections left empty.</summary>
+    private static List<UiSection> CreateSections(EntityDef entity, IReadOnlyList<UiSection> sections) =>
+        sections.Select(s => s with { Fields = s.Fields.Where(n => entity.StateMachine(n) == null).ToList() })
+            .Where(s => s.Fields.Count > 0)
+            .ToList();
+
     /// <summary>The form fields of an entity in section order.</summary>
     private static List<UiField> FormFields(AppModel model, EntityDef entity, IReadOnlyList<UiSection> sections) =>
         sections.SelectMany(s => s.Fields).Select(n => Map(model, entity.Field(n)!, column: false)).ToList();
@@ -224,23 +333,29 @@ public static class EffectiveUi
     // ---- navigation ----
 
     /// <summary>The declared groups of a feature (label key <c>&lt;feature&gt;.navigation.&lt;n&gt;</c>), or its default
-    /// group with the list page of each entity. Items carry the title of the page they point to.</summary>
-    private static IEnumerable<UiNavGroup> Navigation(AppModel model, UiOverrides ui, FeatureDef feature, IReadOnlyList<Placed> pages)
+    /// group with the list page of each entity. Items carry the title of the page they point to. Items whose page the
+    /// caller may not see are left out, and so are groups left empty (the label number keeps the declared
+    /// position).</summary>
+    private static IEnumerable<UiNavGroup> Navigation(UiOverrides ui, FeatureDef feature, IReadOnlyList<Placed> pages)
     {
-        UiPage Find(string featureFolder, string name) =>
-            pages.FirstOrDefault(p => p.Feature == featureFolder && p.Page.Name == name)?.Page
+        Placed Find(string featureFolder, string name) =>
+            pages.FirstOrDefault(p => p.Feature == featureFolder && p.Page.Name == name)
             ?? throw new ArgumentException($"Navigation of {feature.Name} points to page {featureFolder}.{name}, which does not exist");
+
+        List<UiNavItem> Items(IEnumerable<Placed> placed) =>
+            placed.ToList().Where(p => p.Visible).Select(p => new UiNavItem(p.Page.Title, p.Page.Name)).ToList();
 
         if (ui.For(feature.Name).Navigation is { } declared)
         {
             foreach (var (group, i) in declared.Select((g, i) => (g, i)))
             {
-                var items = group.Items.Select(it => Find(it.Feature, it.Page)).Select(p => new UiNavItem(p.Title, p.Name)).ToList();
-                yield return new UiNavGroup(new UiLabel($"{feature.Name}.navigation.{i + 1}", group.Label), items);
+                var items = Items(group.Items.Select(it => Find(it.Feature, it.Page)));
+                if (items.Count > 0)
+                    yield return new UiNavGroup(new UiLabel($"{feature.Name}.navigation.{i + 1}", group.Label), items);
             }
             yield break;
         }
-        var defaults = feature.Entities.Select(e => Find(feature.Name, $"{e.Name}List")).Select(p => new UiNavItem(p.Title, p.Name)).ToList();
+        var defaults = Items(feature.Entities.Select(e => Find(feature.Name, $"{e.Name}List")));
         if (defaults.Count > 0)
             yield return new UiNavGroup(new UiLabel($"{feature.Name}.label", feature.Qualifier), defaults);
     }

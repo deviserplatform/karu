@@ -27,6 +27,11 @@ export interface FieldMeta {
   lookup?: string;
   /** Filters only: the operators offered for this field. */
   ops?: FilterOp[];
+  /**
+   * Detail pages: a field the user cannot edit (state fields, design D10). Its control is disabled and the update
+   * body leaves it out.
+   */
+  readOnly?: boolean;
 }
 /** A user filter of a list page: a field (path) with its operators. */
 export interface FilterMeta extends FieldMeta {
@@ -43,6 +48,38 @@ export interface ActionMeta {
   label: Label;
   /** Name of the page the action opens. */
   page: string;
+}
+/** Intent hint of a record action (ui-overrides `actions`); the renderer treats a missing intent as neutral. */
+export type ActionIntent = 'primary' | 'neutral' | 'danger';
+/** Names of the standard record actions; every other record action name is a command name. */
+export type StandardRecordAction = 'update' | 'delete';
+/**
+ * A record action of a list or detail page (design D10): `update`, `delete` or a command name, in `_actions` order.
+ * Only the actions the caller's roles allow are listed; the record's `_actions` says which are available now.
+ */
+export interface RecordActionMeta {
+  name: StandardRecordAction | string;
+  label: Label;
+  intent?: ActionIntent;
+  /** Ask before running. The renderer confirms every delete regardless. */
+  confirm?: boolean;
+  /** No button for this action. */
+  hidden?: boolean;
+  /** Commands with `input`: the dialog's form fields, the body of the command request. */
+  input?: FieldMeta[];
+}
+/** Detail pages: the state field of the entity's first state machine, values in declaration order (design D10). */
+export interface StateFieldMeta {
+  field: string;
+  values: { value: string; label: Label }[];
+}
+/**
+ * What every record and list row may carry (design D8/D10): `_actions` lists the record actions available now.
+ * Absent (today's runtime) means: no action buttons, editing stays enabled.
+ */
+export interface RecordBase {
+  id: number;
+  _actions?: string[];
 }
 export interface PageMeta {
   name: string;
@@ -69,6 +106,10 @@ export interface PageMeta {
   sections?: SectionMeta[];
   /** Detail pages: name of the entity's list page. */
   listPage?: string;
+  /** List and detail pages: the record actions the caller's roles allow (design D10). */
+  recordActions?: RecordActionMeta[];
+  /** Detail pages: the field drawn as a state progress bar. */
+  stateField?: StateFieldMeta;
 }
 export interface NavGroup {
   label: Label;
@@ -111,6 +152,21 @@ export class MetadataService {
   page(name: string): PageMeta | undefined {
     return this.meta()?.pages.find((p) => p.name === name);
   }
+}
+
+/** True when the record says which actions it allows (`_actions` present) and `update` is not one of them. */
+export function isReadOnlyRecord(rec: RecordBase | Record<string, unknown> | null | undefined): boolean {
+  const a = (rec as RecordBase | null | undefined)?._actions;
+  return Array.isArray(a) && !a.includes('update');
+}
+
+/**
+ * `POST /api/command/{feature}/{Command}/{id}` (design D10). `entity` is the page's `entity`, e.g. `catalogue/Product`;
+ * its part before the slash is the feature folder name.
+ */
+export function commandEndpoint(entity: string, command: string, id: number | string): string {
+  const feature = entity.split('/')[0];
+  return `/api/command/${encodeURIComponent(feature)}/${encodeURIComponent(command)}/${encodeURIComponent(String(id))}`;
 }
 
 /** Footer stamp: first 12 characters of the commit, plus `-dirty` when present. */

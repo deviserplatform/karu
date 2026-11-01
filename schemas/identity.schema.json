@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu identity (infra/identity.yaml)",
+  "description": "How users sign in. This change supports the development identity only: named dev users with their roles, picked in the renderer. The runtime refuses devIdentity outside Development.",
+  "type": "object",
+  "properties": {
+    "devIdentity": {
+      "type": "object",
+      "description": "Development only: the users a developer can pick, each with its roles.",
+      "properties": {
+        "users": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Dev users in the order the picker shows them.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9._-]*$",
+                "description": "User name, e.g. sales.dev."
+              },
+              "roles": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Za-z0-9]*$"
+                },
+                "description": "Roles of the user, each declared under 'roles' in app.yaml."
+              }
+            },
+            "required": [
+              "name",
+              "roles"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "users"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "devIdentity"
+  ],
+  "additionalProperties": false
+}

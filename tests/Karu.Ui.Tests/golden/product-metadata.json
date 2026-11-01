@@ -154,7 +154,25 @@
         "field": "id",
         "dir": "asc"
       },
-      "detailPage": "ProductDetail"
+      "detailPage": "ProductDetail",
+      "recordActions": [
+        {
+          "name": "update",
+          "label": {
+            "key": "karu.actions.update",
+            "text": "Edit"
+          }
+        },
+        {
+          "name": "delete",
+          "label": {
+            "key": "karu.actions.delete",
+            "text": "Delete"
+          },
+          "intent": "danger",
+          "confirm": true
+        }
+      ]
     },
     {
       "name": "ProductCreate",
@@ -397,7 +415,25 @@
           ]
         }
       ],
-      "listPage": "ProductList"
+      "listPage": "ProductList",
+      "recordActions": [
+        {
+          "name": "update",
+          "label": {
+            "key": "karu.actions.update",
+            "text": "Edit"
+          }
+        },
+        {
+          "name": "delete",
+          "label": {
+            "key": "karu.actions.delete",
+            "text": "Delete"
+          },
+          "intent": "danger",
+          "confirm": true
+        }
+      ]
     },
     {
       "name": "BrandList",
@@ -435,7 +471,25 @@
         "field": "id",
         "dir": "asc"
       },
-      "detailPage": "BrandDetail"
+      "detailPage": "BrandDetail",
+      "recordActions": [
+        {
+          "name": "update",
+          "label": {
+            "key": "karu.actions.update",
+            "text": "Edit"
+          }
+        },
+        {
+          "name": "delete",
+          "label": {
+            "key": "karu.actions.delete",
+            "text": "Delete"
+          },
+          "intent": "danger",
+          "confirm": true
+        }
+      ]
     },
     {
       "name": "BrandCreate",
@@ -498,7 +552,25 @@
           ]
         }
       ],
-      "listPage": "BrandList"
+      "listPage": "BrandList",
+      "recordActions": [
+        {
+          "name": "update",
+          "label": {
+            "key": "karu.actions.update",
+            "text": "Edit"
+          }
+        },
+        {
+          "name": "delete",
+          "label": {
+            "key": "karu.actions.delete",
+            "text": "Delete"
+          },
+          "intent": "danger",
+          "confirm": true
+        }
+      ]
     },
     {
       "name": "CategoryList",
@@ -545,7 +617,25 @@
         "field": "id",
         "dir": "asc"
       },
-      "detailPage": "CategoryDetail"
+      "detailPage": "CategoryDetail",
+      "recordActions": [
+        {
+          "name": "update",
+          "label": {
+            "key": "karu.actions.update",
+            "text": "Edit"
+          }
+        },
+        {
+          "name": "delete",
+          "label": {
+            "key": "karu.actions.delete",
+            "text": "Delete"
+          },
+          "intent": "danger",
+          "confirm": true
+        }
+      ]
     },
     {
       "name": "CategoryCreate",
@@ -628,7 +718,25 @@
           ]
         }
       ],
-      "listPage": "CategoryList"
+      "listPage": "CategoryList",
+      "recordActions": [
+        {
+          "name": "update",
+          "label": {
+            "key": "karu.actions.update",
+            "text": "Edit"
+          }
+        },
+        {
+          "name": "delete",
+          "label": {
+            "key": "karu.actions.delete",
+            "text": "Delete"
+          },
+          "intent": "danger",
+          "confirm": true
+        }
+      ]
     }
   ]
 }

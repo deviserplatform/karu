@@ -1,0 +1,28 @@
+entities:
+  Order:
+    fields:
+      number:         { type: string, required: true, max: 20 }
+      note:           { type: string, max: 200 }
+      decisionReason: { type: string, max: 200 }
+      decidedAt:      { type: datetime }
+      status:         { type: enum, required: true, values: [Draft, Submitted, Cancelled], default: Draft }
+
+stateMachines:
+  Order.status:
+    Draft:     [Submitted, Cancelled]
+    Submitted: [Cancelled]
+
+commands:
+  SubmitOrder:
+    on: Order
+    transition: { from: Draft, to: Submitted }
+    availableWhen: { field: note, op: startsWith, value: ok }
+  CancelOrder:
+    on: Order
+    transition: { from: [Draft, Submitted], to: Cancelled }
+    input: { reason: { type: string, required: true, max: 200 } }
+    sets:  { decisionReason: $input.reason, decidedAt: $now }
+  DeleteOrder:
+    on: Order
+    kind: delete
+    availableWhen: { status: Draft }

@@ -19,6 +19,8 @@ public sealed class LoadedModel
     public YamlFile? Manifest { get; set; }
     public List<LoadedFeature> Features { get; } = new();
     public YamlFile? Datasources { get; set; }
+    /// <summary>The parsed <c>infra/identity.yaml</c>, or null when the model has no identity file (not an error here).</summary>
+    public YamlFile? Identity { get; set; }
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -122,6 +124,12 @@ public static class ModelLoader
         {
             model.Datasources = YamlTreeLoader.Load(dsPath, "infra/datasources.yaml", diags);
             ValidateFile(model.Datasources, SchemaCheck.Datasources, diags);
+        }
+        var identityPath = Path.Combine(folder, "infra", "identity.yaml");
+        if (File.Exists(identityPath))
+        {
+            model.Identity = YamlTreeLoader.Load(identityPath, "infra/identity.yaml", diags);
+            ValidateFile(model.Identity, SchemaCheck.Identity, diags);
         }
 
         // 4. Rules the schemas cannot express.

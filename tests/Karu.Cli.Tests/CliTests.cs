@@ -140,6 +140,33 @@ public sealed class CliTests : IDisposable
         Assert.True((bool)pages["BrandList"]!["isDefault"]!);
     }
 
+    // ui-metadata "Warehouse metadata" through the CLI: the sample's warehouse.dev may read products only. The runtime
+    // side of "Same as the runtime" (this JSON equals that session's GET /api/metadata) is
+    // Karu.Runtime.Tests.SampleUiTests, which can host the runtime.
+    [Fact]
+    public void Ui_on_the_sample_for_warehouse_dev_prints_the_products_pages_only()
+    {
+        var r = Run("ui", PilotPath(), "--user", "warehouse.dev");
+        Assert.True(r.Code == 0, r.Err);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(r.Out)!;
+        var pages = json["pages"]!.AsArray().ToDictionary(p => (string)p!["name"]!);
+        Assert.Equal(["ProductList", "ProductDetail"], pages.Keys);
+        Assert.True(pages["ProductList"]!["actions"] is null || pages["ProductList"]!["actions"]!.AsArray().Count == 0);
+        var group = Assert.Single(json["navigation"]!.AsArray());
+        Assert.Equal(["ProductList"], group!["items"]!.AsArray().Select(i => (string)i!["page"]!));
+    }
+
+    // ui-metadata "Unknown user" on the sample
+    [Fact]
+    public void Ui_on_the_sample_with_an_unknown_user_exits_2_listing_the_dev_users()
+    {
+        var r = Run("ui", PilotPath(), "--user", "boss.dev");
+        Assert.Equal(2, r.Code);
+        Assert.Contains("boss.dev", r.Err);
+        Assert.Contains("warehouse.dev", r.Err);
+        Assert.Equal("", r.Out);
+    }
+
     // ui-metadata "Unknown feature"
     [Fact]
     public void Ui_on_the_sample_with_an_unknown_feature_exits_2_naming_it()
@@ -219,7 +246,7 @@ public sealed class CliTests : IDisposable
         Run("migrations", "add", Model, "create_catalogue");
         var before = Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order().ToArray();
         var snapshot = File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json"));
-        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("\n\n  Brand:", "\n      ean:            { type: string }\n\n  Brand:"));
+        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("\n    readonlyWhen:", "\n      ean:            { type: string }\n    readonlyWhen:"));
         Assert.Equal(0, Run("validate", Model).Code);
 
         var r = Run("migrations", "add", Model, "create_catalogue");

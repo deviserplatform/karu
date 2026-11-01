@@ -3,24 +3,41 @@ import { Component, DestroyRef, computed, effect, inject, input, signal, untrack
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { MetadataService, PageMeta } from '../core/metadata';
-import { FieldsForm, FormFields, applyServerErrors, buildForm, formValue, sectionsOf, updatePayload } from './form-fields';
+import { FieldError, MetadataService, PageMeta, RecordBase, isReadOnlyRecord } from '../core/metadata';
+import { FieldsForm, FormFields, applyServerErrors, buildForm, formValue, sectionsOf, setEditable, updatePayload } from './form-fields';
+import { ActionOutcome, RecordActions } from './record-actions';
+import { StateProgress } from './state-progress';
 
-type Rec = { id: number } & Record<string, unknown>;
+type Rec = RecordBase & Record<string, unknown>;
 type State = 'loading' | 'ready' | 'notFound' | 'failed';
 
 /**
  * Detail page (design D10): GET <dataEndpoint>/<id>, edit in the page's sections, PUT every field.
  * 200 shows the stored values and "Saved"; 422 places errors on fields; 404 shows not found and a link to `listPage`.
+ * A record whose `_actions` lacks `update` is shown read-only (no Save); `readOnly` fields are never editable nor sent;
+ * `stateField` draws the state progress above the sections (design D11).
  */
 @Component({
   selector: 'karu-detail-template',
-  imports: [ReactiveFormsModule, RouterLink, FormFields],
+  imports: [ReactiveFormsModule, RouterLink, FormFields, StateProgress, RecordActions],
   template: `
     @let p = page();
     @let fg = form();
-    <div data-testid="detail-page">
-      <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+    <div data-testid="detail-page" [attr.data-readonly]="readOnly()">
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+        @if (state() === 'ready' && record(); as r) {
+          <karu-record-actions class="ml-auto" [actions]="p.recordActions" [record]="r" [entity]="p.entity" placement="header" (result)="actionDone($event)" />
+        }
+      </div>
+
+      @if (actionErrors().length) {
+        <ul role="alert" data-testid="action-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+          @for (e of actionErrors(); track $index) {
+            <li>{{ e.message }}</li>
+          }
+        </ul>
+      }
 
       @if (formErrors().length) {
         <ul role="alert" data-testid="form-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
@@ -46,11 +63,18 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
           @if (saved()) {
             <p role="status" data-testid="saved" class="mt-3 rounded-card border border-primary-500 bg-primary-50 p-3 text-sm text-primary-700">Saved</p>
           }
+          @if (p.stateField; as sf) {
+            <div class="mt-4">
+              <karu-state-progress [stateField]="sf" [value]="stateValue()" [label]="stateLabel()" />
+            </div>
+          }
           <form [formGroup]="fg" (ngSubmit)="save()" novalidate class="mt-4 flex flex-col gap-4">
             <karu-form-fields [sections]="sections()" [form]="fg" [submitted]="submitted()" />
 
             <div class="flex flex-wrap gap-2" data-testid="form-actions">
-              <button type="submit" data-testid="save" [disabled]="saving()" class="rounded bg-primary-600 px-4 py-2 font-medium text-on-primary hover:bg-primary-700 disabled:opacity-60">Save</button>
+              @if (!readOnly()) {
+                <button type="submit" data-testid="save" [disabled]="saving()" class="rounded bg-primary-600 px-4 py-2 font-medium text-on-primary hover:bg-primary-700 disabled:opacity-60">Save</button>
+              }
               <button type="button" data-testid="cancel" class="rounded border border-primary-600 px-4 py-2 font-medium text-primary-700 hover:bg-primary-50" (click)="back()">Back to list</button>
             </div>
           </form>
@@ -73,6 +97,21 @@ export class DetailTemplate {
   protected saving = signal(false);
   protected submitted = signal(false);
   protected formErrors = signal<string[]>([]);
+  /** Messages of the last refused record action (403, 409, ...), shown at the top of the page. */
+  protected actionErrors = signal<FieldError[]>([]);
+  /** The record shown, as last read, saved or returned by a command. */
+  protected record = signal<Rec | null>(null);
+  /** `_actions` present without `update`: every control disabled and no Save (records without `_actions` stay editable). */
+  protected readOnly = computed(() => isReadOnlyRecord(this.record()));
+  protected stateValue = computed(() => {
+    const f = this.page().stateField?.field;
+    const v = f ? this.record()?.[f] : null;
+    return typeof v === 'string' ? v : null;
+  });
+  protected stateLabel = computed(() => {
+    const p = this.page();
+    return p.fields?.find((f) => f.field === p.stateField?.field)?.label.text ?? '';
+  });
   protected sections = computed(() => sectionsOf(this.page()));
   protected listRoute = computed(() => {
     const p = this.page();
@@ -110,9 +149,11 @@ export class DetailTemplate {
   private load(id: string) {
     this.loading?.unsubscribe();
     this.state.set('loading');
+    this.record.set(null);
     this.saved.set(false);
     this.submitted.set(false);
     this.formErrors.set([]);
+    this.actionErrors.set([]);
     this.loading = this.http.get<Rec>(this.url(id)).subscribe({
       next: (r) => {
         this.show(r);
@@ -128,15 +169,22 @@ export class DetailTemplate {
     });
   }
 
-  /** Puts a stored record into the form, pristine and untouched. */
-  private show(r: Rec) {
+  /**
+   * Puts a stored record into the form, pristine and untouched, and applies its edit mode and state. Also the place to
+   * show a record that a command returned.
+   */
+  protected show(r: Rec) {
     const fg = this.form();
-    fg.reset(formValue(this.page().fields ?? [], r));
+    const fields = this.page().fields ?? [];
+    this.record.set(r);
+    fg.reset(formValue(fields, r));
+    setEditable(fg, fields, !isReadOnlyRecord(r));
     this.formErrors.set([]);
   }
 
   protected save() {
     const fg = this.form();
+    if (this.readOnly()) return;
     this.submitted.set(true);
     this.formErrors.set([]);
     this.saved.set(false);
@@ -156,6 +204,39 @@ export class DetailTemplate {
         this.saving.set(false);
         if (e.status === 404) this.state.set('notFound');
         else this.formErrors.set(applyServerErrors(fg, e.error?.errors ?? [{ field: null, message: e.message }]));
+      },
+    });
+  }
+
+  /**
+   * After a record action: a command shows the returned record (its state and new buttons); a delete returns to the
+   * list page; a 404 shows not found; any other refusal shows its messages and reads the record again.
+   */
+  protected actionDone(o: ActionOutcome) {
+    this.saved.set(false);
+    if (o.ok) {
+      this.actionErrors.set([]);
+      if (o.record) {
+        this.show(o.record as Rec);
+        this.submitted.set(false);
+      } else this.back();
+      return;
+    }
+    if (o.status === 404) {
+      this.state.set('notFound');
+      return;
+    }
+    this.actionErrors.set(o.errors);
+    this.refresh();
+  }
+
+  /** Reads the shown record again without the loading state, keeping the action messages. */
+  private refresh() {
+    this.loading?.unsubscribe();
+    this.loading = this.http.get<Rec>(this.url(this.id())).subscribe({
+      next: (r) => this.show(r),
+      error: (e: HttpErrorResponse) => {
+        if (e.status === 404) this.state.set('notFound');
       },
     });
   }

@@ -57,6 +57,84 @@ public class PilotModelTests
         Assert.Equal("catalogue.Product.status.Draft", status.EnumLabels[0].Key);
     }
 
+    // model-loading "Pilot model loads": app.yaml, the catalogue app and UI files, datasources and identity, with no
+    // errors and no warnings
+    [Fact]
+    public void Pilot_model_with_its_identity_file_loads_with_no_errors_and_no_warnings()
+    {
+        foreach (var file in new[] { "app.yaml", "features/catalogue/catalogue.app.yaml", "features/catalogue/catalogue.ui.yaml",
+                     "infra/datasources.yaml", "infra/identity.yaml" })
+            Assert.True(File.Exists(Path.Combine(Pilot, file)), file);
+        var build = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(build.Diagnostics);
+        Assert.False(build.HasErrors);
+    }
+
+    // metamodel "Product lifecycle built"
+    [Fact]
+    public void Pilot_product_lifecycle_is_built()
+    {
+        var build = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(build.Diagnostics);
+        var app = build.Model!;
+        var product = app.Entities.Single(e => e.QualifiedName == "Catalogue.Product");
+
+        var machine = Assert.Single(product.StateMachines);
+        Assert.Equal("status", machine.Field);
+        Assert.Equal(["Draft: Active", "Active: Discontinued"],
+            machine.Moves.Select(m => $"{m.From}: {string.Join(", ", m.To)}"));
+        Assert.True(machine.Allows("Draft", "Active"));
+        Assert.True(machine.Allows("Active", "Discontinued"));
+        Assert.False(machine.Allows("Discontinued", "Active"));
+
+        var status = product.Field("status")!;
+        Assert.True(product.IsStateField(status));
+        Assert.True(status.ReadOnly);
+        Assert.Equal("Draft", status.Default);
+        Assert.Equal(new CondCompare("status", CondOp.Eq, "Discontinued"), product.ReadonlyWhen);
+
+        var feature = Assert.Single(app.Features);
+        Assert.Equal(["PublishProduct", "DiscontinueProduct"], feature.Commands.Select(c => c.Name));
+        var publish = feature.Commands[0];
+        Assert.Equal((CommandKind.Custom, "Catalogue.Product", "status", "Active"),
+            (publish.Kind, publish.Entity, publish.Transition!.Field, publish.Transition.To));
+        Assert.Equal(["Draft"], publish.Transition.From);
+        Assert.Equal(["Active"], feature.Commands[1].Transition!.From);
+        Assert.Equal("Discontinued", feature.Commands[1].Transition!.To);
+        Assert.Same(publish, app.FindCommand("catalogue", "PublishProduct"));
+
+        // access-control "Pilot roles" and the catalogue permissions (design D13: Brand and Category delete: [Admin])
+        Assert.Equal(["Sales", "Warehouse", "Support", "Manager", "Finance", "Admin"], app.Roles);
+        Assert.True(app.AccessChecks);
+        Assert.Equal(["Sales", "Warehouse", "Support", "Manager"], product.Permissions.Read);
+        Assert.Equal(["Manager"], product.Permissions.Create);
+        Assert.Equal(["Manager"], product.Permissions.Update);
+        Assert.Equal(["Admin"], product.Permissions.Delete);
+        foreach (var name in new[] { "Brand", "Category" })
+        {
+            var p = app.Entities.Single(e => e.Name == name).Permissions;
+            Assert.Equal(["Sales", "Manager"], p.Read);
+            Assert.Equal(["Manager"], p.Create);
+            Assert.Equal(["Manager"], p.Update);
+            Assert.Equal(["Admin"], p.Delete);
+        }
+        Assert.All(feature.Commands, c => Assert.Equal(["Manager"], c.Roles));
+    }
+
+    // metamodel "Pilot dev users"
+    [Fact]
+    public void Pilot_dev_users_are_built_beside_the_application_model()
+    {
+        var build = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(build.Diagnostics);
+        var identity = build.Identity!;
+        Assert.Equal(6, identity.DevUsers.Count);
+        Assert.Equal(["sales.dev", "warehouse.dev", "support.dev", "manager.dev", "finance.dev", "admin.dev"],
+            identity.DevUsers.Select(u => u.Name));
+        Assert.Equal(["Manager", "Sales"], identity.DevUsers.Single(u => u.Name == "manager.dev").Roles);
+        Assert.Equal(["Admin", "Manager"], identity.DevUsers.Single(u => u.Name == "admin.dev").Roles);
+    }
+
     [Fact]
     public void Pilot_reference_targets()
     {

@@ -1,0 +1,9 @@
+entities:
+  Product:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      decidedAt: { type: datetime }
+
+events:
+  ProductDecided:
+    fields: { name: string }
