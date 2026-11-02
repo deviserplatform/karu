@@ -1,7 +1,8 @@
 namespace Karu.Model.Diagnostics;
 
 /// <summary>Every diagnostic code with its meaning. Ranges: 1xx YAML, 2xx schema, 3xx values, 4xx UI references, 5xx duplicates,
-/// 6xx layout and version, 7xx infrastructure and dialect limits, 8xx state machines, commands and permissions.</summary>
+/// 6xx layout and version, 7xx infrastructure and dialect limits, 8xx state machines, commands and permissions,
+/// 9xx contracts and extensions.</summary>
 public static class Codes
 {
     // 1xx YAML syntax and safety
@@ -163,4 +164,50 @@ public static class Codes
     public const string UndeclaredRole = "KARU811";
     /// <summary>Roles are declared and a custom command has no permissions entry, so no role may run it (warning).</summary>
     public const string CommandWithoutRoles = "KARU812";
+
+    // 9xx contracts and extensions: the model side (901-908, YAML) and the implementation side (911-920, extensions/)
+    /// <summary>A contract's shape: a calculation without output, a rule with one, or an input that is not an entity of
+    /// the contract's own feature.</summary>
+    public const string ContractShape = "KARU901";
+    /// <summary>A <c>computed</c> value that names no contract of the feature, a rule, a calculation on another entity,
+    /// or a calculation whose output differs from the field's type.</summary>
+    public const string ComputedTarget = "KARU902";
+    /// <summary>A computed field with a key it may not declare, <c>stored</c> without <c>computed</c>, a type a
+    /// calculation cannot return, <c>renamedFrom</c> on a field that is not stored, or <c>computed</c>/<c>stored</c> on
+    /// a command input.</summary>
+    public const string ComputedShape = "KARU903";
+    /// <summary>A <c>rules</c> item that names no contract, a calculation, a rule on another entity or an earlier item
+    /// again, or <c>rules</c> on a delete command.</summary>
+    public const string RuleTarget = "KARU904";
+    /// <summary>A <c>reads</c> item that names no entity (a query, command, contract or page, or an unknown name), or a
+    /// feature that app.yaml does not list.</summary>
+    public const string ReadsTarget = "KARU905";
+    /// <summary><c>reads</c> makes features depend on each other in a cycle.</summary>
+    public const string ReadsCycle = "KARU906";
+    /// <summary>A computed field that is not stored, used in a query, condition, user filter or view.</summary>
+    public const string NotStoredInQuery = "KARU907";
+    /// <summary>A contract that no computed field or rules list uses (warning).</summary>
+    public const string UnusedContract = "KARU908";
+    /// <summary>A folder or file under extensions/ that is not an extension project folder (warning).</summary>
+    public const string ExtensionFolder = "KARU911";
+    /// <summary>An extension project with no bin/Debug or bin/Release net10.0 build output.</summary>
+    public const string ExtensionNotBuilt = "KARU912";
+    /// <summary>An extension project's DLL is older than its newest source file (warning).</summary>
+    public const string ExtensionStale = "KARU913";
+    /// <summary>An extension DLL could not be loaded.</summary>
+    public const string ExtensionLoadFailed = "KARU914";
+    /// <summary>A declared contract that no extension class implements.</summary>
+    public const string ContractNotImplemented = "KARU915";
+    /// <summary>An extension class implements a contract the model does not declare.</summary>
+    public const string UnknownContract = "KARU916";
+    /// <summary>An extension class implements a contract as a rule that the model declares as a calculation, or the
+    /// other way round.</summary>
+    public const string ContractKind = "KARU917";
+    /// <summary>A calculation class returns a type other than its contract's output.</summary>
+    public const string ContractOutput = "KARU918";
+    /// <summary>A second extension class implements a contract that is already implemented.</summary>
+    public const string DuplicateImplementation = "KARU919";
+    /// <summary>An extension class that cannot be used: no [KaruContract] attribute, not public, or no public
+    /// parameterless constructor.</summary>
+    public const string UnusableImplementation = "KARU920";
 }

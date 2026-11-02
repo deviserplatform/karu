@@ -11,7 +11,7 @@ namespace Karu.Runtime.Tests;
 /// <summary>
 /// add-alter-migrations task 8.3 (schema-migrations "Startup check after alter migrations" and the runtime part of
 /// "Hint removed after the rename"): a temp copy of samples/backoffice is migrated with its committed
-/// <c>0001_create_catalogue.sql</c>, given rows, then edited (ean added, warrantyMonths renamed to warrantyPeriod with
+/// <c>0001_create_catalogue.sql</c> and <c>0002_add_premium.sql</c> (add-extension-sdk), given rows, then edited (ean added, warrantyMonths renamed to warrantyPeriod with
 /// <c>renamedFrom</c>, name unique) and taken through `karu migrations add` and `karu migrate`. Only the copy changes.
 /// </summary>
 public class AlterMigrationStartupTests
@@ -137,20 +137,20 @@ public class AlterMigrationStartupTests
 
             var add = Cli("migrations", "add", model);
             Assert.True(add.Code == 0, add.Err);
-            Assert.Equal(["0001_create_catalogue.sql", "0002_alter_product.sql"], Scripts(model, "sqlite"));
-            Assert.Equal(["0001_create_catalogue.sql", "0002_alter_product.sql"], Scripts(model, "postgresql"));
+            Assert.Equal(["0001_create_catalogue.sql", "0002_add_premium.sql", "0003_alter_product.sql"], Scripts(model, "sqlite"));
+            Assert.Equal(["0001_create_catalogue.sql", "0002_add_premium.sql", "0003_alter_product.sql"], Scripts(model, "postgresql"));
             Assert.DoesNotContain("review before", add.Out);
 
             // "Alter script not applied".
             var pending = StartFails(model);
             Assert.Equal(3, pending.ExitCode);
-            Assert.Contains(pending.Messages, m => m.Contains("0002_alter_product.sql") && m.Contains("run `karu migrate`"));
+            Assert.Contains(pending.Messages, m => m.Contains("0003_alter_product.sql") && m.Contains("run `karu migrate`"));
 
             using (TestSupport.SetEnv(("KARU_DATASOURCE", null)))
             {
                 var migrate = Cli("migrate", model);
                 Assert.True(migrate.Code == 0, migrate.Err);
-                Assert.Equal("applied 0002_alter_product.sql", migrate.Out.Trim());
+                Assert.Equal("applied 0003_alter_product.sql", migrate.Out.Trim());
             }
 
             // "Serving after an alter migration".
@@ -161,7 +161,7 @@ public class AlterMigrationStartupTests
             var again = Cli("migrations", "add", model);
             Assert.True(again.Code == 0, again.Err);
             Assert.Equal("no schema changes", again.Out.Trim());
-            Assert.Equal(["0001_create_catalogue.sql", "0002_alter_product.sql"], Scripts(model, "sqlite"));
+            Assert.Equal(["0001_create_catalogue.sql", "0002_add_premium.sql", "0003_alter_product.sql"], Scripts(model, "sqlite"));
             AssertServed(await ListProducts(model));
         }
         finally
@@ -186,7 +186,7 @@ public class AlterMigrationStartupTests
             var add = Cli("migrations", "add", model);
             Assert.True(add.Code == 0, add.Err);
             var pending = StartFails(model, "postgres", schema.ConnectionString);
-            Assert.Contains(pending.Messages, m => m.Contains("0002_alter_product.sql") && m.Contains("run `karu migrate`"));
+            Assert.Contains(pending.Messages, m => m.Contains("0003_alter_product.sql") && m.Contains("run `karu migrate`"));
 
             TestSupport.MigratePostgres(model, schema.ConnectionString);
             AssertServed(await ListProducts(model, "postgres", schema.ConnectionString));

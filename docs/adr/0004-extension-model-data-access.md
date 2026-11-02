@@ -59,3 +59,4 @@ The typed layer is a Roslyn incremental source generator reading `*.app.yaml` as
 * Source: design plan decision D4, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
 * Phase 0 spike: one calculation and one rule built each way (D4, D5): [spikes/extensions/FINDINGS.md](../../spikes/extensions/FINDINGS.md).
 * Amended 2026-10-29 with the Phase 0 spike findings: decision outcome, consequences (generator cost and dependency bundling).
+* Amended 2026-11-02: the untyped record API is built in change add-extension-sdk (`src/Karu.Extensions.Sdk`). The SDK type is named `EntityRecord`, not `Record`, because `Record` collides with `Xunit.Record` (spike surprise 3) and with `Karu.Data.Records.Record`. It keeps `Get<T>`, `IsNull`, `Ref` and `Id`, with did-you-mean errors for misspelt fields. The typed source generator remains to be built; this decision's schedule for it is unchanged.

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Karu.Extensions.Testing\Karu.Extensions.Testing.csproj" />
+    <!-- The fixture extension projects of Karu.Extensions.Tests, as normal assembly references: an extension test
+         project references its extension project the same way. -->
+    <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\good\extensions\Good.Extensions\Good.Extensions.csproj" />
+    <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\mismatch\extensions\Mismatch.Extensions\Mismatch.Extensions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

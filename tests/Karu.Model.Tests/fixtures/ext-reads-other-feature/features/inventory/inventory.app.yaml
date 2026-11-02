@@ -1,0 +1,5 @@
+entities:
+  StockItem:
+    fields:
+      sku:     { type: string, required: true, max: 40 }
+      onHand:  { type: int }

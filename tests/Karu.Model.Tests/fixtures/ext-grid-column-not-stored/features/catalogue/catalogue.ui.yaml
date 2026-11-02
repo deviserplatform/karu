@@ -1,0 +1,7 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, label]
+      userFilters: [sku]

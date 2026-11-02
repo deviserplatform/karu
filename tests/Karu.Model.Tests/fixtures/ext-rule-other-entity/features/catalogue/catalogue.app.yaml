@@ -1,0 +1,28 @@
+entities:
+  Product:
+    fields:
+      label:          { type: string, computed: ProductLabel }
+      sku:            { type: string, required: true, unique: true, max: 40 }
+      name:           { type: string, required: true, max: 200 }
+      price:          { type: decimal, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, min: 0 }
+      premium:        { type: bool, computed: IsPremium, stored: true }
+      decidedAt:      { type: datetime }
+    rules: [PremiumNeedsWarranty]
+
+  Brand:
+    fields:
+      name: { type: string, required: true, max: 100 }
+    rules: [PremiumNeedsWarranty]
+
+commands:
+  DecideProduct:
+    on: Product
+    sets: { decidedAt: $now }
+    rules: [ProductIsComplete]
+
+contracts:
+  IsPremium:            { kind: calculation, input: Product, output: bool }
+  PremiumNeedsWarranty: { kind: rule, input: Product }
+  ProductLabel:         { kind: calculation, input: Product, output: string }
+  ProductIsComplete:    { kind: rule, input: Product }

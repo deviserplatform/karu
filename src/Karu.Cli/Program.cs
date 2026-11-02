@@ -4,6 +4,7 @@ using Karu.Data.Providers;
 using Karu.Metamodel;
 using Karu.Model;
 using Karu.Model.Diagnostics;
+using Karu.Model.Extensions;
 using Karu.Ui;
 
 namespace Karu.Cli;
@@ -61,10 +62,18 @@ public static class Program
         return errors;
     }
 
+    /// <summary>Design D11: model errors are printed alone (extensions are not loaded); otherwise the extensions are
+    /// loaded and matched, and their diagnostics are printed with the model's, in file and line order.</summary>
     static int Validate(string folder, Io io)
     {
         var loaded = ModelLoader.Load(folder, DataSources.Known);
-        var errors = PrintDiagnostics(loaded.Diagnostics, io.Out, summary: loaded.Diagnostics.Count > 0);
+        IReadOnlyList<Diagnostic> diagnostics = loaded.Diagnostics;
+        if (!loaded.HasErrors)
+        {
+            var model = MetamodelBuilder.Build(loaded).Model!;
+            diagnostics = ExtensionLoader.Sort(loaded.Diagnostics.Concat(ExtensionLoader.Load(loaded, model).Diagnostics));
+        }
+        var errors = PrintDiagnostics(diagnostics, io.Out, summary: diagnostics.Count > 0);
         if (errors > 0) return 1;
         io.Out.WriteLine("model is valid");
         return 0;

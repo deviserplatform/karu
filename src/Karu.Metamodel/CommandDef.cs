@@ -106,4 +106,15 @@ public sealed record CommandDef
     public Label Label { get; }
 
     public string QualifiedName => $"{Naming.PascalCase(Feature)}.{Name}";
+
+    /// <summary>Qualified names of the command's rule contracts (e.g. Catalogue.ProductIsComplete), in declaration
+    /// order; empty when it has none. A delete command takes no rules.</summary>
+    public IReadOnlyList<string> Rules
+    {
+        get => _rules;
+        init => _rules = Kind == CommandKind.Delete && value.Count > 0
+            ? throw new ArgumentException($"Command {Name} of kind delete cannot have rules")
+            : EntityDef.Qualified(value, $"Command {Name}");
+    }
+    readonly IReadOnlyList<string> _rules = [];
 }

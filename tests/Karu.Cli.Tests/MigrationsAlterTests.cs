@@ -8,7 +8,8 @@ namespace Karu.Cli.Tests;
 public sealed class MigrationsAlterTests : IDisposable
 {
     const string ReviewHeader = "review before `karu migrate` (replace each karu_review(...) call in every dialect's script):";
-    const string StatusLine = "      status:         { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }\n";
+    /// <summary>Product's last declared field (add-extension-sdk D14 put premium after status).</summary>
+    const string LastFieldLine = "      premium:        { type: bool, computed: IsPremium, stored: true }\n";
 
     readonly string _tmp = Path.Combine(Path.GetTempPath(), "karu-cli-alter-" + Guid.NewGuid().ToString("N"));
     readonly string? _selection = Environment.GetEnvironmentVariable("KARU_DATASOURCE");
@@ -68,7 +69,7 @@ public sealed class MigrationsAlterTests : IDisposable
         File.WriteAllText(file, text.Replace(from, to));
     }
 
-    void AddEan() => Edit(Catalogue, StatusLine, StatusLine + "      ean:            { type: string, max: 13 }\n");
+    void AddEan() => Edit(Catalogue, LastFieldLine, LastFieldLine + "      ean:            { type: string, max: 13 }\n");
 
     string[] Files() => Directory.GetFiles(Migrations, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
 

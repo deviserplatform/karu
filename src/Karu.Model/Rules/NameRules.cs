@@ -89,6 +89,12 @@ static partial class NameRules
         var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query" : null;
         if (kind == null)
         {
+            if ((feature.App?["contracts"] as YMap)?.KeyOf(key.Value) != null)
+            {
+                diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+                    $"'{key.Value}' is already a contract in this feature; pages, entities, queries, commands and contracts of a feature need unique names, so rename the page"));
+                return false;
+            }
             if ((feature.App?["commands"] as YMap)?.KeyOf(key.Value) == null) return true;
             diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
                 $"'{key.Value}' is already a command in this feature; pages, entities, queries and commands of a feature need unique names, so rename the page"));
@@ -114,6 +120,26 @@ static partial class NameRules
         if (kind == null) return true;
         diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
             $"'{key.Value}' is already {kind} in this feature; entities, queries, pages and commands of a feature need unique names, so rename the command"));
+        return false;
+    }
+
+    /// <summary>Checks a contract name: PascalCase (KARU305), and not the name of an entity, query or command of its
+    /// feature (KARU505; a page named like a contract is reported at the page by <see cref="CheckPage"/>). Returns
+    /// false when the name is reported.</summary>
+    public static bool CheckContract(YScalar key, FeatureSymbols feature, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(key.Value))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"contract name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
+            return false;
+        }
+        var kind = feature.Entities.ContainsKey(key.Value) ? "an entity"
+            : feature.Queries.ContainsKey(key.Value) ? "a query"
+            : (feature.App?["commands"] as YMap)?.KeyOf(key.Value) != null ? "a command" : null;
+        if (kind == null) return true;
+        diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+            $"'{key.Value}' is already {kind} in this feature; entities, queries, commands, pages and contracts of a feature need unique names, so rename the contract"));
         return false;
     }
 

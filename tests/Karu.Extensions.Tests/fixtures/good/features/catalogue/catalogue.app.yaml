@@ -1,0 +1,19 @@
+entities:
+  Product:
+    fields:
+      sku:            { type: string, required: true, max: 32 }
+      name:           { type: string, required: true, max: 200 }
+      brand:          { ref: Brand }
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }
+      status:         { type: enum, values: [Draft, Active], default: Draft }
+      premium:        { type: bool, computed: IsPremium, stored: true }
+    rules: [PremiumNeedsWarranty]
+
+  Brand:
+    fields:
+      name: { type: string, required: true, max: 100 }
+
+contracts:
+  IsPremium:            { kind: calculation, input: Product, output: bool }
+  PremiumNeedsWarranty: { kind: rule, input: Product }

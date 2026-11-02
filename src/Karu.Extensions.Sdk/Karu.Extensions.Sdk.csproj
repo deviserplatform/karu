@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The extension SDK references no package and no project (extension-sdk spec, SdkBoundaryTests). -->
+  <PropertyGroup>
+    <RootNamespace>Karu.Extensions.Sdk</RootNamespace>
+  </PropertyGroup>
+
+</Project>

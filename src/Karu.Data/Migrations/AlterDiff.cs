@@ -35,7 +35,7 @@ public static class AlterDiff
 
         var oldFields = old.Columns.Where(c => !IsPlatform(c.Name)).Select(c => OldField(c, oldSnapshot)).ToList();
         var oldByName = oldFields.ToDictionary(f => f.Name);
-        var newFields = entity.DeclaredFields;
+        var newFields = entity.DeclaredFields.Where(f => f.HasColumn).ToList();
         var newNames = newFields.Select(f => f.Name).ToHashSet();
 
         // D5 step 1: match by name, then by an applicable renamedFrom hint.

@@ -32,7 +32,8 @@ public class PilotModelTests
         var product = app.Entities.First();
         Assert.Equal("Catalogue.Product", product.QualifiedName);
         Assert.Equal("catalogue_product", product.Table);
-        Assert.Equal(["id", "deletedAt", "sku", "name", "brand", "category", "price", "warrantyMonths", "status"], product.Fields.Select(f => f.Name));
+        Assert.Equal(["id", "deletedAt", "sku", "name", "brand", "category", "price", "warrantyMonths", "status", "premium"], product.Fields.Select(f => f.Name));
+        Assert.Equal(["sku", "name", "brand", "category", "price", "warrantyMonths", "status", "premium"], product.DeclaredFields.Select(f => f.Name));
 
         var id = product.Fields[0];
         Assert.Equal(FieldType.Id, id.Type);
@@ -55,6 +56,28 @@ public class PilotModelTests
         Assert.Equal((FieldType.Enum, true), (status.Type, status.Required));
         Assert.Equal(["Draft", "Active", "Discontinued"], status.EnumValues);
         Assert.Equal("catalogue.Product.status.Draft", status.EnumLabels[0].Key);
+    }
+
+    // metamodel "Pilot contracts built" (add-extension-sdk D14)
+    [Fact]
+    public void Pilot_contracts_are_built()
+    {
+        var build = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(build.Diagnostics);
+        var app = build.Model!;
+        var feature = Assert.Single(app.Features);
+        Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty"], feature.Contracts.Select(c => c.QualifiedName));
+        var isPremium = app.FindContract("Catalogue.IsPremium")!;
+        Assert.Equal((ContractKind.Calculation, "Catalogue.Product", (FieldType?)FieldType.Bool), (isPremium.Kind, isPremium.Input, isPremium.Output));
+        Assert.Empty(isPremium.Reads);
+        var rule = app.FindContract("Catalogue.PremiumNeedsWarranty")!;
+        Assert.Equal((ContractKind.Rule, "Catalogue.Product", (FieldType?)null), (rule.Kind, rule.Input, rule.Output));
+
+        var product = app.Entities.Single(e => e.QualifiedName == "Catalogue.Product");
+        var premium = product.Field("premium")!;
+        Assert.Equal((FieldType.Bool, "Catalogue.IsPremium", true, false), (premium.Type, premium.Computed, premium.Stored, premium.Required));
+        Assert.Equal("premium", premium.Column);
+        Assert.Equal(["Catalogue.PremiumNeedsWarranty"], product.Rules);
     }
 
     // model-loading "Pilot model loads": app.yaml, the catalogue app and UI files, datasources and identity, with no

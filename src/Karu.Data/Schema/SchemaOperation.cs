@@ -18,13 +18,15 @@ public abstract record SchemaOperation
     /// to recreate every index after a SQLite table rebuild (add-alter-migrations D3, D7).</summary>
     public static IReadOnlyList<SchemaOperation> Indexes(EntityDef entity) =>
     [
-        .. entity.Fields.Where(f => f.Unique && f.Name != entity.Id.Name)
+        .. entity.Columns.Where(f => f.Unique && f.Name != entity.Id.Name)
             .Select(f => new CreateUniqueIndex(entity.Table, f.Column)),
-        .. entity.Fields.Where(f => f.Type == FieldType.Ref)
+        .. entity.Columns.Where(f => f.Type == FieldType.Ref)
             .Select(f => new CreateIndex(entity.Table, f.Column)),
     ];
 }
 
+/// <summary>A new table with one column per <see cref="EntityDef.Columns"/> entry, in field order (a computed field
+/// that is not stored has none, add-extension-sdk D9).</summary>
 public sealed record CreateTable(EntityDef Entity) : SchemaOperation;
 
 /// <summary>Unique among live rows only: always partial on <c>deleted_at IS NULL</c> (soft-delete spec).</summary>

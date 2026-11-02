@@ -7,7 +7,8 @@ namespace Karu.Model.Rules;
 
 /// <summary>State machine and command rules (design D3): state machine targets, states and defaults (KARU801–803),
 /// command <c>on</c> (KARU310/311), names (KARU305/505), shape (KARU807), transitions (KARU804–806), <c>sets</c>
-/// (KARU808/809), input fields (KARU301–311), and the conditions <c>availableWhen</c> and <c>readonlyWhen</c>
+/// (KARU808/809, a computed target included), <c>rules</c> on a delete command (KARU904), input fields (KARU301–311,
+/// and KARU903 for <c>computed</c>/<c>stored</c>), and the conditions <c>availableWhen</c> and <c>readonlyWhen</c>
 /// (KARU320–323). A feature whose application file has YAML or schema errors is skipped, so one broken key does not
 /// cascade into rule errors. The metamodel builder relies on these rules: whatever passes here, it can build.</summary>
 static class CommandRules
@@ -67,13 +68,13 @@ static class CommandRules
     }
 
     /// <summary>The file has YAML (1xx) or schema (2xx) errors.</summary>
-    static bool HasStructuralErrors(string file, List<Diagnostic> diags) =>
+    internal static bool HasStructuralErrors(string file, List<Diagnostic> diags) =>
         diags.Any(d => d.Severity == Severity.Error && d.File == file
             && (d.Code.StartsWith("KARU1", StringComparison.Ordinal) || d.Code.StartsWith("KARU2", StringComparison.Ordinal)));
 
     /// <summary>The per-feature symbols, as <see cref="ReferenceRules"/> collects them, without diagnostics (duplicates
     /// are reported there). Index i belongs to <c>model.Features[i]</c>.</summary>
-    static SymbolTable Symbols(LoadedModel model)
+    internal static SymbolTable Symbols(LoadedModel model)
     {
         var table = new SymbolTable();
         foreach (var lf in model.Features)
@@ -193,6 +194,8 @@ static class CommandRules
                     diags.Add(Diagnostic.Error(key, Codes.CommandShape,
                         $"'{entity.Name}' already has the {kind} command '{kinds[(entity.QualifiedName, kind)]}'; an entity has at most one command of each kind"));
             }
+            if (kind == "delete" && c.KeyOf("rules") is { } rulesKey)
+                diags.Add(Diagnostic.Error(rulesKey, Codes.RuleTarget, "delete commands take no rules yet"));
             if (c.KeyOf("field") is { } fieldKey && transitionKey == null)
                 diags.Add(Diagnostic.Error(fieldKey, Codes.CommandShape,
                     $"{ctx} declares 'field', which names the state field of a transition, but has no 'transition'; remove 'field'"));
@@ -204,6 +207,9 @@ static class CommandRules
             {
                 NameRules.CheckField(inputKey, columns, diags, reference: inputNode is YMap m && m["ref"] != null);
                 if (inputNode is not YMap input) continue;
+                foreach (var k in new[] { "computed", "stored" })
+                    if (input.KeyOf(k) is { } at)
+                        diags.Add(Diagnostic.Error(at, Codes.ComputedShape, $"'{k}' applies to entity fields only, not to command inputs"));
                 FieldRules.Check(inputKey, input, limits, diags);
                 RenameRules.CheckInput(inputKey, input, diags);
                 if (input["ref"] is YScalar r)
@@ -290,6 +296,12 @@ static class CommandRules
                 diags.Add(Diagnostic.Error(targetKey, Codes.SetsTarget,
                     $"{ctx} sets '{target}', but entity '{entity.Name}' has no declared field '{target}'" +
                     (s != null ? $"; did you mean '{s}'?" : names.Count > 0 ? $". Fields: {string.Join(", ", names)}" : "")));
+                continue;
+            }
+            if ((entity.Fields[target] as YMap)?.KeyOf("computed") != null)
+            {
+                diags.Add(Diagnostic.Error(targetKey, Codes.SetsTarget,
+                    $"sets target '{target}' is computed; computed fields are calculated, not set"));
                 continue;
             }
             if (machines.Any(m => m.Field == target))

@@ -45,8 +45,8 @@ public class ApiTests : IClassFixture<CatalogueFactory>
     };
 
     /// <summary>A product body as raw JSON; <paramref name="extra"/> is spliced in before the closing brace.</summary>
-    private string Raw(string sku, string price = "\"1\"", string extra = "") =>
-        $$"""{"sku":"{{sku}}","name":"N","brand":{{_factory.Lumina}},"category":{{_factory.Audio}},"price":{{price}},"warrantyMonths":1{{extra}}}""";
+    private string Raw(string sku, string price = "\"1\"", string extra = "", int warrantyMonths = 1) =>
+        $$"""{"sku":"{{sku}}","name":"N","brand":{{_factory.Lumina}},"category":{{_factory.Audio}},"price":{{price}},"warrantyMonths":{{warrantyMonths}}{{extra}}}""";
 
     private static async Task<JsonElement> Json(HttpResponseMessage r) => (await r.Content.ReadFromJsonAsync<JsonElement>());
 
@@ -114,7 +114,7 @@ public class ApiTests : IClassFixture<CatalogueFactory>
     public async Task Price_as_json_number_is_accepted_and_listed_with_scale()
     {
         var r = await _client.PostAsync("/api/data/catalogue/Product", new StringContent(
-            Raw("NUM-1", price: "1299"), Encoding.UTF8, "application/json"));
+            Raw("NUM-1", price: "1299", warrantyMonths: 12), Encoding.UTF8, "application/json")); // premium: PremiumNeedsWarranty needs 12
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         Assert.Equal("1299.00", (await Json(r)).GetProperty("price").GetString());
     }

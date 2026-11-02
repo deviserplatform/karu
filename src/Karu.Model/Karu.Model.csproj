@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Karu.Metamodel\Karu.Metamodel.csproj" />
+    <ProjectReference Include="..\Karu.Extensions\Karu.Extensions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

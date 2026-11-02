@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test helpers for extension unit tests (design D13). Works with any test framework: no test-framework reference.
+       Karu.Model brings Karu.Extensions and Karu.Extensions.Sdk. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Model\Karu.Model.csproj" />
+  </ItemGroup>
+
+</Project>

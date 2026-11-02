@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Karu.Extensions\Karu.Extensions.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Extensions.Sdk\Karu.Extensions.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Model\Karu.Model.csproj" />
+  </ItemGroup>
+
+  <!-- Fixture models with their own extension projects: built before the tests, never compiled into this project. -->
+  <ItemGroup>
+    <Compile Remove="fixtures/**" />
+    <None Remove="fixtures/**" />
+    <EmbeddedResource Remove="fixtures/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="fixtures/good/extensions/Good.Extensions/Good.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/mismatch/extensions/Mismatch.Extensions/Mismatch.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/twin/extensions/Twin.Extensions/Twin.Extensions.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

@@ -9,8 +9,8 @@ namespace Karu.Data.Query;
 /// (design D3): root alias <c>t0</c>, one LEFT JOIN per distinct reference-path prefix (alias
 /// <c>j_&lt;prefix with '.' → '_'&gt;</c>), output names <c>c0, c1, ...</c>, the live-row filter
 /// <c>t0.deleted_at IS NULL</c> ANDed first into every query, LIKE escaping, and <c>id</c> as the sort tie-break.
-/// Invalid request parameters become <see cref="QueryError"/>s; an invalid model (unknown entity or path) throws,
-/// because the loader has already validated it.
+/// Invalid request parameters become <see cref="QueryError"/>s; an invalid model (unknown entity or path, or a path
+/// ending in a computed field that is not stored, KARU907) throws, because the loader has already validated it.
 /// </summary>
 public static class QueryResolver
 {
@@ -20,8 +20,10 @@ public static class QueryResolver
     public const int MaxLookupSize = 100;
     public const string RootAlias = "t0";
 
-    /// <summary>The entity list (data API): every field except <c>deletedAt</c>, plus a display column per
-    /// reference field; <c>sort</c> is a field name, and a reference sorts by its display text, then id.</summary>
+    /// <summary>The entity list (data API): every column of <see cref="EntityDef.Columns"/> except <c>deletedAt</c>,
+    /// plus a display column per reference field; <c>sort</c> is a field name, and a reference sorts by its display
+    /// text, then id. A computed field that is not stored is neither selected nor sortable (an unknown sort field,
+    /// add-extension-sdk D9); a stored one is an ordinary column.</summary>
     public static QueryResolution ListQuery(AppModel model, EntityDef entity, ListRequest request) =>
         ListQuery(Finder(model), entity, request);
 
@@ -172,6 +174,7 @@ public static class QueryResolver
 
         var sortName = request.Sort ?? entity.Id.Name;
         var sortField = sortName == entity.DeletedAt.Name ? null : entity.Field(sortName);
+        if (sortField is { HasColumn: false }) sortField = null; // calculated on read: no column to sort by (D9)
         if (sortField is null)
             errors.Add(new("sort", "unknownField", $"{entity.Name} has no field '{sortName}' to sort by."));
         var descending = Dir(request, errors);
@@ -195,7 +198,7 @@ public static class QueryResolver
     private static List<ResolvedField> EntityColumns(Scope scope, EntityDef entity)
     {
         var select = new List<ResolvedField>();
-        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name))
+        foreach (var f in entity.Columns.Where(f => f.Name != entity.DeletedAt.Name))
             AddWithDisplay(scope, select, scope.Field(f.Name));
         return select;
     }
@@ -327,6 +330,9 @@ public static class QueryResolver
                 var fd = segments[i] == entity.DeletedAt.Name ? null : entity.Field(segments[i]);
                 if (fd is null)
                     throw new InvalidOperationException($"{entity.Name} has no field '{segments[i]}' (path '{path}').");
+                if (!fd.HasColumn)
+                    throw new InvalidOperationException(
+                        $"'{segments[i]}' on {entity.Name} is calculated on read and has no column (path '{path}').");
                 if (i == segments.Length - 1) return new ResolvedField(path, alias, fd.Column, fd, "");
                 if (fd.Type != FieldType.Ref)
                     throw new InvalidOperationException($"'{segments[i]}' on {entity.Name} is not a reference (path '{path}').");

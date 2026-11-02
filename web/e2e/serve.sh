@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Serves the built web app from the real runtime over a freshly migrated copy of samples/backoffice.
-# Needs `npm run build` first (web/dist/karu-web/browser); builds the .NET projects itself.
+# Needs `npm run build` first (web/dist/karu-web/browser); builds the .NET projects and the sample's extension project
+# itself (Karu never builds extensions; the runtime loads extensions/Catalogue.Extensions/bin/Debug/net10.0).
 set -euo pipefail
 export PATH="$HOME/.dotnet:$PATH"
 WEB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,10 +12,12 @@ PORT="${KARU_E2E_PORT:-5180}"
 
 dotnet build "$ROOT/src/Karu.Cli" -nologo -v q
 dotnet build "$ROOT/src/Karu.Runtime" -nologo -v q
+dotnet build "$ROOT/samples/backoffice/extensions/Catalogue.Extensions" -nologo -v q
 
 TMP="$(mktemp -d)"
 trap 'kill "${PID:-}" 2>/dev/null || true; rm -rf "$TMP"' EXIT
-cp -r "$ROOT/samples/backoffice" "$TMP/backoffice"
+# -p keeps file times, so the copied extension sources stay older than the copied build output (no KARU913 warning).
+cp -rp "$ROOT/samples/backoffice" "$TMP/backoffice"
 rm -rf "$TMP/backoffice/data"
 dotnet "$ROOT/src/Karu.Cli/bin/Debug/net10.0/karu.dll" migrate "$TMP/backoffice"
 

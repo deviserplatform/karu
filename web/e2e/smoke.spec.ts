@@ -114,7 +114,7 @@ async function addFilter(page: Page, field: string, op: string, value: string, k
 
 const current = (page: Page) => page.locator('[data-testid="state-step"][aria-current="step"]');
 const header = (page: Page) => page.getByTestId('detail-page').getByTestId('record-actions');
-const FIELDS = ['sku', 'name', 'brand', 'category', 'price', 'warrantyMonths', 'status'];
+const FIELDS = ['sku', 'name', 'brand', 'category', 'price', 'warrantyMonths', 'status', 'premium'];
 
 test('Products list shows the Brand name column from its query', async ({ page }, ti) => {
   const request = await signIn(page);
@@ -235,6 +235,9 @@ test('open a product, change its price and save; the new price survives a reload
   await expect(page.getByTestId('detail-page')).toBeVisible();
   await expect(page.getByTestId('section-title')).toHaveText(['Identity', 'Pricing and warranty']);
   await expect(page.getByTestId('section')).toHaveCount(3);
+  // the final untitled section holds status and the computed premium (add-extension-sdk D14), both read-only
+  for (const f of ['status', 'premium']) await expect(page.getByTestId('section').nth(2).getByTestId('field-' + f)).toBeDisabled();
+  await expect(page.getByTestId('field-premium')).toBeChecked();
   await expect(page.getByTestId('field-sku')).toHaveValue(s);
   await expect(page.getByTestId('field-price')).toHaveValue('1299.00');
   // the state field is shown read-only and is not sent

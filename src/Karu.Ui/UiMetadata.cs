@@ -31,7 +31,7 @@ public sealed record UiField
     public bool? Sortable { get; init; }
     /// <summary>User filters only: the operators offered for this field (<c>FilterOps.For</c>).</summary>
     public IReadOnlyList<string>? Ops { get; init; }
-    /// <summary>Detail pages: true on a field the user cannot edit (state fields); absent otherwise.</summary>
+    /// <summary>Detail pages: true on a field the user cannot edit (state fields and computed fields); absent otherwise.</summary>
     public bool? ReadOnly { get; init; }
 }
 

@@ -187,7 +187,7 @@ public static class EffectiveUi
         }
     }
 
-    /// <summary>A detail page: state fields are marked read-only, and the page carries the caller's record actions
+    /// <summary>A detail page: state fields and computed fields are marked read-only, and the page carries the caller's record actions
     /// and the first state machine's field as <see cref="UiPage.StateField"/>.</summary>
     private static UiPage DetailPage(AppModel model, UiOverrides ui, EntityDef entity, string name, string route, UiLabel title,
         bool isDefault, IReadOnlyList<UiField> fields, IReadOnlyList<UiSection> sections, Caller caller) => new()
@@ -199,7 +199,8 @@ public static class EffectiveUi
         IsDefault = isDefault,
         Entity = $"{entity.Feature}/{entity.Name}",
         DataEndpoint = $"/api/data/{entity.Feature}/{entity.Name}",
-        Fields = fields.Select(f => entity.StateMachine(f.Field) != null ? f with { ReadOnly = true } : f).ToList(),
+        Fields = fields.Select(f => entity.StateMachine(f.Field) != null || entity.Field(f.Field) is { IsComputed: true }
+            ? f with { ReadOnly = true } : f).ToList(),
         Sections = sections,
         ListPage = $"{entity.Name}List",
         RecordActions = RecordActions(model, ui, entity, caller),
@@ -283,10 +284,19 @@ public static class EffectiveUi
             Columns = grid.Columns.Select(path => PathColumn(model, source, path)).ToList(),
             Query = query.QualifiedName,
             DetailPage = $"{source.Name}Detail",
-            Filters = grid.UserFilters.Count == 0 ? null : grid.UserFilters.Select(path => PathFilter(model, source, path)).ToList(),
+            Filters = Filters(model, source, grid.UserFilters),
             Views = def.Views.Count == 0 ? null : def.Views.Select(v => View(def, v)).ToList(),
             RecordActions = RecordActions(model, ui, source, caller),
         };
+    }
+
+    /// <summary>The user filters of a grid, without fields that are not stored (design D10: KARU907 refuses them in YAML,
+    /// and a code-built model never offers them); null when none is left.</summary>
+    private static List<UiField>? Filters(AppModel model, EntityDef source, IReadOnlyList<string> paths)
+    {
+        var filters = paths.Where(path => Resolve(model, source, path)[^1].HasColumn)
+            .Select(path => PathFilter(model, source, path)).ToList();
+        return filters.Count == 0 ? null : filters;
     }
 
     /// <summary>A view of a list page (design D8): label key <c>&lt;feature&gt;.pages.&lt;Page&gt;.views.&lt;View&gt;</c>, text
@@ -330,9 +340,13 @@ public static class EffectiveUi
         return result;
     }
 
-    /// <summary>The create page's sections: the detail sections without state fields, dropping sections left empty.</summary>
+    /// <summary>The create page's sections: the detail sections without state fields and computed fields, dropping
+    /// sections left empty.</summary>
     private static List<UiSection> CreateSections(EntityDef entity, IReadOnlyList<UiSection> sections) =>
-        sections.Select(s => s with { Fields = s.Fields.Where(n => entity.StateMachine(n) == null).ToList() })
+        sections.Select(s => s with
+            {
+                Fields = s.Fields.Where(n => entity.StateMachine(n) == null && entity.Field(n) is not { IsComputed: true }).ToList(),
+            })
             .Where(s => s.Fields.Count > 0)
             .ToList();
 
@@ -459,7 +473,8 @@ public static class EffectiveUi
     private static UiField Map(AppModel model, FieldDef f, bool column)
     {
         var field = Base(f);
-        if (column) return field with { Sortable = true };
+        // A column is sortable unless it has no database column (a computed field that is not stored, design D10).
+        if (column) return field with { Sortable = f.HasColumn ? true : null };
 
         return f.Type switch
         {

@@ -238,6 +238,7 @@ public sealed class SchemaCheck
     static readonly Dictionary<string, string> Containers = new()
     {
         ["entities"] = "entity", ["fields"] = "field", ["queries"] = "query",
+        ["contracts"] = "contract",
         // UI files
         ["pages"] = "page", ["sections"] = "section", ["navigation"] = "navigation group", ["items"] = "item",
         ["actions"] = "action hint",

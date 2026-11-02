@@ -14,6 +14,14 @@
     <ProjectReference Include="..\..\src\Karu.Cli\Karu.Cli.csproj" />
   </ItemGroup>
 
+  <!-- The extension fixtures of Karu.Extensions.Tests, built before ExtensionValidateTests run. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\good\extensions\Good.Extensions\Good.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\mismatch\extensions\Mismatch.Extensions\Mismatch.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <!-- The sample's extension project: `karu validate samples/backoffice` loads its build output. -->
+    <ProjectReference Include="..\..\samples\backoffice\extensions\Catalogue.Extensions\Catalogue.Extensions.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
