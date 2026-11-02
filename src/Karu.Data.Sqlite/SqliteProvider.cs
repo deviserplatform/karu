@@ -25,6 +25,7 @@ public sealed class SqliteProvider : IDialectProvider
     public ITypeMapper Types { get; }
     public IDdlGenerator Ddl { get; }
     public IJournalSql Journal { get; } = new SqliteJournalSql();
+    public IMigrationSessionSql MigrationSession { get; } = new SqliteMigrationSessionSql();
 
     public IQueryCompiler QueryCompiler { get; } = new SqlKataQueryCompiler();
     public IWriteBuilder Writes { get; } = new SqliteWriteBuilder();

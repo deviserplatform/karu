@@ -1,0 +1,12 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true, max: 32 }
+      note: { type: string }
+
+commands:
+  AnnotateProduct:
+    on: Product
+    input:
+      reason: { type: string, renamedFrom: note }
+    sets: { note: $input.reason }

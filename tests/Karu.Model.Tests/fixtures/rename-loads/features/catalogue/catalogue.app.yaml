@@ -1,0 +1,5 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true, max: 32 }
+      warrantyPeriod: { type: int, required: true, renamedFrom: warrantyMonths }

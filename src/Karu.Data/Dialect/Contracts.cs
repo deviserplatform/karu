@@ -79,6 +79,23 @@ public interface IJournalSql
     string Insert { get; }
 }
 
+/// <summary>
+/// SQL the migration runner runs around each script on the migration connection (design D10). A null member is
+/// skipped.
+/// </summary>
+public interface IMigrationSessionSql
+{
+    /// <summary>Run before the script's transaction begins, outside it.</summary>
+    string? BeforeScript { get; }
+
+    /// <summary>A query run inside the transaction after the script, before commit; every row it returns is a broken
+    /// reference, as <c>(table, rowid, parent, fkid)</c>.</summary>
+    string? ForeignKeyCheck { get; }
+
+    /// <summary>Run after the transaction committed or rolled back, also when the script failed.</summary>
+    string? AfterScript { get; }
+}
+
 /// <summary>Bundles the dialect parts. Selected by datasource dialect name.</summary>
 public interface IDialectProvider
 {
@@ -92,6 +109,7 @@ public interface IDialectProvider
     IWriteBuilder Writes { get; }
     IDbErrorMapper Errors { get; }
     IJournalSql Journal { get; }
+    IMigrationSessionSql MigrationSession { get; }
 
     /// <summary>Idempotent; Dapper type handlers are process-wide, so call once at process start.</summary>
     void RegisterTypeHandlers();

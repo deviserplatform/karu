@@ -2,24 +2,39 @@ using Karu.Data.Schema;
 
 namespace Karu.Data.Migrations;
 
-/// <summary>Outcome of comparing two snapshots. Operations are only meaningful when Unsupported is empty.</summary>
+/// <summary>Outcome of comparing two snapshots (add-alter-migrations D5). When <see cref="Unsupported"/> is not empty
+/// the plan is refused as a whole: every other list is empty.</summary>
+/// <param name="Operations">New tables in reference order (<see cref="CreateTable"/> and its indexes), then one
+/// <see cref="AlterTable"/> per changed entity in model declaration order.</param>
+/// <param name="NewEntities">Qualified names of the created entities, in creation order.</param>
+/// <param name="Unsupported">Refused changes, one line each.</param>
+/// <param name="AlteredEntities">Qualified names of the altered entities, in operation order.</param>
+/// <param name="Review">Values a reviewer must supply, <c>Catalogue.Product.category: enum to ref</c>, one line each.</param>
+/// <param name="Warnings">Dropped fields and possible renames (D9), one line each.</param>
 public sealed record SnapshotDiffResult(
     IReadOnlyList<SchemaOperation> Operations,
     IReadOnlyList<string> NewEntities,
-    IReadOnlyList<string> Unsupported)
+    IReadOnlyList<string> Unsupported,
+    IReadOnlyList<string> AlteredEntities,
+    IReadOnlyList<string> Review,
+    IReadOnlyList<string> Warnings)
 {
     public bool HasChanges => Operations.Count > 0 || Unsupported.Count > 0;
 }
 
 public static class SnapshotDiff
 {
-    /// <summary>Only new tables are supported; every other difference is reported by qualified name. New tables are
-    /// created in reference order (design D6).</summary>
+    /// <summary>New tables are created in reference order; entities on both sides (matched by qualified name) get one
+    /// <see cref="AlterTable"/> each when anything differs (<see cref="AlterDiff"/>). A removed entity, a changed table
+    /// name, a reference cycle between new tables and a too-long foreign-key name are refused.</summary>
     public static SnapshotDiffResult Compare(ModelSnapshot old, ModelSnapshot @new)
     {
         var ops = new List<SchemaOperation>();
         var created = new List<string>();
         var unsupported = new List<string>();
+        var alters = new List<AlterTable>();
+        var review = new List<string>();
+        var warnings = new List<string>();
         var oldByEntity = old.Tables.ToDictionary(t => t.Entity);
         var newEntities = @new.Tables.Select(t => t.Entity).ToHashSet();
         var added = new List<SnapshotTable>();
@@ -32,28 +47,37 @@ public static class SnapshotDiff
                 added.Add(t);
                 continue;
             }
-            var oldCols = o.Columns.ToDictionary(c => c.Name);
-            var newCols = t.Columns.ToDictionary(c => c.Name);
-            foreach (var c in t.Columns)
+            if (o.Table != t.Table)
             {
-                if (!oldCols.TryGetValue(c.Name, out var oc)) unsupported.Add($"{t.Entity}.{c.Name}: field added");
-                else if (oc != c) unsupported.Add($"{t.Entity}.{c.Name}: field changed");
+                unsupported.Add($"{t.Entity}: table renamed from {o.Table} to {t.Table}");
+                continue;
             }
-            foreach (var c in o.Columns.Where(c => !newCols.ContainsKey(c.Name)))
-                unsupported.Add($"{t.Entity}.{c.Name}: field removed");
-            if (o.Table != t.Table) unsupported.Add($"{t.Entity}: table renamed from {o.Table} to {t.Table}");
+            if (t.Source is null)
+            {
+                if (o.Columns.SequenceEqual(t.Columns)) continue;
+                throw new InvalidOperationException($"Snapshot table {t.Entity} has no source entity");
+            }
+            var r = AlterDiff.Compare(o, t.Source, old);
+            unsupported.AddRange(r.Unsupported);
+            if (r.Alter is null) continue;
+            alters.Add(r.Alter);
+            review.AddRange(r.Review);
+            warnings.AddRange(r.Warnings);
         }
         foreach (var o in old.Tables.Where(o => !newEntities.Contains(o.Entity)))
             unsupported.Add($"{o.Entity}: entity removed");
 
         var (ordered, cycles) = CreationOrder(added);
         unsupported.AddRange(cycles);
+        if (unsupported.Count > 0) return new([], [], unsupported, [], [], []);
+
         foreach (var t in ordered)
         {
             created.Add(t.Entity);
             ops.AddRange(SchemaOperation.ForNewEntity(t.Source!));
         }
-        return new(ops, created, unsupported);
+        ops.AddRange(alters);
+        return new(ops, created, unsupported, [.. alters.Select(a => a.Entity.QualifiedName)], review, warnings);
     }
 
     /// <summary>

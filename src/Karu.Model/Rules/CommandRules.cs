@@ -205,6 +205,7 @@ static class CommandRules
                 NameRules.CheckField(inputKey, columns, diags, reference: inputNode is YMap m && m["ref"] != null);
                 if (inputNode is not YMap input) continue;
                 FieldRules.Check(inputKey, input, limits, diags);
+                RenameRules.CheckInput(inputKey, input, diags);
                 if (input["ref"] is YScalar r)
                     ReferenceRules.Resolve(table, f, r, $"input '{inputKey.Value}' of {ctx}", diags);
             }

@@ -28,26 +28,41 @@ public class SnapshotDiffTests
     }
 
     [Fact]
-    public void Field_added_is_unsupported_and_named()
+    public void Field_added_is_an_alter_of_the_entity()
     {
-        var old = ModelSnapshot.From([SnapshotTests.Product()]);
-        var r = SnapshotDiff.Compare(old, ModelSnapshot.From([SnapshotTests.Product(F("ean"))]));
-        Assert.Contains(r.Unsupported, u => u.StartsWith("Catalogue.Product.ean"));
-        Assert.Empty(r.Operations);
+        var old = ModelSnapshot.Parse(ModelSnapshot.From([SnapshotTests.Product()]).ToJson());
+        var product = SnapshotTests.Product(F("ean"));
+        var r = SnapshotDiff.Compare(old, ModelSnapshot.From([product]));
+        Assert.Empty(r.Unsupported);
+        Assert.Empty(r.NewEntities);
+        Assert.Equal(["Catalogue.Product"], r.AlteredEntities);
+        var alter = Assert.IsType<AlterTable>(Assert.Single(r.Operations));
+        Assert.Same(product, alter.Entity);
+        var add = Assert.IsType<AddColumn>(Assert.Single(alter.Columns));
+        Assert.Equal("ean", add.Field.Name);
+        Assert.Equal(new FillReview(Conversions.ValueForExistingRows), add.Fill);
+        Assert.Equal(["Catalogue.Product.ean: value for existing rows"], r.Review);
     }
 
     [Fact]
-    public void Field_removed_changed_and_entity_removed_are_unsupported()
+    public void Field_removed_and_changed_are_alters_and_entity_removed_is_unsupported()
     {
-        var old = ModelSnapshot.From([SnapshotTests.Product(F("ean"))]);
+        var old = ModelSnapshot.Parse(ModelSnapshot.From([SnapshotTests.Product(F("ean"))]).ToJson());
         var removed = SnapshotDiff.Compare(old, ModelSnapshot.From([SnapshotTests.Product()]));
-        Assert.Contains(removed.Unsupported, u => u.StartsWith("Catalogue.Product.ean"));
+        Assert.Empty(removed.Unsupported);
+        var drop = Assert.IsType<DropColumn>(Assert.Single(Assert.IsType<AlterTable>(Assert.Single(removed.Operations)).Columns));
+        Assert.Equal("ean", drop.Old.Name);
+        Assert.Equal(["Catalogue.Product.ean: dropped; its data is lost"], removed.Warnings);
 
         var changed = SnapshotDiff.Compare(old, ModelSnapshot.From([SnapshotTests.Product(F("ean", FieldType.Int))]));
-        Assert.Contains(changed.Unsupported, u => u.StartsWith("Catalogue.Product.ean"));
+        Assert.Empty(changed.Unsupported);
+        var alter = Assert.IsType<AlterColumn>(Assert.Single(Assert.IsType<AlterTable>(Assert.Single(changed.Operations)).Columns));
+        Assert.Equal(new Conversion(ConversionKind.Review, "string to int"), alter.Conversion);
+        Assert.Equal(["Catalogue.Product.ean: string to int"], changed.Review);
 
         var gone = SnapshotDiff.Compare(old, ModelSnapshot.Empty);
-        Assert.Contains(gone.Unsupported, u => u.StartsWith("Catalogue.Product"));
+        Assert.Equal(["Catalogue.Product: entity removed"], gone.Unsupported);
+        Assert.Empty(gone.Operations);
     }
 
     private static FieldDef Ref(string name, string entity, bool required = true) =>
@@ -106,13 +121,20 @@ public class SnapshotDiffTests
     }
 
     [Fact]
-    public void Enum_changed_to_reference_is_a_changed_field()
+    public void Enum_changed_to_reference_is_a_review_alter_after_the_new_table()
     {
         var enumCategory = new FieldDef("category", FieldType.Enum, "category", Label.ForField("catalogue", "Product", "category"),
             required: true, enumValues: ["Audio", "Phones"]);
         var old = ModelSnapshot.From([E("Product", F("sku"), enumCategory)]);
-        var r = SnapshotDiff.Compare(old, ModelSnapshot.From([E("Product", F("sku"), Ref("category", "Category")), Category()]));
-        Assert.Contains("Catalogue.Product.category: field changed", r.Unsupported);
+        var r = SnapshotDiff.Compare(ModelSnapshot.Parse(old.ToJson()), ModelSnapshot.From([E("Product", F("sku"), Ref("category", "Category")), Category()]));
+        Assert.Empty(r.Unsupported);
+        Assert.Equal(["catalogue_category"], CreatedTables(r));
+        var alter = Assert.IsType<AlterTable>(r.Operations[^1]);
+        var change = Assert.IsType<AlterColumn>(Assert.Single(alter.Columns));
+        Assert.Equal(("category", "category_id"), (change.Old.Column, change.Field.Column));
+        Assert.Equal(ConversionKind.Review, change.Conversion.Kind);
+        Assert.Equal(["Catalogue.Product.category: enum to ref"], r.Review);
+        Assert.Equal("Catalogue.Product: change category (enum to ref)", alter.Summary);
     }
 
     [Fact]

@@ -1,0 +1,5 @@
+entities:
+  Product:
+    fields:
+      a: { type: string, renamedFrom: old }
+      b: { type: string, renamedFrom: old }

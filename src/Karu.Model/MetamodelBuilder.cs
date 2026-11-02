@@ -227,7 +227,7 @@ public static partial class MetamodelBuilder
             var dot = qualified.IndexOf('.');
             var target = new ReferenceTarget(qualified, Naming.Table(folders[qualified[..dot]], qualified[(dot + 1)..]));
             return new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), fieldLabel,
-                required: Bool(f["required"]), readOnly: readOnly, target: target);
+                required: Bool(f["required"]), readOnly: readOnly, target: target, renamedFrom: OptionalText(f["renamedFrom"]));
         }
         var type = Rules.FieldRules.TypeOf(Text(f["type"]))
             ?? throw new InvalidOperationException($"Unvalidated field type '{Text(f["type"])}'");
@@ -241,7 +241,8 @@ public static partial class MetamodelBuilder
             precision: (int?)Number(f["precision"]) ?? FieldDef.DefaultPrecision,
             scale: (int?)Number(f["scale"]) ?? FieldDef.DefaultScale,
             readOnly: readOnly,
-            defaultValue: OptionalText(f["default"]));
+            defaultValue: OptionalText(f["default"]),
+            renamedFrom: OptionalText(f["renamedFrom"]));
     }
 
     // ---- state machines, commands and permissions (validated by CommandRules and AccessRules) ----

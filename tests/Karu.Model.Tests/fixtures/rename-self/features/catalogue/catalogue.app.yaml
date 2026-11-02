@@ -1,0 +1,4 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, renamedFrom: sku }

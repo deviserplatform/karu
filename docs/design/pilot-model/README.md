@@ -81,7 +81,7 @@ infra/                            datasources, identity, connectors, jobs
 | Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules`, `handler`, `emits`, `events`, `subscribers` not yet |
 | Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` not yet |
 | Extensions | `contracts`, `ports` | not yet |
-| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `stored`, `requiredWhen`, `readonlyWhen` on fields and child collections, `pattern`, `renamedFrom`, `audit` not yet |
+| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-01; the migration generator renames the column); `stored`, `requiredWhen`, `readonlyWhen` on fields and child collections, `pattern`, `audit` not yet |
 | Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules`, `handler`, `emits` on them not yet |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | not yet |
@@ -140,7 +140,10 @@ tension, found while writing these files.
    Changing a field's type is not a supported migration yet (only new tables are), so this waits on
    alter-column migrations or is done by recreating the table in development.
    **Settled for development (change add-references-and-queries):** the sample's migrations were regenerated
-   from an empty schema and the dev database is recreated. Alter-column migrations are still open.
+   from an empty schema and the dev database is recreated.
+   **Settled for alter migrations (change add-alter-migrations, 2026-11-01):** `karu migrations add` now writes
+   alter scripts for type changes of existing fields. Enum to reference gets a `karu_review(...)` placeholder that
+   the reviewer replaces with a lookup of the category id by name, and existing rows are kept.
 10. ~~Navigation mixes pages and entity names~~ (`items: [ProductList, Brand, Category]`). **Settled
     ([ADR-0024](../../adr/0024-ui-actions-and-views.md), change add-ui-overrides):** entity names are allowed in
     navigation and mean the entity's default list page; pages and `{ page: <Page> }` items can be mixed with them.
@@ -159,7 +162,10 @@ tension, found while writing these files.
       for new tables today (same blocker as Q9). SQLite, PostgreSQL and SQL Server all support partial
       (filtered) unique indexes, so the dialect providers can emit `UNIQUE ... WHERE deletedAt IS NULL`.
       **Settled for development (change add-references-and-queries):** every table now has `deleted_at` and
-      partial unique indexes, by recreating the dev database; alter-column and index migrations are still open.
+      partial unique indexes, by recreating the dev database.
+      **Settled for alter migrations (change add-alter-migrations, 2026-11-01):** alter-column and index
+      migrations are built: columns are added, dropped, renamed and converted with existing rows (soft-deleted
+      ones included) kept, and partial unique indexes are created and dropped as `unique` changes.
     - Personal data: a soft-deleted customer is still stored. If erasure requests apply, Customer needs a
       purge or anonymise operation (an admin-only command or job that really removes or blanks the row). The
       audit trail must not keep the erased values either.

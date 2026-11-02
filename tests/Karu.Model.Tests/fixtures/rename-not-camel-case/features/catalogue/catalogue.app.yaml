@@ -1,0 +1,4 @@
+entities:
+  Product:
+    fields:
+      title: { type: string, renamedFrom: Old_Name }

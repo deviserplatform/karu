@@ -210,6 +210,11 @@
       "default": {
         "type": "string",
         "description": "Enum fields only: the value of a new record, one of values."
+      },
+      "renamedFrom": {
+        "type": "string",
+        "pattern": "^[a-z][A-Za-z0-9]*$",
+        "description": "The field's previous name; the migration generator renames the column instead of dropping it."
       }
     },
     "additionalProperties": false
