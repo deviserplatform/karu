@@ -124,8 +124,8 @@ response MUST be 404 with an error naming the entity and the id.
 
 ### Requirement: Update one record
 `PUT /api/data/{feature}/{Entity}/{id}` with a JSON object SHALL replace every declared field of that live record
-except its state fields, with the create rules: a field left out becomes null, and `required` still applies. It SHALL
-return 200 with the stored record. An id with no live record MUST return 404, and nothing is written.
+except its state fields and computed fields, with the create rules: a field left out becomes null, and `required` still
+applies. It SHALL return 200 with the stored record. An id with no live record MUST return 404, and nothing is written.
 
 #### Scenario: Change a price
 - **GIVEN** product 7 with price `"1299.00"`

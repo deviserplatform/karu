@@ -33,8 +33,9 @@ of its values, and the field MUST declare a `default`, the state of a new record
 
 ### Requirement: Command declaration
 A command SHALL declare `on`, an entity of its feature or `<Feature>.<Entity>`, and at least one of `transition`,
-`sets` or `kind`. It MAY declare `availableWhen`, `input` and `field`. Command names MUST be PascalCase and unique
-with the feature's entity, query and page names. `rules`, `handler` and `emits` MUST be unknown keys.
+`sets` or `kind`. It MAY declare `availableWhen`, `input`, `field` and `rules` (rule contracts, see business-rules).
+Command names MUST be PascalCase and unique with the feature's entity, query, contract and page names. `handler` and
+`emits` MUST be unknown keys.
 
 #### Scenario: Unknown entity
 - **GIVEN** a command `PublishProduct` with `on: Prodct`
@@ -238,3 +239,17 @@ provider, with ADR-0002 null and case rules. A value set by `$now` SHALL read ba
 - **GIVEN** a command with `availableWhen: { field: note, op: startsWith, value: ok }`, and records whose `note` is `OK-1`, `Øk` and null
 - **WHEN** their `_actions` are read on SQLite and on PostgreSQL
 - **THEN** both list the command for `OK-1` only
+
+### Requirement: Rules key on commands
+A command's `rules` SHALL be a list of rule contract names, and a command with only `rules` and `on` still declares
+nothing to do. `rules` alone MUST NOT satisfy the "transition, sets or kind" requirement.
+
+#### Scenario: Rules accepted on a command
+- **GIVEN** `DecideProduct: { on: Product, sets: { decidedAt: $now }, rules: [ProductIsComplete] }` and a rule `ProductIsComplete` on Product
+- **WHEN** the model is loaded
+- **THEN** loading succeeds and the command's rules hold `Catalogue.ProductIsComplete`
+
+#### Scenario: Rules only
+- **GIVEN** a command `{ on: Product, rules: [ProductIsComplete] }`
+- **WHEN** the model is loaded
+- **THEN** loading fails with an error at the command name saying a command declares `transition`, `sets` or `kind`
