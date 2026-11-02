@@ -1,0 +1,143 @@
+# Spec Delta
+
+## Purpose
+
+Gives developers a small C# API to implement calculations and rules against model data. Karu calls them through one
+JSON-serialisable invoker, so the in-process host can later be swapped for an out-of-process one without changing the
+contracts.
+
+## ADDED Requirements
+
+### Requirement: SDK has no dependencies
+The extension SDK SHALL be a class library that references no NuGet package and no other project, so an extension
+project depends only on the SDK and the .NET shared framework.
+
+#### Scenario: SDK project references nothing
+- **GIVEN** the SDK project file
+- **WHEN** its references are listed
+- **THEN** it has no package reference and no project reference
+
+### Requirement: Untyped record API
+An extension SHALL read its input through a read-only record. The record SHALL offer the record id (null before the
+first save), typed field reads, null checks, and reference reads as id plus display text. Field types MUST map to
+string, int, decimal, bool, date, UTC datetime, and string for enum values.
+
+#### Scenario: Read typed values
+- **GIVEN** a Product record with price `1299.00` and warrantyMonths 24
+- **WHEN** an extension reads price as decimal and warrantyMonths as int
+- **THEN** it gets 1299.00m and 24
+
+#### Scenario: Read a reference
+- **GIVEN** a Product record whose brand is Lumina with id 3
+- **WHEN** an extension reads the reference `brand`
+- **THEN** it gets id 3 and display text `Lumina`
+
+### Requirement: Record read errors are specific
+Reading a field the entity does not have MUST fail with a message that names the entity, asks "did you mean" for a
+close name, and lists the known fields. Reading a field as the wrong type, or reading a null as a type that cannot
+be null, MUST fail with a message that names the field, its type and the requested type.
+
+#### Scenario: Misspelt field
+- **GIVEN** an extension that reads `prise` from a Product record
+- **WHEN** it runs
+- **THEN** the call fails with `Entity 'Catalogue.Product' has no field 'prise'. Did you mean 'price'?`, followed by the known fields
+
+#### Scenario: Null read as a value type
+- **GIVEN** a Product record whose price is null
+- **WHEN** an extension reads price as decimal
+- **THEN** the call fails with a message saying price is null and to read it as decimal? instead
+
+### Requirement: Computed fields are not visible to calculations
+A calculation's input record SHALL hold every field of its entity that is not computed. Reading a computed field
+inside a calculation MUST fail with a message that the field is calculated and not available to calculations. A
+rule's input record SHALL hold every field, computed ones included.
+
+#### Scenario: Calculation reads a computed field
+- **GIVEN** a calculation on Product that reads the computed field `premium`
+- **WHEN** it runs
+- **THEN** the call fails, saying `premium` is calculated and calculations cannot read it
+
+### Requirement: Contract attribute and base classes
+An implementation SHALL be a public, non-abstract class with a public parameterless constructor and the attribute
+naming its contract as `<Feature>.<Name>`. A calculation SHALL derive from the calculation base class of its output
+type, and a rule from the rule base class.
+
+#### Scenario: Calculation implementation
+- **GIVEN** a class `IsPremium` with the attribute `Catalogue.IsPremium`, deriving from the bool calculation base class
+- **WHEN** it is given a Product record with price `1299.00`
+- **THEN** it returns true
+
+### Requirement: Rule results
+A rule SHALL return either success or one or more errors. Each error MUST carry a message and either the name of a
+field of the input entity or no field, for an error that belongs to the whole record.
+
+#### Scenario: Error on a field
+- **GIVEN** a premium Product record with warrantyMonths 6
+- **WHEN** the rule `PremiumNeedsWarranty` checks it
+- **THEN** it returns one error on `warrantyMonths` with the message `Premium products need at least 12 warranty months.`
+
+### Requirement: JSON wire format
+Contract input and output SHALL be JSON:
+- the input is an object with one property per field of the input record;
+- id and int are JSON integers, decimals are JSON numbers read and written exactly (never through binary floating
+  point), and bools are JSON booleans;
+- dates are `yyyy-MM-dd`, datetimes are UTC ISO 8601 with `Z`, enums are strings, references are `{ id, display }`,
+  and null is JSON null.
+
+A property the entity does not have MUST be rejected before extension code runs.
+
+#### Scenario: Exact decimal
+- **GIVEN** a calculation that returns `3703703670370390.32` as decimal
+- **WHEN** it runs through the invoker
+- **THEN** the result's value is the JSON number text `3703703670370390.32`
+
+#### Scenario: Unknown input property
+- **WHEN** the invoker gets a Product input with a property `colour`
+- **THEN** the result is a failure saying `Entity 'Catalogue.Product' has no field 'colour'.`, and the extension is not called
+
+### Requirement: One invoker interface
+Every call to an extension SHALL go through one invoker interface that takes a contract name and a JSON input and
+returns an invocation result. A result is exactly one of: a calculation value as JSON; a rule outcome (valid, plus a
+list of `{ field, message }` errors); or a failure with a message. Results MUST survive a JSON round trip unchanged.
+
+#### Scenario: Rule outcome round trip
+- **GIVEN** a rule that fails with one error on `warrantyMonths`
+- **WHEN** the invocation result is written to JSON, read back and written again
+- **THEN** both JSON texts are identical and hold `valid: false` and the one error
+
+#### Scenario: Exception becomes a failure
+- **GIVEN** a calculation that throws an exception
+- **WHEN** the invoker runs it
+- **THEN** the result is a failure whose message names the contract and the exception message, and the invoker itself does not throw
+
+### Requirement: Rule error fields are checked
+The invoker MUST turn a rule outcome that names a field the input entity does not have into a failure, because the
+error could not be shown at a field.
+
+#### Scenario: Error on an unknown field
+- **GIVEN** a rule that reports an error on field `warranty`
+- **WHEN** the invoker runs it on a Product record
+- **THEN** the result is a failure saying the rule reported an error on `warranty`, which `Catalogue.Product` does not have
+
+### Requirement: Test helpers for extension unit tests
+The platform SHALL provide test helpers that work with any test framework. They load a model folder and an extension
+assembly, check the assembly's implementations against the model's contracts, build input records by field name,
+and run calculations and rules through the same invoker and JSON format as the runtime.
+
+#### Scenario: Unit test of a calculation
+- **GIVEN** the sample model folder and the sample extension assembly
+- **WHEN** a test builds a Product record with price `1000.00` and calculates `Catalogue.IsPremium`
+- **THEN** the helper returns true
+
+#### Scenario: Unit test of a rule
+- **WHEN** a test checks `Catalogue.PremiumNeedsWarranty` on a Product record with price `1500.00` and warrantyMonths 6
+- **THEN** the helper returns one error on `warrantyMonths`
+
+#### Scenario: Record built with a misspelt field
+- **WHEN** a test builds a Product record with a value for `prise`
+- **THEN** the helper fails with the same did-you-mean message as the record API
+
+#### Scenario: Assembly does not match the model
+- **GIVEN** an assembly whose `Catalogue.IsPremium` returns decimal while the contract declares bool
+- **WHEN** a test loads the model with that assembly
+- **THEN** the helper fails with the same wrong-output message that `karu validate` reports
