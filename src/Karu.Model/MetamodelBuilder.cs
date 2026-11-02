@@ -182,8 +182,12 @@ public static partial class MetamodelBuilder
         {
             var queries = new List<QueryDef>();
             var commands = new List<CommandDef>();
+            var contracts = new List<ContractDef>();
             if (f.App!.Root is YMap root)
             {
+                if (root["contracts"] is YMap cts)
+                    foreach (var (key, node) in cts.Entries)
+                        contracts.Add(BuildContract(f.Folder, key.Value, (YMap)node));
                 if (root["queries"] is YMap map)
                     foreach (var (key, node) in map.Entries)
                         queries.Add(BuildQuery(f.Folder, key.Value, (YMap)node, byName));
@@ -191,14 +195,16 @@ public static partial class MetamodelBuilder
                     foreach (var (key, node) in cmds.Entries)
                         commands.Add(BuildCommand(f.Folder, key.Value, (YMap)node, root["permissions"] as YMap, byName, folders));
             }
-            features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries) { Commands = commands });
+            features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries) { Commands = commands, Contracts = contracts });
         }
 
         var sources = ((YMap)loaded.Datasources!.Root!).Entries
             .Select(e => (Name: e.Key.Value, Entry: (YMap)e.Value))
             .Select(e => new DataSourceDef(e.Name, Text(e.Entry["dialect"]), OptionalText(e.Entry["file"]), OptionalText(e.Entry["connectionEnv"])))
             .ToList();
-        return new AppModel(name, label, features, sources) { Roles = roles };
+        var model = new AppModel(name, label, features, sources) { Roles = roles };
+        EnsureContractUses(model);
+        return model;
     }
 
     static EntityDef BuildEntity(string feature, string entity, YMap node, IReadOnlyDictionary<string, string> folders,
@@ -212,22 +218,34 @@ public static partial class MetamodelBuilder
         return new EntityDef(feature, entity, defs)
         {
             StateMachines = machines,
+            Rules = RuleNames(feature, node["rules"]),
             Permissions = permissions == null ? EntityPermissions.None : new EntityPermissions(
                 Roles(permissions["read"]), Roles(permissions["create"]), Roles(permissions["update"]), Roles(permissions["delete"])),
         };
     }
 
     static FieldDef BuildField(string feature, string entity, string name, YMap f, IReadOnlyDictionary<string, string> folders,
-        bool readOnly = false)
+        bool readOnly = false, bool commandInput = false)
     {
         var fieldLabel = Label.ForField(feature, entity, name);
+        // computed and stored (ContractRules has checked them; the guards below only refuse unvalidated input).
+        var computed = OptionalText(f["computed"]) is { } c ? Qualify(feature, c) : null;
+        var stored = Bool(f["stored"]);
+        if (commandInput && (f["computed"] != null || f["stored"] != null))
+            throw new InvalidOperationException($"Unvalidated computed or stored on input '{name}' of command '{entity}'");
+        if (f["stored"] != null && computed == null)
+            throw new InvalidOperationException($"Unvalidated stored without computed on field '{name}' of '{entity}'");
+        if (computed != null && (f["required"] != null || f["ref"] != null || OptionalText(f["type"]) == "enum"))
+            throw new InvalidOperationException($"Unvalidated computed field '{name}' of '{entity}': required, ref or enum");
+        readOnly |= computed != null;
         if (f["ref"] is YScalar r)
         {
             var qualified = Qualify(feature, r.Value);
             var dot = qualified.IndexOf('.');
             var target = new ReferenceTarget(qualified, Naming.Table(folders[qualified[..dot]], qualified[(dot + 1)..]));
             return new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), fieldLabel,
-                required: Bool(f["required"]), readOnly: readOnly, target: target, renamedFrom: OptionalText(f["renamedFrom"]));
+                required: Bool(f["required"]), readOnly: readOnly, target: target, renamedFrom: OptionalText(f["renamedFrom"]),
+                computed: computed, stored: stored);
         }
         var type = Rules.FieldRules.TypeOf(Text(f["type"]))
             ?? throw new InvalidOperationException($"Unvalidated field type '{Text(f["type"])}'");
@@ -242,7 +260,8 @@ public static partial class MetamodelBuilder
             scale: (int?)Number(f["scale"]) ?? FieldDef.DefaultScale,
             readOnly: readOnly,
             defaultValue: OptionalText(f["default"]),
-            renamedFrom: OptionalText(f["renamedFrom"]));
+            renamedFrom: OptionalText(f["renamedFrom"]),
+            computed: computed, stored: stored);
     }
 
     // ---- state machines, commands and permissions (validated by CommandRules and AccessRules) ----
@@ -287,14 +306,68 @@ public static partial class MetamodelBuilder
         }
         var availableWhen = c["availableWhen"] is { } w ? Condition(entity, w, $"command '{name}' availableWhen", entities) : null;
         var input = ((c["input"] as YMap)?.Entries ?? [])
-            .Select(e => BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders))
+            .Select(e => BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders, commandInput: true))
             .ToArray();
         var sets = ((c["sets"] as YMap)?.Entries ?? [])
             .Select(e => new SetDef(e.Key.Value, SetToken.TryParse(Text(e.Value))
                 ?? throw new InvalidOperationException($"Unvalidated sets value '{Text(e.Value)}' in command '{name}'")))
             .ToArray();
         IReadOnlyList<string> roles = kind == CommandKind.Custom ? Roles(permissions?[name]) : [];
-        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles);
+        var rules = RuleNames(feature, c["rules"]);
+        if (kind == CommandKind.Delete && rules.Count > 0)
+            throw new InvalidOperationException($"Unvalidated rules on delete command '{name}'");
+        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles) { Rules = rules };
+    }
+
+    // ---- contracts, computed fields and rules (validated by ContractRules) ----
+
+    static IReadOnlyList<string> RuleNames(string feature, YNode? n) => Roles(n).Select(r => Qualify(feature, r)).ToArray();
+
+    static ContractDef BuildContract(string feature, string name, YMap c)
+    {
+        var kind = Text(c["kind"]) switch
+        {
+            "calculation" => ContractKind.Calculation,
+            "rule" => ContractKind.Rule,
+            var k => throw new InvalidOperationException($"Unvalidated contract kind '{k}' of contract '{name}'"),
+        };
+        FieldType? output = c["output"] is { } o
+            ? Rules.FieldRules.TypeOf(Text(o)) is { } t and not (FieldType.Enum or FieldType.Ref or FieldType.Id) ? t
+                : throw new InvalidOperationException($"Unvalidated output '{Text(o)}' of contract '{name}'")
+            : null;
+        if ((kind == ContractKind.Calculation) != (output != null))
+            throw new InvalidOperationException($"Unvalidated contract '{name}': a calculation needs an output and a rule has none");
+        return new ContractDef(name, feature, kind, Qualify(feature, Text(c["input"])), output, RuleNames(feature, c["reads"]));
+    }
+
+    /// <summary>Refuses unvalidated contract input that the rules should have caught: a contract input that is not an
+    /// entity of its feature, a reads item that is not an entity, a computed field whose contract is not a calculation
+    /// on its entity with the field's type, and a rules item that is not a rule on the entity.</summary>
+    static void EnsureContractUses(AppModel model)
+    {
+        foreach (var c in model.Contracts)
+        {
+            if (model.FindEntity(c.Input)?.Feature != c.Feature)
+                throw new InvalidOperationException($"Unvalidated input '{c.Input}' of contract '{c.QualifiedName}'");
+            foreach (var r in c.Reads.Where(r => model.FindEntity(r) == null))
+                throw new InvalidOperationException($"Unvalidated reads item '{r}' of contract '{c.QualifiedName}'");
+        }
+        void EnsureRules(IReadOnlyList<string> rules, string entity, string owner)
+        {
+            foreach (var r in rules)
+                if (model.FindContract(r) is not { Kind: ContractKind.Rule } rule || rule.Input != entity)
+                    throw new InvalidOperationException($"Unvalidated rules item '{r}' of {owner}");
+        }
+        foreach (var e in model.Entities)
+        {
+            foreach (var f in e.DeclaredFields.Where(f => f.IsComputed))
+                if (model.FindContract(f.Computed!) is not { Kind: ContractKind.Calculation } calc || calc.Input != e.QualifiedName
+                    || calc.Output != f.Type)
+                    throw new InvalidOperationException($"Unvalidated computed '{f.Computed}' of field '{f.Name}' of '{e.QualifiedName}'");
+            EnsureRules(e.Rules, e.QualifiedName, $"entity '{e.QualifiedName}'");
+        }
+        foreach (var cmd in model.Commands)
+            EnsureRules(cmd.Rules, cmd.Entity, $"command '{cmd.QualifiedName}'");
     }
 
     /// <summary>A validated condition (readonlyWhen, availableWhen) on <paramref name="entity"/>'s field paths.</summary>

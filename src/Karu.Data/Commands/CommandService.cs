@@ -6,6 +6,7 @@ using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Commands;
@@ -15,10 +16,16 @@ namespace Karu.Data.Commands;
 /// endpoint before <see cref="Run"/> (design D4); this service does not call <see cref="Access"/>.
 /// </summary>
 /// <param name="time">The clock of <c>$now</c>; <see cref="TimeProvider.System"/> when null.</param>
-public sealed class CommandService(IDialectProvider dialect, AppModel model, TimeProvider? time = null)
+/// <param name="extensions">The invoker of calculations and rules (add-extension-sdk D8): the stored computed fields are
+/// recalculated from the record as the command would store it, in the command's transaction, and written by the guarded
+/// update. An entity with computed fields and no invoker throws <see cref="InvalidOperationException"/>; a failing
+/// calculation throws <see cref="ExtensionFailedException"/> and nothing is written. The entity's rules, then the
+/// command's, run on the record as it would be stored; their errors return <see cref="CommandStatus.Invalid"/>.</param>
+public sealed class CommandService(IDialectProvider dialect, AppModel model, TimeProvider? time = null, IExtensionInvoker? extensions = null)
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly RecordService _records = new(dialect, model, extensions);
 
     /// <summary>Test seam: runs on the command's connection and transaction right before the guarded write, so a test
     /// can change the state in the meantime (a concurrent change on PostgreSQL, the same transaction on SQLite).</summary>
@@ -39,6 +46,8 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
         var entity = model.FindEntity(command.Entity)
             ?? throw new ArgumentException($"Command {command.Name} runs on {command.Entity}, which the model does not hold", nameof(command));
         var body = input.ValueKind == JsonValueKind.Undefined ? EmptyObject() : input;
+        var rules = RecordRules.ForCommand(entity, command);
+        _records.Calculations.Require(entity, rules);
 
         using var connection = dialect.Connections.Open();
         using var tx = connection.BeginTransaction();
@@ -73,6 +82,19 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
 
         // 5. Guarded write.
         var stored = values.ToDictionary(kv => kv.Key, kv => dialect.Values.ToDb(entity.Field(kv.Key)!, kv.Value));
+        if (RecordCalculations.HasStored(entity) || rules.Count > 0)
+        {
+            // add-extension-sdk D8 steps 2, 3 and 5: the stored record plus sets and the transition target, read in the
+            // transaction; its stored calculations join the guarded update.
+            var proposed = _records.ProposedForCommand(connection, tx, entity, id, values);
+            var calculated = _records.Calculations.Stored(entity, proposed);
+            _records.AddStored(entity, stored, calculated);
+
+            // D8 step 4: the entity's rules, then the command's; errors in rule order, answered like an invalid input.
+            var ruleErrors = _records.CheckRules(entity, rules, proposed, calculated);
+            if (ruleErrors.Count > 0)
+                return Fail(tx, CommandStatus.Invalid, ruleErrors);
+        }
         UpdateGuard? guard = null;
         if (command.Transition is { } tr)
         {
@@ -100,7 +122,7 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
         }
 
         // 6. Read back.
-        var record = new RecordService(dialect, model).Get(entity, id)
+        var record = _records.Get(entity, id)
             ?? throw new InvalidOperationException($"{entity.Name} {id} could not be read back after {command.Name}.");
         return CommandResult.Ok(record);
     }

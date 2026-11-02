@@ -4,6 +4,7 @@ using Karu.Data.Providers;
 using Karu.Data.Records;
 using Karu.Metamodel;
 using Karu.Model;
+using Karu.Model.Extensions;
 using Microsoft.Extensions.FileProviders;
 
 namespace Karu.Runtime;
@@ -29,14 +30,15 @@ public static class RuntimeHost
 
         var commit = ModelCommitResolver.Resolve(root, env);
 
-        var build = MetamodelBuilder.Build(root, DataSources.Known);
-        if (build.HasErrors || build.Model is null)
-        {
-            var lines = build.Diagnostics.Select(d => d.ToString()).ToList();
-            lines.Add("model has errors; fix them (see `karu validate`) before starting the runtime");
-            throw new RuntimeStartupException(2, lines);
-        }
+        // Design D11: the loaded model and the metamodel, then the extensions (only for a model without errors).
+        var loaded = ModelLoader.Load(root, DataSources.Known);
+        var build = MetamodelBuilder.Build(loaded);
+        if (build.HasErrors || build.Model is null) throw ModelErrors(build.Diagnostics);
         var model = build.Model;
+
+        var extensions = ExtensionLoader.Load(loaded, model);
+        var diagnostics = ExtensionLoader.Sort(build.Diagnostics.Concat(extensions.Diagnostics));
+        if (extensions.HasErrors || extensions.Invoker is not { } invoker) throw ModelErrors(diagnostics);
 
         var webRoot = options.WebRoot is null ? null : Path.GetFullPath(options.WebRoot);
         if (webRoot is not null && !Directory.Exists(webRoot))
@@ -77,8 +79,10 @@ public static class RuntimeHost
             configureLogging?.Invoke(builder.Logging);
             // A factory registration: the container disposes what its factories return (not instances given to AddSingleton).
             builder.Services.AddSingleton(_ => active);
-            builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model));
-            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model));
+            // Design D11: the extension invoker (with no contracts for a model without extensions) computes fields and
+            // runs rules; RecordActions evaluates conditions only.
+            builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, invoker));
+            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model, extensions: invoker));
             builder.Services.AddSingleton(sp => new RecordActions(sp.GetRequiredService<ActiveDataSource>().Provider, model));
             builder.Services.AddSingleton(metadata);
             if (build.Identity is { } identity) builder.Services.AddDevIdentity(identity);
@@ -88,11 +92,13 @@ public static class RuntimeHost
 
             var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Karu.Runtime");
             if (commit.Warning is not null) logger.LogWarning("{Warning}", commit.Warning);
-            foreach (var w in build.Diagnostics) logger.LogWarning("{Diagnostic}", w.ToString());
+            foreach (var w in diagnostics) logger.LogWarning("{Diagnostic}", w.ToString());
             if (!model.AccessChecks) logger.LogWarning("{Warning}", NoRolesWarning);
             logger.LogInformation(
                 "Karu runtime starting: model {Model} at {ModelFolder}, commit {ModelCommit}, data source {DataSource}, dialect {Dialect}",
                 model.Name, root, commit.Commit, active.Name, active.Dialect);
+            foreach (var project in extensions.Projects)
+                logger.LogInformation("Extension project {Project} loaded from {Dll}", project.Name, project.Dll);
 
             app.UseMiddleware<ModelCommitMiddleware>(commit.Commit);
             if (build.Identity is not null) app.UseAuthentication();
@@ -114,5 +120,13 @@ public static class RuntimeHost
             else ((IDisposable)app).Dispose();
             throw;
         }
+    }
+
+    /// <summary>Exit 2 with every diagnostic and the line saying to fix the model.</summary>
+    private static RuntimeStartupException ModelErrors(IEnumerable<Karu.Model.Diagnostics.Diagnostic> diagnostics)
+    {
+        var lines = diagnostics.Select(d => d.ToString()).ToList();
+        lines.Add("model has errors; fix them (see `karu validate`) before starting the runtime");
+        return new RuntimeStartupException(2, lines);
     }
 }

@@ -62,6 +62,8 @@ public static partial class UserFilters
             return (null, Error(NotAllowedCode, $"Filter '{path}' is not allowed; allowed filters: {string.Join(", ", allowed)}."));
 
         var field = Terminal(model, root, path);
+        if (!field.HasColumn) // calculated on read (D9): never filterable, even if a caller allows it
+            return (null, Error(NotAllowedCode, $"Filter '{path}' is not allowed: it is calculated on read and has no column."));
         var ops = FilterOps.For(field);
         if (!ops.Contains(opName, StringComparer.Ordinal) || !FilterOps.TryParse(opName, out var op))
             return (null, Error(OpCode, $"Filter '{path}' does not offer '{opName}'; offered ops: {string.Join(", ", ops)}."));

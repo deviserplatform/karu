@@ -1,0 +1,4 @@
+schemaVersion: 1
+name: mismatch
+label: Mismatch fixture
+features: [catalogue]

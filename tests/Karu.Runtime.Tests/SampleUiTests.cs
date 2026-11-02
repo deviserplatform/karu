@@ -50,8 +50,8 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.True(pages["BrandList"].GetProperty("isDefault").GetBoolean());
         Assert.Equal("/api/data/catalogue/Brand", pages["BrandList"].GetProperty("dataEndpoint").GetString());
 
-        // ui-metadata "Product detail sections": the detail page ends with an untitled section (status); the create page
-        // leaves the state field out and drops the section it empties
+        // ui-metadata "Product detail sections": the detail page ends with an untitled section (status, premium); the
+        // create page leaves the state field and the computed field out and drops the section it empties
         foreach (var (name, count) in new[] { ("ProductDetail", 3), ("ProductCreate", 2) })
         {
             var sections = pages[name].GetProperty("sections").EnumerateArray().ToList();
@@ -63,7 +63,7 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         }
         var trailing = pages["ProductDetail"].GetProperty("sections")[2];
         Assert.False(trailing.TryGetProperty("title", out var t) && t.ValueKind != JsonValueKind.Null);
-        Assert.Equal(["status"], Strings(trailing.GetProperty("fields")));
+        Assert.Equal(["status", "premium"], Strings(trailing.GetProperty("fields")));
 
         // ui-metadata "Product form fields"
         var create = pages["ProductCreate"].GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("field").GetString()!);
@@ -74,6 +74,12 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
             create["price"].GetProperty("scale").GetInt32()));
         Assert.Equal(("ref", true, "/api/lookup/catalogue/Category"), (create["category"].GetProperty("type").GetString(),
             create["category"].GetProperty("required").GetBoolean(), create["category"].GetProperty("lookup").GetString()));
+
+        Assert.False(create.ContainsKey("premium"));
+
+        // ui-metadata "Premium read-only on the detail page" (add-extension-sdk D14)
+        var premium = pages["ProductDetail"].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "premium");
+        Assert.Equal(("bool", true), (premium.GetProperty("type").GetString(), premium.GetProperty("readOnly").GetBoolean()));
 
         // ui-metadata "Product status" and "Entity without a state machine"
         var status = pages["ProductDetail"].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "status");
@@ -246,8 +252,8 @@ public sealed class SampleNewFieldTests
         if (!keepUiFile) File.Delete(Path.Combine(model, "features", "catalogue", "catalogue.ui.yaml"));
         var app = Path.Combine(model, "features", "catalogue", "catalogue.app.yaml");
         var text = File.ReadAllText(app);
-        Assert.Contains("\n    readonlyWhen:", text);
-        File.WriteAllText(app, text.Replace("\n    readonlyWhen:", "\n      ean:            { type: string, max: 13 }\n    readonlyWhen:"));
+        Assert.Contains("\n    rules:", text);
+        File.WriteAllText(app, text.Replace("\n    rules:", "\n      ean:            { type: string, max: 13 }\n    rules:"));
 
         // Adding a field to an existing table is not a supported migration yet, so the copy's migrations are
         // regenerated from scratch for a new database (the copy has no data folder).
@@ -306,7 +312,7 @@ public sealed class SampleNewFieldTests
         var pages = Pages(await MetadataWithEan(keepUiFile: true));
         // the create page leaves the state field out of the trailing section (ui-metadata "Sections with a final
         // untitled section")
-        foreach (var (name, trailingFields) in new[] { ("ProductDetail", new[] { "status", "ean" }), ("ProductCreate", new[] { "ean" }) })
+        foreach (var (name, trailingFields) in new[] { ("ProductDetail", new[] { "status", "premium", "ean" }), ("ProductCreate", new[] { "ean" }) })
         {
             var sections = pages[name].GetProperty("sections").EnumerateArray().ToList();
             Assert.Equal(3, sections.Count);

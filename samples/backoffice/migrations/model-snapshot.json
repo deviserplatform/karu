@@ -13,7 +13,8 @@
         { "name": "category", "fieldType": "ref", "required": true, "unique": false, "precision": 0, "scale": 0, "references": "catalogue_category" },
         { "name": "price", "fieldType": "decimal", "required": true, "unique": false, "precision": 12, "scale": 2, "references": null },
         { "name": "warrantyMonths", "fieldType": "int", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
-        { "name": "status", "fieldType": "enum", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null }
+        { "name": "status", "fieldType": "enum", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "premium", "fieldType": "bool", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null }
       ]
     },
     {

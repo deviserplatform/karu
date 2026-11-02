@@ -23,8 +23,28 @@ public static class ApiEndpoints
     /// <summary>The root id key of records and query rows.</summary>
     private const string IdKey = "id";
 
+    /// <summary>The logger category of the extension failure log lines.</summary>
+    public const string LogCategory = "Karu.Runtime";
+
     public static void Map(WebApplication app, AppModel model, UiOverrides ui, MetadataCache metadata)
     {
+        // Design D10: an extension that fails during a save or a read (the services have rolled back) is a 500
+        // extensionFailed for every endpoint. The failure text is logged with the contract and path, never returned.
+        app.Use(async (context, next) =>
+        {
+            try
+            {
+                await next(context);
+            }
+            catch (ExtensionFailedException e) when (!context.Response.HasStarted)
+            {
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory).LogError(
+                    "Extension contract {Contract} failed on {Method} {Path}: {Failure}",
+                    e.Contract, context.Request.Method, context.Request.Path.Value, e.Failure);
+                await ExtensionFailed(e).ExecuteAsync(context);
+            }
+        });
+
         app.MapGet("/api/metadata", (HttpContext context) =>
             Results.Text(metadata.For(context.GetCaller(model)), "application/json"));
 
@@ -284,6 +304,11 @@ public static class ApiEndpoints
 
     private static IResult NotFound(string feature, string entity) =>
         Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown entity '{feature}/{entity}'.")]);
+
+    /// <summary>The 500 body of an extension failure: one error with field null, code <c>extensionFailed</c> and the
+    /// message <c>&lt;Contract&gt; failed.</c>.</summary>
+    public static IResult ExtensionFailed(ExtensionFailedException e) =>
+        Errors(StatusCodes.Status500InternalServerError, [new FieldError(null, "extensionFailed", e.PublicMessage)]);
 
     private static IResult Errors(int status, IEnumerable<FieldError> errors) =>
         Results.Json(new { errors = errors.Select(e => new { field = e.Field, code = e.Code, message = e.Message }).ToList() }, statusCode: status);

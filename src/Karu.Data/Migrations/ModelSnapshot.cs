@@ -26,7 +26,9 @@ public sealed record SnapshotTable(string Entity, string Table, IReadOnlyList<Sn
     public EntityDef? Source { get; init; }
 }
 
-/// <summary>Dialect-neutral record of the storage-relevant metamodel (design §7). Records field types, not SQL types.</summary>
+/// <summary>Dialect-neutral record of the storage-relevant metamodel (design §7). Records field types, not SQL types.
+/// Columns come from <see cref="EntityDef.Columns"/>: a stored computed field is an ordinary column, a computed field
+/// that is not stored is absent, and the computed flag is not recorded (add-extension-sdk D9).</summary>
 public sealed record ModelSnapshot(IReadOnlyList<SnapshotTable> Tables)
 {
     public const int FormatVersion = 2;
@@ -37,7 +39,7 @@ public sealed record ModelSnapshot(IReadOnlyList<SnapshotTable> Tables)
     public static ModelSnapshot From(IEnumerable<EntityDef> entities) =>
         new([.. entities.Select(e => new SnapshotTable(
             e.QualifiedName, e.Table,
-            [.. e.Fields.Select(f => new SnapshotColumn(
+            [.. e.Columns.Select(f => new SnapshotColumn(
                 f.Name, TypeName(f.Type), f.Required, f.Unique,
                 f.Type == FieldType.Decimal ? f.Precision : 0,
                 f.Type == FieldType.Decimal ? f.Scale : 0,

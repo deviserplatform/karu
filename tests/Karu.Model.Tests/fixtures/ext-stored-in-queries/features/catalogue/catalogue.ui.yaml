@@ -1,0 +1,9 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, premium]
+      userFilters: [sku, premium]
+    views:
+      Premium: { where: { premium: true } }

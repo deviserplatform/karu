@@ -21,7 +21,8 @@ public static class FieldRules
 
     /// <summary>Validates a record body against every field of <paramref name="entity"/>; an unknown key names the
     /// entity (<see cref="ValidateFields"/> with the entity's fields and label). A state field in the body gets
-    /// <c>readOnly</c> with the message <c>"&lt;Label&gt; changes only through commands."</c> (design D6).</summary>
+    /// <c>readOnly</c> with the message <c>"&lt;Label&gt; changes only through commands."</c> (design D6); a computed field
+    /// in the body gets <c>readOnly</c> with <c>"&lt;Label&gt; is calculated and cannot be set."</c> (add-extension-sdk D9).</summary>
     public static ValidationResult Validate(EntityDef entity, JsonElement body)
     {
         var result = ValidateFields(entity.Fields, body, entity.Label.Text);
@@ -57,7 +58,9 @@ public static class FieldRules
             var present = sent.TryGetValue(field.Name, out var json);
             if (field.ReadOnly)
             {
-                if (present) errors.Add(new(field.Name, "readOnly", $"{field.Label.Text} is generated and cannot be set."));
+                if (present) errors.Add(new(field.Name, "readOnly", field.IsComputed
+                    ? $"{field.Label.Text} is calculated and cannot be set."
+                    : $"{field.Label.Text} is generated and cannot be set."));
                 continue;
             }
             if (!present || json.ValueKind == JsonValueKind.Null || IsBlankString(field, json))

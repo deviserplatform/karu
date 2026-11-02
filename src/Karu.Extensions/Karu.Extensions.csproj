@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The in-process extension host (design D1): references the SDK and the metamodel only. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Extensions.Sdk\Karu.Extensions.Sdk.csproj" />
+    <ProjectReference Include="..\Karu.Metamodel\Karu.Metamodel.csproj" />
+  </ItemGroup>
+
+</Project>

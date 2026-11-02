@@ -270,6 +270,40 @@ DiscontinuedProducts.`; two views are 400 `viewRepeated` `Give at most one view;
 400 `unknownView` `List page 'catalogue/BrandList' declares no views.`; finance.dev is 403 `forbidden`
 `Your roles do not allow read on Product.`, not 400. Every response carries `X-Karu-Model-Commit`.
 
+### Extensions (change add-extension-sdk)
+
+At startup the runtime loads the model's extension projects (`extensions/<P>/<P>.csproj`, built output
+`bin/Debug|Release/net10.0/<P>.dll`; Karu never builds them) and matches them to the contracts, like `karu validate`.
+Any error (for example KARU912 not built, KARU915 a contract without implementation) refuses the start with exit 2,
+every diagnostic and ``model has errors; fix them (see `karu validate`) before starting the runtime``. A KARU913 warning
+(a build older than its sources) is logged and the runtime starts. A model without `contracts` and `extensions/` starts
+exactly as before. The test fixture `tests/Karu.Runtime.Tests/fixtures/extensions` has Product with the stored
+calculation `premium` (price 1000 or more; it throws for sku `BOOM`) and `label` (sku and name, calculated on read, not
+stored):
+
+```bash
+export PATH=$HOME/.dotnet:$PATH
+dotnet build tests/Karu.Runtime.Tests   # also builds extensions/Runtime.Extensions of the fixture
+T=$(mktemp -d) && cp -r tests/Karu.Runtime.Tests/fixtures/extensions $T/model
+dotnet run --project src/Karu.Cli -- migrations add $T/model && dotnet run --project src/Karu.Cli -- migrate $T/model
+dotnet run --project src/Karu.Runtime -- --model $T/model --urls http://localhost:5180   # separate terminal
+M=localhost:5180/api/data/catalogue/Product; J='Content-Type: application/json'
+curl -s -XPOST -H "$J" -d '{"sku":"TV-55","name":"OLED","price":1299}' $M
+curl -s $M/1
+curl -s -XPOST -H "$J" -d '{"sku":"X-1","name":"Set","price":1,"premium":true}' $M
+curl -si -XPOST -H "$J" -d '{"sku":"BOOM","name":"Bang","price":1}' $M
+curl -s "$M?sort=label"
+```
+
+Expected: the startup log has `Extension project Runtime.Extensions loaded from <copy>/extensions/Runtime.Extensions/bin/Debug/net10.0/Runtime.Extensions.dll`.
+The create is 201 and, like the read by id, holds `"premium":true,"label":"TV-55 OLED"`. Setting `premium` is 422
+`{"errors":[{"field":"premium","code":"readOnly","message":"Premium is calculated and cannot be set."}]}`. `BOOM` is
+500 `{"errors":[{"field":null,"code":"extensionFailed","message":"Catalogue.IsPremium failed."}]}` with no row
+written; the failure text is in the log only, at Error: `Extension contract Catalogue.IsPremium failed on POST
+/api/data/catalogue/Product: Contract 'Catalogue.IsPremium' failed: boom`. Sorting on `label` is 400 `unknownField`
+`Product has no field 'label' to sort by.`. Then stop the runtime and `rm -rf extensions/Runtime.Extensions/bin` in the
+copy: a restart exits 2 with KARU912 at `extensions/Runtime.Extensions/Runtime.Extensions.csproj:1:1`.
+
 ## Run on PostgreSQL
 
 The sample declares a second data source, `postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }`;

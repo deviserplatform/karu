@@ -18,6 +18,12 @@
           "readonlyWhen": {
             "$ref": "#/definitions/condition",
             "description": "While this condition is true for a record, the record cannot be updated."
+          },
+          "rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
+            "description": "Rule contracts checked on every save of a record: Name, or Feature.Name."
           }
         },
         "required": ["fields"],
@@ -137,6 +143,12 @@
                 }
               },
               "additionalProperties": false
+            },
+            "rules": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
+              "description": "Rule contracts checked when the command runs, after the entity's rules."
             }
           },
           "required": ["on"],
@@ -161,6 +173,11 @@
           "additionalProperties": false
         }
       }
+    },
+    "contracts": {
+      "type": "object",
+      "description": "Contracts by name (PascalCase): calculations and rules implemented in C# extensions.",
+      "additionalProperties": { "$ref": "#/definitions/contract" }
     }
   },
   "additionalProperties": false,
@@ -215,10 +232,48 @@
         "type": "string",
         "pattern": "^[a-z][A-Za-z0-9]*$",
         "description": "The field's previous name; the migration generator renames the column instead of dropping it."
+      },
+      "computed": {
+        "type": "string",
+        "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+        "description": "The calculation contract that computes the field: Name, or Feature.Name. The field is read-only."
+      },
+      "stored": {
+        "type": "boolean",
+        "description": "Computed fields only: keep the value in a column, recalculated on every save of the record."
       }
     },
     "additionalProperties": false
   },
+    "contract": {
+      "type": "object",
+      "description": "A calculation or rule implemented in a C# extension.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["calculation", "rule"],
+          "description": "calculation returns a value of output; rule checks a record."
+        },
+        "input": {
+          "type": "string",
+          "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+          "description": "The entity of this feature whose record the contract receives."
+        },
+        "output": {
+          "type": "string",
+          "enum": ["string", "int", "decimal", "bool", "date", "datetime"],
+          "description": "Calculations only: the type of the value."
+        },
+        "reads": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
+          "description": "Entities the implementation depends on: Entity, or Feature.Entity. A declaration only."
+        }
+      },
+      "required": ["kind", "input"],
+      "additionalProperties": false
+    },
     "role": {
       "type": "string",
       "pattern": "^[A-Z][A-Za-z0-9]*$",

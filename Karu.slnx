@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/backoffice/extensions/Catalogue.Extensions.Tests/Catalogue.Extensions.Tests.csproj" />
+    <Project Path="samples/backoffice/extensions/Catalogue.Extensions/Catalogue.Extensions.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Karu.Cli/Karu.Cli.csproj" />
     <Project Path="src/Karu.Data.PostgreSql/Karu.Data.PostgreSql.csproj" />
@@ -6,6 +10,9 @@
     <Project Path="src/Karu.Data.SqlKata/Karu.Data.SqlKata.csproj" />
     <Project Path="src/Karu.Data.Sqlite/Karu.Data.Sqlite.csproj" />
     <Project Path="src/Karu.Data/Karu.Data.csproj" />
+    <Project Path="src/Karu.Extensions.Sdk/Karu.Extensions.Sdk.csproj" />
+    <Project Path="src/Karu.Extensions.Testing/Karu.Extensions.Testing.csproj" />
+    <Project Path="src/Karu.Extensions/Karu.Extensions.csproj" />
     <Project Path="src/Karu.Metamodel/Karu.Metamodel.csproj" />
     <Project Path="src/Karu.Model/Karu.Model.csproj" />
     <Project Path="src/Karu.Runtime/Karu.Runtime.csproj" />
@@ -17,6 +24,8 @@
     <Project Path="tests/Karu.Data.Providers.Tests/Karu.Data.Providers.Tests.csproj" />
     <Project Path="tests/Karu.Data.Sqlite.Tests/Karu.Data.Sqlite.Tests.csproj" />
     <Project Path="tests/Karu.Data.Tests/Karu.Data.Tests.csproj" />
+    <Project Path="tests/Karu.Extensions.Testing.Tests/Karu.Extensions.Testing.Tests.csproj" />
+    <Project Path="tests/Karu.Extensions.Tests/Karu.Extensions.Tests.csproj" />
     <Project Path="tests/Karu.Metamodel.Tests/Karu.Metamodel.Tests.csproj" />
     <Project Path="tests/Karu.Model.Tests/Karu.Model.Tests.csproj" />
     <Project Path="tests/Karu.Runtime.Tests/Karu.Runtime.Tests.csproj" />

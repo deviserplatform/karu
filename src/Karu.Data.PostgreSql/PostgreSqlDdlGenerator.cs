@@ -21,7 +21,7 @@ public sealed class PostgreSqlDdlGenerator(ITypeMapper types) : IDdlGenerator
 
     private string RenderCreateTable(CreateTable op)
     {
-        var columns = op.Entity.Fields.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}");
+        var columns = op.Entity.Columns.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}");
         return $"CREATE TABLE {Q(op.Entity.Table)} (\n{string.Join(",\n", columns)}\n);";
     }
 

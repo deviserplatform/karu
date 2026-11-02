@@ -1,0 +1,8 @@
+entities:
+  Product:
+    fields:
+      name:  { type: string, required: true, max: 200 }
+      price: { type: decimal, precision: 12, scale: 2 }
+
+contracts:
+  IsPremium: { kind: handler, input: Product }

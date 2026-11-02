@@ -33,6 +33,13 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
 
     public IEnumerable<QueryDef> Queries => Features.SelectMany(f => f.Queries);
 
+    /// <summary>Every contract, feature by feature, each feature's in declaration order.</summary>
+    public IEnumerable<ContractDef> Contracts => Features.SelectMany(f => f.Contracts);
+
+    /// <summary>A contract by qualified name, e.g. Catalogue.IsPremium.</summary>
+    public ContractDef? FindContract(string qualifiedName) =>
+        Contracts.FirstOrDefault(c => c.QualifiedName == qualifiedName);
+
     public EntityDef? FindEntity(string qualifiedName) =>
         Entities.FirstOrDefault(e => e.QualifiedName == qualifiedName);
 

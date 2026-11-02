@@ -267,6 +267,9 @@ Developers write C# class libraries that implement contracts declared in YAML. T
 
 The SDK ships as a NuGet package with the contract interfaces and test helpers. Two decisions shape it, and the Phase 0 spike confirmed both:
 
+Follow-up 2 November 2026 (change add-extension-sdk): calculations (computed and stored fields) and rules are built. For now the SDK is a project reference, not a NuGet package: `src/Karu.Extensions.Sdk` (the `EntityRecord` record API, `Calculation<T>`, `Rule`, `[KaruContract]`, the invoker interface), the in-process host `src/Karu.Extensions`, and the test helpers `src/Karu.Extensions.Testing` (`ExtensionTestHost`: load a model folder and an extension assembly, build records by field name, run calculations and rules through the runtime's invoker, with no database). Extension projects live in `<model>/extensions/<Project>/`; Karu loads their build output and never builds them. The sample's `Catalogue.Extensions` and its `Catalogue.Extensions.Tests` show the pattern ([src/Karu.Extensions.Sdk/README.md](../../src/Karu.Extensions.Sdk/README.md)). Handlers, events, subscribers and the typed generator come later.
+
+
 - **How code sees model data (D4, decided).** Entities exist only as YAML. Extensions use an untyped record API (`order.Get<decimal>("total")`) first, then typed C# generated at build time by a Roslyn source generator, never committed. The spike found the generator small and low-risk, so it can come earlier than Phase 3.
 - **Where code runs (D5, decided).** In-process, behind one invoker interface. The spike ran the same extension out of process at about 30 times the cost per call, which is the exit path for future languages.
 - **Future languages.** Contract inputs and outputs are kept serialisable as JSON from day one. A later Node, Python or Java host can then talk to the core over a wire protocol, Playwright-style, without changing contracts.

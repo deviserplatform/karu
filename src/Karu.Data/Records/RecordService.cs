@@ -4,6 +4,7 @@ using System.Text.Json;
 using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Records;
@@ -11,17 +12,37 @@ namespace Karu.Data.Records;
 /// <summary>
 /// List, read, create, update and delete records, run named queries and lookups for any entity of <paramref name="model"/>:
 /// resolver → compiler → Dapper → value conversion (design §8, D4).
+/// <para>With computed fields (add-extension-sdk D8, D9) the <paramref name="extensions"/> invoker calculates stored
+/// fields on every save, in the save's transaction, and fields that are not stored on every read (get, list and the
+/// read-backs of create and update). An entity with computed fields and no invoker throws
+/// <see cref="InvalidOperationException"/> from <see cref="List"/>, <see cref="Get(EntityDef, long)"/>,
+/// <see cref="Create"/> and <see cref="Update"/>. A failing calculation throws <see cref="ExtensionFailedException"/>
+/// and nothing is written.</para>
+/// <para>With rules (D8 step 4), create and update then run the entity's rules and those of its explicit
+/// <c>kind: create</c> or <c>kind: update</c> command on the record as it would be stored; their <c>rule</c> errors
+/// return in rule order and nothing is written. An entity with rules and no invoker throws
+/// <see cref="InvalidOperationException"/> like one with computed fields.</para>
 /// </summary>
-public sealed class RecordService(IDialectProvider dialect, AppModel model)
+public sealed class RecordService(IDialectProvider dialect, AppModel model, IExtensionInvoker? extensions = null)
 {
+    private readonly RecordCalculations _calculations = new(extensions);
+    private readonly RecordRules _rules = new(extensions);
+
+    /// <summary>The calculation steps for this service's invoker (shared with <c>CommandService</c> and the rules).</summary>
+    internal RecordCalculations Calculations => _calculations;
+
+    /// <summary>The rule step for this service's invoker (shared with <c>CommandService</c>).</summary>
+    internal RecordRules Rules => _rules;
+
     public ListResult List(EntityDef entity, ListRequest request)
     {
+        _calculations.Require(entity);
         var resolution = QueryResolver.ListQuery(model, entity, request);
         if (!resolution.IsValid)
             return new ListResult([], 0, resolution.Page, resolution.Size, Errors(resolution));
 
         var (rows, total, compiled) = Run(resolution.Query!);
-        var items = rows.Select(r => ToRecord(entity, compiled, r)).ToList();
+        var items = rows.Select(r => Calculated(entity, ToRecord(entity, compiled, r))).ToList();
         return new ListResult(items, total, resolution.Page, resolution.Size, []);
     }
 
@@ -65,6 +86,8 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
     /// </summary>
     public CreateResult Create(EntityDef entity, JsonElement body)
     {
+        var rules = RecordRules.ForCreate(model, entity);
+        _calculations.Require(entity, rules);
         var validation = WithDefaults(entity, body, FieldRules.Validate(entity, body));
         var errors = validation.Errors.ToList();
 
@@ -80,6 +103,21 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
         }
 
         var stored = Stored(entity, validation);
+        if (RecordCalculations.HasStored(entity) || rules.Count > 0)
+        {
+            // D8 steps 2, 3 and 5: the proposed record (id null), its stored calculations, written with the record.
+            var proposed = ProposedForCreate(connection, tx, entity, validation);
+            var calculated = _calculations.Stored(entity, proposed);
+            AddStored(entity, stored, calculated);
+
+            // D8 step 4: the entity's rules, then the explicit create command's, on every field; errors in rule order.
+            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            if (ruleErrors.Count > 0)
+            {
+                tx.Rollback();
+                return new CreateResult(null, ruleErrors);
+            }
+        }
         var insert = dialect.Writes.Insert(entity, stored);
         long newId;
         try
@@ -100,6 +138,7 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
     /// <summary>The live record <paramref name="id"/> of <paramref name="entity"/>, or null when it is missing or soft-deleted.</summary>
     public Record? Get(EntityDef entity, long id)
     {
+        _calculations.Require(entity);
         using var connection = dialect.Connections.Open();
         return Get(connection, entity, id);
     }
@@ -114,6 +153,8 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
     /// </summary>
     public UpdateResult Update(EntityDef entity, long id, JsonElement body)
     {
+        var rules = RecordRules.ForUpdate(model, entity);
+        _calculations.Require(entity, rules);
         var validation = FieldRules.Validate(entity, body);
         var errors = validation.Errors.ToList();
 
@@ -141,7 +182,22 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
             return new UpdateResult(null, InFieldOrder(entity, errors), false);
         }
 
-        var update = dialect.Writes.Update(entity, id, Stored(entity, validation));
+        var stored = Stored(entity, validation);
+        if (RecordCalculations.HasStored(entity) || rules.Count > 0)
+        {
+            var proposed = ProposedForUpdate(connection, tx, entity, id, validation);
+            var calculated = _calculations.Stored(entity, proposed);
+            AddStored(entity, stored, calculated);
+
+            // D8 step 4: the entity's rules, then the explicit update command's.
+            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            if (ruleErrors.Count > 0)
+            {
+                tx.Rollback();
+                return new UpdateResult(null, ruleErrors, false);
+            }
+        }
+        var update = dialect.Writes.Update(entity, id, stored);
         try
         {
             if (connection.Execute(update.Sql, Params(update), tx) == 0)
@@ -295,11 +351,82 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model)
             .Select(x => x.e).ToList();
     }
 
-    private Record? Get(DbConnection connection, EntityDef entity, long id)
+    private Record? Get(DbConnection connection, EntityDef entity, long id) =>
+        Read(connection, null, entity, id) is { } record ? Calculated(entity, record) : null;
+
+    /// <summary>The live record <paramref name="id"/> as stored, read in <paramref name="tx"/> when given: computed
+    /// fields that are not stored are null (nothing is calculated); references are <see cref="RefValue"/>s.</summary>
+    internal Record? Read(DbConnection connection, DbTransaction? tx, EntityDef entity, long id)
     {
         var compiled = dialect.QueryCompiler.Compile(QueryResolver.ById(model, entity, id));
-        var row = Query(connection, compiled.Data, null).FirstOrDefault();
+        var row = Query(connection, compiled.Data, tx).FirstOrDefault();
         return row is null ? null : ToRecord(entity, compiled, row);
+    }
+
+    /// <summary>D9: <paramref name="record"/> with its computed fields that are not stored calculated.</summary>
+    private Record Calculated(EntityDef entity, Record record)
+    {
+        _calculations.FillNotStored(entity, record);
+        return record;
+    }
+
+    /// <summary>
+    /// D8 step 2, create: the validated values plus defaults (<paramref name="validation"/> after the create defaults),
+    /// id null, every reference resolved to a <see cref="RefValue"/> with its display text (read in <paramref name="tx"/>).
+    /// </summary>
+    internal Dictionary<string, object?> ProposedForCreate(DbConnection connection, DbTransaction tx, EntityDef entity, ValidationResult validation)
+    {
+        var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [entity.Id.Name] = null };
+        foreach (var (name, value) in validation.Values) proposed[name] = value;
+        return WithReferences(connection, tx, entity, proposed);
+    }
+
+    /// <summary>
+    /// D8 step 2, update: the stored record read in <paramref name="tx"/> (so the state fields and the other read-only
+    /// fields keep their stored values) overlaid with the validated values, references resolved. Stored computed
+    /// values in it are the old ones; calculations ignore them.
+    /// </summary>
+    internal Dictionary<string, object?> ProposedForUpdate(DbConnection connection, DbTransaction tx, EntityDef entity, long id, ValidationResult validation) =>
+        Proposed(connection, tx, entity, id, validation.Values);
+
+    /// <summary>
+    /// D8 step 2, command: the stored record read in <paramref name="tx"/> overlaid with <paramref name="values"/> (the
+    /// <c>sets</c> values and the transition target), references resolved.
+    /// </summary>
+    internal Dictionary<string, object?> ProposedForCommand(DbConnection connection, DbTransaction tx, EntityDef entity, long id, IReadOnlyDictionary<string, object?> values) =>
+        Proposed(connection, tx, entity, id, values);
+
+    private Dictionary<string, object?> Proposed(DbConnection connection, DbTransaction tx, EntityDef entity, long id, IReadOnlyDictionary<string, object?> values)
+    {
+        var current = Read(connection, tx, entity, id)
+            ?? throw new InvalidOperationException($"{entity.Name} {id} is not live inside its own save transaction.");
+        var proposed = new Dictionary<string, object?>(current, StringComparer.Ordinal);
+        foreach (var (name, value) in values) proposed[name] = value;
+        return WithReferences(connection, tx, entity, proposed);
+    }
+
+    /// <summary>Each reference given as an id becomes a <see cref="RefValue"/> with the target's display text.</summary>
+    private Dictionary<string, object?> WithReferences(DbConnection connection, DbTransaction tx, EntityDef entity, Dictionary<string, object?> values)
+    {
+        foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref))
+            if (values.TryGetValue(field.Name, out var value) && value is long refId)
+                values[field.Name] = new RefValue(refId, Display(connection, tx, Target(field), refId));
+        return values;
+    }
+
+    /// <summary>
+    /// D8 step 4: runs <paramref name="rules"/> (in order) on <paramref name="proposed"/> with every computed field
+    /// calculated (<paramref name="calculated"/> for the stored ones, the others now) and returns their <c>rule</c> errors
+    /// in rule order. No invoker call when <paramref name="rules"/> is empty.
+    /// </summary>
+    internal List<FieldError> CheckRules(EntityDef entity, IReadOnlyList<string> rules,
+        IReadOnlyDictionary<string, object?> proposed, IReadOnlyDictionary<string, object?> calculated) =>
+        rules.Count == 0 ? [] : _rules.Check(rules, _calculations.ForRules(entity, proposed, calculated));
+
+    /// <summary>D8 step 5: the calculated stored values join the write values, in storage form.</summary>
+    internal void AddStored(EntityDef entity, Dictionary<string, object?> write, IReadOnlyDictionary<string, object?> calculated)
+    {
+        foreach (var (name, value) in calculated) write[name] = dialect.Values.ToDb(entity.Field(name)!, value);
     }
 
     private (List<IDictionary<string, object?>> Rows, int Total, CompiledQuery Compiled) Run(ResolvedQuery query)

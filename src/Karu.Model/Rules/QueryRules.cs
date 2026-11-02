@@ -51,7 +51,8 @@ static class QueryRules
     /// <summary>Resolves a field path (<c>brand.name</c>, <c>id</c>) from <paramref name="entity"/> through reference
     /// fields to its last field, reporting at <paramref name="node"/>. Shared by the query rules and the UI rules
     /// (user filters). <paramref name="code"/> overrides the codes of the errors (default KARU320 for an unknown
-    /// field and KARU321 for a path through a field that is not a reference).</summary>
+    /// field and KARU321 for a path through a field that is not a reference). A path that ends on a computed field that
+    /// is not stored is KARU907 whatever <paramref name="code"/> says.</summary>
     /// <summary>The default tail of the KARU323 message for a <c>{ param }</c> value.</summary>
     public const string QueryParamText = "query parameters are not supported yet; write a value instead";
 
@@ -85,6 +86,13 @@ static class QueryRules
             var r = body["ref"] as YScalar;
             if (last)
             {
+                if (body.KeyOf("computed") != null && !(body["stored"] is YScalar st
+                    && YamlTreeLoader.ScalarToJson(st).Type == Newtonsoft.Json.Linq.JTokenType.Boolean && (bool)YamlTreeLoader.ScalarToJson(st)))
+                {
+                    diags.Add(Diagnostic.Error(node, Codes.NotStoredInQuery,
+                        $"'{node.Value}' is calculated on read and has no column; only stored fields can be used in queries, conditions, user filters and views"));
+                    return null;
+                }
                 var required = body["required"] is YScalar req && YamlTreeLoader.ScalarToJson(req).Type == Newtonsoft.Json.Linq.JTokenType.Boolean
                     && (bool)YamlTreeLoader.ScalarToJson(req);
                 if (r != null) return new Terminal(FieldType.Ref, [], required);

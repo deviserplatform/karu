@@ -1,0 +1,8 @@
+entities:
+  Order:
+    fields:
+      number: { type: string, required: true, max: 20 }
+    rules: [StockIsAvailable]
+
+contracts:
+  StockIsAvailable: { kind: rule, input: Order, reads: [Inventory.StokItem] }

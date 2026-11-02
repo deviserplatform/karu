@@ -15,6 +15,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Karu.Metamodel\Karu.Metamodel.csproj" />
+    <!-- Save-pipeline calculations (add-extension-sdk D8): SchemaMap, the invoker interface and the wire format. -->
+    <ProjectReference Include="..\Karu.Extensions\Karu.Extensions.csproj" />
   </ItemGroup>
 
 </Project>

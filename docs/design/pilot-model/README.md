@@ -121,15 +121,27 @@ tension, found while writing these files.
    needs a rule for when stored values are recalculated (on save of the aggregate?) and how stale values are
    avoided when a referenced record changes. The alternative is a field-to-field operator, which moves
    toward a DSL.
+   **Settled and built (change add-extension-sdk, 2026-11-02):** calculated values are C# calculations behind
+   `contracts`, and a field declares `computed: <Calculation>` and optionally `stored: true`. A stored field is a
+   nullable column, recalculated on every save of its own record in the same transaction, so queries, filters and
+   views can use it; a field that is not stored is calculated on read and may not appear in queries, conditions,
+   user filters or views. Stated limits: a stored value is not recalculated when a referenced record changes, and
+   rows that exist when the field is added keep NULL until they are next saved. The sample's Product has
+   `premium` (stored, from `IsPremium`).
 5. ~~**`sets` tokens** (`$input.reason`, `$now`, `$user`) are the only expression-like thing in the files. Is
    a fixed three-token list acceptable, or should every assignment be a C# handler?~~ **Resolved
    (add-commands-and-state-machines, [ADR-0023](../../adr/0023-standard-commands-and-conditions.md)):** the fixed
    three tokens. `sets` takes exactly `$input.<name>` (a declared input of the same type), `$now` (date or datetime
    fields) and `$user` (string fields, only when roles are declared); anything else is a load error. An assignment
-   that needs logic waits for handlers (build step 5).
+   that needs logic waits for handlers (still open in step 5 of the build order).
 6. **Rules that read other features' data** (`StockIsAvailable` reads inventory, `WithinCreditLimit`
    reads customers) create hidden dependencies. Proposal: a contract may declare `reads: [Inventory.StockItem]`
    so the validator can check layer rules and cycles. The draft has no cycles today.
+   **Settled and built (change add-extension-sdk, 2026-11-02):** as proposed. A contract may declare
+   `reads: [<Entity>, ...]` (application-model entities only, possibly of other features); the validator checks it
+   for layer rules and feature cycles. It is a declaration only: an extension still receives only its input record,
+   and a data-read API for `reads` is left to a later change. Rules attach with `rules: [...]` to entities and
+   commands and fail with 422 code `rule`; the sample's Product has `PremiumNeedsWarranty`.
 7. **Developer SQL and the row filter** (`SalesByBrand` skips `rowFilter`). Proposal: a `sql` query
    on an entity with a row filter must say `unfiltered: true` and be restricted to named roles. (Open
    point from the data-access spike and ADR-0018.)
@@ -207,11 +219,12 @@ tension, found while writing these files.
 
 1. **References and queries (done, archived 30 October 2026):** `ref`, lookups, `queries` with `select/where/orderBy`, Brand/Category/Product.
 2. **UI overrides (done):** `*.ui.yaml` pages, detail template, navigation (change add-ui-overrides). Children grids
-   are not built yet.
+   are still to come.
 3. **Commands and state machines (done, archived 1 November 2026):** `commands`, `stateMachines`, `permissions`, dev
    identity, default buttons by state and role, `actions` hints (change add-commands-and-state-machines).
 4. **Views (done, change add-views):** `views` on list pages and navigation entries that use them.
-5. **Extensions:** contracts, calculations, rules, handlers, events and subscribers (Q4, Q6, Q8).
+5. **Extensions (partly done, change add-extension-sdk):** contracts, calculations (computed and stored fields), rules,
+   the Extension SDK and its test helpers are built (Q4, Q6). Handlers, events and subscribers remain (Q8).
 6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
    (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.
 7. **Value objects, `requiredWhen`, audit, row filter** (Q3, Q7).

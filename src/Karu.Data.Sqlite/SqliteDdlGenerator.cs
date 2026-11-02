@@ -23,7 +23,7 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
 
     private string RenderCreateTable(string table, EntityDef entity)
     {
-        var columns = entity.Fields.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}");
+        var columns = entity.Columns.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}");
         return $"CREATE TABLE {Q(table)} (\n{string.Join(",\n", columns)}\n);";
     }
 
@@ -65,14 +65,14 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
         var temp = RebuildPrefix + table;
         var adds = op.Columns.OfType<AddColumn>().ToDictionary(a => a.Field.Name);
         var alters = op.Columns.OfType<AlterColumn>().ToDictionary(a => a.Field.Name);
-        var expressions = entity.Fields.Select(f =>
+        var expressions = entity.Columns.Select(f =>
             adds.TryGetValue(f.Name, out var add) ? SqliteConversions.Fill(entity, add)
             : alters.TryGetValue(f.Name, out var alter) ? SqliteConversions.Copy(entity, alter)
             : Q(f.Column));
         return
         [
             RenderCreateTable(temp, entity),
-            $"INSERT INTO {Q(temp)} ({string.Join(", ", entity.Fields.Select(f => Q(f.Column)))}) " +
+            $"INSERT INTO {Q(temp)} ({string.Join(", ", entity.Columns.Select(f => Q(f.Column)))}) " +
                 $"SELECT {string.Join(", ", expressions)} FROM {Q(table)};",
             $"DROP TABLE {Q(table)};",
             $"ALTER TABLE {Q(temp)} RENAME TO {Q(table)};",

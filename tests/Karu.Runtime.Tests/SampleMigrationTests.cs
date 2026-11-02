@@ -29,7 +29,7 @@ public sealed class SampleMigrationTests
             var o = new StringWriter(); var e = new StringWriter();
             var code = Karu.Cli.Program.Run(["migrate", model, "--datasource", "postgres"], o, e);
             Assert.True(code == 0, e.ToString());
-            Assert.Equal("applied 0001_create_catalogue.sql", o.ToString().Trim());
+            Assert.Equal("applied 0001_create_catalogue.sql\napplied 0002_add_premium.sql", o.ToString().Trim().ReplaceLineEndings("\n"));
             Assert.False(File.Exists(TestSupport.DatabaseOf(model)));
         }
 

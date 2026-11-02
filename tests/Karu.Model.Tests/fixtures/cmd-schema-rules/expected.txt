@@ -1,1 +1,0 @@
-error features/catalogue/catalogue.app.yaml:11:5 KARU201

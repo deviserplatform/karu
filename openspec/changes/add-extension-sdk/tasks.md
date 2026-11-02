@@ -65,20 +65,20 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Metamodel.Tests`,
 then the backend gate.
 
-- [ ] 1.1 Add the D2 schema keywords. Verify that `SchemaKeywordTests` passes (five files, no forbidden keyword), that
+- [x] 1.1 Add the D2 schema keywords. Verify that `SchemaKeywordTests` passes (five files, no forbidden keyword), that
       `ModelLoaderTests`'s field allowed-keys assertion still passes, and that `ContractSchemaTests` covers "Unknown kind"
       (`ext-schema-kind-handler`: schema error at `handler` listing `calculation, rule`) and an `output: enum` value
       error listing the six output types.
-- [ ] 1.2 Add the metamodel types of D3 with their constructor guards. Verify in `ContractMetamodelTests` on code-built
+- [x] 1.2 Add the metamodel types of D3 with their constructor guards. Verify in `ContractMetamodelTests` on code-built
       defs: `stored` without `computed` throws; a computed field with `required` throws; a calculation without output
       throws; `HasColumn` and `EntityDef.Columns` leave out the field that is not stored; and the scenario "Display
       field skips a field that is not stored". Verify that `dotnet build Karu.slnx` compiles with no edits outside this
       group's files.
-- [ ] 1.3 Build contracts, computed fields and rules in `MetamodelBuilder`. Verify on `ext-valid`: "Contracts load",
+- [x] 1.3 Build contracts, computed fields and rules in `MetamodelBuilder`. Verify on `ext-valid`: "Contracts load",
       "Stored computed field loads" (computed by `Catalogue.IsPremium`, stored, read-only, not required), "Entity rules
       load", the metamodel part of "Rules accepted on a command" (`Catalogue.ProductIsComplete`), and that `label` is
       computed and not stored.
-- [ ] 1.4 Add the D4 constants to `Codes.cs`. Verify with
+- [x] 1.4 Add the D4 constants to `Codes.cs`. Verify with
       `grep -c "KARU9[0-2][0-9]" src/Karu.Model/Diagnostics/Codes.cs` (18), then run the backend gate.
 
 ## 2. SDK and in-process invoker
@@ -98,22 +98,22 @@ Files:
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Tests`, then the backend gate.
 
-- [ ] 2.1 Create the SDK project and verify "SDK project references nothing" in `SdkBoundaryTests`. It parses the
+- [x] 2.1 Create the SDK project and verify "SDK project references nothing" in `SdkBoundaryTests`. It parses the
       csproj: no `PackageReference` or `ProjectReference`, and a planted reference is caught.
-- [ ] 2.2 Implement `EntityRecord` (with the calculation flag), the exceptions and `WireFormat`. Verify in
+- [x] 2.2 Implement `EntityRecord` (with the calculation flag), the exceptions and `WireFormat`. Verify in
       `EntityRecordTests` and `WireFormatTests`:
       - "Read typed values", "Read a reference", "Misspelt field" (exact message and known-field list), "Null read as
         a value type", "Calculation reads a computed field", "Unknown input property";
       - "Exact decimal" (`3703703670370390.32` round trip as raw JSON text);
       - dates, UTC datetimes with `Z`, enums as strings, and `EntityRecord.Create` → `ToJson` → `FromJson` giving
         equal values.
-- [ ] 2.3 Implement the attribute, base classes and `RuleResult`, plus `InProcessInvoker` and `InvocationResult`.
+- [x] 2.3 Implement the attribute, base classes and `RuleResult`, plus `InProcessInvoker` and `InvocationResult`.
       Verify in `InvokerTests`:
       - "Calculation implementation", "Error on a field", "Rule outcome round trip" (byte-identical JSON),
         "Exception becomes a failure", "Error on an unknown field";
       - a calculation returning null gives `Value` JSON null;
       - an unknown contract name gives a failure, not an exception.
-- [ ] 2.4 Write the SDK README. Verify it states the D5 type mapping and the wire format of the spec, then run the
+- [x] 2.4 Write the SDK README. Verify it states the D5 type mapping and the wire format of the spec, then run the
       backend gate.
 
 ## 3. Contract rules in the validator
@@ -139,17 +139,17 @@ Files:
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests`, then the backend gate.
 
-- [ ] 3.1 Contract shape and reads. Verify, with code, location and pinned message each: "Calculation without output",
+- [x] 3.1 Contract shape and reads. Verify, with code, location and pinned message each: "Calculation without output",
       "Rule with output", "Input in another feature", "Contract named like an entity", "Reads another feature's
       entity" (no diagnostic), "Reads a query", "Two features read each other" (exactly one KARU906 naming
       `orders → inventory → orders`), "Read of the own feature", "Declared but unused" (KARU908 warning), and that
       `ext-valid` loads with no diagnostics.
-- [ ] 3.2 Computed fields. Verify "Output type differs", "Computed by a rule", "Required computed field", "Stored
+- [x] 3.2 Computed fields. Verify "Output type differs", "Computed by a rule", "Required computed field", "Stored
       without computed", "Computed command input", a computed `ref` field, a computed `enum` field, and `renamedFrom` on
       a field that is not stored, each with its D4 message.
-- [ ] 3.3 Rules lists. Verify "Rule on another entity", "Calculation listed as a rule", "Rules on a delete command",
+- [x] 3.3 Rules lists. Verify "Rule on another entity", "Calculation listed as a rule", "Rules on a delete command",
       an unknown rule with a did-you-mean, a rule listed twice, and the load part of "Rules only" (KARU807 unchanged).
-- [ ] 3.4 Paths to fields that are not stored. Verify "Query selects a field that is not stored" and KARU907 for a
+- [x] 3.4 Paths to fields that are not stored. Verify "Query selects a field that is not stored" and KARU907 for a
       `where`, an `orderBy`, a `readonlyWhen`, an `availableWhen`, a `userFilters` item, a grid column and a view
       `where`, with the KARU808 message for `sets: { label: $now }`. Verify that a stored computed field is accepted in
       all of these (the load part of "Query filters on a stored field"). Run the backend gate.
@@ -185,19 +185,19 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Tests && dotnet test tests/Karu.Cli.Tests`,
 then the backend gate.
 
-- [ ] 4.1 `SchemaMap`. Verify that `deletedAt` is left out, that the field kinds map as D5 says, that a computed flag
+- [x] 4.1 `SchemaMap`. Verify that `deletedAt` is left out, that the field kinds map as D5 says, that a computed flag
       is set, and the contract output mapping.
-- [ ] 4.2 Discovery and loading. Verify "Test project skipped", "Folder without project file", "Not built" (KARU912
+- [x] 4.2 Discovery and loading. Verify "Test project skipped", "Folder without project file", "Not built" (KARU912
       message and location), "Sources newer than the build" (touch a `.cs` in a temp copy), "Release build is newer"
       (copy the Debug DLL into a temp `bin/Release/net10.0` with a later write time), "Not an assembly" (garbage
       bytes, KARU914), that the DLL file can be deleted while loaded, and that `typeof(Rule)` from the loaded
       assembly is the host's.
-- [ ] 4.3 Matching and source locations. On `mismatch`, verify in one run "Contract without implementation" (at the
+- [x] 4.3 Matching and source locations. On `mismatch`, verify in one run "Contract without implementation" (at the
       YAML contract), "Wrong kind", "Wrong output", "Misspelt contract name", KARU920 for both unusable classes, and
       "All mismatches reported at once". Verify "Two implementations" with the temp `good` + `twin` model, and "Source
       line from the PDB" (`<file>:<line>:1`, with the line of the `Calculate` method read from the fixture source).
       With the PDB deleted, the location is the DLL at 1:1.
-- [ ] 4.4 `karu validate`. Verify in `ExtensionValidateTests`: `good` prints `model is valid` and exits 0; `mismatch`
+- [x] 4.4 `karu validate`. Verify in `ExtensionValidateTests`: `good` prints `model is valid` and exits 0; `mismatch`
       prints the diagnostics in file/line order with the summary line and exits 1; "Model errors come first" (a schema
       error plus an unbuilt project gives only the schema error); a model with no `extensions/` folder and no
       contracts behaves as before (the existing `CliTests` stay green). Update the SDK README, then run the backend
@@ -224,14 +224,14 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Data.Sqlite.Tests && dotnet test tests/Karu.Data.PostgreSql.Tests && dotnet test tests/Karu.Cli.Tests`,
 then the backend gate.
 
-- [ ] 5.1 Snapshot and DDL. Verify "Field that is not stored has no column" on both dialects. Verify that the stored
+- [x] 5.1 Snapshot and DDL. Verify "Field that is not stored has no column" on both dialects. Verify that the stored
       `premium` is a nullable boolean column, that the snapshot holds `premium` with `required: false` and no `label`,
       and that the existing DDL and snapshot goldens are unchanged.
-- [ ] 5.2 Alter migrations. Verify "Adding a stored field to an existing entity" in `ComputedMigrationTests`
+- [x] 5.2 Alter migrations. Verify "Adding a stored field to an existing entity" in `ComputedMigrationTests`
       (`0002_*` adds the nullable `premium` on both dialects, no review placeholder, snapshot updated). Verify that
       making an optional bool field `computed` and `stored` with the same type writes no script (`migrations add`
       reports nothing to do).
-- [ ] 5.3 Resolver and body rules. Verify in `ComputedStorageTests`:
+- [x] 5.3 Resolver and body rules. Verify in `ComputedStorageTests`:
       - ById, List and Matching select no `label` column;
       - a `/api/data` list request sorting or filtering on `label` returns the existing invalid-sort or filter error;
       - sorting on `premium` is accepted;
@@ -259,19 +259,19 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests && dotnet test tests/Karu.Data.PostgreSql.Tests`,
 then the backend gate.
 
-- [ ] 6.1 Proposed record and stored calculations on create and update. Verify on both providers: "Create sets the
+- [x] 6.1 Proposed record and stored calculations on create and update. Verify on both providers: "Create sets the
       stored value", "Update recalculates", "Invalid body calls no calculation" (a counting invoker sees zero calls),
       and that a model without computed fields never calls the invoker. An entity with computed fields and no invoker
       throws `InvalidOperationException`.
-- [ ] 6.2 Commands. Verify "Command recalculates" on both providers (the calculation sees status `Active`). The guarded
+- [x] 6.2 Commands. Verify "Command recalculates" on both providers (the calculation sees status `Active`). The guarded
       update writes the computed column, and a concurrent state change (the existing `BeforeWrite` seam) still returns
       `NotAvailable` and writes nothing.
-- [ ] 6.3 Reads and limits. Verify "Read calculates the value" for get, list and the create and update responses, and
+- [x] 6.3 Reads and limits. Verify "Read calculates the value" for get, list and the create and update responses, and
       "Query filters on a stored field" through `RecordService.Query` with a code-built `PremiumProducts` query, on both
       providers. Verify "Referenced record changes" (rename the brand, the stored value is unchanged) and "Existing rows
       after the migration" (a row inserted with SQL and `premium` NULL reads null, and gets its value after an
       update).
-- [ ] 6.4 Failures. Verify "Calculation throws" at the service level (`ExtensionFailedException` naming the contract,
+- [x] 6.4 Failures. Verify "Calculation throws" at the service level (`ExtensionFailedException` naming the contract,
       no row written) and "Too many decimals" (`1.005` into scale 2 throws, nothing written), on both providers. Run
       the backend gate.
 
@@ -292,11 +292,11 @@ Files:
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Testing.Tests`, then the backend gate.
 
-- [ ] 7.1 `ExtensionTestHost.Load` and `Record`. Verify "Record built with a misspelt field" (same message as the SDK),
+- [x] 7.1 `ExtensionTestHost.Load` and `Record`. Verify "Record built with a misspelt field" (same message as the SDK),
       "Assembly does not match the model" (the mismatch assembly against the `mismatch` fixture throws with the KARU918
       text), that a model with errors throws with its diagnostics, and that contracts the assembly does not implement
       are not errors.
-- [ ] 7.2 `Calculate` and `Check`. Verify "Unit test of a calculation" and "Unit test of a rule" against `good` and
+- [x] 7.2 `Calculate` and `Check`. Verify "Unit test of a calculation" and "Unit test of a rule" against `good` and
       `Good.Extensions`, and that an extension exception surfaces as `ExtensionTestException` with the failure text.
       Check that the project file references no test framework, then run the backend gate.
 
@@ -315,13 +315,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests && dotnet test tests/Karu.Data.PostgreSql.Tests`,
 then the backend gate.
 
-- [ ] 8.1 Entity rules on create and update. Verify on both providers "Entity rule on create", "Entity rule on update",
+- [x] 8.1 Entity rules on create and update. Verify on both providers "Entity rule on create", "Entity rule on update",
       "Field errors stop before rules" (a counting invoker), "Errors of several rules" (rule order) and "Record-level
       error". A rule sees `premium` freshly calculated and `label` calculated.
-- [ ] 8.2 Command rules. Verify "Command rule" (`CommandStatus.Invalid`, the state stays Draft), that entity rules run
+- [x] 8.2 Command rules. Verify "Command rule" (`CommandStatus.Invalid`, the state stays Draft), that entity rules run
       before the command's on a custom command, and that an explicit `kind: update` command's rules run on update after
       the entity's.
-- [ ] 8.3 Failures and parity. Verify that a rule error on an unknown field throws `ExtensionFailedException` and
+- [x] 8.3 Failures and parity. Verify that a rule error on an unknown field throws `ExtensionFailedException` and
       writes nothing. Verify "Rejected create on PostgreSQL" (the same `FieldError` list as SQLite, no new row). Run
       the backend gate.
 
@@ -346,13 +346,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Runtime.Tests && dotnet test tests/Karu.Ui.Tests`,
 then the backend gate.
 
-- [ ] 9.1 Startup. Verify "Runtime refuses a contract without implementation" (delete the implementation's DLL in a
+- [x] 9.1 Startup. Verify "Runtime refuses a contract without implementation" (delete the implementation's DLL in a
       temp copy: exit 2 with KARU912; a YAML-only extra contract: exit 2 with KARU915). The fixture starts and serves
       with the extension, and a KARU913 warning is logged, not fatal.
-- [ ] 9.2 HTTP. Verify over the fixture: "Calculation throws" (500 body exactly as the spec, no row, log contains the
+- [x] 9.2 HTTP. Verify over the fixture: "Calculation throws" (500 body exactly as the spec, no row, log contains the
       exception text, body does not), "Body sets a computed field" (422 `readOnly`), "Read calculates the value"
       (GET by id and `/api/data` list), and a stored value in the POST 201 body.
-- [ ] 9.3 UI metadata. Verify in `ComputedFieldUiTests` the code-built forms of "Premium read-only on the detail page"
+- [x] 9.3 UI metadata. Verify in `ComputedFieldUiTests` the code-built forms of "Premium read-only on the detail page"
       and "Product form fields" (no `premium` on the create page). The not-stored `label` column is not sortable on a
       computed list page and is not offered as a filter. Existing `Karu.Ui.Tests` stay green. Run the backend gate.
 
@@ -395,25 +395,25 @@ Test: the backend gate with `KARU_TEST_POSTGRES` set, then
 `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice`
 and `cd web && npm ci && npm run build && npx playwright test`.
 
-- [ ] 10.1 The sample extension and its unit tests. Verify that `Catalogue.Extensions.Tests` covers both helper
+- [x] 10.1 The sample extension and its unit tests. Verify that `Catalogue.Extensions.Tests` covers both helper
       scenarios of extension-sdk ("Unit test of a calculation", "Unit test of a rule") and the boundary prices 999.99
       and 1000.00. Verify "Valid sample with extensions" (`karu validate samples/backoffice` prints `model is valid`).
-- [ ] 10.2 The sample YAML and migration. Verify that `0001_create_catalogue.sql` and its goldens are byte-identical,
+- [x] 10.2 The sample YAML and migration. Verify that `0001_create_catalogue.sql` and its goldens are byte-identical,
       that `0002_add_premium.sql` exists for both dialects with only the nullable column, and that the metamodel scenarios
       "Product in the pilot model" and "Pilot contracts built" pass in `PilotModelTests`.
-- [ ] 10.3 Sample-based assertions. Update the D15 matches. Verify the ui-metadata scenarios "Product list columns",
+- [x] 10.3 Sample-based assertions. Update the D15 matches. Verify the ui-metadata scenarios "Product list columns",
       "Product form fields", "Product detail sections" and "Premium read-only on the detail page" against the pilot.
       Verify over HTTP with the real sample (in `SampleUiTests` or a new `SampleExtensionApiTests.cs`): "Entity rule on
       create" and "Create sets the stored value". Run them on PostgreSQL too (`PostgresApiTests` style).
-- [ ] 10.4 End-to-end. `serve.sh` builds the extension, and `extensions.spec.ts` covers three cases:
+- [x] 10.4 End-to-end. `serve.sh` builds the extension, and `extensions.spec.ts` covers three cases:
       - a product created at `1500.00` with warranty 6 shows the rule message at the warranty field and is not saved;
       - with warranty 24 it saves, and the detail page shows `Premium` read-only and checked;
       - the existing smoke tests stay green on both viewport projects.
 
       Narrow every list assertion by the test's own SKU prefix.
-- [ ] 10.5 Docs. Make the D14 and Migration Plan edits listed above. Verify with
+- [x] 10.5 Docs. Make the D14 and Migration Plan edits listed above. Verify with
       `grep -rn "Phase 3\|not built yet\|build step 5" docs/design/pilot-model/README.md docs/adr/0004* docs/adr/0005*` that no
       stale claim is left, and that the README and AGENTS validation commands run as written on a clean build.
-- [ ] 10.6 Run the backend gate with `KARU_TEST_POSTGRES` set and confirm that `Karu.Data.PostgreSql.Tests`,
+- [x] 10.6 Run the backend gate with `KARU_TEST_POSTGRES` set and confirm that `Karu.Data.PostgreSql.Tests`,
       `Karu.Cli.Tests` and `Karu.Runtime.Tests` report 0 skipped. Run the model validation and the frontend gate, and
       check that `git status` shows only intended changes under `samples/backoffice` (no `bin/`, `obj/` or `data/`).

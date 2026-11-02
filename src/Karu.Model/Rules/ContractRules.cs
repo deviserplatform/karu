@@ -1,0 +1,349 @@
+using Karu.Model.Diagnostics;
+using Karu.Model.Yaml;
+
+namespace Karu.Model.Rules;
+
+/// <summary>The contract rules of add-extension-sdk (design D4, D12): contract names (KARU305, KARU505, through
+/// <see cref="NameRules.CheckContract"/>), contract shape (KARU901), <c>reads</c> targets (KARU905) and feature cycles
+/// (KARU906), computed entity fields (KARU902, KARU903), the items of entity and command <c>rules</c> lists (KARU904)
+/// and unused contracts (KARU908, warning). A feature whose application file has YAML or schema errors is skipped, and
+/// names into it are not reported, so one broken key does not cascade. The metamodel builder relies on these rules:
+/// whatever passes here, it can build.</summary>
+static class ContractRules
+{
+    /// <summary>The keys a computed field may declare (renamedFrom only when stored).</summary>
+    static readonly string[] ComputedKeys = ["type", "computed", "stored", "precision", "scale", "renamedFrom"];
+
+    const string ComputedTypeText = "a computed field's type is string, int, decimal, bool, date or datetime";
+
+    /// <summary>A contract as declared in YAML.</summary>
+    sealed class Contract(FeatureSymbols feature, YScalar key, YMap body)
+    {
+        public FeatureSymbols Feature { get; } = feature;
+        public YScalar Key { get; } = key;
+        public YMap Body { get; } = body;
+        public string Name => Key.Value;
+        public string? Kind => (Body["kind"] as YScalar)?.Value;
+        public string? Output => (Body["output"] as YScalar)?.Value;
+        /// <summary>The input entity; null when the input was reported (KARU901).</summary>
+        public EntitySymbol? Input { get; set; }
+        public bool Used { get; set; }
+    }
+
+    sealed class Run(LoadedModel model, SymbolTable table, List<Diagnostic> diags)
+    {
+        public LoadedModel Model { get; } = model;
+        public SymbolTable Table { get; } = table;
+        public List<Diagnostic> Diags { get; } = diags;
+        /// <summary>The contracts of every checked feature (no YAML or schema errors); other features are absent.</summary>
+        public Dictionary<FeatureSymbols, Dictionary<string, Contract>> Contracts { get; } = new();
+        public void Error(YNode at, string code, string msg) => Diags.Add(Diagnostic.Error(at, code, msg));
+    }
+
+    public static void Check(LoadedModel model, List<Diagnostic> diags)
+    {
+        var table = CommandRules.Symbols(model);
+        var run = new Run(model, table, diags);
+        var misnamed = new HashSet<YScalar>();   // a reported name gets no unused warning on top
+        for (var i = 0; i < model.Features.Count; i++)
+        {
+            var f = table.Features[i];
+            if (f.App?["contracts"] is not YMap declared) continue;
+            foreach (var (key, _) in declared.Entries)
+                if (!NameRules.CheckContract(key, f, diags)) misnamed.Add(key);
+        }
+
+        for (var i = 0; i < model.Features.Count; i++)
+        {
+            var f = table.Features[i];
+            if (f.Incomplete || CommandRules.HasStructuralErrors(model.Features[i].App!.Path, diags)) continue;
+            var map = new Dictionary<string, Contract>();
+            foreach (var (key, body) in (f.App!["contracts"] as YMap)?.Entries ?? [])
+                if (body is YMap b) map.TryAdd(key.Value, new Contract(f, key, b));
+            run.Contracts[f] = map;
+        }
+
+        var edges = new Dictionary<FeatureSymbols, List<(FeatureSymbols To, YScalar At)>>();
+        foreach (var contract in run.Contracts.Values.SelectMany(m => m.Values))
+        {
+            CheckShape(run, contract);
+            foreach (var item in ((contract.Body["reads"] as YSeq)?.Items ?? []).OfType<YScalar>())
+                if (CheckRead(run, contract, item) is { } read && read.Feature != contract.Feature)
+                {
+                    if (!edges.TryGetValue(contract.Feature, out var list)) edges[contract.Feature] = list = [];
+                    if (list.All(e => e.To != read.Feature)) list.Add((read.Feature, item));
+                }
+        }
+
+        foreach (var f in run.Contracts.Keys)
+        {
+            foreach (var entity in f.Entities.Values)
+            {
+                foreach (var (key, node) in entity.Fields?.Entries ?? [])
+                    if (node is YMap field) CheckField(run, entity, key, field);
+                if ((f.App!["entities"] as YMap)?[entity.Name] is YMap body && body["rules"] is YSeq rules)
+                    CheckRules(run, f, entity, rules);
+            }
+            foreach (var (_, node) in (f.App!["commands"] as YMap)?.Entries ?? [])
+            {
+                if (node is not YMap c || c["rules"] is not YSeq rules) continue;
+                // CommandRules reports rules on a delete command at the key; the items only count as uses here.
+                if ((c["kind"] as YScalar)?.Value == "delete")
+                {
+                    foreach (var item in rules.Items.OfType<YScalar>()) Lookup(run, f, item, report: null);
+                    continue;
+                }
+                var on = c["on"] is YScalar onNode ? ReferenceRules.Resolve(table, f, onNode, "", null) : null;
+                CheckRules(run, f, on, rules);
+            }
+        }
+
+        CheckCycles(run, edges);
+
+        // A feature that is not checked could use any contract, so the warning would only be noise.
+        if (run.Contracts.Count != table.Features.Count) return;
+        foreach (var contract in run.Contracts.Values.SelectMany(m => m.Values))
+            if (!contract.Used && !misnamed.Contains(contract.Key))
+                diags.Add(Diagnostic.Warning(contract.Key, Codes.UnusedContract,
+                    $"contract '{contract.Name}' is not used by any computed field or rules list"));
+    }
+
+    // ---- contracts ----
+
+    static void CheckShape(Run run, Contract c)
+    {
+        var outputKey = c.Body.KeyOf("output");
+        if (c.Kind == "calculation" && outputKey == null)
+            run.Error(c.Key, Codes.ContractShape,
+                $"contract '{c.Name}' is a calculation and declares no output; add output: string, int, decimal, bool, date or datetime");
+        if (c.Kind == "rule" && outputKey != null)
+            run.Error(outputKey, Codes.ContractShape, $"contract '{c.Name}' is a rule; a rule has no output");
+
+        if (c.Body["input"] is not YScalar input) return;   // reported by the schema check
+        var text = input.Value;
+        var dot = text.IndexOf('.');
+        if (dot >= 0 && text[..dot] != c.Feature.Qualifier)
+        {
+            run.Error(input, Codes.ContractShape,
+                $"contract '{c.Name}' has input '{text}'; a contract's input is an entity of its own feature '{c.Feature.Folder}'");
+            return;
+        }
+        var name = dot >= 0 ? text[(dot + 1)..] : text;
+        if (c.Feature.Entities.TryGetValue(name, out var entity))
+        {
+            c.Input = entity;
+            return;
+        }
+        string hint;
+        if (c.Feature.Queries.ContainsKey(name)) hint = $"; '{name}' is a query";
+        else if (ReferenceRules.Suggest(name, c.Feature.Entities.Keys) is { } s) hint = $"; did you mean '{(dot >= 0 ? c.Feature.Qualifier + "." : "")}{s}'?";
+        else hint = c.Feature.Entities.Count > 0 ? $". Entities: {string.Join(", ", c.Feature.Entities.Keys)}" : "";
+        run.Error(input, Codes.ContractShape,
+            $"contract '{c.Name}' has input '{text}', which is not an entity of feature '{c.Feature.Folder}'{hint}");
+    }
+
+    /// <summary>D12: a reads item resolves like a <c>ref</c> target. Returns the entity, or null when the item is
+    /// reported or names into a feature that is not checked.</summary>
+    static EntitySymbol? CheckRead(Run run, Contract c, YScalar item)
+    {
+        var text = item.Value;
+        var dot = text.IndexOf('.');
+        var target = c.Feature;
+        var name = text;
+        if (dot >= 0)
+        {
+            var qualifier = text[..dot];
+            name = text[(dot + 1)..];
+            if (run.Table.Find(qualifier) is not { } found)
+            {
+                run.Error(item, Codes.ReadsTarget, $"feature '{qualifier}' is not listed in app.yaml");
+                return null;
+            }
+            target = found;
+        }
+        if (target.Entities.TryGetValue(name, out var entity)) return entity;
+        if (!run.Contracts.ContainsKey(target)) return null;
+        if (KindOf(run, target, name) is { } kind)
+        {
+            run.Error(item, Codes.ReadsTarget, $"reads names entities only; '{text}' is {kind}");
+            return null;
+        }
+        var elsewhere = dot < 0
+            ? run.Table.Features.Where(x => x != target).Select(x => x.Entities.GetValueOrDefault(name)).FirstOrDefault(x => x != null)
+            : null;
+        string hint;
+        if (elsewhere != null) hint = $"; '{name}' is an entity of feature '{elsewhere.Feature.Folder}', so write '{elsewhere.QualifiedName}'";
+        else if (ReferenceRules.Suggest(name, target.Entities.Keys) is { } s) hint = $"; did you mean '{s}'?";
+        else hint = target.Entities.Count > 0 ? $". Entities: {string.Join(", ", target.Entities.Keys)}" : "";
+        run.Error(item, Codes.ReadsTarget, $"'{name}' is not an entity of feature '{target.Folder}'{hint}");
+        return null;
+    }
+
+    /// <summary>"a query", "a command", "a contract" or "a page" when <paramref name="name"/> is such an element of the
+    /// feature (declared pages and the computed &lt;Entity&gt;List, Detail and Create pages), else null.</summary>
+    static string? KindOf(Run run, FeatureSymbols f, string name)
+    {
+        if (f.Queries.ContainsKey(name)) return "a query";
+        if ((f.App?["commands"] as YMap)?.KeyOf(name) != null) return "a command";
+        if ((f.App?["contracts"] as YMap)?.KeyOf(name) != null) return "a contract";
+        var ui = run.Model.Features[run.Table.Features.IndexOf(f)].Ui?.Root as YMap;
+        if ((ui?["pages"] as YMap)?.KeyOf(name) != null) return "a page";
+        foreach (var suffix in new[] { "List", "Detail", "Create" })
+            if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal) && f.Entities.ContainsKey(name[..^suffix.Length]))
+                return "a page";
+        return null;
+    }
+
+    /// <summary>D12: a DFS over the features in manifest order; each back edge closes one cycle and is reported once,
+    /// at the reads item that made the edge.</summary>
+    static void CheckCycles(Run run, Dictionary<FeatureSymbols, List<(FeatureSymbols To, YScalar At)>> edges)
+    {
+        var state = new Dictionary<FeatureSymbols, int>();   // absent: unvisited, 1: on the stack, 2: done
+        var stack = new List<FeatureSymbols>();
+        void Visit(FeatureSymbols u)
+        {
+            state[u] = 1;
+            stack.Add(u);
+            foreach (var (v, at) in edges.GetValueOrDefault(u) ?? [])
+            {
+                var s = state.GetValueOrDefault(v);
+                if (s == 1)
+                {
+                    var path = stack.Skip(stack.IndexOf(v)).Append(v).Select(f => f.Folder);
+                    run.Error(at, Codes.ReadsCycle, $"reads makes features depend on each other in a cycle: {string.Join(" → ", path)}");
+                }
+                else if (s == 0) Visit(v);
+            }
+            stack.RemoveAt(stack.Count - 1);
+            state[u] = 2;
+        }
+        foreach (var f in run.Table.Features)
+            if (!state.ContainsKey(f)) Visit(f);
+    }
+
+    // ---- computed fields ----
+
+    static void CheckField(Run run, EntitySymbol entity, YScalar key, YMap field)
+    {
+        var name = key.Value;
+        if (field.KeyOf("computed") == null)
+        {
+            if (field.KeyOf("stored") is { } storedKey)
+                run.Error(storedKey, Codes.ComputedShape, "'stored' needs 'computed': only computed fields are stored");
+            return;
+        }
+        if (field["computed"] is not YScalar computed) return;   // reported by the schema check
+        var stored = field["stored"] is YScalar s && YamlTreeLoader.ScalarToJson(s).Type == Newtonsoft.Json.Linq.JTokenType.Boolean
+            && (bool)YamlTreeLoader.ScalarToJson(s);
+
+        var typeOk = true;
+        if (field.KeyOf("ref") is { } refKey)
+        {
+            run.Error(refKey, Codes.ComputedShape, ComputedTypeText);
+            typeOk = false;
+        }
+        else if (field["type"] is YScalar { Value: "enum" } enumType)
+        {
+            run.Error(enumType, Codes.ComputedShape, ComputedTypeText);
+            typeOk = false;
+        }
+        else
+            // 'default' is reported by FieldRules for every type but enum.
+            foreach (var (k, _) in field.Entries)
+                if (!ComputedKeys.Contains(k.Value) && k.Value != "default")
+                    run.Error(k, Codes.ComputedShape,
+                        $"a computed field declares only type, computed, stored, precision, scale and renamedFrom (stored fields only); remove '{k.Value}'");
+        if (!stored && field.KeyOf("renamedFrom") is { } renamed)
+            run.Error(renamed, Codes.ComputedShape, $"renamedFrom applies to stored fields; '{name}' is calculated on read and has no column");
+
+        var text = computed.Value;
+        var contract = Lookup(run, entity.Feature, computed, (target, s) =>
+            $"field '{name}' is computed by '{text}', which feature '{target.Folder}' does not declare" + (s != null ? $"; did you mean '{s}'?" : ""),
+            Codes.ComputedTarget, q => $"field '{name}' is computed by '{text}', but there is no feature '{q}'");
+        if (contract == null) return;
+        if (contract.Kind == "rule")
+        {
+            run.Error(computed, Codes.ComputedTarget, $"field '{name}' is computed by '{text}', which is a rule; computed names a calculation");
+            return;
+        }
+        if (contract.Kind != "calculation" || contract.Input == null) return;   // reported at the contract
+        if (contract.Input != entity)
+        {
+            run.Error(computed, Codes.ComputedTarget,
+                $"field '{name}' of '{entity.Name}' is computed by '{text}', whose input is '{contract.Input.QualifiedName}'");
+            return;
+        }
+        if (!typeOk || contract.Output is not { } output || field["type"] is not YScalar type || FieldRules.TypeOf(type.Value) == null) return;
+        if (output != type.Value)
+            run.Error(computed, Codes.ComputedTarget, $"calculation '{contract.Name}' returns {output}, but field '{name}' is {type.Value}");
+    }
+
+    // ---- rules lists ----
+
+    /// <param name="on">The entity the rules check (the entity, or the command's <c>on</c>); null when <c>on</c> did
+    /// not resolve (reported by the command rules), so only the names are checked.</param>
+    static void CheckRules(Run run, FeatureSymbols f, EntitySymbol? on, YSeq rules)
+    {
+        var seen = new HashSet<string>();
+        foreach (var item in rules.Items.OfType<YScalar>())
+        {
+            var text = item.Value;
+            if (!seen.Add(text.Contains('.') ? text : $"{f.Qualifier}.{text}"))
+            {
+                run.Error(item, Codes.RuleTarget, $"rule '{text}' is listed twice");
+                continue;
+            }
+            var contract = Lookup(run, f, item, (target, s) =>
+            {
+                var hint = s != null ? $"; did you mean '{s}'?" : "";
+                if (hint == "" && run.Contracts[target].Values.Where(c => c.Kind == "rule").Select(c => c.Name).ToList() is { Count: > 0 } names)
+                    hint = $". Rules: {string.Join(", ", names)}";
+                return $"'{text}' is not a contract of feature '{target.Folder}'{hint}";
+            }, Codes.RuleTarget, q => $"'{text}' is not a contract: there is no feature '{q}'");
+            if (contract == null) continue;
+            if (contract.Kind == "calculation")
+            {
+                run.Error(item, Codes.RuleTarget, $"'{text}' is a calculation; rules names rules only");
+                continue;
+            }
+            if (on != null && contract.Kind == "rule" && contract.Input != null && contract.Input != on)
+                run.Error(item, Codes.RuleTarget, $"rule '{text}' has input '{contract.Input.QualifiedName}', not '{on.QualifiedName}'");
+        }
+    }
+
+    // ---- helpers ----
+
+    /// <summary>Resolves a contract name (<c>Name</c> in <paramref name="from"/>, or <c>Feature.Name</c>) and marks it
+    /// used. An unknown name is reported with <paramref name="report"/> (given the target feature and a did-you-mean,
+    /// already qualified when the name is), an unknown feature with <paramref name="noFeature"/>; a name into a feature
+    /// that is not checked returns null silently. With a null <paramref name="report"/> nothing is reported.</summary>
+    static Contract? Lookup(Run run, FeatureSymbols from, YScalar node, Func<FeatureSymbols, string?, string>? report,
+        string code = "", Func<string, string>? noFeature = null)
+    {
+        var text = node.Value;
+        var dot = text.IndexOf('.');
+        var target = from;
+        var name = text;
+        if (dot >= 0)
+        {
+            var qualifier = text[..dot];
+            name = text[(dot + 1)..];
+            if (run.Table.Find(qualifier) is not { } found)
+            {
+                if (report != null && noFeature != null) run.Error(node, code, noFeature(qualifier));
+                return null;
+            }
+            target = found;
+        }
+        if (!run.Contracts.TryGetValue(target, out var map)) return null;
+        if (map.TryGetValue(name, out var contract))
+        {
+            contract.Used = true;
+            return contract;
+        }
+        if (report == null) return null;
+        var s = ReferenceRules.Suggest(name, map.Keys);
+        run.Error(node, code, report(target, s == null ? null : dot >= 0 ? $"{target.Qualifier}.{s}" : s));
+        return null;
+    }
+}

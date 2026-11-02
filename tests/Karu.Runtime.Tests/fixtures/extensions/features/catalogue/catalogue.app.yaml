@@ -1,0 +1,15 @@
+# Runtime test fixture (add-extension-sdk group 9): Product with a stored calculation (premium) and a calculation that
+# is not stored (label), implemented in extensions/Runtime.Extensions. IsPremium throws for sku BOOM. Migrations are
+# generated into a temp copy at test setup and are not committed.
+entities:
+  Product:
+    fields:
+      sku:     { type: string, required: true, unique: true, max: 32 }
+      name:    { type: string, required: true, max: 200 }
+      price:   { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      premium: { type: bool, computed: IsPremium, stored: true }
+      label:   { type: string, computed: ProductLabel }
+
+contracts:
+  IsPremium:    { kind: calculation, input: Product, output: bool }
+  ProductLabel: { kind: calculation, input: Product, output: string }

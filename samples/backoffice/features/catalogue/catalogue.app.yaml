@@ -8,6 +8,8 @@ entities:
       price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
       warrantyMonths: { type: int, required: true, min: 0, max: 120 }
       status:         { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
+      premium:        { type: bool, computed: IsPremium, stored: true }
+    rules: [PremiumNeedsWarranty]
     readonlyWhen: { status: Discontinued }
 
   Brand:
@@ -29,6 +31,10 @@ queries:
     select: [sku, name, brand.name, category.name, price, status]
     where: { status: Active }
     orderBy: [name]
+
+contracts:
+  IsPremium:            { kind: calculation, input: Product, output: bool }
+  PremiumNeedsWarranty: { kind: rule, input: Product }
 
 stateMachines:
   Product.status:

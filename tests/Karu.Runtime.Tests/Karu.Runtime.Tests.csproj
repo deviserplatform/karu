@@ -17,6 +17,20 @@
     <ProjectReference Include="..\..\src\Karu.Cli\Karu.Cli.csproj" />
   </ItemGroup>
 
+  <!-- add-extension-sdk group 9: the fixture models' extension projects are built before the tests, never compiled
+       into this project. -->
+  <ItemGroup>
+    <Compile Remove="fixtures/**" />
+    <None Remove="fixtures/**" />
+    <EmbeddedResource Remove="fixtures/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="fixtures/extensions/extensions/Runtime.Extensions/Runtime.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <!-- The sample's extension project: every runtime over a copy of samples/backoffice loads its build output. -->
+    <ProjectReference Include="..\..\samples\backoffice\extensions\Catalogue.Extensions\Catalogue.Extensions.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
