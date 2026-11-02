@@ -1,0 +1,8 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true, max: 32 }
+      maker: { ref: Brand, required: true, renamedFrom: brand }

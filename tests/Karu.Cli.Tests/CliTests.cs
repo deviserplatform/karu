@@ -274,12 +274,15 @@ public sealed class CliTests : IDisposable
         Run("migrations", "add", Model, "create_catalogue");
         var before = Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order().ToArray();
         var snapshot = File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json"));
-        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("\n    readonlyWhen:", "\n      ean:            { type: string }\n    readonlyWhen:"));
+        // Two new entities that reference each other: a reference cycle, which stays refused.
+        File.WriteAllText(Catalogue, File.ReadAllText(Catalogue).Replace("\nqueries:",
+            "  Aisle:\n    fields:\n      name:  { type: string, required: true }\n      shelf: { ref: Shelf }\n\n" +
+            "  Shelf:\n    fields:\n      name:  { type: string, required: true }\n      aisle: { ref: Aisle }\n\nqueries:"));
         Assert.Equal(0, Run("validate", Model).Code);
 
         var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(1, r.Code);
-        Assert.Contains("Catalogue.Product.ean", r.Err);
+        Assert.Contains("Catalogue.Aisle, Catalogue.Shelf: reference cycle", r.Err);
         Assert.Equal(before, Directory.GetFiles(Path.Combine(Model, "migrations"), "*", SearchOption.AllDirectories).Order().ToArray());
         Assert.Equal(snapshot, File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json")));
     }

@@ -1,0 +1,5 @@
+entities:
+  Product:
+    renamedFrom: Item
+    fields:
+      sku: { type: string, required: true, unique: true, max: 32 }

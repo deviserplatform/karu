@@ -168,7 +168,7 @@ public static class Program
             }
             if (plan.Unsupported.Count > 0)
             {
-                io.Err.WriteLine("unsupported schema changes (only adding new entities is supported):");
+                io.Err.WriteLine("unsupported schema changes:");
                 foreach (var u in plan.Unsupported) io.Err.WriteLine($"  {u}");
                 return 1;
             }
@@ -180,6 +180,17 @@ public static class Program
             var written = plan.Scripts.Select(s => ScriptWriter.Write(s.DialectDir, s.Script)).ToList();
             written.Add(ScriptWriter.WriteSnapshot(snapshotPath, snapshot));
             foreach (var path in written) io.Out.WriteLine(Relative(path));
+            // add-alter-migrations D9: what the reviewer must supply, then dropped data and possible renames. Exit 0.
+            if (plan.Review.Count > 0)
+            {
+                io.Out.WriteLine("review before `karu migrate` (replace each karu_review(...) call in every dialect's script):");
+                foreach (var r in plan.Review) io.Out.WriteLine($"  {r}");
+            }
+            if (plan.Warnings.Count > 0)
+            {
+                io.Out.WriteLine("warnings:");
+                foreach (var w in plan.Warnings) io.Out.WriteLine($"  {w}");
+            }
             return 0;
         }
         catch (SnapshotFormatException e)
@@ -238,7 +249,8 @@ public static class Program
 
         var result = new MigrationRunner(active.Provider).Migrate(active.DialectDir(root), active.DatabaseFile, active.Name);
         foreach (var a in result.Applied) io.Out.WriteLine($"applied {a}");
-        if (result.Failure is { Kind: MigrationFailureKind.UnknownScript or MigrationFailureKind.Unreachable } refused)
+        if (result.Failure is { Kind: MigrationFailureKind.UnknownScript or MigrationFailureKind.Unreachable
+                or MigrationFailureKind.Unreviewed } refused)
         {
             io.Err.WriteLine(refused.Message);
             return 1;

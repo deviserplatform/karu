@@ -61,6 +61,9 @@ public static class Codes
     public const string ConditionValue = "KARU322";
     /// <summary>An enum field's default is not one of its values, or a field that is not an enum declares a default.</summary>
     public const string DefaultValue = "KARU312";
+    /// <summary>A renamedFrom hint that names the field itself, another declared field of the entity, or a platform
+    /// field (id, deletedAt); an old name given by two fields of one entity; or renamedFrom on a command input.</summary>
+    public const string RenameHint = "KARU313";
     /// <summary>A query uses a { param: ... } value; query parameters are not supported yet.</summary>
     public const string QueryParamNotSupported = "KARU323";
 

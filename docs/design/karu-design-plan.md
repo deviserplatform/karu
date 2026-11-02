@@ -356,7 +356,7 @@ Build status (updated 1 November 2026). Each slice is one OpenSpec change; the a
 | 2 · Application core | `add-views` (build step 4) | Done, not yet archived: `views` on list pages (`where` on the page's `userFilters`), navigation items with a `view`, the `view` parameter of `/api/list`, views in the metadata and `karu ui`, the renderer's view links and picker, and the sample's `DraftProducts`, `ActiveProducts` and `DiscontinuedProducts` |
 | 3 to 5 | Build steps 5 to 9 | Not started |
 
-The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter-column migrations do not exist yet (pilot-model questions 9 and 14), so a slice that changes existing tables must either build them or recreate the dev database, as `add-references-and-queries` did.
+The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter migrations are built (change `add-alter-migrations`, 2026-11-01; pilot-model questions 9 and 14): a slice that changes existing tables generates an alter script with `karu migrations add` and keeps the rows, instead of recreating the dev database as `add-references-and-queries` did. Dropping and renaming entities still need a recreated dev database.
 
 ## Decisions
 

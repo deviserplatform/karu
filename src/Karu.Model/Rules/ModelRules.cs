@@ -47,6 +47,7 @@ public static class ModelRules
                 NameRules.CheckField(fieldKey, columns, diags, reference: fieldNode is YMap m && m["ref"] != null);
                 if (fieldNode is YMap field) FieldRules.Check(fieldKey, field, limits, diags);
             }
+            RenameRules.Check(entityKey, fields, diags);
         }
     }
 }

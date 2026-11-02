@@ -30,6 +30,7 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
     public ITypeMapper Types { get; }
     public IDdlGenerator Ddl { get; }
     public IJournalSql Journal { get; } = new PostgreSqlJournalSql();
+    public IMigrationSessionSql MigrationSession { get; } = new PostgreSqlMigrationSessionSql();
 
     public IQueryCompiler QueryCompiler { get; } = new SqlKataQueryCompiler(KataDialect.PostgreSql);
     public IWriteBuilder Writes { get; } = new PostgreSqlWriteBuilder();
