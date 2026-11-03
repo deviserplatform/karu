@@ -8,9 +8,10 @@ runtime serves a request.
 ## Requirements
 
 ### Requirement: Contract declaration
-A feature MAY declare `contracts`, keyed by PascalCase name. Each contract SHALL declare `kind` (`calculation` or
-`rule`) and `input`, an entity of the same feature. A calculation MUST declare `output` (string, int, decimal, bool,
-date or datetime). A rule MUST NOT declare it. Contract names MUST be unique among the feature's element names.
+A feature MAY declare `contracts`, keyed by PascalCase name. Each contract SHALL declare `kind`: `calculation`, `rule`,
+`commandHandler` (with `input`, see command-handlers) or `eventHandler` (with `event`, see event-subscribers). A
+calculation and a rule declare `input`, an entity of the same feature. A calculation MUST declare `output` (string,
+int, decimal, bool, date or datetime); no other kind may. Names MUST be unique among the feature's element names.
 Violations use KARU901.
 
 #### Scenario: Contracts load
@@ -36,7 +37,7 @@ Violations use KARU901.
 #### Scenario: Unknown kind
 - **GIVEN** a contract with `kind: handler`
 - **WHEN** the model is loaded
-- **THEN** loading fails with a schema error at `handler` listing `calculation` and `rule`
+- **THEN** loading fails with a schema error at `handler` listing `calculation`, `rule`, `commandHandler` and `eventHandler`
 
 #### Scenario: Contract named like an entity
 - **GIVEN** an entity `Product` and a contract `Product` in the same feature
@@ -74,12 +75,18 @@ order. Reference fields MUST NOT count as edges.
 - **THEN** loading succeeds with no cycle error
 
 ### Requirement: Unused contract warning
-A contract that no computed field and no `rules` list uses SHALL be a KARU908 warning at its name.
+A contract that nothing uses SHALL be a KARU908 warning at its name. A calculation is used by a computed field, a rule
+by a `rules` list, a command handler by a command's `handler`, and an event handler by a subscriber.
 
 #### Scenario: Declared but unused
 - **GIVEN** a contract `IsPremium` that no field uses
 - **WHEN** the model is loaded
 - **THEN** loading succeeds with a KARU908 warning at `IsPremium`
+
+#### Scenario: Event handler without subscriber
+- **GIVEN** a contract `RecordPriceChange: { kind: eventHandler, event: ProductRepriced }` that no subscriber names
+- **WHEN** the model is loaded
+- **THEN** loading succeeds with a KARU908 warning at `RecordPriceChange`
 
 ### Requirement: Extensions folder convention
 Every folder `extensions/<Project>/` holding `<Project>.csproj` SHALL be an extension project. Folders whose name ends
@@ -161,10 +168,15 @@ unusable class (no contract attribute, not public, abstract, or no public parame
 - **WHEN** the model is validated
 - **THEN** all three errors are reported in one run
 
+#### Scenario: Subscriber class for a command handler
+- **GIVEN** a class deriving from the event subscriber base class with the attribute `Catalogue.ApplyPriceChange`, a command handler in the model
+- **WHEN** the model is validated
+- **THEN** validation fails with KARU917, saying the class implements `Catalogue.ApplyPriceChange` as an event handler but the model declares a command handler
+
 ### Requirement: Implementation diagnostics point at C# source
 An implementation-side diagnostic SHALL give the C# source file, relative to the model root when inside it, and the
-line of the class's `Calculate` or `Check` method, read from the project's portable PDB. Without a PDB it MUST give
-the DLL path at line 1.
+line of the class's `Calculate`, `Check` or `Handle` method, read from the project's portable PDB. Without a PDB it
+MUST give the DLL path at line 1.
 
 #### Scenario: Source line from the PDB
 - **GIVEN** a built class `IsPremium` in `extensions/Catalogue.Extensions/IsPremium.cs` whose `Calculate` method starts on line 9, with the wrong output type
