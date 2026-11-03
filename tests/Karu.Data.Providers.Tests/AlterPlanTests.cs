@@ -30,23 +30,31 @@ public class AlterPlanTests
         return [.. build.Model!.Entities];
     }
 
+    /// <summary>The sample's entities as of its second migration <c>0002_add_premium</c>: without the
+    /// <c>PriceChange</c> entity that add-handlers-and-events added (script 0003).</summary>
+    private static IReadOnlyList<EntityDef> SampleEntitiesAt0002() =>
+        [.. CurrentSampleEntities().Where(e => e.QualifiedName != "Catalogue.PriceChange")];
+
     /// <summary>The sample's entities as of its first migration <c>0001_create_catalogue</c>: Product without the
-    /// <c>premium</c> field that add-extension-sdk added (script 0002). The alter scenarios below start from there.</summary>
+    /// <c>premium</c> field that add-extension-sdk added (script 0002) and no <c>PriceChange</c> (script 0003). The alter
+    /// scenarios below start from there.</summary>
     private static IReadOnlyList<EntityDef> SampleEntities() =>
-        [.. CurrentSampleEntities().Select(e => e.QualifiedName == "Catalogue.Product"
+        [.. SampleEntitiesAt0002().Select(e => e.QualifiedName == "Catalogue.Product"
             ? new EntityDef(e.Feature, e.Name, [.. e.DeclaredFields.Where(f => f.Name != "premium")]) : e)];
 
     /// <summary>The sample snapshot as of script 0001 (before <c>premium</c>).</summary>
     private static ModelSnapshot CommittedSnapshot() => ModelSnapshot.From(SampleEntities());
 
-    /// <summary>A workspace holding a copy of the sample's committed 0001 scripts of both dialects.</summary>
-    private static Workspace MigratedWorkspace()
+    /// <summary>A workspace holding a copy of the sample's committed 0001 scripts (or the scripts matching any of
+    /// <paramref name="scripts"/>) of both dialects.</summary>
+    private static Workspace MigratedWorkspace(params string[] scripts)
     {
         var ws = new Workspace();
         foreach (var dialect in new[] { "sqlite", "postgresql" })
         {
             Directory.CreateDirectory(ws.DialectDir(dialect));
-            foreach (var f in Directory.GetFiles(Path.Combine(Sample, "migrations", dialect), "0001_*.sql"))
+            foreach (var pattern in scripts.Length == 0 ? ["0001_*.sql"] : scripts)
+            foreach (var f in Directory.GetFiles(Path.Combine(Sample, "migrations", dialect), pattern))
                 File.Copy(f, Path.Combine(ws.DialectDir(dialect), Path.GetFileName(f)));
         }
         return ws;
@@ -106,14 +114,13 @@ public class AlterPlanTests
         Assert.Empty(plan.Warnings);
     }
 
-    /// <summary>add-extension-sdk D14: the sample's committed 0002 scripts and snapshot are exactly what `karu migrations
-    /// add samples/backoffice add_premium` generates from the 0001 state: only the nullable premium column.</summary>
+    /// <summary>add-extension-sdk D14: the sample's committed 0002 scripts are exactly what `karu migrations add
+    /// samples/backoffice add_premium` generates from the 0001 state: only the nullable premium column.</summary>
     [Fact]
-    public void Committed_add_premium_scripts_and_snapshot_are_what_the_generator_writes()
+    public void Committed_add_premium_scripts_are_what_the_generator_writes()
     {
         using var ws = MigratedWorkspace();
-        var current = CurrentSampleEntities();
-        var plan = PlanBoth(ws, CommittedSnapshot(), current, "add_premium");
+        var plan = PlanBoth(ws, CommittedSnapshot(), SampleEntitiesAt0002(), "add_premium");
         Assert.Equal(["sqlite", "postgresql"], plan.Scripts.Select(s => s.Dialect));
         foreach (var s in plan.Scripts)
         {
@@ -124,6 +131,35 @@ public class AlterPlanTests
         }
         Assert.Contains("ALTER TABLE \"catalogue_product\" ADD COLUMN \"premium\" boolean;", plan.Scripts[1].Script.Content);
         Assert.Contains("\"premium\" INTEGER\n", plan.Scripts[0].Script.Content);
+        Assert.Empty(plan.Review);
+        Assert.Empty(plan.Warnings);
+    }
+
+    /// <summary>add-handlers-and-events D10: the sample's committed 0003 scripts and snapshot are exactly what `karu
+    /// migrations add samples/backoffice add_price_change` generates from the 0002 state: a new table
+    /// <c>catalogue_price_change</c> referencing <c>catalogue_product</c>. The provider golden folders hold copies.</summary>
+    [Fact]
+    public void Committed_add_price_change_scripts_and_snapshot_are_what_the_generator_writes()
+    {
+        using var ws = MigratedWorkspace("0001_*.sql", "0002_*.sql");
+        var current = CurrentSampleEntities();
+        var plan = PlanBoth(ws, ModelSnapshot.From(SampleEntitiesAt0002()), current, "add_price_change");
+        Assert.Equal(["sqlite", "postgresql"], plan.Scripts.Select(s => s.Dialect));
+        var goldens = new Dictionary<string, string>
+        {
+            ["sqlite"] = Path.Combine(RepoRoot(), "tests", "Karu.Data.Sqlite.Tests", "Migrations", "golden", "0003_add_price_change.sql"),
+            ["postgresql"] = Path.Combine(RepoRoot(), "tests", "Karu.Data.PostgreSql.Tests", "Migrations", "golden", "0003_add_price_change.sql"),
+        };
+        foreach (var s in plan.Scripts)
+        {
+            Assert.Equal("0003_add_price_change.sql", s.Script.FileName);
+            var bytes = Encoding.UTF8.GetBytes(s.Script.Content);
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Sample, "migrations", s.Dialect, "0003_add_price_change.sql")), bytes);
+            Assert.Equal(File.ReadAllBytes(goldens[s.Dialect]), bytes);
+            Assert.StartsWith(Generated + "create Catalogue.PriceChange\n\nCREATE TABLE \"catalogue_price_change\" (\n", s.Script.Content);
+            Assert.Contains("\"product_id\" ", s.Script.Content);
+            Assert.Contains(" NOT NULL REFERENCES \"catalogue_product\" (\"id\"),\n", s.Script.Content);
+        }
         Assert.Empty(plan.Review);
         Assert.Empty(plan.Warnings);
         Assert.Equal(File.ReadAllText(Path.Combine(Sample, "migrations", ModelSnapshot.FileName)), ModelSnapshot.From(current).ToJson());

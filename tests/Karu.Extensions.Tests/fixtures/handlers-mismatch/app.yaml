@@ -1,0 +1,4 @@
+schemaVersion: 1
+name: handlers-mismatch
+label: Handlers mismatch fixture
+features: [catalogue]

@@ -1,0 +1,66 @@
+entities:
+  Product:
+    fields:
+      sku:       { type: string, required: true, max: 32 }
+      price:     { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      brand:     { ref: Brand }
+      status:    { type: enum, values: [Draft, Active], default: Draft }
+      premium:   { type: bool, computed: IsPremium, stored: true }
+      changedAt: { type: datetime }
+
+  Brand:
+    fields:
+      name: { type: string, required: true, max: 100 }
+
+  PriceChange:
+    fields:
+      product: { ref: Product, required: true }
+      price:   { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 }
+
+contracts:
+  IsPremium:           { kind: calculation, input: Product, output: bool }
+  ApplyPriceChange:    { kind: commandHandler, input: Product }
+  SetsPrise:           { kind: commandHandler, input: Product }
+  SetsId:              { kind: commandHandler, input: Product }
+  SetsPremium:         { kind: commandHandler, input: Product }
+  SetsPriceText:       { kind: commandHandler, input: Product }
+  FailsOnPrise:        { kind: commandHandler, input: Product }
+  ThrowsInHandle:      { kind: commandHandler, input: Product }
+  RecordPriceChange:   { kind: eventHandler, event: ProductRepriced }
+  RecordsAndDiscounts: { kind: eventHandler, event: ProductRepriced }
+  CreatesOrder:        { kind: eventHandler, event: ProductRepriced }
+  CreatesWithPrise:    { kind: eventHandler, event: ProductRepriced }
+  RunsUpdateBrand:     { kind: eventHandler, event: ProductRepriced }
+  RefusesPriceChange:  { kind: eventHandler, event: ProductRepriced }
+
+commands:
+  RepriceProduct:
+    on: Product
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+    emits: ProductRepriced
+  DiscountProduct:
+    on: Product
+    input:
+      percent: { type: decimal, required: true, min: 0, max: 50, precision: 5, scale: 2 }
+      reason:  { type: string, required: true, max: 200 }
+    handler: ApplyPriceChange
+  ChangePrise:     { on: Product, handler: SetsPrise }
+  ChangeId:        { on: Product, handler: SetsId }
+  ChangePremium:   { on: Product, handler: SetsPremium }
+  ChangePriceText: { on: Product, handler: SetsPriceText }
+  RefusePrise:     { on: Product, handler: FailsOnPrise }
+  CrashProduct:    { on: Product, handler: ThrowsInHandle }
+  UpdateBrand:     { on: Brand, kind: update }
+
+events:
+  ProductRepriced: { fields: { sku: string, price: decimal, percent: decimal } }
+
+subscribers:
+  - { on: ProductRepriced, handler: RecordPriceChange }
+  - { on: ProductRepriced, handler: RecordsAndDiscounts }
+  - { on: ProductRepriced, handler: CreatesOrder }
+  - { on: ProductRepriced, handler: CreatesWithPrise }
+  - { on: ProductRepriced, handler: RunsUpdateBrand }
+  - { on: ProductRepriced, handler: RefusesPriceChange }

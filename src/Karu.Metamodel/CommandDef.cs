@@ -1,6 +1,6 @@
 namespace Karu.Metamodel;
 
-/// <summary>What a command does. <see cref="Custom"/> is a transition or sets command; the others are explicit forms
+/// <summary>What a command does. <see cref="Custom"/> is a transition, sets or handler command; the others are explicit forms
 /// of the built-in standard commands, which use their entity's permission lists.</summary>
 public enum CommandKind { Custom, Create, Update, Delete }
 
@@ -64,13 +64,22 @@ public sealed record CommandDef
     /// <param name="entity">Qualified name of the entity the command runs on, e.g. Catalogue.Product.</param>
     /// <param name="roles">The command's own permission list; empty when absent and always empty for a
     /// <c>kind</c> command, which uses its entity's lists.</param>
+    /// <param name="handler">Qualified name of the command handler contract, e.g. Catalogue.ApplyPriceChange; null when
+    /// the command has none.</param>
+    /// <param name="emits">Qualified names of the events the command fires, in declaration order; empty when null.</param>
     public CommandDef(
         string name, string feature, string entity, CommandKind kind, TransitionDef? transition, ConditionDef? availableWhen,
-        IReadOnlyList<FieldDef> input, IReadOnlyList<SetDef> sets, IReadOnlyList<string> roles)
+        IReadOnlyList<FieldDef> input, IReadOnlyList<SetDef> sets, IReadOnlyList<string> roles,
+        string? handler = null, IReadOnlyList<string>? emits = null)
     {
         if (!entity.Contains('.')) throw new ArgumentException($"Command {name}: the entity must be qualified, e.g. Catalogue.Product", nameof(entity));
-        if (kind == CommandKind.Custom && transition == null && sets.Count == 0)
-            throw new ArgumentException($"Command {name} declares neither a transition nor sets");
+        if (kind == CommandKind.Custom && transition == null && sets.Count == 0 && handler == null)
+            throw new ArgumentException($"Command {name} declares neither a transition, sets nor a handler");
+        if (handler != null && !handler.Contains('.'))
+            throw new ArgumentException($"Command {name}: the handler must be a qualified contract name, e.g. Catalogue.ApplyPriceChange", nameof(handler));
+        emits ??= [];
+        if (emits.Any(e => !e.Contains('.')))
+            throw new ArgumentException($"Command {name}: emits must be qualified event names, e.g. Catalogue.ProductRepriced", nameof(emits));
         if (kind != CommandKind.Custom && (transition != null || input.Count > 0 || sets.Count > 0))
             throw new ArgumentException($"Command {name} of kind {kind} cannot declare a transition, input or sets");
         if (kind != CommandKind.Custom && roles.Count > 0)
@@ -86,6 +95,8 @@ public sealed record CommandDef
         Input = input.ToArray();
         Sets = sets.ToArray();
         Roles = roles.ToArray();
+        Handler = handler;
+        Emits = emits.ToArray();
         Label = new Label($"{feature}.commands.{name}", Naming.LabelText(name));
     }
 
@@ -102,6 +113,10 @@ public sealed record CommandDef
     /// <summary><c>sets</c> entries in declaration order.</summary>
     public IReadOnlyList<SetDef> Sets { get; }
     public IReadOnlyList<string> Roles { get; }
+    /// <summary>Qualified name of the command handler contract, e.g. Catalogue.ApplyPriceChange; null when none.</summary>
+    public string? Handler { get; }
+    /// <summary>Qualified names of the events the command fires, in declaration order; empty when none.</summary>
+    public IReadOnlyList<string> Emits { get; }
     /// <summary>Key <c>&lt;feature&gt;.commands.&lt;Name&gt;</c>, text from the name, e.g. "Publish product".</summary>
     public Label Label { get; }
 

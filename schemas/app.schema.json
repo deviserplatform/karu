@@ -85,7 +85,7 @@
       "patternProperties": {
         "^[A-Z][A-Za-z0-9]*$": {
           "type": "object",
-          "description": "A command on one record. Give transition, sets, or kind (an explicit standard command).",
+          "description": "A command on one record. Give transition, sets, handler, or kind (an explicit standard command).",
           "properties": {
             "on": {
               "type": "string",
@@ -149,6 +149,18 @@
               "minItems": 1,
               "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
               "description": "Rule contracts checked when the command runs, after the entity's rules."
+            },
+            "handler": {
+              "type": "string",
+              "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+              "description": "The command handler contract that may change the record after the rules pass: Name, or Feature.Name."
+            },
+            "emits": {
+              "type": ["string", "array"],
+              "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
+              "description": "The event, or a list of events, of this feature that the command fires after its write."
             }
           },
           "required": ["on"],
@@ -176,8 +188,35 @@
     },
     "contracts": {
       "type": "object",
-      "description": "Contracts by name (PascalCase): calculations and rules implemented in C# extensions.",
+      "description": "Contracts by name (PascalCase): calculations, rules, command handlers and event handlers implemented in C# extensions.",
       "additionalProperties": { "$ref": "#/definitions/contract" }
+    },
+    "events": {
+      "type": "object",
+      "description": "Domain events by name (PascalCase) that commands of this feature emit.",
+      "additionalProperties": { "$ref": "#/definitions/event" }
+    },
+    "subscribers": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Event handler contracts of this feature that run when an event fires, inside the command's transaction.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+            "description": "The event: Name, or Feature.Name for an event of another feature."
+          },
+          "handler": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+            "description": "The event handler contract of this feature that receives the event."
+          }
+        },
+        "required": ["on", "handler"],
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false,
@@ -247,17 +286,17 @@
   },
     "contract": {
       "type": "object",
-      "description": "A calculation or rule implemented in a C# extension.",
+      "description": "A calculation, rule, command handler or event handler implemented in a C# extension.",
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["calculation", "rule"],
-          "description": "calculation returns a value of output; rule checks a record."
+          "enum": ["calculation", "rule", "commandHandler", "eventHandler"],
+          "description": "calculation returns a value of output; rule checks a record; commandHandler changes the record a command saves; eventHandler reacts to event."
         },
         "input": {
           "type": "string",
           "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
-          "description": "The entity of this feature whose record the contract receives."
+          "description": "The entity of this feature whose record the contract receives (not for event handlers)."
         },
         "output": {
           "type": "string",
@@ -269,9 +308,32 @@
           "minItems": 1,
           "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
           "description": "Entities the implementation depends on: Entity, or Feature.Entity. A declaration only."
+        },
+        "event": {
+          "type": "string",
+          "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+          "description": "Event handlers only: the event the contract receives: Name, or Feature.Name."
         }
       },
-      "required": ["kind", "input"],
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "description": "A domain event: its payload fields, filled from the command's input, then from the record as written.",
+      "properties": {
+        "fields": {
+          "type": "object",
+          "description": "Payload fields by name (camelCase) and type.",
+          "patternProperties": {
+            "^[a-z][A-Za-z0-9]*$": {
+              "type": "string",
+              "enum": ["string", "int", "decimal", "bool", "date", "datetime"]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
       "additionalProperties": false
     },
     "role": {

@@ -3,18 +3,25 @@ using Karu.Extensions.Sdk;
 namespace Karu.Extensions;
 
 /// <summary>A contract bound to its implementation instance (design D7): an <see cref="ICalculation"/> for a
-/// calculation, an <see cref="IRule"/> for a rule. The constructor throws on a mismatch.</summary>
+/// calculation, an <see cref="IRule"/> for a rule, an <see cref="ICommandHandler"/> for a command handler and an
+/// <see cref="IEventSubscriber"/> for an event handler. The constructor throws on a mismatch.</summary>
 public sealed record BoundContract
 {
     public BoundContract(ContractSchema Schema, object Implementation)
     {
         ArgumentNullException.ThrowIfNull(Schema);
         ArgumentNullException.ThrowIfNull(Implementation);
-        var fits = Schema.Kind == ContractKind.Calculation ? Implementation is ICalculation : Implementation is IRule;
+        var (fits, kind, contractInterface) = Schema.Kind switch
+        {
+            ContractKind.Calculation => (Implementation is ICalculation, "a calculation", nameof(ICalculation)),
+            ContractKind.Rule => (Implementation is IRule, "a rule", nameof(IRule)),
+            ContractKind.CommandHandler => (Implementation is ICommandHandler, "a command handler", nameof(ICommandHandler)),
+            ContractKind.EventHandler => (Implementation is IEventSubscriber, "an event handler", nameof(IEventSubscriber)),
+            _ => throw new ArgumentOutOfRangeException(nameof(Schema), Schema.Kind, null),
+        };
         if (!fits)
             throw new ArgumentException(
-                $"Contract '{Schema.QualifiedName}' is a {(Schema.Kind == ContractKind.Calculation ? "calculation" : "rule")}, " +
-                $"but {Implementation.GetType().FullName} does not implement {(Schema.Kind == ContractKind.Calculation ? nameof(ICalculation) : nameof(IRule))}.",
+                $"Contract '{Schema.QualifiedName}' is {kind}, but {Implementation.GetType().FullName} does not implement {contractInterface}.",
                 nameof(Implementation));
         this.Schema = Schema;
         this.Implementation = Implementation;

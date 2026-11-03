@@ -1,0 +1,13 @@
+entities:
+  StockItem:
+    fields:
+      sku:      { type: string, required: true, unique: true, max: 40 }
+      reserved: { type: int, required: true, min: 0 }
+
+contracts:
+  ReserveStockForOrder: { kind: eventHandler, event: Orders.OrderApproved }
+  LogOrderApproval:     { kind: eventHandler, event: Orders.OrderApproved }
+
+subscribers:
+  - { on: Orders.OrderApproved, handler: ReserveStockForOrder }
+  - { on: Orders.OrderApproved, handler: LogOrderApproval }

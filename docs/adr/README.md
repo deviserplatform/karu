@@ -31,3 +31,4 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0025](0025-multi-step-approvals.md) | Multi-step approvals as platform records declared in the application model | Accepted |
 | [0026](0026-connector-ports-in-application-model.md) | Connector contracts are declared in the application model; the infrastructure model binds adapters | Accepted |
 | [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted |
+| [0028](0028-same-transaction-event-subscribers.md) | Event subscribers run in the command's transaction; the outbox is the exit | Accepted |

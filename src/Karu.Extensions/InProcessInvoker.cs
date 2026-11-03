@@ -4,14 +4,18 @@ using Karu.Extensions.Sdk;
 namespace Karu.Extensions;
 
 /// <summary>
-/// Runs bound contracts in this process (design D7). <see cref="InvokeAsync"/> never throws for extension problems and
-/// always returns a completed task, so engines may call it synchronously with <c>.GetAwaiter().GetResult()</c>:
+/// Runs bound contracts in this process (add-extension-sdk design D7, add-handlers-and-events design D6).
+/// <see cref="InvokeAsync"/> never throws for extension problems and always returns a completed task, so engines may call
+/// it synchronously with <c>.GetAwaiter().GetResult()</c>:
 /// <list type="bullet">
-/// <item>the input is parsed strictly with <see cref="EntityRecord.FromJson"/> (flagged for calculations), before any
-/// extension code runs;</item>
+/// <item>the input is parsed strictly before any extension code runs: a record with <see cref="EntityRecord.FromJson"/>
+/// (flagged for calculations), a handler input with <see cref="HandlerInput.FromJson"/> (for one of the contract's
+/// commands), an event with <see cref="EventRecord.FromJson"/> (the contract's event);</item>
 /// <item>a calculation's value is written with <see cref="WireFormat.Write"/> for the contract's output kind;</item>
-/// <item>a rule error on a field the input entity lacks, any exception, and an unknown contract become
-/// <see cref="InvocationResult.Failure"/>.</item>
+/// <item>a handler's changes and a subscriber's writes are checked against their schemas and written as effect values
+/// (<see cref="WireFormat.TryEffectJson"/>, references as ids), write names qualified;</item>
+/// <item>an error on a field the input entity lacks, a bad change or write, any exception, and an unknown contract
+/// become <see cref="InvocationResult.Failure"/>.</item>
 /// </list>
 /// </summary>
 public sealed class InProcessInvoker : IExtensionInvoker
@@ -46,10 +50,15 @@ public sealed class InProcessInvoker : IExtensionInvoker
         var schema = bound.Schema;
         try
         {
-            var record = EntityRecord.FromJson(schema.Input, input, forCalculation: schema.Kind == ContractKind.Calculation);
-            return schema.Kind == ContractKind.Calculation
-                ? Calculate(schema, (ICalculation)bound.Implementation, record)
-                : Check(schema, (IRule)bound.Implementation, record);
+            return schema.Kind switch
+            {
+                ContractKind.Calculation => Calculate(schema, (ICalculation)bound.Implementation,
+                    EntityRecord.FromJson(schema.Input, input, forCalculation: true)),
+                ContractKind.Rule => Check(schema, (IRule)bound.Implementation, EntityRecord.FromJson(schema.Input, input)),
+                ContractKind.CommandHandler => Handle(schema, (ICommandHandler)bound.Implementation, input),
+                ContractKind.EventHandler => Dispatch(schema, (IEventSubscriber)bound.Implementation, input),
+                _ => throw new ArgumentOutOfRangeException(nameof(contract), schema.Kind, null),
+            };
         }
         catch (Exception e)
         {
@@ -81,6 +90,112 @@ public sealed class InProcessInvoker : IExtensionInvoker
                     $"the rule reported an error on '{field}', which '{schema.Input.QualifiedName}' does not have."));
         return InvocationResult.ForOutcome(schema.QualifiedName, result.Errors);
     }
+
+    static InvocationResult Handle(ContractSchema schema, ICommandHandler handler, JsonElement input)
+    {
+        var command = HandlerInput.ReadCommand(input);
+        if (!schema.Commands.TryGetValue(command, out var inputSchema))
+            return InvocationResult.ForFailure(schema.QualifiedName, schema.Kind,
+                $"Contract '{schema.QualifiedName}' was called for command '{command}', which does not name it as its handler.");
+        var call = HandlerInput.FromJson(input, schema.Input, inputSchema);
+        var result = handler.Handle(call.Record, call.Input);
+        if (result is null) return Failure(schema, "the handler returned no result.");
+        var entity = schema.Input;
+        foreach (var error in result.Errors)
+            if (error.Field is { } field && !entity.HasField(field))
+                return Failure(schema, $"the handler reported an error on '{field}', which '{entity.QualifiedName}' does not have.");
+        if (!result.Valid) return InvocationResult.ForHandler(schema.QualifiedName, result.Errors, []);
+        var changes = new List<KeyValuePair<string, JsonElement>>(result.Changes.Count);
+        foreach (var (name, value) in result.Changes)
+        {
+            var field = entity.Find(name);
+            if (field is null)
+                return Failure(schema, $"the handler changed '{name}', which '{entity.QualifiedName}' does not have.");
+            if (field.Kind == FieldKind.Id) return Failure(schema, $"the handler changed '{name}', the record id.");
+            if (field.IsComputed) return Failure(schema, $"the handler changed '{name}', which is computed.");
+            if (!WireFormat.TryEffectJson(field.Kind, value, out var json))
+                return Failure(schema, $"the handler set '{name}' to {A(value!.GetType().Name)}, but '{name}' is {WireFormat.TypeName(field.Kind)}.");
+            changes.Add(new(name, json));
+        }
+        return InvocationResult.ForHandler(schema.QualifiedName, [], changes);
+    }
+
+    static InvocationResult Dispatch(ContractSchema schema, IEventSubscriber subscriber, JsonElement input)
+    {
+        var e = EventRecord.FromJson(schema.Input, input);
+        var result = subscriber.Handle(e);
+        if (result is null) return Failure(schema, "the subscriber returned no result.");
+        if (!result.Valid) return InvocationResult.ForSubscriber(schema.QualifiedName, result.Refusal, []);
+        var targets = schema.Targets!;
+        var writes = new List<WriteRequest>(result.Writes.Count);
+        foreach (var write in result.Writes)
+        {
+            switch (write)
+            {
+                case CreateWrite create:
+                {
+                    var name = targets.Qualify(create.Entity);
+                    if (!targets.IsOwn(name)) return Failure(schema, OtherFeature(targets, name));
+                    var entity = targets.FindEntity(name);
+                    if (entity is null)
+                        return Failure(schema, Unknown($"the subscriber created '{name}', which is not an entity of feature '{targets.Feature}'",
+                            name, targets.Entities.Select(x => x.QualifiedName), "Entities"));
+                    if (Values(entity, create.Values, out var values) is { } problem) return Failure(schema, problem);
+                    writes.Add(new WriteRequest.Create(name, values));
+                    break;
+                }
+                case RunWrite run:
+                {
+                    var name = targets.Qualify(run.Command);
+                    if (!targets.IsOwn(name)) return Failure(schema, OtherFeature(targets, name));
+                    var command = targets.FindCommand(name);
+                    if (command is null)
+                        return Failure(schema, Unknown($"the subscriber ran '{name}', which is not a custom command of feature '{targets.Feature}'",
+                            name, targets.Commands.Select(x => x.Command), "Custom commands"));
+                    if (Values(command.Input, run.Input, out var values) is { } problem) return Failure(schema, problem);
+                    writes.Add(new WriteRequest.Run(name, run.Id, values));
+                    break;
+                }
+                default:
+                    return Failure(schema, $"the subscriber returned an unknown write {write?.GetType().Name ?? "null"}.");
+            }
+        }
+        return InvocationResult.ForSubscriber(schema.QualifiedName, null, writes);
+    }
+
+    /// <summary>The values of a create or the input of a run as effect JSON, in order; null when they fit, otherwise
+    /// the problem. An unknown name throws the record API's <see cref="UnknownFieldException"/>.</summary>
+    static string? Values(EntitySchema schema, IReadOnlyDictionary<string, object?> given, out List<KeyValuePair<string, JsonElement>> values)
+    {
+        values = new List<KeyValuePair<string, JsonElement>>(given.Count);
+        foreach (var (name, value) in given)
+        {
+            var field = schema.Find(name) ?? throw new UnknownFieldException(schema.QualifiedName, name, schema.Fields.Select(f => f.Name));
+            if (!WireFormat.TryEffectJson(field.Kind, value, out var json))
+                return $"the subscriber set '{name}' of '{schema.QualifiedName}' to {A(value!.GetType().Name)}, but '{name}' is {WireFormat.TypeName(field.Kind)}.";
+            values.Add(new(name, json));
+        }
+        return null;
+    }
+
+    static string OtherFeature(SubscriberTargets targets, string name) =>
+        $"a subscriber writes in its own feature '{targets.Feature}' only; it wrote '{name}'.";
+
+    /// <summary><c>&lt;what&gt;; did you mean 'X'?</c>, or <c>&lt;what&gt;. &lt;list&gt;: A, B.</c> without a close name
+    /// (<c>none</c> for an empty list).</summary>
+    static string Unknown(string what, string name, IEnumerable<string> known, string list)
+    {
+        var names = known.ToArray();
+        return UnknownFieldException.Suggest(name, names) is { } suggestion
+            ? $"{what}; did you mean '{suggestion}'?"
+            : $"{what}. {list}: {(names.Length == 0 ? "none" : string.Join(", ", names))}.";
+    }
+
+    static InvocationResult Failure(ContractSchema schema, string message) =>
+        InvocationResult.ForFailure(schema.QualifiedName, schema.Kind, Failed(schema.QualifiedName, message));
+
+    /// <summary>"a String", "an Int32".</summary>
+    static string A(string word) => ("aeiouAEIOU".Contains(word[0]) ? "an " : "a ") + word;
 
     /// <summary><c>Contract 'X' failed: &lt;message&gt;</c>.</summary>
     public static string Failed(string contract, string message) => $"Contract '{contract}' failed: {message}";

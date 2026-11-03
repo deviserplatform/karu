@@ -10,9 +10,10 @@ namespace Karu.Extensions;
 public sealed record MatchResult(IReadOnlyList<MatchProblem> Problems, IReadOnlyList<BoundContract> Bound);
 
 /// <summary>
-/// Matches extension classes to the model's contracts (design D6, step 4). A candidate is every public or non-public,
-/// non-abstract, non-generic class that implements <see cref="ICalculation"/> or <see cref="IRule"/>; abstract classes
-/// are skipped silently. Per class, the first failing check is reported: [KaruContract] attribute, public, public
+/// Matches extension classes to the model's contracts (design D6, step 4; add-handlers-and-events design D6). A
+/// candidate is every public or non-public, non-abstract, non-generic class that implements <see cref="ICalculation"/>,
+/// <see cref="IRule"/>, <see cref="ICommandHandler"/> or <see cref="IEventSubscriber"/>; abstract classes are skipped
+/// silently. The class's kind comes from the interface it implements (the first of that order). Per class, the first failing check is reported: [KaruContract] attribute, public, public
 /// parameterless constructor (KARU920); the contract is declared (KARU916); not implemented before (KARU919); kind
 /// (KARU917); output (KARU918). The first usable class naming a contract implements it, even when its kind or output
 /// is wrong. An unusable class (KARU920) that names a declared contract implements nothing, but the contract gets no
@@ -71,15 +72,20 @@ public static class ContractMatcher
                 claimed.Add(name, (type, location));
                 named.Add(name);
 
-                var isCalculation = typeof(ICalculation).IsAssignableFrom(type);
-                var isRule = typeof(IRule).IsAssignableFrom(type);
-                var fits = contract.Kind == MetaKind.Calculation ? isCalculation : isRule;
+                var fits = contract.Kind switch
+                {
+                    MetaKind.Calculation => typeof(ICalculation).IsAssignableFrom(type),
+                    MetaKind.Rule => typeof(IRule).IsAssignableFrom(type),
+                    MetaKind.CommandHandler => typeof(ICommandHandler).IsAssignableFrom(type),
+                    MetaKind.EventHandler => typeof(IEventSubscriber).IsAssignableFrom(type),
+                    _ => throw new ArgumentOutOfRangeException(nameof(model), contract.Kind, null),
+                };
                 if (!fits)
                 {
                     problems.Add(Problem(MatchProblemKind.WrongKind) with
                     {
                         Expected = KindName(contract.Kind),
-                        Actual = KindName(isCalculation ? MetaKind.Calculation : MetaKind.Rule),
+                        Actual = KindName(ClassKind(type)),
                     });
                     continue;
                 }
@@ -92,15 +98,23 @@ public static class ContractMatcher
                     continue;
                 }
 
-                if (contract.Kind == MetaKind.Calculation)
+                switch (contract.Kind)
                 {
-                    var output = OutputType(type, (ICalculation)instance);
-                    var expected = contract.Output!.Value;
-                    if (OutputKind(output) != expected)
-                    {
-                        problems.Add(Problem(MatchProblemKind.WrongOutput) with { Expected = TypeName(expected), Actual = TypeName(output) });
-                        continue;
-                    }
+                    case MetaKind.Calculation:
+                        var output = OutputType(type, (ICalculation)instance);
+                        var expected = contract.Output!.Value;
+                        if (OutputKind(output) != expected)
+                        {
+                            problems.Add(Problem(MatchProblemKind.WrongOutput) with { Expected = TypeName(expected), Actual = TypeName(output) });
+                            continue;
+                        }
+                        break;
+                    case MetaKind.Rule:
+                    case MetaKind.CommandHandler:
+                    case MetaKind.EventHandler:
+                        break; // no output to check
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(model), contract.Kind, null);
                 }
                 bound.Add(new BoundContract(SchemaMap.Contract(contract, model), instance));
             }
@@ -121,18 +135,39 @@ public static class ContractMatcher
     }
 
     static bool IsCandidate(Type t) =>
-        t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters &&
-        (typeof(ICalculation).IsAssignableFrom(t) || typeof(IRule).IsAssignableFrom(t));
+        t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters && ClassKindOrNull(t) is not null;
 
-    /// <summary>Calculation or Rule for classes deriving from the base classes, else the interface name.</summary>
+    /// <summary>The kind a class implements, by interface: <see cref="ICalculation"/>, <see cref="IRule"/>,
+    /// <see cref="ICommandHandler"/>, <see cref="IEventSubscriber"/> (the first of that order); null for none.</summary>
+    static MetaKind? ClassKindOrNull(Type t) =>
+        typeof(ICalculation).IsAssignableFrom(t) ? MetaKind.Calculation
+        : typeof(IRule).IsAssignableFrom(t) ? MetaKind.Rule
+        : typeof(ICommandHandler).IsAssignableFrom(t) ? MetaKind.CommandHandler
+        : typeof(IEventSubscriber).IsAssignableFrom(t) ? MetaKind.EventHandler
+        : null;
+
+    static MetaKind ClassKind(Type t) =>
+        ClassKindOrNull(t) ?? throw new ArgumentException($"{t.FullName} implements no contract interface.", nameof(t));
+
+    /// <summary>Calculation, Rule, CommandHandler or EventSubscriber for classes deriving from the base classes, else the
+    /// interface name of the class's kind.</summary>
     static string BaseName(Type type)
     {
         for (var b = type.BaseType; b is not null; b = b.BaseType)
         {
             if (b.IsGenericType && b.GetGenericTypeDefinition() == typeof(Calculation<>)) return "Calculation";
-            if (b == typeof(Rule)) return "Rule";
+            if (b == typeof(Rule)) return nameof(Rule);
+            if (b == typeof(CommandHandler)) return nameof(CommandHandler);
+            if (b == typeof(EventSubscriber)) return nameof(EventSubscriber);
         }
-        return typeof(ICalculation).IsAssignableFrom(type) ? nameof(ICalculation) : nameof(IRule);
+        return ClassKind(type) switch
+        {
+            MetaKind.Calculation => nameof(ICalculation),
+            MetaKind.Rule => nameof(IRule),
+            MetaKind.CommandHandler => nameof(ICommandHandler),
+            MetaKind.EventHandler => nameof(IEventSubscriber),
+            var other => throw new ArgumentOutOfRangeException(nameof(type), other, null),
+        };
     }
 
     /// <summary><c>TOut</c> of <see cref="Calculation{TOut}"/>, else the instance's <see cref="ICalculation.OutputType"/>;
@@ -165,5 +200,12 @@ public static class ContractMatcher
 
     static string TypeName(Type clrType) => OutputKind(clrType) is { } kind ? TypeName(kind) : clrType.Name;
 
-    static string KindName(MetaKind kind) => kind == MetaKind.Calculation ? "calculation" : "rule";
+    static string KindName(MetaKind kind) => kind switch
+    {
+        MetaKind.Calculation => "calculation",
+        MetaKind.Rule => "rule",
+        MetaKind.CommandHandler => "command handler",
+        MetaKind.EventHandler => "event handler",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
 }

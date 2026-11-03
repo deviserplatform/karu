@@ -13,12 +13,16 @@ public enum DeleteStatus
     /// <summary>Live records of other entities, or other records of the same entity, still reference it (409
     /// <c>referenced</c>); nothing written.</summary>
     Referenced,
+    /// <summary>The explicit <c>kind: delete</c> command's handler refused (422, code <c>handler</c>, in the handler's
+    /// order; add-handlers-and-events D7); nothing written.</summary>
+    Invalid,
 }
 
 /// <summary>
 /// Outcome of <see cref="RecordService.Delete"/>: the status, and for <see cref="DeleteStatus.NotAvailable"/> one
 /// <c>notAvailable</c> error, for <see cref="DeleteStatus.Referenced"/> one <c>referenced</c> error per referencing
-/// entity in model order. Every error has a null field. Empty for Deleted and Missing.
+/// entity in model order (each with a null field), for <see cref="DeleteStatus.Invalid"/> the delete handler's
+/// <c>handler</c> errors in its order. Empty for Deleted and Missing.
 /// </summary>
 public sealed record DeleteResult(DeleteStatus Status, IReadOnlyList<FieldError> Errors)
 {

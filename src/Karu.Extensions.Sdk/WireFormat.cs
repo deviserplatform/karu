@@ -145,6 +145,60 @@ public static class WireFormat
         }
     }
 
+    /// <summary>Converts the value of an effect (a handler's change, a create value or a run input) to the kind's CLR
+    /// type, or returns false. As <see cref="TryConvert"/>, except that a reference is its target's id: a
+    /// <see cref="long"/>, an <see cref="int"/> or a <see cref="RecordRef"/> become a <see cref="long"/>.</summary>
+    public static bool TryConvertEffect(FieldKind kind, object? value, out object? converted)
+    {
+        if (kind != FieldKind.Ref) return TryConvert(kind, value, out converted);
+        converted = value switch
+        {
+            null => null,
+            long l => l,
+            int i => (long)i,
+            RecordRef r => r.Id,
+            _ => null,
+        };
+        return value is null || converted is not null;
+    }
+
+    /// <summary>Writes the value of an effect: as <see cref="Write"/>, except that a reference is written as its id, a
+    /// JSON integer (see <see cref="TryConvertEffect"/>). Throws <see cref="WireFormatException"/> on a misfit.</summary>
+    public static void WriteEffect(Utf8JsonWriter writer, FieldKind kind, object? value)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (kind != FieldKind.Ref)
+        {
+            Write(writer, kind, value);
+            return;
+        }
+        if (!TryConvertEffect(kind, value, out var v))
+            throw new WireFormatException($"a ref value cannot be written from {Grammar.A(value!.GetType().Name)}; give the id as a long or a RecordRef");
+        if (v is long id) writer.WriteNumberValue(id);
+        else writer.WriteNullValue();
+    }
+
+    /// <summary>The value of an effect as a JSON element (see <see cref="WriteEffect"/>), or false on a misfit.</summary>
+    public static bool TryEffectJson(FieldKind kind, object? value, out JsonElement json)
+    {
+        json = default;
+        if (!TryConvertEffect(kind, value, out _)) return false;
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, WriterOptions)) WriteEffect(writer, kind, value);
+        using var doc = JsonDocument.Parse(buffer.ToArray());
+        json = doc.RootElement.Clone();
+        return true;
+    }
+
+    /// <summary>Reads the value of an effect: as <see cref="Read"/>, except that a reference is a JSON integer read as a
+    /// <see cref="long"/> id.</summary>
+    public static object? ReadEffect(FieldKind kind, JsonElement json)
+    {
+        if (kind != FieldKind.Ref) return Read(kind, json);
+        if (json.ValueKind == JsonValueKind.Null) return null;
+        return json.ValueKind == JsonValueKind.Number && json.TryGetInt64(out var l) ? l : throw Bad("ref", "a JSON integer (the id)", json);
+    }
+
     static RecordRef ReadRef(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object) throw Bad("ref", "a JSON object { id, display }", json);

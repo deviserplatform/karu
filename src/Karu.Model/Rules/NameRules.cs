@@ -76,8 +76,8 @@ static partial class NameRules
                 $"query name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
     }
 
-    /// <summary>Checks a declared page name: PascalCase (KARU305), and not the name of an entity or query of its
-    /// feature (KARU505, ADR-0015). Returns false when the name is reported.</summary>
+    /// <summary>Checks a declared page name: PascalCase (KARU305), and not the name of an entity, query, event,
+    /// contract or command of its feature (KARU505, ADR-0015; a page clash is always reported at the page). Returns false when the name is reported.</summary>
     public static bool CheckPage(YScalar key, FeatureSymbols feature, List<Diagnostic> diags)
     {
         if (!PascalRx().IsMatch(key.Value))
@@ -89,6 +89,12 @@ static partial class NameRules
         var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query" : null;
         if (kind == null)
         {
+            if ((feature.App?["events"] as YMap)?.KeyOf(key.Value) != null)
+            {
+                diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+                    $"'{key.Value}' is already an event in this feature; pages, entities, queries, commands, contracts and events of a feature need unique names, so rename the page"));
+                return false;
+            }
             if ((feature.App?["contracts"] as YMap)?.KeyOf(key.Value) != null)
             {
                 diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
@@ -140,6 +146,32 @@ static partial class NameRules
         if (kind == null) return true;
         diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
             $"'{key.Value}' is already {kind} in this feature; entities, queries, commands, pages and contracts of a feature need unique names, so rename the contract"));
+        return false;
+    }
+
+    /// <summary>Checks an event name (add-handlers-and-events D3): PascalCase (KARU305), and not the name of an
+    /// entity, query, command, contract or computed default page (&lt;Entity&gt;List, Detail, Create) of its feature
+    /// (KARU505). A clash is reported once, at the event; a declared page named like an event is reported at the page
+    /// by <see cref="CheckPage"/>. Returns false when the name is reported.</summary>
+    public static bool CheckEvent(YScalar key, FeatureSymbols feature, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(key.Value))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"event name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
+            return false;
+        }
+        var name = key.Value;
+        var kind = feature.Entities.ContainsKey(name) ? "an entity"
+            : feature.Queries.ContainsKey(name) ? "a query"
+            : (feature.App?["commands"] as YMap)?.KeyOf(name) != null ? "a command"
+            : (feature.App?["contracts"] as YMap)?.KeyOf(name) != null ? "a contract"
+            : new[] { "List", "Detail", "Create" }.Any(suffix => name.Length > suffix.Length
+                && name.EndsWith(suffix, StringComparison.Ordinal) && feature.Entities.ContainsKey(name[..^suffix.Length])) ? "a page"
+            : null;
+        if (kind == null) return true;
+        diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+            $"'{name}' is already {kind} in this feature; entities, queries, commands, contracts, pages and events of a feature need unique names, so rename the event"));
         return false;
     }
 

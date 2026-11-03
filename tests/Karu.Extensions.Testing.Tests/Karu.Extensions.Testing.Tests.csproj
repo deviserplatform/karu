@@ -16,6 +16,7 @@
          project references its extension project the same way. -->
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\good\extensions\Good.Extensions\Good.Extensions.csproj" />
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\mismatch\extensions\Mismatch.Extensions\Mismatch.Extensions.csproj" />
+    <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\handlers\extensions\Handlers.Extensions\Handlers.Extensions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

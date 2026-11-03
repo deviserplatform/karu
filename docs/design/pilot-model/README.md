@@ -78,11 +78,11 @@ infra/                            datasources, identity, connectors, jobs
 | References, children | `ref`, `children`, paths such as `brand.name` | `ref` and paths built (add-references-and-queries); `children` not yet |
 | Value objects | `valueObjects`, `value:` | not yet |
 | Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
-| Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules`, `handler`, `emits`, `events`, `subscribers` not yet |
+| Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules` built (add-extension-sdk); `handler`, `emits`, `events` and `subscribers` built (add-handlers-and-events; subscribers run in the command's transaction, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)) |
 | Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` not yet |
-| Extensions | `contracts`, `ports` | not yet |
+| Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), and `reads` as a declaration; `ports`, `uses` and the kinds `rowFilter` and `approverResolver` not yet |
 | Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-01; the migration generator renames the column); `stored`, `requiredWhen`, `readonlyWhen` on fields and child collections, `pattern`, `audit` not yet |
-| Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules`, `handler`, `emits` on them not yet |
+| Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules` on the explicit create and update forms built (add-extension-sdk; not on delete yet); `handler` and `emits` on the explicit create, update and delete forms built (add-handlers-and-events) |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | not yet |
 | Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | not yet |
@@ -133,7 +133,7 @@ tension, found while writing these files.
    (add-commands-and-state-machines, [ADR-0023](../../adr/0023-standard-commands-and-conditions.md)):** the fixed
    three tokens. `sets` takes exactly `$input.<name>` (a declared input of the same type), `$now` (date or datetime
    fields) and `$user` (string fields, only when roles are declared); anything else is a load error. An assignment
-   that needs logic waits for handlers (still open in step 5 of the build order).
+   that needs logic goes to a command handler (`handler:`, built in change add-handlers-and-events).
 6. **Rules that read other features' data** (`StockIsAvailable` reads inventory, `WithinCreditLimit`
    reads customers) create hidden dependencies. Proposal: a contract may declare `reads: [Inventory.StockItem]`
    so the validator can check layer rules and cycles. The draft has no cycles today.
@@ -145,9 +145,16 @@ tension, found while writing these files.
 7. **Developer SQL and the row filter** (`SalesByBrand` skips `rowFilter`). Proposal: a `sql` query
    on an entity with a row filter must say `unfiltered: true` and be restricted to named roles. (Open
    point from the data-access spike and ADR-0018.)
-8. **Event subscribers:** the draft assumes in-process, after the command commits. If a subscriber fails
+8. ~~**Event subscribers:** the draft assumes in-process, after the command commits. If a subscriber fails
    (stock reservation), the order is already approved. Decide between same-transaction subscribers and a
-   stored event queue (outbox) before the first subscriber is built.
+   stored event queue (outbox) before the first subscriber is built.~~ **Settled and built
+   ([ADR-0028](../../adr/0028-same-transaction-event-subscribers.md), change add-handlers-and-events, 2026-11-02):**
+   subscribers run synchronously inside the emitting command's transaction, after its write, in model order. Their
+   writes (create a record, run a custom command, both in the subscriber's own feature) go through the normal
+   pipeline, nested events up to 5 levels deep. Any failure rolls back everything, the command included: a refusal
+   answers 422 `subscriber`, an exception 500 `extensionFailed`. Subscribers make no external calls. The outbox
+   (events stored in the transaction, delivered after commit with retries) is the named exit. The sample's
+   `RecordPriceChange` records a `PriceChange` for each `ProductRepriced`.
 9. **`Product.category` was an enum in the running skeleton**; here it is a reference to `Category`.
    Changing a field's type is not a supported migration yet (only new tables are), so this waits on
    alter-column migrations or is done by recreating the table in development.
@@ -223,8 +230,9 @@ tension, found while writing these files.
 3. **Commands and state machines (done, archived 1 November 2026):** `commands`, `stateMachines`, `permissions`, dev
    identity, default buttons by state and role, `actions` hints (change add-commands-and-state-machines).
 4. **Views (done, change add-views):** `views` on list pages and navigation entries that use them.
-5. **Extensions (partly done, change add-extension-sdk):** contracts, calculations (computed and stored fields), rules,
-   the Extension SDK and its test helpers are built (Q4, Q6). Handlers, events and subscribers remain (Q8).
+5. **Extensions (done, changes add-extension-sdk and add-handlers-and-events):** contracts, calculations (computed and
+   stored fields), rules, the Extension SDK and its test helpers (Q4, Q6), then command handlers, events and
+   same-transaction subscribers (Q8, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)).
 6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
    (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.
 7. **Value objects, `requiredWhen`, audit, row filter** (Q3, Q7).

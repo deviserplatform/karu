@@ -1,0 +1,1 @@
+error features/catalogue/catalogue.app.yaml:7:40 KARU902

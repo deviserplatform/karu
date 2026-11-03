@@ -4,6 +4,6 @@ entities:
       name:      { type: string, required: true, max: 200 }
       decidedAt: { type: datetime }
 
-events:
-  ProductDecided:
-    fields: { name: string }
+ports:
+  ShippingCarrier:
+    operations: [CreateShipment]

@@ -90,11 +90,14 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.False(pages["BrandDetail"].TryGetProperty("stateField", out _));
         Assert.DoesNotContain(pages["BrandDetail"].GetProperty("fields").EnumerateArray(), f => f.TryGetProperty("readOnly", out _));
 
-        // ui-metadata "Manager actions on products": update and both commands with their hints, no delete
+        // ui-metadata "Manager actions on products": update and the three commands (RepriceProduct of
+        // add-handlers-and-events D10 has no hint), no delete
         foreach (var name in new[] { "ProductList", "ProductDetail" })
         {
             var actions = pages[name].GetProperty("recordActions").EnumerateArray().ToList();
-            Assert.Equal(["update", "PublishProduct", "DiscontinueProduct"], actions.Select(a => a.GetProperty("name").GetString()));
+            Assert.Equal(["update", "PublishProduct", "DiscontinueProduct", "RepriceProduct"], actions.Select(a => a.GetProperty("name").GetString()));
+            Assert.Equal(("catalogue.commands.RepriceProduct", "Reprice product"),
+                (actions[3].GetProperty("label").GetProperty("key").GetString(), actions[3].GetProperty("label").GetProperty("text").GetString()));
             Assert.Equal(("catalogue.commands.PublishProduct", "Publish product", "primary"),
                 (actions[1].GetProperty("label").GetProperty("key").GetString(), actions[1].GetProperty("label").GetProperty("text").GetString(),
                     actions[1].GetProperty("intent").GetString()));

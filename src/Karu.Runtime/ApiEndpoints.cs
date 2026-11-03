@@ -75,7 +75,7 @@ public static class ApiEndpoints
             if (malformed is not null) return malformed;
             using (body)
             {
-                var result = records.Create(def, body!.RootElement);
+                var result = records.Create(def, body!.RootElement, caller);
                 if (!result.IsValid) return Errors(StatusCodes.Status422UnprocessableEntity, result.Errors);
                 return Results.Json(RecordWithActions(def, result.Record!, actions, caller), statusCode: StatusCodes.Status201Created);
             }
@@ -100,7 +100,7 @@ public static class ApiEndpoints
             if (malformed is not null) return malformed;
             using (body)
             {
-                var result = records.Update(def, key, body!.RootElement);
+                var result = records.Update(def, key, body!.RootElement, caller);
                 if (result.NotFound) return RecordNotFound(feature, entity, id);
                 if (result.NotAvailable) return Errors(StatusCodes.Status409Conflict, result.Errors);
                 if (!result.IsValid) return Errors(StatusCodes.Status422UnprocessableEntity, result.Errors);
@@ -111,13 +111,15 @@ public static class ApiEndpoints
         app.MapDelete("/api/data/{feature}/{entity}/{id}", (string feature, string entity, string id, HttpContext context, RecordService records) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
-            if (Refused(model, def, StandardAction.Delete, context.GetCaller(model)) is { } forbidden) return forbidden;
+            var caller = context.GetCaller(model);
+            if (Refused(model, def, StandardAction.Delete, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key) return RecordNotFound(feature, entity, id);
-            var result = records.Delete(def, key);
+            var result = records.Delete(def, key, caller);
             return result.Status switch
             {
                 DeleteStatus.Deleted => Results.NoContent(),
                 DeleteStatus.Missing => RecordNotFound(feature, entity, id),
+                DeleteStatus.Invalid => Errors(StatusCodes.Status422UnprocessableEntity, result.Errors),
                 _ => Errors(StatusCodes.Status409Conflict, result.Errors), // NotAvailable, Referenced
             };
         });

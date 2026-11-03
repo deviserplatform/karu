@@ -28,7 +28,7 @@ public class PilotModelTests
             [new DataSourceDef("default", "sqlite", "data/backoffice.db"), new DataSourceDef("postgres", "postgresql", null, "KARU_POSTGRES_CONNECTION")],
             app.DataSources);
 
-        Assert.Equal(["Catalogue.Product", "Catalogue.Brand", "Catalogue.Category"], app.Entities.Select(e => e.QualifiedName));
+        Assert.Equal(["Catalogue.Product", "Catalogue.Brand", "Catalogue.Category", "Catalogue.PriceChange"], app.Entities.Select(e => e.QualifiedName));
         var product = app.Entities.First();
         Assert.Equal("Catalogue.Product", product.QualifiedName);
         Assert.Equal("catalogue_product", product.Table);
@@ -58,7 +58,7 @@ public class PilotModelTests
         Assert.Equal("catalogue.Product.status.Draft", status.EnumLabels[0].Key);
     }
 
-    // metamodel "Pilot contracts built" (add-extension-sdk D14)
+    // metamodel "Pilot contracts built" (add-extension-sdk D14, add-handlers-and-events D10)
     [Fact]
     public void Pilot_contracts_are_built()
     {
@@ -66,7 +66,14 @@ public class PilotModelTests
         Assert.Empty(build.Diagnostics);
         var app = build.Model!;
         var feature = Assert.Single(app.Features);
-        Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty"], feature.Contracts.Select(c => c.QualifiedName));
+        Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty", "Catalogue.ApplyPriceChange", "Catalogue.RecordPriceChange"],
+            feature.Contracts.Select(c => c.QualifiedName));
+        Assert.Equal([ContractKind.Calculation, ContractKind.Rule, ContractKind.CommandHandler, ContractKind.EventHandler],
+            feature.Contracts.Select(c => c.Kind));
+        var handler = app.FindContract("Catalogue.ApplyPriceChange")!;
+        Assert.Equal(("Catalogue.Product", (FieldType?)null, (string?)null), (handler.Input, handler.Output, handler.Event));
+        var subscriber = app.FindContract("Catalogue.RecordPriceChange")!;
+        Assert.Equal((false, "Catalogue.ProductRepriced"), (subscriber.HasInput, subscriber.Event));
         var isPremium = app.FindContract("Catalogue.IsPremium")!;
         Assert.Equal((ContractKind.Calculation, "Catalogue.Product", (FieldType?)FieldType.Bool), (isPremium.Kind, isPremium.Input, isPremium.Output));
         Assert.Empty(isPremium.Reads);
@@ -117,7 +124,7 @@ public class PilotModelTests
         Assert.Equal(new CondCompare("status", CondOp.Eq, "Discontinued"), product.ReadonlyWhen);
 
         var feature = Assert.Single(app.Features);
-        Assert.Equal(["PublishProduct", "DiscontinueProduct"], feature.Commands.Select(c => c.Name));
+        Assert.Equal(["PublishProduct", "DiscontinueProduct", "RepriceProduct"], feature.Commands.Select(c => c.Name));
         var publish = feature.Commands[0];
         Assert.Equal((CommandKind.Custom, "Catalogue.Product", "status", "Active"),
             (publish.Kind, publish.Entity, publish.Transition!.Field, publish.Transition.To));
@@ -142,6 +149,34 @@ public class PilotModelTests
             Assert.Equal(["Admin"], p.Delete);
         }
         Assert.All(feature.Commands, c => Assert.Equal(["Manager"], c.Roles));
+    }
+
+    // metamodel "Pilot handler, event and subscriber built" (add-handlers-and-events D10)
+    [Fact]
+    public void Pilot_handler_event_and_subscriber_are_built()
+    {
+        var build = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(build.Diagnostics);
+        var app = build.Model!;
+        var reprice = app.FindCommand("catalogue", "RepriceProduct")!;
+        Assert.Equal((CommandKind.Custom, "Catalogue.Product", "Catalogue.ApplyPriceChange"), (reprice.Kind, reprice.Entity, reprice.Handler));
+        Assert.Equal(["Catalogue.ProductRepriced"], reprice.Emits);
+        Assert.Null(reprice.Transition);
+        Assert.Equal(new CondCompare("status", CondOp.Eq, "Active"), reprice.AvailableWhen);
+        Assert.Equal(["Manager"], reprice.Roles);
+
+        var repriced = app.FindEvent("Catalogue.ProductRepriced")!;
+        Assert.Equal([("sku", FieldType.String), ("price", FieldType.Decimal), ("percent", FieldType.Decimal)],
+            repriced.Fields.Select(f => (f.Name, f.Type)));
+        var subscriber = Assert.Single(app.SubscribersOf("Catalogue.ProductRepriced"));
+        Assert.Equal(("Catalogue.ProductRepriced", "Catalogue.RecordPriceChange", "catalogue"), (subscriber.Event, subscriber.Handler, subscriber.Feature));
+
+        var priceChange = app.Entities.Single(e => e.QualifiedName == "Catalogue.PriceChange");
+        Assert.Equal(["product", "price", "percent"], priceChange.DeclaredFields.Select(f => f.Name));
+        Assert.Equal(["Manager"], priceChange.Permissions.Read);
+        Assert.Empty(priceChange.Permissions.Create);
+        Assert.Empty(priceChange.Permissions.Update);
+        Assert.Empty(priceChange.Permissions.Delete);
     }
 
     // metamodel "Pilot dev users"

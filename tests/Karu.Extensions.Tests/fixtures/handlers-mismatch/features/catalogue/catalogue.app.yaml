@@ -1,0 +1,27 @@
+entities:
+  Product:
+    fields:
+      sku:       { type: string, required: true, max: 32 }
+      price:     { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      changedAt: { type: datetime }
+
+contracts:
+  ApplyPriceChange:  { kind: commandHandler, input: Product }
+  RestockProduct:    { kind: commandHandler, input: Product }
+  RecordPriceChange: { kind: eventHandler, event: ProductRepriced }
+  NotifyBuyer:       { kind: eventHandler, event: ProductRepriced }
+
+commands:
+  RepriceProduct:
+    on: Product
+    input: { percent: { type: decimal, required: true, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+    emits: ProductRepriced
+  Restock: { on: Product, handler: RestockProduct }
+
+events:
+  ProductRepriced: { fields: { price: decimal } }
+
+subscribers:
+  - { on: ProductRepriced, handler: RecordPriceChange }
+  - { on: ProductRepriced, handler: NotifyBuyer }

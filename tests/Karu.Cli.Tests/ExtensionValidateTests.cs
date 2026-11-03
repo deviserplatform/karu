@@ -41,6 +41,16 @@ public sealed class ExtensionValidateTests : IDisposable
     }
 
     [Fact]
+    public void HandlersModelIsValid()
+    {
+        // The handlers fixture uses every contract and emits its event (add-handlers-and-events design D4).
+        var (code, stdout, stderr) = Run("validate", Path.Combine(Fixtures(), "handlers"));
+        Assert.Equal(0, code);
+        Assert.Equal(["model is valid"], Lines(stdout));
+        Assert.Empty(stderr);
+    }
+
+    [Fact]
     public void MismatchPrintsEveryDiagnosticInFileAndLineOrder()
     {
         var (code, stdout, _) = Run("validate", Path.Combine(Fixtures(), "mismatch"));

@@ -3,8 +3,8 @@ using Karu.Cli;
 namespace Karu.Cli.Tests;
 
 /// <summary>add-extension-sdk 5.2 (computed-fields \"Storage of computed fields\"): <c>karu migrations add</c> on a temp
-/// copy of the sample put back to its committed 0001 state (no premium, rule, contracts, extensions or 0002 scripts),
-/// both dialects. The copy adds the contract and the field; <c>migrations add</c> loads no extensions (D11), so the copy
+/// copy of the sample put back to its committed 0001 state (no premium, rule, contracts, extensions, 0002 or 0003 scripts,
+/// and none of the price changes of add-handlers-and-events), both dialects. The copy adds the contract and the field; <c>migrations add</c> loads no extensions (D11), so the copy
 /// needs no extension project.</summary>
 [Collection(CliCollection.Name)]
 public sealed class ComputedMigrationTests : IDisposable
@@ -35,10 +35,34 @@ public sealed class ComputedMigrationTests : IDisposable
     const string SnapshotPremium = " },\n        { \"name\": \"premium\", \"fieldType\": \"bool\", \"required\": false, \"unique\": false, " +
         "\"precision\": 0, \"scale\": 0, \"references\": null }";
 
-    /// <summary>The catalogue without premium, its rule and contracts; no extensions folder; the 0002 scripts removed and
-    /// premium taken out of the snapshot: the copy is the sample as of its first migration.</summary>
+    /// <summary>What add-handlers-and-events D10 added to the sample catalogue (script 0003).</summary>
+    static readonly string[] SamplePriceChanges =
+    [
+        "\n  PriceChange:\n    fields:\n      product: { ref: Product, required: true }\n" +
+        "      price:   { type: decimal, required: true, min: 0, precision: 12, scale: 2 }\n" +
+        "      percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 }\n",
+        "  ApplyPriceChange:     { kind: commandHandler, input: Product }\n" +
+        "  RecordPriceChange:    { kind: eventHandler, event: ProductRepriced }\n",
+        "  RepriceProduct:\n    on: Product\n    availableWhen: { status: Active }\n" +
+        "    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }\n" +
+        "    handler: ApplyPriceChange\n    emits: ProductRepriced\n\n" +
+        "events:\n  ProductRepriced: { fields: { sku: string, price: decimal, percent: decimal } }\n\n" +
+        "subscribers:\n  - { on: ProductRepriced, handler: RecordPriceChange }\n",
+        "  PriceChange:        { read: [Manager] }\n  RepriceProduct:     [Manager]\n",
+    ];
+
+    /// <summary>The catalogue without the price changes, premium, its rule and contracts; no extensions folder; the 0002
+    /// and 0003 scripts removed and PriceChange and premium taken out of the snapshot: the copy is the sample as of its
+    /// first migration.</summary>
     void RewindTo0001()
     {
+        foreach (var text in SamplePriceChanges) Edit(Catalogue, text, "");
+        foreach (var f in Directory.GetFiles(Migrations, "0003_*.sql", SearchOption.AllDirectories)) File.Delete(f);
+        var snapshot = File.ReadAllText(Snapshot);
+        var from = snapshot.IndexOf(",\n    {\n      \"entity\": \"Catalogue.PriceChange\"", StringComparison.Ordinal);
+        var to = snapshot.LastIndexOf("\n  ]", StringComparison.Ordinal);
+        Assert.True(from > 0 && to > from, "the snapshot ends with Catalogue.PriceChange");
+        File.WriteAllText(Snapshot, snapshot[..from] + snapshot[to..]);
         Edit(Catalogue, SamplePremium, "");
         Edit(Catalogue, SampleContracts, "");
         Directory.Delete(Path.Combine(Model, "extensions"), true);

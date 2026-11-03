@@ -1,26 +1,57 @@
 namespace Karu.Metamodel;
 
-/// <summary>What a contract is: a calculation returns a value, a rule checks a record.</summary>
-public enum ContractKind { Calculation, Rule }
+/// <summary>What a contract is: a calculation returns a value, a rule checks a record, a command handler changes the
+/// record its command saves, and an event handler reacts to an event.</summary>
+public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler }
 
-/// <summary>A contract of a feature: a calculation or rule that a C# extension implements (design D3).</summary>
+/// <summary>A contract of a feature: a calculation, rule, command handler or event handler that a C# extension
+/// implements (add-extension-sdk design D3, add-handlers-and-events design D2).</summary>
 public sealed record ContractDef
 {
     /// <param name="name">Contract name, e.g. IsPremium.</param>
     /// <param name="feature">Folder name of the declaring feature, e.g. catalogue.</param>
-    /// <param name="input">Qualified name of the input entity, e.g. Catalogue.Product.</param>
-    /// <param name="output">The calculation's value type (string, int, decimal, bool, date or datetime); null for a rule.</param>
+    /// <param name="input">Qualified name of the input entity, e.g. Catalogue.Product; the empty string for an event
+    /// handler, which receives its event instead.</param>
+    /// <param name="output">The calculation's value type (string, int, decimal, bool, date or datetime); null for the
+    /// other kinds.</param>
     /// <param name="reads">Qualified names of the entities the implementation depends on, in declaration order
     /// (a declaration only); empty when absent.</param>
-    public ContractDef(string name, string feature, ContractKind kind, string input, FieldType? output, IReadOnlyList<string> reads)
+    /// <param name="event">An event handler's event, qualified (e.g. Catalogue.ProductRepriced); null for the other
+    /// kinds.</param>
+    public ContractDef(string name, string feature, ContractKind kind, string input, FieldType? output, IReadOnlyList<string> reads,
+        string? @event = null)
     {
-        if (!input.Contains('.')) throw new ArgumentException($"Contract {name}: the input must be qualified, e.g. Catalogue.Product", nameof(input));
+        ArgumentNullException.ThrowIfNull(input);
+        switch (kind)
+        {
+            case ContractKind.Calculation:
+                if (output == null) throw new ArgumentException($"Contract {name} is a calculation and needs an output", nameof(output));
+                RequireInputWithoutEvent(name, "a calculation", input, @event);
+                break;
+            case ContractKind.Rule:
+                if (output != null) throw new ArgumentException($"Contract {name} is a rule; a rule has no output", nameof(output));
+                RequireInputWithoutEvent(name, "a rule", input, @event);
+                break;
+            case ContractKind.CommandHandler:
+                if (output != null)
+                    throw new ArgumentException($"Contract {name} is a command handler; a command handler has no output", nameof(output));
+                RequireInputWithoutEvent(name, "a command handler", input, @event);
+                break;
+            case ContractKind.EventHandler:
+                if (output != null)
+                    throw new ArgumentException($"Contract {name} is an event handler; an event handler has no output", nameof(output));
+                if (input.Length > 0)
+                    throw new ArgumentException($"Contract {name} is an event handler, which receives its event, not a record; its input is empty", nameof(input));
+                if (string.IsNullOrEmpty(@event))
+                    throw new ArgumentException($"Contract {name} is an event handler and needs an event", nameof(@event));
+                if (!@event.Contains('.'))
+                    throw new ArgumentException($"Contract {name}: the event must be qualified, e.g. Catalogue.ProductRepriced", nameof(@event));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
         if (reads.Any(r => !r.Contains('.')))
             throw new ArgumentException($"Contract {name}: reads must be qualified entity names, e.g. Catalogue.Product", nameof(reads));
-        if (kind == ContractKind.Calculation && output == null)
-            throw new ArgumentException($"Contract {name} is a calculation and needs an output", nameof(output));
-        if (kind == ContractKind.Rule && output != null)
-            throw new ArgumentException($"Contract {name} is a rule; a rule has no output", nameof(output));
         if (output is FieldType.Id or FieldType.Ref or FieldType.Enum)
             throw new ArgumentException($"Contract {name}: a calculation's output is string, int, decimal, bool, date or datetime, not {output}", nameof(output));
         Name = name;
@@ -29,15 +60,27 @@ public sealed record ContractDef
         Input = input;
         Output = output;
         Reads = reads.ToArray();
+        Event = @event;
+    }
+
+    static void RequireInputWithoutEvent(string name, string kind, string input, string? @event)
+    {
+        if (!input.Contains('.')) throw new ArgumentException($"Contract {name}: the input must be qualified, e.g. Catalogue.Product", nameof(input));
+        if (@event != null) throw new ArgumentException($"Contract {name} is {kind}; only event handlers declare an event", nameof(@event));
     }
 
     public string Name { get; }
     /// <summary>Folder name of the declaring feature, e.g. catalogue.</summary>
     public string Feature { get; }
     public ContractKind Kind { get; }
-    /// <summary>Qualified name of the input entity, e.g. Catalogue.Product.</summary>
+    /// <summary>Qualified name of the input entity, e.g. Catalogue.Product; the empty string for an event handler
+    /// (see <see cref="HasInput"/>).</summary>
     public string Input { get; }
-    /// <summary>The value type of a calculation; null for a rule.</summary>
+    /// <summary>False only for an event handler, which receives its event instead of a record.</summary>
+    public bool HasInput => Kind != ContractKind.EventHandler;
+    /// <summary>An event handler's event, qualified (e.g. Catalogue.ProductRepriced); null for the other kinds.</summary>
+    public string? Event { get; }
+    /// <summary>The value type of a calculation; null for the other kinds.</summary>
     public FieldType? Output { get; }
     /// <summary>Qualified names of the entities named in <c>reads</c>, in declaration order.</summary>
     public IReadOnlyList<string> Reads { get; }

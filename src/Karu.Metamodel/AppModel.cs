@@ -40,6 +40,18 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
     public ContractDef? FindContract(string qualifiedName) =>
         Contracts.FirstOrDefault(c => c.QualifiedName == qualifiedName);
 
+    /// <summary>Every event, feature by feature, each feature's in declaration order.</summary>
+    public IEnumerable<EventDef> Events => Features.SelectMany(f => f.Events);
+
+    /// <summary>An event by qualified name, e.g. Catalogue.ProductRepriced.</summary>
+    public EventDef? FindEvent(string qualifiedName) =>
+        Events.FirstOrDefault(e => e.QualifiedName == qualifiedName);
+
+    /// <summary>The subscribers of an event (qualified name) across all features, in manifest order, then each
+    /// feature's declaration order; empty when it has none.</summary>
+    public IReadOnlyList<SubscriberDef> SubscribersOf(string qualifiedEvent) =>
+        Features.SelectMany(f => f.Subscribers).Where(s => s.Event == qualifiedEvent).ToArray();
+
     public EntityDef? FindEntity(string qualifiedName) =>
         Entities.FirstOrDefault(e => e.QualifiedName == qualifiedName);
 

@@ -23,13 +23,13 @@ public class ContractSchemaTests
         Assert.Empty(ModelLoader.Load(Fixture("ext-valid")).Diagnostics);
 
     [Fact]
-    public void Unknown_kind_is_a_schema_error_at_the_value_listing_calculation_and_rule()
+    public void Unknown_kind_is_a_schema_error_at_the_value_listing_the_four_kinds()
     {
         var d = Assert.Single(ModelLoader.Load(Fixture("ext-schema-kind-handler")).Diagnostics);
         Assert.Equal((Severity.Error, AppFile, 8, 22, Codes.NotAllowedValue), (d.Severity, d.File, d.Line, d.Col, d.Code));
         Assert.StartsWith("'handler' is not allowed as", d.Message);
         Assert.Contains(" in contract '", d.Message);
-        Assert.EndsWith("Use one of: calculation, rule", d.Message);
+        Assert.EndsWith("Use one of: calculation, rule, commandHandler, eventHandler", d.Message);
     }
 
     [Fact]

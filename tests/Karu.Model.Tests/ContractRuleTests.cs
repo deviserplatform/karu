@@ -82,7 +82,7 @@ public class ContractRuleTests
     public void Declared_but_unused_is_a_warning_and_the_model_builds()
     {
         ExtFixture.Single("ext-unused-contract", App, 20, 3, Codes.UnusedContract,
-            "contract 'IsPremium' is not used by any computed field or rules list", Severity.Warning);
+            "contract 'IsPremium' is not used by any computed field, rules list, command handler or subscriber", Severity.Warning);
         Assert.NotNull(ExtFixture.Build("ext-unused-contract").FindContract("Catalogue.IsPremium"));
     }
 }
