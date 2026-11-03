@@ -1,0 +1,59 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Karu.Extensions.Generator;
+
+/// <summary>Compiler-only views over supplied application inputs; no runtime model dependency.</summary>
+[Generator(LanguageNames.CSharp)]
+public sealed class ModelGenerator : IIncrementalGenerator
+{
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        var inputs = context.AdditionalTextsProvider
+            .Where(static file => file.Path.EndsWith(".app.yaml", StringComparison.OrdinalIgnoreCase))
+            .Select(static (file, ct) => new ModelInput(file.Path, file.GetText(ct)?.ToString()))
+            .WithTrackingName("ModelText");
+        var parsed = inputs.Select(static (input, ct) => Projection.Parse(input, ct)).WithTrackingName("Parse");
+        var outputs = parsed.Collect().Select(static (files, ct) => Generate(files, ct));
+        context.RegisterSourceOutput(outputs, static (spc, output) =>
+        {
+            foreach (var diagnostic in output.Diagnostics) spc.ReportDiagnostic(diagnostic);
+            foreach (var source in output.Sources) spc.AddSource(source.Key, SourceText.From(source.Value, Encoding.UTF8));
+        });
+    }
+
+    static Generation Generate(ImmutableArray<Feature> files, CancellationToken ct)
+    {
+        var output = new Generation();
+        var ordered = files.OrderBy(f => f.Qualifier, StringComparer.Ordinal).ThenBy(f => f.Input.Path, StringComparer.Ordinal).ToArray();
+        var invalid = Resolution.Validate(ordered, output.Diagnostics, ct);
+        foreach (var feature in ordered)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (invalid.Contains(feature)) continue;
+            foreach (var entity in feature.Entities)
+                output.Sources.Add(feature.Qualifier + "." + entity.Name + ".g.cs", Emission.Entity(feature, entity));
+            foreach (var contract in feature.Contracts.Where(c => c.Kind == "calculation" || c.Kind == "rule"))
+                output.Sources.Add(feature.Qualifier + "." + contract.Name + (contract.Kind == "calculation" ? "Calculation" : "Rule") + ".g.cs", Emission.Contract(feature, contract));
+            foreach (var command in feature.Commands)
+                output.Sources.Add(feature.Qualifier + "." + command.Name + "Input.g.cs", HandlerEmission.Input(feature, command));
+            foreach (var contract in feature.Contracts.Where(c => c.Kind == "commandHandler"))
+                output.Sources.Add(feature.Qualifier + "." + contract.Name + "CommandHandler.g.cs", HandlerEmission.Handler(feature, contract, ordered));
+            foreach (var declaration in feature.Events)
+                output.Sources.Add(feature.Qualifier + "." + declaration.Name + "Event.g.cs", EventEmission.View(feature, declaration));
+            foreach (var contract in feature.Contracts.Where(c => c.Kind == "eventHandler"))
+            {
+                var input = Projection.Qualified(feature, contract.Input).Split('.');
+                var eventFeature = input[0];
+                var eventName = input[1];
+                output.Sources.Add(feature.Qualifier + "." + contract.Name + "EventSubscriber.g.cs", EventEmission.Subscriber(feature, contract, eventFeature, eventName));
+            }
+        }
+        return output;
+    }
+}

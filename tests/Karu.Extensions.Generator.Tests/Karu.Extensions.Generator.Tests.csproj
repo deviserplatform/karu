@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Karu.Extensions.Generator/Karu.Extensions.Generator.csproj" />
+    <ProjectReference Include="../../src/Karu.Extensions.Sdk/Karu.Extensions.Sdk.csproj" />
+    <ProjectReference Include="../../src/Karu.Extensions/Karu.Extensions.csproj" />
+    <ProjectReference Include="../../src/Karu.Model/Karu.Model.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="fixtures/consumers/**/*.cs" />
+  </ItemGroup>
+</Project>

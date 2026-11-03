@@ -9,6 +9,97 @@ Namespace: `Karu.Extensions.Sdk`. The in-process host (`InProcessInvoker`, `Boun
 
 ## Authoring API
 
+The SDK remains the dependency-free runtime API. Extension projects may opt into the
+separate `Karu.Extensions.Generator` analyzer to compile against read-only views and
+generated contract bases; existing untyped implementations below remain supported.
+The generator reads only `*.app.yaml` files supplied as compiler `AdditionalFiles`.
+
+### Opt-in typed authoring
+
+The sample project demonstrates the complete setup (the model root defaults to the
+backoffice directory, two levels above the extension project):
+
+```xml
+<PropertyGroup>
+  <KaruModelRoot Condition="'$(KaruModelRoot)' == ''">$(MSBuildThisFileDirectory)../..</KaruModelRoot>
+</PropertyGroup>
+<ItemGroup>
+  <ProjectReference Include=".../Karu.Extensions.Sdk.csproj" />
+  <ProjectReference Include=".../Karu.Extensions.Generator.csproj"
+                    OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+</ItemGroup>
+```
+
+The generated API exposes entity field constants and nullable ids. Required entity
+properties are non-nullable; optional properties remain nullable even with defaults.
+Calculation outputs are nullable (including `bool?`), and every event payload field
+is nullable because an `EventRecord` may omit values. These views wrap the original
+records: computed-field read restrictions and runtime result/write validation remain
+unchanged. Do not coalesce absent event fields unless changing the intended behavior.
+
+```csharp
+using Karu.Generated.Catalogue;
+using Karu.Extensions.Sdk;
+
+public sealed class IsPremium : IsPremiumCalculation
+{
+    public override bool? Calculate(Product input) => input.Price >= 1000m;
+}
+
+public sealed class PremiumNeedsWarranty : PremiumNeedsWarrantyRule
+{
+    public override RuleResult Check(Product input) =>
+        input.Price >= 1000m && input.WarrantyMonths < 12
+            ? RuleResult.Fail(Product.Fields.WarrantyMonths, "Premium products need at least 12 warranty months.")
+            : RuleResult.Ok;
+}
+
+public sealed class ApplyPriceChange : ApplyPriceChangeCommandHandler
+{
+    public override HandlerResult Handle(Product record, RepriceProductInput input) =>
+        HandlerResult.Ok.Set(Product.Fields.Price,
+            Math.Round(record.Price * (100 + input.Percent) / 100, 2, MidpointRounding.AwayFromZero));
+}
+
+public sealed class RecordPriceChange : RecordPriceChangeEventSubscriber
+{
+    public override SubscriberResult Handle(ProductRepricedEvent e) =>
+        SubscriberResult.Ok.Create(PriceChange.EntityName, new Dictionary<string, object?>
+        {
+            [PriceChange.Fields.Product] = e.SourceId,
+            // Preserve this subscriber's previous failure on missing amounts.
+            [PriceChange.Fields.Price] = e.Price ?? e.Record.Get<decimal>(ProductRepricedEvent.Fields.Price),
+            [PriceChange.Fields.Percent] = e.Percent ?? e.Record.Get<decimal>(ProductRepricedEvent.Fields.Percent),
+        });
+}
+```
+
+Contract name and kind are inherited from the generated base; do not add
+`[KaruContract]` to the implementation. The project-reference option shown above
+uses an analyzer-only generator reference. When consuming its local NuGet package,
+replace that generator `ProjectReference` with the package reference below (retain
+`AdditionalFiles` and the SDK reference):
+
+```xml
+<PackageReference Include="Karu.Extensions.Generator" Version="<version>" PrivateAssets="all" />
+```
+
+The runtime SDK remains the only API/reference needed for untyped extensions.
+
+Source is generated into the compilation, not maintained or committed. To inspect
+it, pass `-p:EmitCompilerGeneratedFiles=true` and set
+`-p:CompilerGeneratedFilesOutputPath=obj/generated` so output stays ignored.
+The isolated field-rename proof is runnable with:
+
+```sh
+dotnet test tests/Karu.Extensions.Generator.Tests -p:UseSharedCompilation=false --filter FullyQualifiedName~SampleRenameTests
+```
+
+It builds the sample from a scratch copy, renames `warrantyMonths`, checks for the
+missing `WarrantyMonths` compiler member, restores the input and builds again.
+Tracked model YAML is never changed.
+
 A contract is declared in YAML (`contracts:` in a feature's `*.app.yaml`) and implemented by one public, non-abstract
 C# class with a public parameterless constructor and the `[KaruContract("<Feature>.<Name>")]` attribute.
 
@@ -115,7 +206,7 @@ commands:
 A custom command with a `handler` and no `transition` or `sets` is valid. Several commands may share one handler; each
 call tells it which command runs.
 
-The sample's handler (`samples/backoffice/extensions/Catalogue.Extensions/ApplyPriceChange.cs`):
+The untyped equivalent of the sample's typed handler (shown above):
 
 ```csharp
 [KaruContract("Catalogue.ApplyPriceChange")]
@@ -182,7 +273,7 @@ before the delete). An enum field fills a string event field as its value name. 
 whose type differs, is a load error (KARU924), so a fired event is always complete. Every event also carries its source
 entity and record id.
 
-The sample's subscriber (`samples/backoffice/extensions/Catalogue.Extensions/RecordPriceChange.cs`):
+The untyped equivalent of the sample's typed subscriber (shown above):
 
 ```csharp
 [KaruContract("Catalogue.RecordPriceChange")]
@@ -449,8 +540,8 @@ SubscriberOutcome s = host.Dispatch("Catalogue.RecordPriceChange", e);      // V
    `premium` is stored, so it is a nullable column that is recalculated on every save of the product, and lists can
    sort and filter on it. The YAML holds no threshold: the logic is C#.
 
-2. **Implement them** in `extensions/Catalogue.Extensions/` (a class library whose `.csproj` references only
-   `src/Karu.Extensions.Sdk`): `IsPremium.cs` returns `price >= 1000`, and `PremiumNeedsWarranty.cs` fails with
+2. **Implement them** in `extensions/Catalogue.Extensions/` (a class library with a runtime reference to
+   `src/Karu.Extensions.Sdk` and an analyzer-only reference to `Karu.Extensions.Generator`): `IsPremium.cs` returns `price >= 1000`, and `PremiumNeedsWarranty.cs` fails with
    `Premium products need at least 12 warranty months.` on `warrantyMonths` when the price is 1000 or more and the
    warranty is below 12 (the classes are shown under Authoring API above). The rule decides from the price, not from
    `premium`, so it also holds for rows whose `premium` is still NULL.

@@ -1,0 +1,17 @@
+entities:
+  Product:
+    fields:
+      price: {type: decimal, required: true}
+contracts:
+  IsPremium: {kind: calculation, input: Product, output: bool}
+  CheckPrice: {kind: rule, input: Product}
+  ApplyPrice: {kind: commandHandler, input: Product}
+  RecordPrice: {kind: eventHandler, event: ProductRepriced}
+commands:
+  Reprice:
+    on: Product
+    input: {percent: {type: int, required: true}}
+    handler: ApplyPrice
+events:
+  ProductRepriced:
+    fields: {price: decimal}
