@@ -45,7 +45,7 @@ events:
   StockAdjusted: { fields: { sku: string, quantity: int, reason: string } }
   LowStockDetected: { fields: { sku: string, available: int } }
 
-# Event subscribers run in-process after the command's transaction commits.
+# Event subscribers run in-process inside the emitting command's transaction; any failure rolls it all back (ADR-0028).
 subscribers:
   - { on: Orders.OrderApproved,    handler: ReserveStockForOrder }
   - { on: Orders.OrderCancelled,   handler: ReleaseStockForOrder }

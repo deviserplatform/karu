@@ -31,6 +31,7 @@ public static class ModelRules
         ReferenceRules.Check(model, diags);
         ContractRules.Check(model, diags);
         CommandRules.Check(model, limits, diags);
+        EventRules.Check(model, diags);
         AccessRules.Check(model, diags);
         DatasourceRules.Check(model.Datasources, diags);
         UiRules.Check(model, diags);

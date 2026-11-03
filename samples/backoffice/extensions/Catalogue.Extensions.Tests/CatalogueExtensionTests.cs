@@ -1,3 +1,4 @@
+using Karu.Extensions.Sdk;
 using Karu.Extensions.Testing;
 
 namespace Catalogue.Extensions.Tests;
@@ -15,7 +16,7 @@ public class CatalogueExtensionTests
         throw new InvalidOperationException($"No Karu.slnx above {AppContext.BaseDirectory}");
     }
 
-    static Karu.Extensions.Sdk.EntityRecord Product(decimal price, int warrantyMonths) =>
+    static EntityRecord Product(decimal price, int warrantyMonths) =>
         Host.Record("Catalogue.Product", new() { ["price"] = price, ["warrantyMonths"] = warrantyMonths });
 
     [Fact]
@@ -66,5 +67,49 @@ public class CatalogueExtensionTests
         // A row saved before 0002 has premium NULL (or a stale value): the rule decides from the price.
         var record = Host.Record("Catalogue.Product", new() { ["price"] = 1299.00m, ["warrantyMonths"] = 6, ["premium"] = null });
         Assert.False(Host.Check("Catalogue.PremiumNeedsWarranty", record).Valid);
+    }
+
+    static HandlerOutcome Reprice(decimal price, decimal percent) =>
+        Host.Handle("Catalogue.RepriceProduct",
+            Host.Record("Catalogue.Product", new() { ["price"] = price }),
+            Host.Input("Catalogue.RepriceProduct", new() { ["percent"] = percent }));
+
+    // extension-sdk "Unit test of a handler"
+    [Fact]
+    public void Reprice_of_200_by_minus_12_5_percent_gives_175()
+    {
+        var outcome = Reprice(200.00m, -12.5m);
+        Assert.True(outcome.Valid);
+        Assert.Empty(outcome.Errors);
+        var change = Assert.Single(outcome.Changes);
+        Assert.Equal("price", change.Key);
+        Assert.Equal(175.00m, change.Value);
+    }
+
+    [Fact]
+    public void Reprice_rounds_a_midpoint_away_from_zero()
+    {
+        // 0.15 * 1.1 = 0.165 and 0.05 * 0.9 = 0.045 are midpoints: away from zero gives 0.17 and 0.05, where banker's
+        // rounding (to even) would give 0.16 and 0.04.
+        Assert.Equal(0.17m, Assert.Single(Reprice(0.15m, 10m).Changes).Value);
+        Assert.Equal(0.05m, Assert.Single(Reprice(0.05m, -10m).Changes).Value);
+        Assert.Equal(1137.49m, Assert.Single(Reprice(1299.99m, -12.5m).Changes).Value);
+    }
+
+    // extension-sdk "Unit test of a subscriber"
+    [Fact]
+    public void Repriced_event_creates_one_price_change_for_the_source_product()
+    {
+        var e = Host.Event("Catalogue.ProductRepriced", sourceId: 7,
+            new() { ["sku"] = "TV-55", ["price"] = 110.00m, ["percent"] = 10m });
+        var outcome = Host.Dispatch("Catalogue.RecordPriceChange", e);
+        Assert.True(outcome.Valid);
+        Assert.Null(outcome.Refusal);
+        var write = Assert.IsType<CreateWrite>(Assert.Single(outcome.Writes));
+        Assert.Equal("Catalogue.PriceChange", write.Entity);
+        Assert.Equal(3, write.Values.Count);
+        Assert.Equal(7L, write.Values["product"]);
+        Assert.Equal(110.00m, write.Values["price"]);
+        Assert.Equal(10m, write.Values["percent"]);
     }
 }

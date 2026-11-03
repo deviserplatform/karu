@@ -1,0 +1,1 @@
+warning features/catalogue/catalogue.app.yaml:15:3 KARU908

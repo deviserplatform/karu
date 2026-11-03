@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <ProjectReference Include="fixtures/extensions/extensions/Runtime.Extensions/Runtime.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/handlers/extensions/Runtime.Handlers/Runtime.Handlers.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/events/extensions/Runtime.Events/Runtime.Events.csproj" ReferenceOutputAssembly="false" />
     <!-- The sample's extension project: every runtime over a copy of samples/backoffice loads its build output. -->
     <ProjectReference Include="..\..\samples\backoffice\extensions\Catalogue.Extensions\Catalogue.Extensions.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

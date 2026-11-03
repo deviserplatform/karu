@@ -15,15 +15,22 @@ public interface IExtensionInvoker
 
 /// <summary>
 /// The outcome of one contract call. Exactly one of <see cref="Value"/> (a calculation's value; JSON null when it
-/// returned null), <see cref="Valid"/> (a rule's outcome, with <see cref="Errors"/>) and <see cref="Failure"/> is set.
+/// returned null), <see cref="Valid"/> (an outcome of a rule, command handler or event handler, with
+/// <see cref="Errors"/>) and <see cref="Failure"/> is set. A valid command-handler outcome also holds
+/// <see cref="Changes"/>, a valid event-handler outcome <see cref="Writes"/>.
 /// JSON: <c>{"contract":"Catalogue.IsPremium","kind":"calculation","value":true}</c>,
 /// <c>{"contract":"…","kind":"rule","valid":false,"errors":[{"field":"warrantyMonths","message":"…"}]}</c>,
+/// <c>{"contract":"…","kind":"commandHandler","valid":true,"errors":[],"changes":{"price":110.00}}</c>,
+/// <c>{"contract":"…","kind":"eventHandler","valid":true,"errors":[],"writes":[{"create":"Catalogue.PriceChange","values":{…}},{"run":"Catalogue.X","id":7,"input":{…}}]}</c>,
+/// <c>{"contract":"…","kind":"eventHandler","valid":false,"errors":[{"field":null,"message":"…"}]}</c>,
 /// <c>{"contract":"…","kind":"calculation","failure":"Contract '…' failed: boom"}</c>. <c>kind</c> is left out of a
-/// failure for a contract the invoker does not know.
+/// failure for a contract the invoker does not know. <c>changes</c> and <c>writes</c> are always present on a valid
+/// outcome of their kind (maybe empty) and never elsewhere. Reference values in them are ids (JSON integers).
 /// </summary>
 public sealed class InvocationResult
 {
-    InvocationResult(string contract, ContractKind? kind, JsonElement? value, bool? valid, IReadOnlyList<RuleError> errors, string? failure)
+    InvocationResult(string contract, ContractKind? kind, JsonElement? value, bool? valid, IReadOnlyList<RuleError> errors, string? failure,
+        IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null, IReadOnlyList<WriteRequest>? writes = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(contract);
         Contract = contract;
@@ -32,6 +39,8 @@ public sealed class InvocationResult
         Valid = valid;
         Errors = errors;
         Failure = failure;
+        Changes = changes ?? [];
+        Writes = writes ?? [];
     }
 
     /// <summary>A calculation's value as wire-format JSON (a JSON null element for a null result).</summary>
@@ -41,9 +50,37 @@ public sealed class InvocationResult
     /// <summary>A rule's outcome: valid when there are no errors.</summary>
     public static InvocationResult ForOutcome(string contract, IReadOnlyList<RuleError> errors)
     {
-        ArgumentNullException.ThrowIfNull(errors);
-        if (errors.Any(e => e is null)) throw new ArgumentNullException(nameof(errors));
+        CheckErrors(errors);
         return new(contract, ContractKind.Rule, null, errors.Count == 0, errors.ToArray(), null);
+    }
+
+    /// <summary>A command handler's outcome: valid when there are no errors, then with its changes (field name to an
+    /// effect value, see <see cref="WireFormat.WriteEffect"/>) in order. An invalid outcome has no changes.</summary>
+    /// <exception cref="ArgumentException">Changes on an invalid outcome, or a change name that is empty or repeated.</exception>
+    public static InvocationResult ForHandler(string contract, IReadOnlyList<RuleError> errors, IReadOnlyList<KeyValuePair<string, JsonElement>> changes)
+    {
+        CheckErrors(errors);
+        ArgumentNullException.ThrowIfNull(changes);
+        if (errors.Count > 0 && changes.Count > 0)
+            throw new ArgumentException("An invalid handler outcome has no changes.", nameof(changes));
+        return new(contract, ContractKind.CommandHandler, null, errors.Count == 0, errors.ToArray(), null,
+            changes: WriteRequest.CopyValues(changes, "change", nameof(changes)));
+    }
+
+    /// <summary>An event handler's outcome: a refusal (valid false, one error with no field, no writes) when
+    /// <paramref name="refusal"/> is set, otherwise valid with the writes in order.</summary>
+    /// <exception cref="ArgumentException">Writes with a refusal, or an empty refusal.</exception>
+    public static InvocationResult ForSubscriber(string contract, string? refusal, IReadOnlyList<WriteRequest> writes)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+        if (writes.Any(w => w is null)) throw new ArgumentNullException(nameof(writes));
+        if (refusal is not null)
+        {
+            if (refusal.Length == 0) throw new ArgumentException("A subscriber refusal needs a message.", nameof(refusal));
+            if (writes.Count > 0) throw new ArgumentException("A refused subscriber outcome has no writes.", nameof(writes));
+            return new(contract, ContractKind.EventHandler, null, false, [new RuleError(null, refusal)], null);
+        }
+        return new(contract, ContractKind.EventHandler, null, true, [], null, writes: writes.ToArray());
     }
 
     /// <summary>A failure; <paramref name="kind"/> is null when the contract is not known.</summary>
@@ -53,18 +90,30 @@ public sealed class InvocationResult
         return new(contract, kind, null, null, [], failure);
     }
 
+    static void CheckErrors(IReadOnlyList<RuleError> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (errors.Any(e => e is null)) throw new ArgumentNullException(nameof(errors));
+    }
+
     /// <summary>The contract's qualified name, e.g. <c>Catalogue.IsPremium</c>.</summary>
     public string Contract { get; }
     /// <summary>The contract's kind; null only for a failure on a contract the invoker does not know.</summary>
     public ContractKind? Kind { get; }
     /// <summary>A calculation's value as wire-format JSON; null when this is not a calculation value.</summary>
     public JsonElement? Value { get; }
-    /// <summary>A rule's outcome; null when this is not a rule outcome.</summary>
+    /// <summary>An outcome (rule, command handler, event handler); null when this is not an outcome.</summary>
     public bool? Valid { get; }
-    /// <summary>A rule's errors in rule order; empty otherwise.</summary>
+    /// <summary>An outcome's errors in order; empty otherwise. A refused subscriber has exactly one, with no field.</summary>
     public IReadOnlyList<RuleError> Errors { get; }
     /// <summary>The failure text; null on success.</summary>
     public string? Failure { get; }
+    /// <summary>A valid command-handler outcome's changes in order (field name, effect value as JSON); empty otherwise.</summary>
+    public IReadOnlyList<KeyValuePair<string, JsonElement>> Changes { get; }
+    /// <summary>A valid event-handler outcome's writes in order, with qualified names; empty otherwise.</summary>
+    public IReadOnlyList<WriteRequest> Writes { get; }
+    /// <summary>A refused subscriber's message; null otherwise.</summary>
+    public string? Refusal => Kind == ContractKind.EventHandler && Valid == false ? Errors[0].Message : null;
 
     /// <summary>The result as compact JSON. Writing, reading back with <see cref="FromJson(string)"/> and writing again
     /// gives the same text.</summary>
@@ -99,6 +148,23 @@ public sealed class InvocationResult
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
+            if (valid)
+                switch (Kind)
+                {
+                    case ContractKind.CommandHandler:
+                        writer.WritePropertyName("changes");
+                        WriteRequest.WriteValues(writer, Changes);
+                        break;
+                    case ContractKind.EventHandler:
+                        writer.WriteStartArray("writes");
+                        foreach (var w in Writes) w.WriteTo(writer);
+                        writer.WriteEndArray();
+                        break;
+                    case ContractKind.Rule:
+                    case ContractKind.Calculation:
+                    case null:
+                        break;
+                }
         }
         if (Failure is not null) writer.WriteString("failure", Failure);
         writer.WriteEndObject();
@@ -118,8 +184,10 @@ public sealed class InvocationResult
         }
     }
 
-    /// <summary>Reads a result strictly: unknown properties, a wrong JSON kind, or not exactly one of value, valid and
-    /// failure throw <see cref="WireFormatException"/>.</summary>
+    /// <summary>Reads a result strictly: unknown properties, a wrong JSON kind, not exactly one of value, valid and
+    /// failure, <c>changes</c> or <c>writes</c> on another kind or on an invalid outcome, a valid handler or subscriber
+    /// outcome without them, or a refused subscriber outcome without exactly one error with no field throw
+    /// <see cref="WireFormatException"/>.</summary>
     public static InvocationResult FromJson(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
@@ -128,25 +196,24 @@ public sealed class InvocationResult
         JsonElement? value = null;
         bool? valid = null;
         List<RuleError>? errors = null;
+        IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null;
+        List<WriteRequest>? writes = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in json.EnumerateObject())
         {
+            if (!seen.Add(p.Name)) throw Bad($"has property '{p.Name}' twice");
             switch (p.Name)
             {
                 case "contract": contract = Str(p); break;
-                case "kind":
-                    kind = Str(p) switch
-                    {
-                        "calculation" => ContractKind.Calculation,
-                        "rule" => ContractKind.Rule,
-                        var other => throw Bad($"has kind '{other}'; kind is calculation or rule"),
-                    };
-                    break;
+                case "kind": kind = ParseKind(Str(p)); break;
                 case "value": value = p.Value.Clone(); break;
                 case "valid":
                     valid = p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False ? p.Value.GetBoolean() : throw Bad("has a valid that is not a boolean");
                     break;
                 case "errors": errors = ReadErrors(p.Value); break;
                 case "failure": failure = Str(p); break;
+                case "changes": changes = WriteRequest.ReadValues(p.Value, "an invocation result's changes"); break;
+                case "writes": writes = ReadWrites(p.Value); break;
                 default: throw Bad($"has the unknown property '{p.Name}'");
             }
         }
@@ -156,18 +223,54 @@ public sealed class InvocationResult
         if (failure is not null)
         {
             if (errors is not null) throw Bad("has errors on a failure");
+            if (changes is not null) throw Bad("has changes on a failure");
+            if (writes is not null) throw Bad("has writes on a failure");
             return ForFailure(contract, kind, failure);
         }
         if (value is not null)
         {
             if (kind != ContractKind.Calculation) throw Bad("has a value, so its kind is calculation");
             if (errors is not null) throw Bad("has errors on a calculation value");
+            if (changes is not null) throw Bad("has changes on a calculation value");
+            if (writes is not null) throw Bad("has writes on a calculation value");
             return ForValue(contract, value.Value);
         }
-        if (kind != ContractKind.Rule) throw Bad("has valid, so its kind is rule");
         if (errors is null) throw Bad("has valid but no errors list");
         if (valid != (errors.Count == 0)) throw Bad("is valid exactly when its errors list is empty");
-        return ForOutcome(contract, errors);
+        switch (kind)
+        {
+            case ContractKind.Rule:
+                if (changes is not null) throw Bad("has changes on a rule outcome; only a command handler returns changes");
+                if (writes is not null) throw Bad("has writes on a rule outcome; only an event handler returns writes");
+                return ForOutcome(contract, errors);
+            case ContractKind.CommandHandler:
+                if (writes is not null) throw Bad("has writes on a command handler outcome; only an event handler returns writes");
+                if (valid == true && changes is null) throw Bad("is a valid command handler outcome without changes");
+                if (valid == false && changes is not null) throw Bad("has changes on an invalid outcome");
+                return ForHandler(contract, errors, changes ?? []);
+            case ContractKind.EventHandler:
+                if (changes is not null) throw Bad("has changes on an event handler outcome; only a command handler returns changes");
+                if (valid == true)
+                {
+                    if (writes is null) throw Bad("is a valid event handler outcome without writes");
+                    return ForSubscriber(contract, null, writes);
+                }
+                if (writes is not null) throw Bad("has writes on an invalid outcome");
+                if (errors.Count != 1 || errors[0].Field is not null)
+                    throw Bad("is a refused event handler outcome, which holds exactly one error with field null");
+                return ForSubscriber(contract, errors[0].Message, []);
+            case ContractKind.Calculation:
+            case null:
+                throw Bad("has valid, so its kind is rule, commandHandler or eventHandler");
+            default:
+                throw new ArgumentOutOfRangeException(nameof(json), kind, null);
+        }
+    }
+
+    static List<WriteRequest> ReadWrites(JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Array) throw Bad("has writes that are not an array");
+        return json.EnumerateArray().Select(WriteRequest.FromJson).ToList();
     }
 
     static string Str(JsonProperty p) =>
@@ -194,9 +297,309 @@ public sealed class InvocationResult
         return list;
     }
 
-    static string KindName(ContractKind kind) => kind == ContractKind.Calculation ? "calculation" : "rule";
+    /// <summary>The JSON name of a kind: calculation, rule, commandHandler or eventHandler.</summary>
+    public static string KindName(ContractKind kind) => kind switch
+    {
+        ContractKind.Calculation => "calculation",
+        ContractKind.Rule => "rule",
+        ContractKind.CommandHandler => "commandHandler",
+        ContractKind.EventHandler => "eventHandler",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
+
+    static ContractKind ParseKind(string name) => name switch
+    {
+        "calculation" => ContractKind.Calculation,
+        "rule" => ContractKind.Rule,
+        "commandHandler" => ContractKind.CommandHandler,
+        "eventHandler" => ContractKind.EventHandler,
+        var other => throw Bad($"has kind '{other}'; kind is calculation, rule, commandHandler or eventHandler"),
+    };
 
     static WireFormatException Bad(string what) => new($"an invocation result {what}");
 
     public override string ToString() => ToJson();
+}
+
+/// <summary>
+/// One write of a valid event-handler outcome, as the engine sees it: names qualified, values as wire-format JSON
+/// (references as ids). <see cref="Create"/>: <c>{"create":"Catalogue.PriceChange","values":{…}}</c>;
+/// <see cref="Run"/>: <c>{"run":"Catalogue.X","id":7,"input":{…}}</c>.
+/// </summary>
+public abstract class WriteRequest
+{
+    private protected WriteRequest() { }
+
+    /// <summary>Create a record of <see cref="Entity"/> with these values in order.</summary>
+    public sealed class Create : WriteRequest
+    {
+        /// <exception cref="ArgumentException">An unqualified entity, or a value name that is empty or repeated.</exception>
+        public Create(string entity, IReadOnlyList<KeyValuePair<string, JsonElement>> values)
+        {
+            Entity = Qualified(entity, nameof(entity));
+            ArgumentNullException.ThrowIfNull(values);
+            Values = CopyValues(values, "value", nameof(values));
+        }
+
+        /// <summary>The entity's qualified name, e.g. <c>Catalogue.PriceChange</c>.</summary>
+        public string Entity { get; }
+        public IReadOnlyList<KeyValuePair<string, JsonElement>> Values { get; }
+
+        public override void WriteTo(Utf8JsonWriter writer)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            writer.WriteStartObject();
+            writer.WriteString("create", Entity);
+            writer.WritePropertyName("values");
+            WriteValues(writer, Values);
+            writer.WriteEndObject();
+        }
+    }
+
+    /// <summary>Run the custom command <see cref="Command"/> on record <see cref="Id"/> with this input in order.</summary>
+    public sealed class Run : WriteRequest
+    {
+        /// <exception cref="ArgumentException">An unqualified command, or an input name that is empty or repeated.</exception>
+        public Run(string command, long id, IReadOnlyList<KeyValuePair<string, JsonElement>> input)
+        {
+            Command = Qualified(command, nameof(command));
+            ArgumentNullException.ThrowIfNull(input);
+            Id = id;
+            Input = CopyValues(input, "input", nameof(input));
+        }
+
+        /// <summary>The command's qualified name, e.g. <c>Inventory.AdjustStock</c>.</summary>
+        public string Command { get; }
+        public long Id { get; }
+        public IReadOnlyList<KeyValuePair<string, JsonElement>> Input { get; }
+
+        public override void WriteTo(Utf8JsonWriter writer)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            writer.WriteStartObject();
+            writer.WriteString("run", Command);
+            writer.WriteNumber("id", Id);
+            writer.WritePropertyName("input");
+            WriteValues(writer, Input);
+            writer.WriteEndObject();
+        }
+    }
+
+    public abstract void WriteTo(Utf8JsonWriter writer);
+
+    /// <summary>Reads one write strictly: exactly <c>create</c> and <c>values</c>, or exactly <c>run</c>, <c>id</c> and
+    /// <c>input</c>.</summary>
+    public static WriteRequest FromJson(JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
+        string? create = null, run = null;
+        long? id = null;
+        IReadOnlyList<KeyValuePair<string, JsonElement>>? values = null, input = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in json.EnumerateObject())
+        {
+            if (!seen.Add(p.Name)) throw Bad($"has property '{p.Name}' twice");
+            switch (p.Name)
+            {
+                case "create": create = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : throw Bad("has a create that is not a string"); break;
+                case "run": run = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : throw Bad("has a run that is not a string"); break;
+                case "id":
+                    id = p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var l) ? l : throw Bad("has an id that is not a JSON integer");
+                    break;
+                case "values": values = ReadValues(p.Value, "a write's values"); break;
+                case "input": input = ReadValues(p.Value, "a write's input"); break;
+                default: throw Bad($"has the unknown property '{p.Name}'");
+            }
+        }
+        try
+        {
+            if (create is not null && run is null && id is null && input is null)
+                return new Create(create, values ?? throw Bad("is a create without values"));
+            if (run is not null && create is null && values is null)
+                return new Run(run, id ?? throw Bad("is a run without an id"), input ?? throw Bad("is a run without input"));
+        }
+        catch (ArgumentException e)
+        {
+            throw Bad($"is malformed: {e.Message}");
+        }
+        throw Bad("is either { create, values } or { run, id, input }");
+    }
+
+    /// <summary>The write as compact JSON text.</summary>
+    public override string ToString()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, WireFormat.WriterOptions)) WriteTo(writer);
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    static string Qualified(string name, string paramName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name, paramName);
+        var dot = name.IndexOf('.');
+        if (dot <= 0 || dot == name.Length - 1 || name.IndexOf('.', dot + 1) >= 0)
+            throw new ArgumentException($"A write names '{name}'; names in written results are qualified (Feature.Name).", paramName);
+        return name;
+    }
+
+    internal static IReadOnlyList<KeyValuePair<string, JsonElement>> CopyValues(IReadOnlyList<KeyValuePair<string, JsonElement>> values, string what, string paramName)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var copy = new List<KeyValuePair<string, JsonElement>>(values.Count);
+        foreach (var (name, value) in values)
+        {
+            if (string.IsNullOrEmpty(name)) throw new ArgumentException($"A {what} needs a field name.", paramName);
+            if (!seen.Add(name)) throw new ArgumentException($"The {what} '{name}' is given twice.", paramName);
+            copy.Add(new(name, value.Clone()));
+        }
+        return copy.AsReadOnly();
+    }
+
+    internal static void WriteValues(Utf8JsonWriter writer, IReadOnlyList<KeyValuePair<string, JsonElement>> values)
+    {
+        writer.WriteStartObject();
+        foreach (var (name, value) in values)
+        {
+            writer.WritePropertyName(name);
+            value.WriteTo(writer);
+        }
+        writer.WriteEndObject();
+    }
+
+    internal static IReadOnlyList<KeyValuePair<string, JsonElement>> ReadValues(JsonElement json, string what)
+    {
+        if (json.ValueKind != JsonValueKind.Object) throw new WireFormatException($"{what} must be a JSON object, not {json.ValueKind}");
+        var list = new List<KeyValuePair<string, JsonElement>>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in json.EnumerateObject())
+        {
+            if (p.Name.Length == 0) throw new WireFormatException($"{what} has an empty field name");
+            if (!seen.Add(p.Name)) throw new WireFormatException($"{what} has '{p.Name}' twice");
+            list.Add(new(p.Name, p.Value.Clone()));
+        }
+        return list.AsReadOnly();
+    }
+
+    static WireFormatException Bad(string what) => new($"a subscriber write {what}");
+}
+
+/// <summary>
+/// The input of a command handler call:
+/// <c>{"command":"Catalogue.RepriceProduct","record":{…record wire format…},"input":{"percent":10}}</c>. The record holds
+/// every field, computed ones included; the input record is named by the command's qualified name and holds its input
+/// fields (none for an explicit standard command).
+/// </summary>
+public sealed class HandlerInput
+{
+    /// <exception cref="ArgumentException">An empty command, an input record not named <paramref name="command"/> or with an
+    /// id field, or a record or input built for a calculation.</exception>
+    public HandlerInput(string command, EntityRecord record, EntityRecord input)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(command);
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(input);
+        if (input.Entity != command)
+            throw new ArgumentException($"The input record of command '{command}' is named '{input.Entity}'.", nameof(input));
+        if (input.Schema.IdField is not null)
+            throw new ArgumentException($"The input of command '{command}' has no id field.", nameof(input));
+        if (record.ForCalculation || input.ForCalculation)
+            throw new ArgumentException("A handler's record and input are not built for a calculation: every field is readable.", record.ForCalculation ? nameof(record) : nameof(input));
+        Command = command;
+        Record = record;
+        Input = input;
+    }
+
+    /// <summary>The command's qualified name, e.g. <c>Catalogue.RepriceProduct</c>.</summary>
+    public string Command { get; }
+    /// <summary>The record as the command would store it.</summary>
+    public EntityRecord Record { get; }
+    /// <summary>The command's input values.</summary>
+    public EntityRecord Input { get; }
+
+    public JsonElement ToJson()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, WireFormat.WriterOptions)) WriteTo(writer);
+        using var doc = JsonDocument.Parse(buffer.ToArray());
+        return doc.RootElement.Clone();
+    }
+
+    public void WriteTo(Utf8JsonWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStartObject();
+        writer.WriteString("command", Command);
+        writer.WritePropertyName("record");
+        Record.WriteTo(writer);
+        writer.WritePropertyName("input");
+        Input.WriteTo(writer);
+        writer.WriteEndObject();
+    }
+
+    public override string ToString()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, WireFormat.WriterOptions)) WriteTo(writer);
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>The command name of a handler input, with the same strict shape checks as <see cref="FromJson"/> but
+    /// without schemas (so a caller can pick the command's input schema first).</summary>
+    public static string ReadCommand(JsonElement json) => ReadShape(json).Command;
+
+    /// <summary>Reads a handler input strictly: an object with exactly <c>command</c> (equal to
+    /// <paramref name="inputSchema"/>'s name), <c>record</c> and <c>input</c>. Shape errors throw
+    /// <see cref="WireFormatException"/>, unknown fields <see cref="UnknownFieldException"/>.</summary>
+    public static HandlerInput FromJson(JsonElement json, EntitySchema recordSchema, EntitySchema inputSchema)
+    {
+        ArgumentNullException.ThrowIfNull(recordSchema);
+        ArgumentNullException.ThrowIfNull(inputSchema);
+        var (command, record, input) = ReadShape(json);
+        if (command != inputSchema.QualifiedName)
+            throw new WireFormatException($"a handler input is for command '{command}', not '{inputSchema.QualifiedName}'");
+        return new(command, EntityRecord.FromJson(recordSchema, record), EntityRecord.FromJson(inputSchema, input));
+    }
+
+    static (string Command, JsonElement Record, JsonElement Input) ReadShape(JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
+        string? command = null;
+        JsonElement? record = null, input = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in json.EnumerateObject())
+        {
+            if (!seen.Add(p.Name)) throw Bad($"has property '{p.Name}' twice");
+            switch (p.Name)
+            {
+                case "command": command = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : throw Bad("has a command that is not a string"); break;
+                case "record": record = p.Value.ValueKind == JsonValueKind.Object ? p.Value : throw Bad("has a record that is not an object"); break;
+                case "input": input = p.Value.ValueKind == JsonValueKind.Object ? p.Value : throw Bad("has an input that is not an object"); break;
+                default: throw Bad($"has the unknown property '{p.Name}'");
+            }
+        }
+        if (string.IsNullOrEmpty(command)) throw Bad("has no command");
+        if (record is null) throw Bad("has no record");
+        if (input is null) throw Bad("has no input");
+        return (command, record.Value, input.Value);
+    }
+
+    static WireFormatException Bad(string what) => new($"a handler input {what}");
+}
+
+/// <summary>The input of an event handler call: the event's wire format (<see cref="EventRecord"/>), e.g.
+/// <c>{"event":"Catalogue.ProductRepriced","source":{"entity":"Catalogue.Product","id":7},"fields":{"sku":"TV-55","price":110.00,"percent":10}}</c>.</summary>
+public static class SubscriberInput
+{
+    /// <summary>The subscriber input for the event.</summary>
+    public static JsonElement Write(EventRecord e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return e.ToJson();
+    }
+
+    /// <summary>The event name of a subscriber input (strict shape checks, no schema).</summary>
+    public static string ReadEvent(JsonElement json) => EventRecord.ReadEventName(json);
+
+    /// <summary>Reads a subscriber input strictly on the event's schema (see <see cref="EventRecord.FromJson"/>).</summary>
+    public static EventRecord Read(EntitySchema eventSchema, JsonElement json) => EventRecord.FromJson(eventSchema, json);
 }

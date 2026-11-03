@@ -27,13 +27,13 @@ public class CommandLoadingTests
     public void Several_sources_fixture_loads_with_no_diagnostics() =>
         Assert.Empty(Load("cmd-several-sources").Diagnostics);
 
-    const string CommandKeys = "Allowed keys: on, kind, transition, field, availableWhen, input, sets, rules";
+    const string CommandKeys = "Allowed keys: on, kind, transition, field, availableWhen, input, sets, rules, handler, emits";
 
     [Theory]
-    [InlineData("cmd-schema-handler", 11, 5, Codes.UnknownKey, "unknown key 'handler'", CommandKeys)]
-    [InlineData("cmd-schema-emits", 11, 5, Codes.UnknownKey, "unknown key 'emits'", CommandKeys)]
-    [InlineData("cmd-schema-events", 7, 1, Codes.UnknownKey, "unknown key 'events' at the top level of the file",
-        "Allowed keys: entities, queries, stateMachines, commands, permissions, contracts")]
+    [InlineData("cmd-schema-handler", 11, 5, Codes.UnknownKey, "unknown key 'uses'", CommandKeys)]
+    [InlineData("cmd-schema-emits", 11, 5, Codes.UnknownKey, "unknown key 'notify'", CommandKeys)]
+    [InlineData("cmd-schema-events", 7, 1, Codes.UnknownKey, "unknown key 'ports' at the top level of the file",
+        "Allowed keys: entities, queries, stateMachines, commands, permissions, contracts, events, subscribers")]
     [InlineData("cmd-schema-sets-today", 10, 24, Codes.BadPattern, "'today' does not match the required pattern", "'sets' > 'decidedAt'")]
     [InlineData("cmd-schema-kind-archive", 10, 11, Codes.NotAllowedValue, "'archive' is not allowed as 'kind'", "Use one of: create, update, delete")]
     [InlineData("cmd-schema-permission-write", 8, 29, Codes.UnknownKey, "unknown key 'write'", "Allowed keys: read, create, update, delete")]

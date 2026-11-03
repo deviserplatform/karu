@@ -1,0 +1,20 @@
+entities:
+  Order:
+    fields:
+      orderNo:    { type: string, required: true, unique: true, max: 20 }
+      approvedAt: { type: datetime }
+
+contracts:
+  RecordApproval: { kind: eventHandler, event: OrderApproved }
+
+commands:
+  ApproveOrder:
+    on: Order
+    sets: { approvedAt: $now }
+    emits: [OrderApproved]
+
+events:
+  OrderApproved: { fields: { orderNo: string, approvedAt: datetime } }
+
+subscribers:
+  - { on: OrderApproved, handler: RecordApproval }

@@ -24,6 +24,7 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private readonly ConcurrentDictionary<EntityDef, EntitySchema> _schemas = new(ReferenceEqualityComparer.Instance);
+    private readonly ConcurrentDictionary<CommandDef, EntitySchema> _inputs = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>True when the entity has computed fields, stored or not, and so needs an invoker.</summary>
     public static bool HasComputed(EntityDef entity) => entity.Fields.Any(f => f.IsComputed);
@@ -35,9 +36,11 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
     public static bool HasNotStored(EntityDef entity) => entity.Fields.Any(f => f is { IsComputed: true, Stored: false });
 
     /// <summary>Throws <see cref="InvalidOperationException"/> when <paramref name="entity"/> has computed fields or
-    /// rules, or <paramref name="rules"/> (the rules of the save, e.g. a command's) is not empty, and no invoker was given
-    /// (D8: on first use).</summary>
-    public void Require(EntityDef entity, IReadOnlyList<string>? rules = null)
+    /// rules, or <paramref name="rules"/> (the rules of the save, e.g. a command's) is not empty, or the save runs the
+    /// command handler <paramref name="handler"/> (add-handlers-and-events D7 step 4), or the events it emits have
+    /// <paramref name="subscribers"/> (D8), and no invoker was given (D8: on first use).</summary>
+    public void Require(EntityDef entity, IReadOnlyList<string>? rules = null, string? handler = null,
+        IReadOnlyList<SubscriberDef>? subscribers = null)
     {
         if (extensions is not null) return;
         if (HasComputed(entity))
@@ -46,6 +49,12 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
         if (entity.Rules.Count > 0 || rules is { Count: > 0 })
             throw new InvalidOperationException(
                 $"{entity.QualifiedName} has rules, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
+        if (handler is not null)
+            throw new InvalidOperationException(
+                $"{entity.QualifiedName} has the command handler {handler}, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
+        if (subscribers is { Count: > 0 } && subscribers[0] is var first)
+            throw new InvalidOperationException(
+                $"{first.Event} has the subscriber {first.Handler}, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
     }
 
     /// <summary>
@@ -96,9 +105,24 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
         {
             if (forCalculation && field.IsComputed) continue;
             if (!values.TryGetValue(field.Name, out var value)) continue;
-            sdk[field.Name] = ToSdk(entity, field, value);
+            sdk[field.Name] = ToSdk(entity.QualifiedName, field, value);
         }
         return EntityRecord.Create(schema, sdk, forCalculation);
+    }
+
+    /// <summary>
+    /// add-handlers-and-events D7 step 4a: the input record of <paramref name="command"/>'s handler, named by the
+    /// command's qualified name (<see cref="SchemaMap.CommandInput"/>), holding the validated input
+    /// <paramref name="values"/> (a reference as a <see cref="RefValue"/>); empty for an explicit standard command.
+    /// </summary>
+    public EntityRecord InputRecord(CommandDef command, IReadOnlyDictionary<string, object?> values)
+    {
+        var schema = _inputs.GetOrAdd(command, SchemaMap.CommandInput);
+        var sdk = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var field in schema.Fields)
+            if (values.TryGetValue(field.Name, out var value))
+                sdk[field.Name] = ToSdk(command.QualifiedName, field, value);
+        return EntityRecord.Create(schema, sdk);
     }
 
     private Dictionary<string, object?> Calculate(EntityDef entity, IReadOnlyDictionary<string, object?> record, bool stored)
@@ -168,12 +192,12 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
 
     /// <summary>A <see cref="Record"/> value as the SDK value of its field (<see cref="RefValue"/> becomes
     /// <see cref="RecordRef"/>).</summary>
-    private static object? ToSdk(EntityDef entity, FieldSchema field, object? value) => (field.Kind, value) switch
+    private static object? ToSdk(string owner, FieldSchema field, object? value) => (field.Kind, value) switch
     {
         (_, null) => null,
         (FieldKind.Ref, RefValue r) => new RecordRef(r.Id, r.Display),
         (FieldKind.Ref, _) => throw new InvalidOperationException(
-            $"{entity.QualifiedName}.{field.Name}: a reference must be resolved to its display text before a calculation or rule sees it."),
+            $"{owner}.{field.Name}: a reference must be resolved to its display text before a calculation, rule or handler sees it."),
         (FieldKind.Int, long l) => checked((int)l),
         _ => value,
     };

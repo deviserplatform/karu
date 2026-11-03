@@ -4,9 +4,11 @@ namespace Karu.Extensions.Sdk;
 /// enum, so extension authors never depend on platform internals (design D1, D5).</summary>
 public enum FieldKind { Id, String, Int, Decimal, Bool, Date, DateTime, Enum, Ref }
 
-/// <summary>The kind of a contract: a calculation returns a value, a rule returns a <see cref="RuleResult"/>. The SDK's
-/// own enum, apart from the metamodel's <c>Karu.Metamodel.ContractKind</c>.</summary>
-public enum ContractKind { Calculation, Rule }
+/// <summary>The kind of a contract: a calculation returns a value, a rule a <see cref="RuleResult"/>, a command handler
+/// a <see cref="HandlerResult"/> and an event handler a <see cref="SubscriberResult"/>. The SDK's own enum, apart from
+/// the metamodel's <c>Karu.Metamodel.ContractKind</c>. The JSON names are <c>calculation</c>, <c>rule</c>,
+/// <c>commandHandler</c> and <c>eventHandler</c>.</summary>
+public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler }
 
 /// <summary>One field of an entity as an extension sees it.</summary>
 /// <param name="Name">The field name as declared in YAML (e.g. <c>price</c>).</param>
@@ -62,29 +64,194 @@ public sealed class EntitySchema
     public override string ToString() => QualifiedName;
 }
 
-/// <summary>A contract as the invoker sees it: name, kind, input entity and, for a calculation, the output type.</summary>
+/// <summary>A contract as the invoker sees it: name, kind, input entity, a calculation's output type, the commands of a
+/// command handler and the write targets of an event handler.</summary>
 public sealed record ContractSchema
 {
+    static readonly IReadOnlyDictionary<string, EntitySchema> NoCommands =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<string, EntitySchema>(new Dictionary<string, EntitySchema>());
+
     /// <param name="qualifiedName">The contract's qualified name, e.g. <c>Catalogue.IsPremium</c>.</param>
-    /// <param name="output">A calculation's output: String, Int, Decimal, Bool, Date or DateTime. Null for a rule.</param>
-    public ContractSchema(string qualifiedName, ContractKind kind, EntitySchema input, FieldKind? output)
+    /// <param name="kind">The contract's kind.</param>
+    /// <param name="input">The input entity; for an event handler, the event's schema (named like the event, its fields,
+    /// no id).</param>
+    /// <param name="output">A calculation's output: String, Int, Decimal, Bool, Date or DateTime. Null for every other
+    /// kind.</param>
+    /// <param name="commands">A command handler only: each command that names it as its handler, keyed by the command's
+    /// qualified name, mapped to its input schema (named by the command's qualified name, no id). Null is empty.</param>
+    /// <param name="targets">An event handler only (required there): what its writes may name.</param>
+    public ContractSchema(string qualifiedName, ContractKind kind, EntitySchema input, FieldKind? output,
+        IReadOnlyDictionary<string, EntitySchema>? commands = null, SubscriberTargets? targets = null)
     {
         if (string.IsNullOrEmpty(qualifiedName)) throw new ArgumentException("A contract schema needs a name.", nameof(qualifiedName));
         ArgumentNullException.ThrowIfNull(input);
-        if (kind == ContractKind.Calculation && output is null)
-            throw new ArgumentException($"Calculation '{qualifiedName}' needs an output type.", nameof(output));
-        if (kind == ContractKind.Rule && output is not null)
-            throw new ArgumentException($"Rule '{qualifiedName}' has no output type.", nameof(output));
-        if (output is FieldKind.Id or FieldKind.Enum or FieldKind.Ref)
-            throw new ArgumentException($"Calculation '{qualifiedName}' cannot return {output}.", nameof(output));
+        switch (kind)
+        {
+            case ContractKind.Calculation:
+                if (output is null) throw new ArgumentException($"Calculation '{qualifiedName}' needs an output type.", nameof(output));
+                if (output is FieldKind.Id or FieldKind.Enum or FieldKind.Ref)
+                    throw new ArgumentException($"Calculation '{qualifiedName}' cannot return {output}.", nameof(output));
+                NoHandlerParts(qualifiedName, "Calculation", commands, targets);
+                break;
+            case ContractKind.Rule:
+                if (output is not null) throw new ArgumentException($"Rule '{qualifiedName}' has no output type.", nameof(output));
+                NoHandlerParts(qualifiedName, "Rule", commands, targets);
+                break;
+            case ContractKind.CommandHandler:
+                if (output is not null) throw new ArgumentException($"Command handler '{qualifiedName}' has no output type.", nameof(output));
+                if (targets is not null) throw new ArgumentException($"Command handler '{qualifiedName}' has no subscriber targets.", nameof(targets));
+                if (commands is not null)
+                    foreach (var (name, schema) in commands)
+                    {
+                        ArgumentNullException.ThrowIfNull(schema, nameof(commands));
+                        if (schema.QualifiedName != name)
+                            throw new ArgumentException($"Command handler '{qualifiedName}': the input schema of '{name}' is named '{schema.QualifiedName}'.", nameof(commands));
+                        if (schema.IdField is not null)
+                            throw new ArgumentException($"Command handler '{qualifiedName}': the input of '{name}' has no id field.", nameof(commands));
+                    }
+                break;
+            case ContractKind.EventHandler:
+                if (output is not null) throw new ArgumentException($"Event handler '{qualifiedName}' has no output type.", nameof(output));
+                if (commands is not null) throw new ArgumentException($"Event handler '{qualifiedName}' has no commands.", nameof(commands));
+                if (targets is null) throw new ArgumentException($"Event handler '{qualifiedName}' needs its subscriber targets.", nameof(targets));
+                EventSchemas.Check(input, nameof(input));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
         QualifiedName = qualifiedName;
         Kind = kind;
         Input = input;
         Output = output;
+        Commands = commands is null
+            ? NoCommands
+            : new System.Collections.ObjectModel.ReadOnlyDictionary<string, EntitySchema>(new Dictionary<string, EntitySchema>(commands, StringComparer.Ordinal));
+        Targets = targets;
+    }
+
+    static void NoHandlerParts(string name, string what, IReadOnlyDictionary<string, EntitySchema>? commands, SubscriberTargets? targets)
+    {
+        if (commands is not null) throw new ArgumentException($"{what} '{name}' has no commands.", nameof(commands));
+        if (targets is not null) throw new ArgumentException($"{what} '{name}' has no subscriber targets.", nameof(targets));
     }
 
     public string QualifiedName { get; }
     public ContractKind Kind { get; }
+    /// <summary>The input entity; for an event handler, the event's schema.</summary>
     public EntitySchema Input { get; }
     public FieldKind? Output { get; }
+    /// <summary>A command handler's commands (qualified name to input schema); empty for every other kind.</summary>
+    public IReadOnlyDictionary<string, EntitySchema> Commands { get; }
+    /// <summary>An event handler's write targets; null for every other kind.</summary>
+    public SubscriberTargets? Targets { get; }
+}
+
+/// <summary>A custom command an event subscriber may run: the command's entity and its input schema (named by the
+/// command's qualified name, no id).</summary>
+public sealed record CommandTarget
+{
+    /// <param name="Entity">The qualified name of the command's entity, e.g. <c>Catalogue.Product</c>.</param>
+    /// <param name="Input">The command's input schema, named by the command's qualified name.</param>
+    public CommandTarget(string Entity, EntitySchema Input)
+    {
+        if (string.IsNullOrEmpty(Entity)) throw new ArgumentException("A command target needs its entity.", nameof(Entity));
+        ArgumentNullException.ThrowIfNull(Input);
+        if (Input.IdField is not null)
+            throw new ArgumentException($"The input of command '{Input.QualifiedName}' has no id field.", nameof(Input));
+        this.Entity = Entity;
+        this.Input = Input;
+    }
+
+    public string Entity { get; }
+    public EntitySchema Input { get; }
+    /// <summary>The command's qualified name, e.g. <c>Catalogue.RepriceProduct</c>.</summary>
+    public string Command => Input.QualifiedName;
+}
+
+/// <summary>What an event subscriber may write: the entities and custom commands of its own feature.</summary>
+public sealed class SubscriberTargets
+{
+    readonly Dictionary<string, EntitySchema> _entities;
+    readonly Dictionary<string, CommandTarget> _commands;
+
+    /// <param name="feature">The feature folder name, e.g. <c>catalogue</c>.</param>
+    /// <param name="qualifier">The feature's PascalCase qualifier, e.g. <c>Catalogue</c>.</param>
+    /// <param name="entities">The feature's entities in declaration order, each qualified with <paramref name="qualifier"/>.</param>
+    /// <param name="commands">The feature's custom commands in declaration order, each qualified with
+    /// <paramref name="qualifier"/> and on one of <paramref name="entities"/>.</param>
+    public SubscriberTargets(string feature, string qualifier, IEnumerable<EntitySchema> entities, IEnumerable<CommandTarget> commands)
+    {
+        if (string.IsNullOrEmpty(feature)) throw new ArgumentException("Subscriber targets need a feature.", nameof(feature));
+        if (string.IsNullOrEmpty(qualifier) || qualifier.Contains('.'))
+            throw new ArgumentException("Subscriber targets need a qualifier without a dot.", nameof(qualifier));
+        ArgumentNullException.ThrowIfNull(entities);
+        ArgumentNullException.ThrowIfNull(commands);
+        Feature = feature;
+        Qualifier = qualifier;
+        Entities = entities.ToArray();
+        Commands = commands.ToArray();
+        _entities = new Dictionary<string, EntitySchema>(StringComparer.Ordinal);
+        foreach (var e in Entities)
+        {
+            ArgumentNullException.ThrowIfNull(e, nameof(entities));
+            if (!IsOwn(e.QualifiedName))
+                throw new ArgumentException($"Entity '{e.QualifiedName}' is not of feature '{feature}' ({qualifier}).", nameof(entities));
+            if (!_entities.TryAdd(e.QualifiedName, e))
+                throw new ArgumentException($"Entity '{e.QualifiedName}' is listed twice.", nameof(entities));
+        }
+        _commands = new Dictionary<string, CommandTarget>(StringComparer.Ordinal);
+        foreach (var c in Commands)
+        {
+            ArgumentNullException.ThrowIfNull(c, nameof(commands));
+            if (!IsOwn(c.Command))
+                throw new ArgumentException($"Command '{c.Command}' is not of feature '{feature}' ({qualifier}).", nameof(commands));
+            if (!_entities.ContainsKey(c.Entity))
+                throw new ArgumentException($"Command '{c.Command}' is on '{c.Entity}', which is not an entity of feature '{feature}'.", nameof(commands));
+            if (_entities.ContainsKey(c.Command) || !_commands.TryAdd(c.Command, c))
+                throw new ArgumentException($"Name '{c.Command}' is listed twice.", nameof(commands));
+        }
+    }
+
+    /// <summary>The feature folder name, e.g. <c>catalogue</c>.</summary>
+    public string Feature { get; }
+    /// <summary>The PascalCase qualifier, e.g. <c>Catalogue</c>.</summary>
+    public string Qualifier { get; }
+    public IReadOnlyList<EntitySchema> Entities { get; }
+    public IReadOnlyList<CommandTarget> Commands { get; }
+
+    /// <summary>The name qualified with this feature when it has no dot (<c>PriceChange</c> → <c>Catalogue.PriceChange</c>);
+    /// a qualified name unchanged.</summary>
+    public string Qualify(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return name.Contains('.') ? name : $"{Qualifier}.{name}";
+    }
+
+    /// <summary>True when the qualified name is of this feature (<c>Catalogue.X</c>).</summary>
+    public bool IsOwn(string qualifiedName) =>
+        qualifiedName.Length > Qualifier.Length + 1 && qualifiedName.StartsWith(Qualifier + ".", StringComparison.Ordinal);
+
+    /// <summary>The entity with that qualified name, or null.</summary>
+    public EntitySchema? FindEntity(string qualifiedName) => _entities.GetValueOrDefault(qualifiedName);
+
+    /// <summary>The custom command with that qualified name, or null.</summary>
+    public CommandTarget? FindCommand(string qualifiedName) => _commands.GetValueOrDefault(qualifiedName);
+}
+
+/// <summary>Checks of an event schema: no id field, no computed field, fields of kind string, int, decimal, bool, date or
+/// datetime.</summary>
+static class EventSchemas
+{
+    public static void Check(EntitySchema schema, string paramName)
+    {
+        foreach (var f in schema.Fields)
+        {
+            if (f.IsComputed)
+                throw new ArgumentException($"Event '{schema.QualifiedName}': field '{f.Name}' cannot be computed.", paramName);
+            if (f.Kind is FieldKind.Id or FieldKind.Enum or FieldKind.Ref)
+                throw new ArgumentException(
+                    $"Event '{schema.QualifiedName}': field '{f.Name}' is {WireFormat.TypeName(f.Kind)}; event fields are string, int, decimal, bool, date or datetime.",
+                    paramName);
+        }
+    }
 }

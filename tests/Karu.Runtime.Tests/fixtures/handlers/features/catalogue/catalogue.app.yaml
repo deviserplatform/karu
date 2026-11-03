@@ -1,0 +1,24 @@
+# Runtime test fixture (add-handlers-and-events group 6): command handlers implemented in extensions/Runtime.Handlers.
+# RepriceProduct changes the price, RefuseReprice refuses, CrashProduct throws, and the explicit DeleteProduct refuses
+# a product whose sku starts with KEEP. Migrations are generated into a temp copy at test setup and are not committed.
+entities:
+  Product:
+    fields:
+      sku:   { type: string, required: true, unique: true, max: 32 }
+      name:  { type: string, required: true, max: 200 }
+      price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+
+contracts:
+  ApplyPriceChange: { kind: commandHandler, input: Product }
+  RefusesPrice:     { kind: commandHandler, input: Product }
+  ThrowsInHandle:   { kind: commandHandler, input: Product }
+  GuardDelete:      { kind: commandHandler, input: Product }
+
+commands:
+  RepriceProduct:
+    on: Product
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+  RefuseReprice: { on: Product, handler: RefusesPrice }
+  CrashProduct:  { on: Product, handler: ThrowsInHandle }
+  DeleteProduct: { on: Product, kind: delete, handler: GuardDelete }

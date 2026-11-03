@@ -1,0 +1,651 @@
+using System.Data.Common;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dapper;
+using Karu.Data.Dialect;
+using Karu.Data.Events;
+using Karu.Data.Query;
+using Karu.Extensions.Sdk;
+using Karu.Metamodel;
+using SdkKind = Karu.Extensions.Sdk.ContractKind;
+
+namespace Karu.Data.Records;
+
+/// <summary>
+/// The four write cores (add-handlers-and-events D7), shared by <see cref="RecordService"/>, <c>CommandService</c>
+/// and nested writes: the pipeline of add-extension-sdk D8 (validation, live and availability checks, references, the
+/// proposed record, stored calculations, rules, the write) inside a caller-owned <see cref="SaveScope"/>.
+/// <para>A core never commits, rolls back or reads back; the scope's owner does. Each write statement maps a unique
+/// violation to a <c>unique</c> error and the core returns at once, touching the connection no more (PostgreSQL aborts
+/// the transaction on it), so a rollback is the only next statement. Other database errors and
+/// <see cref="ExtensionFailedException"/> propagate.</para>
+/// </summary>
+/// <param name="time">The clock of <c>$now</c> in <c>sets</c>; <see cref="TimeProvider.System"/> when null.</param>
+internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IExtensionInvoker? extensions = null, TimeProvider? time = null)
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    public AppModel Model => model;
+
+    public IDialectProvider Dialect => dialect;
+
+    /// <summary>The invoker of calculations and rules (and, later, handlers and subscribers); null when none.</summary>
+    public IExtensionInvoker? Extensions => extensions;
+
+    public RecordCalculations Calculations { get; } = new(extensions);
+
+    public RecordRules Rules { get; } = new(extensions);
+
+    public RecordReader Reader { get; } = new(dialect, model);
+
+    /// <summary>D7 step 6: the event dispatcher (D8), with the same model and invoker.</summary>
+    public EventDispatcher Events { get; } = new(model, extensions);
+
+    /// <summary>Test seam of <c>CommandService</c>: runs on the scope's connection and transaction right before the
+    /// guarded write of <see cref="Run"/>.</summary>
+    public Action<DbConnection, DbTransaction>? BeforeWrite { get; set; }
+
+    /// <summary>
+    /// Validate and insert one record. A field with a <c>default</c> that the body leaves out starts at its default
+    /// (design D6). Ok carries the new id; Invalid carries field errors in field order, rule errors in rule order, or
+    /// one <c>unique</c> error.
+    /// </summary>
+    public WriteOutcome Create(SaveScope scope, EntityDef entity, JsonElement body)
+    {
+        var rules = RecordRules.ForCreate(model, entity);
+        var command = Access.ExplicitCommand(model, entity, CommandKind.Create);
+        Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
+        var validation = WithDefaults(entity, body, FieldRules.Validate(entity, body));
+        var errors = validation.Errors.ToList();
+        var (connection, tx) = (scope.Connection, scope.Transaction);
+
+        // Step 1: reference checks join the other field errors (design D4).
+        CheckReferences(connection, tx, entity, validation, errors);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors));
+
+        var stored = Stored(entity, validation);
+        Dictionary<string, object?>? proposed = null;
+        if (NeedsProposed(entity, rules, command))
+        {
+            // Steps 2 and 3: the proposed record (id null), its stored calculations, the rules on every field.
+            proposed = ProposedForCreate(connection, tx, entity, validation);
+            var calculated = StoredCalculations(entity, proposed, stored);
+
+            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            if (ruleErrors.Count > 0) return Invalid(ruleErrors);
+
+            // Step 4: the explicit create command's handler, with an empty input.
+            if (command?.Handler is not null)
+            {
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput);
+                if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+            }
+        }
+
+        // Step 5: the write.
+        var insert = dialect.Writes.Insert(entity, stored);
+        if (!TryWrite(entity, () => Convert.ToInt64(connection.ExecuteScalar(insert.Sql, Params(insert), tx), Inv), out var newId, out var unique))
+            return Invalid([unique!]);
+
+        // Step 6 (group 8): the explicit create command's events, from the record as written (with its new id).
+        if (proposed is not null) proposed[entity.Id.Name] = newId;
+        var eventErrors = FireEvents(scope, command, entity, newId, NoInput, proposed);
+        if (eventErrors.Count > 0) return Invalid(eventErrors);
+        return WriteOutcome.Ok(newId);
+    }
+
+    /// <summary>
+    /// Replace every declared field of the live record <paramref name="id"/> except its state fields (design D6).
+    /// NotFound when it is not live; NotAvailable (one <c>notAvailable</c> error) when <c>readonlyWhen</c> holds or an
+    /// explicit <c>kind: update</c> command's <c>availableWhen</c> does not; Invalid as for <see cref="Create"/>.
+    /// </summary>
+    public WriteOutcome Update(SaveScope scope, EntityDef entity, long id, JsonElement body)
+    {
+        var rules = RecordRules.ForUpdate(model, entity);
+        var command = Access.ExplicitCommand(model, entity, CommandKind.Update);
+        Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
+        var validation = FieldRules.Validate(entity, body);
+        var errors = validation.Errors.ToList();
+        var (connection, tx) = (scope.Connection, scope.Transaction);
+
+        // Step 1: live, availability (readonlyWhen and the explicit update availableWhen), references.
+        if (!Exists(connection, tx, entity, id)) return NotFound();
+        if (ActionConditions.Update(model, entity) is { } condition && !Matches(connection, tx, entity, id, condition))
+            return WriteOutcome.Failed(WriteStatus.NotAvailable, [StandardNotAvailable("Update", entity, id)]);
+
+        CheckReferences(connection, tx, entity, validation, errors);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors));
+
+        var stored = Stored(entity, validation);
+        Dictionary<string, object?>? proposed = null;
+        if (NeedsProposed(entity, rules, command))
+        {
+            // Steps 2 and 3.
+            proposed = ProposedForUpdate(connection, tx, entity, id, validation);
+            var calculated = StoredCalculations(entity, proposed, stored);
+
+            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            if (ruleErrors.Count > 0) return Invalid(ruleErrors);
+
+            // Step 4: the explicit update command's handler, with an empty input.
+            if (command?.Handler is not null)
+            {
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput);
+                if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+            }
+        }
+
+        // Step 5: the write.
+        var update = dialect.Writes.Update(entity, id, stored);
+        if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
+            return Invalid([unique!]);
+        if (rows == 0) return NotFound();
+
+        // Step 6 (group 8): the explicit update command's events.
+        var eventErrors = FireEvents(scope, command, entity, id, NoInput, proposed);
+        if (eventErrors.Count > 0) return Invalid(eventErrors);
+        return WriteOutcome.Ok(id);
+    }
+
+    /// <summary>
+    /// Soft-delete the live record <paramref name="id"/> (design D6): NotFound when it is not live; NotAvailable when an
+    /// explicit <c>kind: delete</c> command's <c>availableWhen</c> does not hold; Referenced (one error per referencing
+    /// entity in model order) when live records reference it; else <c>deleted_at</c> = now (UTC, milliseconds).
+    /// </summary>
+    public WriteOutcome Delete(SaveScope scope, EntityDef entity, long id)
+    {
+        var command = Access.ExplicitCommand(model, entity, CommandKind.Delete);
+        var subscribers = Subscribers(command);
+        if (command?.Handler is not null || subscribers.Count > 0) Calculations.Require(entity, null, command?.Handler, subscribers);
+        var (connection, tx) = (scope.Connection, scope.Transaction);
+
+        if (!Exists(connection, tx, entity, id)) return NotFound();
+        if (ActionConditions.Delete(model, entity) is { } condition && !Matches(connection, tx, entity, id, condition))
+            return WriteOutcome.Failed(WriteStatus.NotAvailable, [StandardNotAvailable("Delete", entity, id)]);
+
+        var referenced = new List<FieldError>();
+        string? display = null;
+        foreach (var referencing in model.Entities)
+        {
+            long count = 0;
+            foreach (var field in referencing.Fields.Where(f => f.Type == FieldType.Ref && f.Target!.QualifiedName == entity.QualifiedName))
+            {
+                var sql = dialect.QueryCompiler.Compile(QueryResolver.ReferencedBy(referencing, field, id)).Count;
+                count += Convert.ToInt64(connection.ExecuteScalar(sql.Sql, Params(sql), tx), Inv);
+            }
+            if (count == 0) continue;
+            display ??= Reader.Display(connection, tx, entity, id);
+            referenced.Add(new FieldError(null, "referenced",
+                $"{entity.Label.Text} {display} is used by {Text(count)} {Naming.Plural(referencing.Label.Text)}."));
+        }
+        if (referenced.Count > 0) return WriteOutcome.Failed(WriteStatus.Referenced, referenced);
+
+        // Steps 2 and 4: the explicit delete command's handler on the stored record (its stored calculations as
+        // stored); it may only accept or refuse. Step 3 has no rules to run (rules on kind: delete are a load error).
+        Dictionary<string, object?>? before = null;
+        if (command is not null && (command.Handler is not null || command.Emits.Count > 0))
+        {
+            before = Proposed(connection, tx, entity, id, NoInput);
+            if (command.Handler is not null)
+            {
+                var handlerErrors = Handle(scope, entity, command, before, null, NoInput, NoInput);
+                if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+            }
+        }
+
+        // Step 5: the write.
+        var now = DateTime.UtcNow;
+        var deletedAt = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        var delete = dialect.Writes.SoftDelete(entity, id, dialect.Values.ToDb(entity.DeletedAt, deletedAt)!);
+        if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
+
+        // Step 6 (group 8): the explicit delete command's events, from the record before the delete.
+        var eventErrors = FireEvents(scope, command, entity, id, NoInput, before);
+        if (eventErrors.Count > 0) return Invalid(eventErrors);
+        return WriteOutcome.Ok(id);
+    }
+
+    /// <summary>
+    /// Run the custom <paramref name="command"/> on the live record <paramref name="id"/> (commands design D7):
+    /// (1) live (NotFound with one <c>notFound</c> error); (2) input validation, an undefined element counting as
+    /// <c>{}</c>, reference inputs live (Invalid); (3) availability (NotAvailable); (4) <c>sets</c> and the transition
+    /// target, checked against the target fields (Invalid); stored calculations and rules; (5) the update guarded by the
+    /// transition's <c>from</c> states (a miss is NotFound or NotAvailable).
+    /// </summary>
+    /// <exception cref="ArgumentException">The command is a <c>kind</c> command, or its entity is not in the model.</exception>
+    public WriteOutcome Run(SaveScope scope, CommandDef command, long id, JsonElement input)
+    {
+        if (command.Kind != CommandKind.Custom)
+            throw new ArgumentException($"Command {command.Name} is a kind: {command.Kind.ToString().ToLowerInvariant()} command; it runs as the standard action", nameof(command));
+        var entity = model.FindEntity(command.Entity)
+            ?? throw new ArgumentException($"Command {command.Name} runs on {command.Entity}, which the model does not hold", nameof(command));
+        var body = input.ValueKind == JsonValueKind.Undefined ? EmptyObject() : input;
+        var rules = RecordRules.ForCommand(entity, command);
+        Calculations.Require(entity, rules, command.Handler, Subscribers(command));
+        var (connection, tx) = (scope.Connection, scope.Transaction);
+
+        // 1. Live.
+        if (!Exists(connection, tx, entity, id))
+            return WriteOutcome.Failed(WriteStatus.NotFound, CommandNotFound(entity, id));
+
+        // 2. Input.
+        var validation = FieldRules.ValidateFields(command.Input, body, command.Label.Text);
+        var errors = validation.Errors.ToList();
+        foreach (var field in command.Input.Where(f => f.Type == FieldType.Ref))
+        {
+            if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long refId) continue;
+            var target = model.FindEntity(field.Target!.QualifiedName)
+                ?? throw new InvalidOperationException($"Unknown entity '{field.Target.QualifiedName}'.");
+            if (!Exists(connection, tx, target, refId))
+                errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(refId)} does not exist."));
+        }
+        if (errors.Count > 0) return Invalid(InFieldOrder(command.Input, errors));
+
+        // 3. Availability.
+        if (ActionConditions.Command(command) is { } condition && !Matches(connection, tx, entity, id, condition))
+            return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
+
+        // 4. Values: sets, checked against the target fields, then the transition target.
+        var (values, setErrors) = SetValues(command, entity, validation, scope.Caller);
+        if (setErrors.Count > 0) return Invalid(setErrors);
+        if (command.Transition is { } t) values[t.Field] = t.To;
+
+        var stored = values.ToDictionary(kv => kv.Key, kv => dialect.Values.ToDb(entity.Field(kv.Key)!, kv.Value));
+        Dictionary<string, object?>? proposed = null;
+        if (NeedsProposed(entity, rules, command))
+        {
+            // add-extension-sdk D8 steps 2 and 3: the stored record plus sets and the transition target, its stored
+            // calculations (joining the guarded update), then the entity's rules and the command's.
+            proposed = ProposedForCommand(connection, tx, entity, id, values);
+            var calculated = StoredCalculations(entity, proposed, stored);
+
+            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            if (ruleErrors.Count > 0) return Invalid(ruleErrors);
+
+            // Step 4: the command's handler, with the validated input values.
+            if (command.Handler is not null)
+            {
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, validation.Values);
+                if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+            }
+        }
+
+        // 5. Guarded write. A command with only a handler that changed nothing (and no stored calculation) has
+        // nothing to write; the record was found live in this transaction.
+        if (stored.Count == 0) return WithEvents(scope, command, entity, id, validation.Values, proposed);
+        UpdateGuard? guard = null;
+        if (command.Transition is { } tr)
+        {
+            var stateField = entity.Field(tr.Field)!;
+            guard = new UpdateGuard(tr.Field, tr.From.Select(v => dialect.Values.ToDb(stateField, v)).ToList());
+        }
+        var update = dialect.Writes.Update(entity, id, stored, guard);
+        BeforeWrite?.Invoke(connection, tx);
+        if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
+            return Invalid([unique!]);
+        if (rows == 0)
+        {
+            // A concurrent change: the record is gone, or (guarded) its state left the from states.
+            if (!Exists(connection, tx, entity, id))
+                return WriteOutcome.Failed(WriteStatus.NotFound, CommandNotFound(entity, id));
+            return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
+        }
+
+        return WithEvents(scope, command, entity, id, validation.Values, proposed);
+    }
+
+    /// <summary>Step 6 and 7 of a command run: its events (group 8), then Ok.</summary>
+    private static WriteOutcome WithEvents(SaveScope scope, CommandDef command, EntityDef entity, long id,
+        IReadOnlyDictionary<string, object?> input, IReadOnlyDictionary<string, object?>? written)
+    {
+        var eventErrors = FireEvents(scope, command, entity, id, input, written);
+        return eventErrors.Count > 0 ? Invalid(eventErrors) : WriteOutcome.Ok(id);
+    }
+
+    /// <summary>The error code of a handler's refusal (command-handlers \"Handler errors\").</summary>
+    public const string HandlerCode = "handler";
+
+    private static readonly IReadOnlyDictionary<string, object?> NoInput = new Dictionary<string, object?>();
+
+    /// <summary>
+    /// The entry condition of steps 2-4 (D7): stored calculations, rules, a handler or <c>emits</c>. Without any of them
+    /// the fast path writes the validated values directly, as before handlers existed.
+    /// </summary>
+    private static bool NeedsProposed(EntityDef entity, IReadOnlyList<string> rules, CommandDef? command) =>
+        RecordCalculations.HasStored(entity) || rules.Count > 0 || command is { Handler: not null } || command is { Emits.Count: > 0 };
+
+    /// <summary>
+    /// D7 step 4, the handler of <paramref name="command"/> (a custom command, or the explicit create, update or delete
+    /// command of a standard action), after the rules have passed:
+    /// <list type="bullet">
+    /// <item>a. invoke it with the record of <see cref="RecordCalculations.ForRules"/> (every field) and the input record
+    /// (<paramref name="input"/>, the validated input values; none for standard commands). A failure throws
+    /// <see cref="ExtensionFailedException"/>; its errors return as <c>handler</c> errors in handler order;</item>
+    /// <item>b. check each change: not the id, a computed, unknown or state field; none at all from a delete handler
+    /// (<paramref name="write"/> null); the field rules of the field; a reference to a live record. Each problem throws
+    /// <see cref="ExtensionFailedException"/> naming the handler;</item>
+    /// <item>c. overlay the changes on <paramref name="proposed"/> and on <paramref name="write"/>, and recalculate the
+    /// stored calculations into both;</item>
+    /// <item>d. with at least one change, run the entity's rules again (their errors return, code <c>rule</c>).</item>
+    /// </list>
+    /// Returns the errors that make the save Invalid; empty when the handler accepted.
+    /// </summary>
+    private List<FieldError> Handle(SaveScope scope, EntityDef entity, CommandDef command, Dictionary<string, object?> proposed,
+        Dictionary<string, object?>? write, IReadOnlyDictionary<string, object?> calculated, IReadOnlyDictionary<string, object?> input)
+    {
+        var handler = command.Handler!;
+        var (connection, tx) = (scope.Connection, scope.Transaction);
+        var invoker = extensions ?? throw new InvalidOperationException(
+            $"{entity.QualifiedName} has the command handler {handler}, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
+
+        // a. Invoke.
+        var call = new HandlerInput(command.QualifiedName, Calculations.ForRules(entity, proposed, calculated),
+            Calculations.InputRecord(command, WithInputReferences(connection, tx, command, input)));
+        var outcome = invoker.InvokeAsync(handler, call.ToJson()).GetAwaiter().GetResult();
+        if (outcome.Failure is { } failure) throw new ExtensionFailedException(outcome.Contract, failure);
+        if (outcome.Kind != SdkKind.CommandHandler || outcome.Valid is null)
+            throw HandlerFailed(handler, "the invoker returned no handler outcome.");
+        if (outcome.Valid == false)
+            return outcome.Errors.Select(e => new FieldError(e.Field, HandlerCode, e.Message)).ToList();
+        if (outcome.Changes.Count == 0) return [];
+
+        // b. Check each change in the engine.
+        var changes = new List<(FieldDef Field, object? Value)>(outcome.Changes.Count);
+        foreach (var (name, json) in outcome.Changes)
+        {
+            if (name == entity.Id.Name) throw HandlerFailed(handler, $"the handler changed '{name}', the record id.");
+            var field = entity.Field(name);
+            if (field is null || field.Name == entity.DeletedAt.Name)
+                throw HandlerFailed(handler, $"the handler changed '{name}', which '{entity.QualifiedName}' does not have.");
+            if (field.IsComputed) throw HandlerFailed(handler, $"the handler changed '{name}', which is computed.");
+            if (write is null) throw HandlerFailed(handler, $"a delete handler cannot change the record; it changed '{name}'.");
+            if (entity.IsStateField(field))
+                throw HandlerFailed(handler, $"the handler changed '{name}', a state field; state fields change only through transition.");
+
+            var check = FieldRules.ValidateFields([Writable(field)], JsonSerializer.SerializeToElement(new JsonObject { [name] = JsonNode.Parse(json.GetRawText()) }),
+                entity.Label.Text);
+            if (!check.IsValid)
+                throw HandlerFailed(handler, $"the handler set '{name}' to {Shown(json)}: {string.Join(" ", check.Errors.Select(e => e.Message))}");
+            var value = check.Values[name];
+            if (field.Type == FieldType.Ref && value is long refId && !Exists(connection, tx, Target(field), refId))
+                throw HandlerFailed(handler, $"the handler set '{name}' to {Text(refId)}: {Target(field).Label.Text} {Text(refId)} does not exist.");
+            changes.Add((field, value));
+        }
+
+        // c. Overlay the changes, then recalculate the stored calculations from the changed record.
+        foreach (var (field, value) in changes)
+        {
+            proposed[field.Name] = field.Type == FieldType.Ref && value is long refId
+                ? new RefValue(refId, Reader.Display(connection, tx, Target(field), refId))
+                : value;
+            write![field.Name] = dialect.Values.ToDb(field, value);
+        }
+        var recalculated = StoredCalculations(entity, proposed, write!);
+
+        // d. The entity's rules hold for every stored record; the command's rules guarded the request only.
+        return CheckRules(entity, entity.Rules, proposed, recalculated);
+    }
+
+    /// <summary>The input values with each reference input resolved to a <see cref="RefValue"/> (display text read in
+    /// <paramref name="tx"/>), as the handler's input record needs.</summary>
+    private Dictionary<string, object?> WithInputReferences(DbConnection connection, DbTransaction tx, CommandDef command, IReadOnlyDictionary<string, object?> input)
+    {
+        var values = new Dictionary<string, object?>(input, StringComparer.Ordinal);
+        foreach (var field in command.Input.Where(f => f.Type == FieldType.Ref))
+            if (values.TryGetValue(field.Name, out var value) && value is long refId)
+                values[field.Name] = new RefValue(refId, Reader.Display(connection, tx, Target(field), refId));
+        return values;
+    }
+
+    /// <summary>A copy of <paramref name="field"/> with its value rules but neither read-only nor computed, so
+    /// <see cref="FieldRules.ValidateFields"/> checks a handler's value instead of reporting <c>readOnly</c>.</summary>
+    private static FieldDef Writable(FieldDef field) =>
+        new(field.Name, field.Type, field.Column, field.Label, required: field.Required,
+            min: field.Min, max: field.Max, enumValues: field.EnumValues, enumLabels: field.EnumLabels,
+            precision: field.Precision, scale: field.Scale, target: field.Target);
+
+    /// <summary>A change value as the log shows it: a string without quotes, any other JSON as written.</summary>
+    private static string Shown(JsonElement json) => json.ValueKind == JsonValueKind.String ? json.GetString()! : json.GetRawText();
+
+    private static ExtensionFailedException HandlerFailed(string handler, string message) =>
+        new(handler, Karu.Extensions.InProcessInvoker.Failed(handler, message));
+
+    /// <summary>
+    /// D7 step 6 (design D8): after the write, the events of <paramref name="command"/>'s <c>emits</c> fire with
+    /// <paramref name="input"/> (the validated command input; empty for standard commands) and <paramref name="written"/>
+    /// (the proposed record with the handler's changes and the stored calculations; for a delete, the record before the
+    /// delete; the new id is <paramref name="id"/>), through <see cref="EventDispatcher.Fire"/>. The returned errors make
+    /// the core return Invalid, so the wrapper rolls everything back. <paramref name="written"/> is not null whenever the
+    /// command has <c>emits</c> (<see cref="NeedsProposed"/>). No command (an implicit action) fires nothing.
+    /// </summary>
+    private static IReadOnlyList<FieldError> FireEvents(SaveScope scope, CommandDef? command, EntityDef entity, long id,
+        IReadOnlyDictionary<string, object?> input, IReadOnlyDictionary<string, object?>? written) =>
+        scope.Pipeline.Events.Fire(scope, command, entity, id, input, written);
+
+    /// <summary>The subscribers of every event <paramref name="command"/> emits, in emits order then model order (for
+    /// <see cref="RecordCalculations.Require"/>); empty without a command.</summary>
+    private IReadOnlyList<SubscriberDef> Subscribers(CommandDef? command) =>
+        command is null || command.Emits.Count == 0 ? [] : command.Emits.SelectMany(model.SubscribersOf).ToList();
+
+    /// <summary>
+    /// Runs one write statement; a unique violation becomes <paramref name="unique"/> and false. The caller must then
+    /// return without touching the connection again (PostgreSQL has aborted the transaction).
+    /// </summary>
+    private bool TryWrite<T>(EntityDef entity, Func<T> statement, out T result, out FieldError? unique)
+    {
+        try
+        {
+            result = statement();
+            unique = null;
+            return true;
+        }
+        catch (DbException ex) when (dialect.Errors.TryMapUnique(ex, entity) is { } fieldName)
+        {
+            result = default!;
+            var label = entity.Field(fieldName)?.Label.Text ?? fieldName;
+            unique = new FieldError(fieldName, "unique", $"{label} is already used.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The <c>sets</c> values keyed by target field: <c>$input.x</c> the validated input, <c>$now</c> the clock's UTC
+    /// time truncated to milliseconds (its UTC date for a date field), <c>$user</c> the caller's name. They are checked
+    /// with the target fields' rules (for example <c>max</c> or <c>required</c>), errors on the target field.
+    /// </summary>
+    private (Dictionary<string, object?> Values, List<FieldError> Errors) SetValues(
+        CommandDef command, EntityDef entity, ValidationResult input, Caller caller)
+    {
+        if (command.Sets.Count == 0) return (new Dictionary<string, object?>(StringComparer.Ordinal), []);
+
+        var ticks = _time.GetUtcNow().UtcDateTime.Ticks;
+        var now = new DateTime(ticks - ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        var targets = new List<FieldDef>();
+        var json = new JsonObject();
+        foreach (var set in command.Sets)
+        {
+            var target = entity.Field(set.Field)
+                ?? throw new InvalidOperationException($"Command {command.Name} sets {set.Field}, which {entity.Name} does not declare.");
+            object? value = set.Token.Kind switch
+            {
+                SetTokenKind.Input => input.Values.TryGetValue(set.Token.InputName!, out var v) ? v : null,
+                SetTokenKind.Now => target.Type == FieldType.Date ? DateOnly.FromDateTime(now) : now,
+                SetTokenKind.User => caller.Name,
+                _ => throw new NotSupportedException(set.Token.Kind.ToString()),
+            };
+            targets.Add(target);
+            json[target.Name] = BodyJson.ToNode(value);
+        }
+
+        // Re-check with the target fields' rules; the input rules and the load-time type checks do not cover them all.
+        var check = FieldRules.ValidateFields(targets, JsonSerializer.SerializeToElement(json), entity.Label.Text);
+        if (!check.IsValid) return (new Dictionary<string, object?>(), InFieldOrder(entity.Fields, check.Errors.ToList()));
+        return (new Dictionary<string, object?>(check.Values, StringComparer.Ordinal), []);
+    }
+
+    /// <summary>
+    /// Create rule for defaults (design D6): each field with a <c>default</c> that <paramref name="body"/> leaves out
+    /// takes the default, and its <c>required</c> error is dropped. Without such fields the validation is returned as is.
+    /// </summary>
+    private static ValidationResult WithDefaults(EntityDef entity, JsonElement body, ValidationResult validation)
+    {
+        var defaulted = entity.Fields
+            .Where(f => f.Default is not null && !(body.ValueKind == JsonValueKind.Object && body.TryGetProperty(f.Name, out _)))
+            .ToList();
+        if (defaulted.Count == 0) return validation;
+
+        var values = validation.Values.ToDictionary(kv => kv.Key, kv => kv.Value);
+        foreach (var f in defaulted) values[f.Name] = f.Default;
+        var names = defaulted.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        var errors = validation.Errors.Where(e => !(e.Code == "required" && e.Field is { } n && names.Contains(n))).ToList();
+        return new ValidationResult(values, errors);
+    }
+
+    /// <summary>A <c>reference</c> error for each reference value whose target has no live record.</summary>
+    private void CheckReferences(DbConnection connection, DbTransaction tx, EntityDef entity, ValidationResult validation, List<FieldError> errors)
+    {
+        foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref))
+        {
+            if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long id) continue;
+            var target = Target(field);
+            if (!Exists(connection, tx, target, id))
+                errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(id)} does not exist."));
+        }
+    }
+
+    private Dictionary<string, object?> Stored(EntityDef entity, ValidationResult validation) =>
+        validation.Values.ToDictionary(kv => kv.Key, kv => dialect.Values.ToDb(entity.Field(kv.Key)!, kv.Value));
+
+    /// <summary>
+    /// D8 step 2, create: the validated values plus defaults, id null, every reference resolved to a
+    /// <see cref="RefValue"/> with its display text (read in <paramref name="tx"/>).
+    /// </summary>
+    private Dictionary<string, object?> ProposedForCreate(DbConnection connection, DbTransaction tx, EntityDef entity, ValidationResult validation)
+    {
+        var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [entity.Id.Name] = null };
+        foreach (var (name, value) in validation.Values) proposed[name] = value;
+        return WithReferences(connection, tx, entity, proposed);
+    }
+
+    /// <summary>
+    /// D8 step 2, update: the stored record read in <paramref name="tx"/> (so the state fields and the other read-only
+    /// fields keep their stored values) overlaid with the validated values, references resolved.
+    /// </summary>
+    private Dictionary<string, object?> ProposedForUpdate(DbConnection connection, DbTransaction tx, EntityDef entity, long id, ValidationResult validation) =>
+        Proposed(connection, tx, entity, id, validation.Values);
+
+    /// <summary>D8 step 2, command: the stored record overlaid with the <c>sets</c> values and the transition target.</summary>
+    private Dictionary<string, object?> ProposedForCommand(DbConnection connection, DbTransaction tx, EntityDef entity, long id, IReadOnlyDictionary<string, object?> values) =>
+        Proposed(connection, tx, entity, id, values);
+
+    private Dictionary<string, object?> Proposed(DbConnection connection, DbTransaction tx, EntityDef entity, long id, IReadOnlyDictionary<string, object?> values)
+    {
+        var current = Reader.Read(connection, tx, entity, id)
+            ?? throw new InvalidOperationException($"{entity.Name} {id} is not live inside its own save transaction.");
+        var proposed = new Dictionary<string, object?>(current, StringComparer.Ordinal);
+        foreach (var (name, value) in values) proposed[name] = value;
+        return WithReferences(connection, tx, entity, proposed);
+    }
+
+    /// <summary>Each reference given as an id becomes a <see cref="RefValue"/> with the target's display text.</summary>
+    private Dictionary<string, object?> WithReferences(DbConnection connection, DbTransaction tx, EntityDef entity, Dictionary<string, object?> values)
+    {
+        foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref))
+            if (values.TryGetValue(field.Name, out var value) && value is long refId)
+                values[field.Name] = new RefValue(refId, Reader.Display(connection, tx, Target(field), refId));
+        return values;
+    }
+
+    /// <summary>
+    /// D8 step 4: runs <paramref name="rules"/> (in order) on <paramref name="proposed"/> with every computed field
+    /// calculated and returns their <c>rule</c> errors in rule order. No invoker call when <paramref name="rules"/> is empty.
+    /// </summary>
+    private List<FieldError> CheckRules(EntityDef entity, IReadOnlyList<string> rules,
+        IReadOnlyDictionary<string, object?> proposed, IReadOnlyDictionary<string, object?> calculated) =>
+        rules.Count == 0 ? [] : Rules.Check(rules, Calculations.ForRules(entity, proposed, calculated));
+
+    /// <summary>D8 step 3: the stored calculations of <paramref name="proposed"/>, which join it (so it is the record as
+    /// written, for the handler step and the events) and the write values <paramref name="write"/> (in storage form).</summary>
+    private Dictionary<string, object?> StoredCalculations(EntityDef entity, Dictionary<string, object?> proposed, Dictionary<string, object?> write)
+    {
+        var calculated = Calculations.Stored(entity, proposed);
+        foreach (var (name, value) in calculated) proposed[name] = value;
+        AddStored(entity, write, calculated);
+        return calculated;
+    }
+
+    /// <summary>D8 step 5: the calculated stored values join the write values, in storage form.</summary>
+    private void AddStored(EntityDef entity, Dictionary<string, object?> write, IReadOnlyDictionary<string, object?> calculated)
+    {
+        foreach (var (name, value) in calculated) write[name] = dialect.Values.ToDb(entity.Field(name)!, value);
+    }
+
+    private bool Exists(DbConnection connection, DbTransaction tx, EntityDef entity, long id)
+    {
+        var count = dialect.QueryCompiler.Compile(QueryResolver.Exists(entity, id)).Count;
+        return Convert.ToInt64(connection.ExecuteScalar(count.Sql, Params(count), tx), Inv) > 0;
+    }
+
+    /// <summary>True when the live record <paramref name="id"/> satisfies <paramref name="condition"/> (QueryResolver.Matching).</summary>
+    private bool Matches(DbConnection connection, DbTransaction tx, EntityDef entity, long id, ConditionDef condition)
+    {
+        var count = dialect.QueryCompiler.Compile(QueryResolver.Matching(model, entity, [id], condition, dialect.Values)).Count;
+        return Convert.ToInt64(connection.ExecuteScalar(count.Sql, Params(count), tx), Inv) > 0;
+    }
+
+    /// <summary>The <c>notAvailable</c> error of a refused standard action (design D6).</summary>
+    private static FieldError StandardNotAvailable(string action, EntityDef entity, long id) =>
+        new(null, "notAvailable", $"{action} is not available for {entity.Label.Text} {Text(id)}.");
+
+    /// <summary><c>"&lt;Command label&gt; is not available for &lt;Entity label&gt; &lt;id&gt; in state &lt;current&gt;."</c>,
+    /// the state read in the same transaction. The state field is the transition's, else the entity's first state
+    /// machine's; without one the message ends after the id.</summary>
+    private FieldError CommandNotAvailable(DbConnection connection, DbTransaction tx, CommandDef command, EntityDef entity, long id)
+    {
+        var stateField = command.Transition?.Field ?? entity.StateMachines.FirstOrDefault()?.Field;
+        var message = $"{command.Label.Text} is not available for {entity.Label.Text} {Text(id)}";
+        if (stateField is not null && CurrentValue(connection, tx, entity, id, stateField) is { } state)
+            message += $" in state {state}";
+        return new FieldError(null, "notAvailable", message + ".");
+    }
+
+    private string? CurrentValue(DbConnection connection, DbTransaction tx, EntityDef entity, long id, string field)
+    {
+        var compiled = dialect.QueryCompiler.Compile(QueryResolver.ById(model, entity, id));
+        var row = RecordReader.Query(connection, compiled.Data, tx).FirstOrDefault();
+        if (row is null) return null;
+        foreach (var (resolved, stored) in compiled.Values(row))
+            if (resolved.DisplayOf is null && resolved.Path == field)
+                return Text(dialect.Values.FromDb(resolved.Field, stored));
+        return null;
+    }
+
+    private static List<FieldError> CommandNotFound(EntityDef entity, long id) =>
+        [new FieldError(null, "notFound", $"{entity.Label.Text} {Text(id)} was not found.")];
+
+    private static WriteOutcome NotFound() => WriteOutcome.Failed(WriteStatus.NotFound, []);
+
+    private static WriteOutcome Invalid(IReadOnlyList<FieldError> errors) => WriteOutcome.Failed(WriteStatus.Invalid, errors);
+
+    /// <summary>Errors sorted by field order (stable); errors on no field or an unknown key go last.</summary>
+    private static List<FieldError> InFieldOrder(IReadOnlyList<FieldDef> fields, List<FieldError> errors)
+    {
+        var rank = fields.Select((f, i) => (f.Name, i)).ToDictionary(x => x.Name, x => x.i, StringComparer.Ordinal);
+        return errors.Select((e, i) => (e, i))
+            .OrderBy(x => x.e.Field is { } f && rank.TryGetValue(f, out var r) ? r : int.MaxValue)
+            .ThenBy(x => x.i)
+            .Select(x => x.e).ToList();
+    }
+
+    private EntityDef Target(FieldDef reference) =>
+        model.FindEntity(reference.Target!.QualifiedName)
+        ?? throw new InvalidOperationException($"Unknown entity '{reference.Target.QualifiedName}'.");
+
+    private static JsonElement EmptyObject() => JsonDocument.Parse("{}").RootElement;
+
+    private static string? Text(object? value) => RecordReader.Text(value);
+
+    private static DynamicParameters Params(CompiledSql sql) => RecordReader.Params(sql);
+}

@@ -1,0 +1,28 @@
+entities:
+  Product:
+    fields:
+      sku:   { type: string, required: true, unique: true, max: 40 }
+      name:  { type: string, required: true, max: 200 }
+      price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+  PriceChange:
+    fields:
+      product: { ref: Product, required: true }
+      price:   { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 }
+
+contracts:
+  ApplyPriceChange:  { kind: commandHandler, input: Product }
+  RecordPriceChange: { kind: eventHandler, event: ProductRepriced }
+
+commands:
+  RepriceProduct:
+    on: Product
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+    emits: [ProductRepriced, Orders.OrderShipped]
+
+events:
+  ProductRepriced: { fields: { sku: string, price: decimal, percent: decimal } }
+
+subscribers:
+  - { on: ProductRepriced, handler: RecordPriceChange }

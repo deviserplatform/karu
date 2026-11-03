@@ -1,0 +1,62 @@
+# Runtime test fixture (add-handlers-and-events group 8): events and subscribers implemented in extensions/Runtime.Events.
+# RepriceProduct's subscriber records a PriceChange, FreezePrice's refuses, CrashPrice's throws. The explicit
+# CreateProduct emits ProductCreated, whose subscriber creates a Tag; the explicit CreateTag emits TagCreated in turn,
+# whose subscriber creates a Note. Migrations are generated into a temp copy at test setup and are not committed.
+entities:
+  Product:
+    fields:
+      sku:   { type: string, required: true, unique: true, max: 32 }
+      name:  { type: string, required: true, max: 200 }
+      price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+  PriceChange:
+    fields:
+      product: { ref: Product, required: true }
+      price:   { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 }
+  Tag:
+    fields:
+      code: { type: string, required: true, unique: true, max: 32 }
+  Note:
+    fields:
+      text: { type: string, required: true, max: 200 }
+
+contracts:
+  ApplyPriceChange:  { kind: commandHandler, input: Product }
+  RecordPriceChange: { kind: eventHandler, event: ProductRepriced }
+  FreezePrices:      { kind: eventHandler, event: PriceFrozen }
+  ThrowsOnEvent:     { kind: eventHandler, event: PriceCrashed }
+  TagNewProduct:     { kind: eventHandler, event: ProductCreated }
+  NoteNewTag:        { kind: eventHandler, event: TagCreated }
+
+commands:
+  RepriceProduct:
+    on: Product
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+    emits: ProductRepriced
+  FreezePrice:
+    on: Product
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+    emits: PriceFrozen
+  CrashPrice:
+    on: Product
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+    emits: [PriceCrashed]
+  CreateProduct: { on: Product, kind: create, emits: ProductCreated }
+  CreateTag:     { on: Tag, kind: create, emits: TagCreated }
+
+events:
+  ProductRepriced: { fields: { sku: string, price: decimal, percent: decimal } }
+  PriceFrozen:     { fields: { sku: string } }
+  PriceCrashed:    { fields: { sku: string } }
+  ProductCreated:  { fields: { sku: string } }
+  TagCreated:      { fields: { code: string } }
+
+subscribers:
+  - { on: ProductRepriced, handler: RecordPriceChange }
+  - { on: PriceFrozen, handler: FreezePrices }
+  - { on: PriceCrashed, handler: ThrowsOnEvent }
+  - { on: ProductCreated, handler: TagNewProduct }
+  - { on: TagCreated, handler: NoteNewTag }

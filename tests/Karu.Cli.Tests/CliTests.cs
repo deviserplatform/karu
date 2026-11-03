@@ -240,7 +240,8 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void Migrations_add_first_migration_for_the_pilot_writes_script_and_snapshot()
     {
-        var current = RewindCatalogueTo0001();
+        var current = File.ReadAllText(Catalogue);
+        var at0002 = RewindCatalogueTo0001();
         var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(0, r.Code);
         Assert.Contains("0001_create_catalogue.sql", r.Out);
@@ -254,31 +255,71 @@ public sealed class CliTests : IDisposable
         Assert.Contains("CREATE INDEX \"ix_catalogue_product_brand_id\"", sql);
         Assert.True(File.Exists(Path.Combine(Model, "migrations", "model-snapshot.json")));
         // The committed sample migrations are exactly what the generator produces: 0001 from the catalogue as it was,
-        // then 0002 once premium is back (add-extension-sdk D14).
+        // then 0002 once premium is back (add-extension-sdk D14), then 0003 once the price changes are back
+        // (add-handlers-and-events D10).
         var committed = Path.Combine(PilotPath(), "migrations");
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "sqlite", "0001_create_catalogue.sql")), sql);
-        File.WriteAllText(Catalogue, current);
+        File.WriteAllText(Catalogue, at0002);
         var premium = Run("migrations", "add", Model, "add_premium");
         Assert.Equal(0, premium.Code);
         Assert.Equal([Rel(Path.Combine(Sql, "0002_add_premium.sql")), Rel(Snapshot)], Lines(premium.Out));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "sqlite", "0002_add_premium.sql")),
             File.ReadAllText(Path.Combine(Sql, "0002_add_premium.sql")));
+        File.WriteAllText(Catalogue, current);
+        var priceChange = Run("migrations", "add", Model, "add_price_change");
+        Assert.Equal(0, priceChange.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0003_add_price_change.sql")), Rel(Snapshot)], Lines(priceChange.Out));
+        Assert.Equal(File.ReadAllText(Path.Combine(committed, "sqlite", "0003_add_price_change.sql")),
+            File.ReadAllText(Path.Combine(Sql, "0003_add_price_change.sql")));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")),
             File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json")));
     }
 
     /// <summary>Puts the copy's catalogue back to its state at the sample's first migration: Product without the
-    /// computed <c>premium</c> field, its rule and the contracts that add-extension-sdk added. Returns the current text
-    /// so a test can restore it. <c>migrations add</c> loads no extensions, so the extension project may stay.</summary>
+    /// computed <c>premium</c> field, its rule and the contracts that add-extension-sdk added, and without what
+    /// add-handlers-and-events added (<see cref="RewindCatalogueTo0002"/>). Returns the text at 0002, so a test can
+    /// step forward to it. <c>migrations add</c> loads no extensions, so the extension project may stay.</summary>
     string RewindCatalogueTo0001()
     {
+        RewindCatalogueTo0002();
         const string premium = "      premium:        { type: bool, computed: IsPremium, stored: true }\n    rules: [PremiumNeedsWarranty]\n";
         const string contracts = "contracts:\n  IsPremium:            { kind: calculation, input: Product, output: bool }\n" +
             "  PremiumNeedsWarranty: { kind: rule, input: Product }\n\n";
+        var at0002 = File.ReadAllText(Catalogue);
+        Assert.Contains(premium, at0002);
+        Assert.Contains(contracts, at0002);
+        File.WriteAllText(Catalogue, at0002.Replace(premium, "").Replace(contracts, ""));
+        return at0002;
+    }
+
+    /// <summary>Puts the copy's catalogue back to its state at the sample's second migration: without the
+    /// <c>PriceChange</c> entity, the <c>ApplyPriceChange</c> and <c>RecordPriceChange</c> contracts, the
+    /// <c>RepriceProduct</c> command, the events, the subscribers and their permissions (add-handlers-and-events D10).
+    /// Returns the current text so a test can restore it.</summary>
+    string RewindCatalogueTo0002()
+    {
+        string[] added =
+        [
+            "\n  PriceChange:\n    fields:\n      product: { ref: Product, required: true }\n" +
+            "      price:   { type: decimal, required: true, min: 0, precision: 12, scale: 2 }\n" +
+            "      percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 }\n",
+            "  ApplyPriceChange:     { kind: commandHandler, input: Product }\n" +
+            "  RecordPriceChange:    { kind: eventHandler, event: ProductRepriced }\n",
+            "  RepriceProduct:\n    on: Product\n    availableWhen: { status: Active }\n" +
+            "    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }\n" +
+            "    handler: ApplyPriceChange\n    emits: ProductRepriced\n\n" +
+            "events:\n  ProductRepriced: { fields: { sku: string, price: decimal, percent: decimal } }\n\n" +
+            "subscribers:\n  - { on: ProductRepriced, handler: RecordPriceChange }\n",
+            "  PriceChange:        { read: [Manager] }\n  RepriceProduct:     [Manager]\n",
+        ];
         var current = File.ReadAllText(Catalogue);
-        Assert.Contains(premium, current);
-        Assert.Contains(contracts, current);
-        File.WriteAllText(Catalogue, current.Replace(premium, "").Replace(contracts, ""));
+        var rewound = current;
+        foreach (var text in added)
+        {
+            Assert.Contains(text, rewound);
+            rewound = rewound.Replace(text, "");
+        }
+        File.WriteAllText(Catalogue, rewound);
         return current;
     }
 
@@ -407,7 +448,8 @@ public sealed class CliTests : IDisposable
     public void Migrations_add_first_migration_for_the_pilot_writes_one_script_per_declared_dialect_and_the_snapshot()
     {
         DeclarePostgres();
-        var current = RewindCatalogueTo0001();
+        var current = File.ReadAllText(Catalogue);
+        var at0002 = RewindCatalogueTo0001();
         var r = Run("migrations", "add", Model, "create_catalogue");
         Assert.Equal(0, r.Code);
         Assert.Equal([Rel(Path.Combine(Sql, "0001_create_catalogue.sql")), Rel(Path.Combine(PgSql, "0001_create_catalogue.sql")), Rel(Snapshot)],
@@ -434,15 +476,22 @@ public sealed class CliTests : IDisposable
         Assert.Equal(File.ReadAllText(committedPg), pg);
 
         // add-extension-sdk D14: with premium back, `migrations add ... add_premium` writes the committed 0002 scripts
-        // of both dialects and the committed snapshot.
-        File.WriteAllText(Catalogue, current);
+        // of both dialects; add-handlers-and-events D10: with the price changes back, `add_price_change` writes the
+        // committed 0003 scripts and the committed snapshot.
+        File.WriteAllText(Catalogue, at0002);
         var premium = Run("migrations", "add", Model, "add_premium");
         Assert.Equal(0, premium.Code);
         Assert.Equal([Rel(Path.Combine(Sql, "0002_add_premium.sql")), Rel(Path.Combine(PgSql, "0002_add_premium.sql")), Rel(Snapshot)],
             Lines(premium.Out));
+        File.WriteAllText(Catalogue, current);
+        var priceChange = Run("migrations", "add", Model, "add_price_change");
+        Assert.Equal(0, priceChange.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0003_add_price_change.sql")), Rel(Path.Combine(PgSql, "0003_add_price_change.sql")), Rel(Snapshot)],
+            Lines(priceChange.Out));
         foreach (var dialect in new[] { "sqlite", "postgresql" })
-            Assert.Equal(File.ReadAllText(Path.Combine(committed, dialect, "0002_add_premium.sql")),
-                File.ReadAllText(Path.Combine(Model, "migrations", dialect, "0002_add_premium.sql")));
+        foreach (var script in new[] { "0002_add_premium.sql", "0003_add_price_change.sql" })
+            Assert.Equal(File.ReadAllBytes(Path.Combine(committed, dialect, script)),
+                File.ReadAllBytes(Path.Combine(Model, "migrations", dialect, script)));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")), File.ReadAllText(Snapshot));
     }
 
@@ -610,7 +659,8 @@ public sealed class CliTests : IDisposable
         Assert.True(first.Code == 0, first.Err);
         Assert.Equal(["applied 0001_create_catalogue.sql"], Lines(first.Out));
         Assert.Equal(1L, schema.Scalar("SELECT COUNT(*) FROM karu_migrations WHERE name = '0001_create_catalogue.sql'"));
-        Assert.Equal(3L, schema.Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE 'catalogue_%'"));
+        // Brand, Category, Product and PriceChange: a first migration of the current sample creates all four tables.
+        Assert.Equal(4L, schema.Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE 'catalogue_%'"));
         Assert.False(File.Exists(Db));
 
         var second = Run("migrate", Model, "--datasource", "postgres");

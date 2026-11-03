@@ -149,8 +149,8 @@ public static class Codes
     public const string MoveNotAllowed = "KARU805";
     /// <summary>An allowed move of a state machine that no command makes.</summary>
     public const string MoveWithoutCommand = "KARU806";
-    /// <summary>A command with none of transition, sets or kind; kind with transition, input or sets; availableWhen on
-    /// kind: create; or two commands of one kind on one entity.</summary>
+    /// <summary>A command with none of transition, sets, handler or kind (rules and emits alone do nothing); kind with
+    /// transition, input or sets; availableWhen on kind: create; or two commands of one kind on one entity.</summary>
     public const string CommandShape = "KARU807";
     /// <summary>A sets target that is not a declared field of the entity, or is a state field.</summary>
     public const string SetsTarget = "KARU808";
@@ -165,9 +165,12 @@ public static class Codes
     /// <summary>Roles are declared and a custom command has no permissions entry, so no role may run it (warning).</summary>
     public const string CommandWithoutRoles = "KARU812";
 
-    // 9xx contracts and extensions: the model side (901-908, YAML) and the implementation side (911-920, extensions/)
-    /// <summary>A contract's shape: a calculation without output, a rule with one, or an input that is not an entity of
-    /// the contract's own feature.</summary>
+    // 9xx contracts and extensions: the model side (901-908, YAML), the implementation side (911-920, extensions/) and
+    // 921-927 handlers, events and subscribers (YAML)
+    /// <summary>A contract's shape: a calculation without output, a rule with one, a calculation, rule or command
+    /// handler without input, a command handler or event handler with an output, an event handler without event or
+    /// with an input, <c>event</c> on a kind other than an event handler, or an input that is not an entity of the
+    /// contract's own feature.</summary>
     public const string ContractShape = "KARU901";
     /// <summary>A <c>computed</c> value that names no contract of the feature, a rule, a calculation on another entity,
     /// or a calculation whose output differs from the field's type.</summary>
@@ -186,7 +189,8 @@ public static class Codes
     public const string ReadsCycle = "KARU906";
     /// <summary>A computed field that is not stored, used in a query, condition, user filter or view.</summary>
     public const string NotStoredInQuery = "KARU907";
-    /// <summary>A contract that no computed field or rules list uses (warning).</summary>
+    /// <summary>A contract that nothing uses (warning): a calculation no computed field names, a rule no rules list
+    /// names, a command handler no command's <c>handler</c> names, or an event handler no subscriber names.</summary>
     public const string UnusedContract = "KARU908";
     /// <summary>A folder or file under extensions/ that is not an extension project folder (warning).</summary>
     public const string ExtensionFolder = "KARU911";
@@ -210,4 +214,22 @@ public static class Codes
     /// <summary>An extension class that cannot be used: no [KaruContract] attribute, not public, or no public
     /// parameterless constructor.</summary>
     public const string UnusableImplementation = "KARU920";
+    /// <summary>A command's <c>handler</c> that names no contract (or an unknown feature), a contract that is not a
+    /// command handler, or a command handler whose input is not the command's <c>on</c> entity.</summary>
+    public const string HandlerTarget = "KARU921";
+    /// <summary>A contract's <c>event</c> that names no event of its feature, or an unknown feature.</summary>
+    public const string ContractEvent = "KARU922";
+    /// <summary>An <c>emits</c> item that names no event of the command's feature, an event of another feature, or an
+    /// event listed twice.</summary>
+    public const string EmitsTarget = "KARU923";
+    /// <summary>An event field that an emitting command cannot fill: neither an input of the command nor a field of its
+    /// entity, a different type, a reference, or a field that is calculated on read and not stored.</summary>
+    public const string EventPayload = "KARU924";
+    /// <summary>A subscriber whose <c>on</c> names no event (or an unknown feature), or whose <c>handler</c> is not an
+    /// event handler contract of the subscriber's own feature.</summary>
+    public const string SubscriberTarget = "KARU925";
+    /// <summary>A subscriber whose handler handles another event than its <c>on</c>, or a handler subscribed twice.</summary>
+    public const string SubscriberEvent = "KARU926";
+    /// <summary>An event that no command lists in <c>emits</c> (warning).</summary>
+    public const string UnemittedEvent = "KARU927";
 }

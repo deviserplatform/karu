@@ -13,6 +13,12 @@ public sealed record FeatureDef(string Name, string Qualifier, IReadOnlyList<Ent
     /// <summary>Commands in declaration order.</summary>
     public IReadOnlyList<CommandDef> Commands { get; init; } = [];
 
-    /// <summary>Contracts (calculations and rules) in declaration order.</summary>
+    /// <summary>Contracts (calculations, rules, command handlers and event handlers) in declaration order.</summary>
     public IReadOnlyList<ContractDef> Contracts { get; init; } = [];
+
+    /// <summary>Events in declaration order.</summary>
+    public IReadOnlyList<EventDef> Events { get; init; } = [];
+
+    /// <summary>Subscribers in declaration order.</summary>
+    public IReadOnlyList<SubscriberDef> Subscribers { get; init; } = [];
 }

@@ -42,3 +42,36 @@ public abstract class Rule : IRule
 {
     public abstract RuleResult Check(EntityRecord record);
 }
+
+/// <summary>The untyped side of every command handler. Derive from <see cref="CommandHandler"/> instead of implementing
+/// this directly.</summary>
+public interface ICommandHandler
+{
+    /// <summary>Handles one command run. <paramref name="record"/> is the record as the command would store it (every
+    /// field readable, computed ones included); <paramref name="input"/> holds the command's input values and its
+    /// <see cref="EntityRecord.Entity"/> is the command's qualified name, e.g. <c>Catalogue.RepriceProduct</c> (no
+    /// fields for an explicit standard command).</summary>
+    HandlerResult Handle(EntityRecord record, EntityRecord input);
+}
+
+/// <summary>Base class of a command handler: return <see cref="HandlerResult.Ok"/>, changes made with
+/// <see cref="HandlerResult.Set"/>, or <see cref="HandlerResult.Fail(string?, string)"/>.</summary>
+public abstract class CommandHandler : ICommandHandler
+{
+    public abstract HandlerResult Handle(EntityRecord record, EntityRecord input);
+}
+
+/// <summary>The untyped side of every event subscriber. Derive from <see cref="EventSubscriber"/> instead of
+/// implementing this directly.</summary>
+public interface IEventSubscriber
+{
+    /// <summary>Handles one event: returns writes in the subscriber's own feature, or a refusal.</summary>
+    SubscriberResult Handle(EventRecord e);
+}
+
+/// <summary>Base class of an event handler contract. It is not named <c>EventHandler</c>, which clashes with
+/// <see cref="System.EventHandler"/> under implicit usings.</summary>
+public abstract class EventSubscriber : IEventSubscriber
+{
+    public abstract SubscriberResult Handle(EventRecord e);
+}

@@ -1,0 +1,7 @@
+entities:
+  Order:
+    fields:
+      orderNo: { type: string, required: true, unique: true, max: 20 }
+
+contracts:
+  NoteReprice: { kind: eventHandler, event: Catalogue.ProductRepriced }

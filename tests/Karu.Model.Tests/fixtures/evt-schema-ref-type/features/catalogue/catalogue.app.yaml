@@ -1,0 +1,10 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, max: 40 }
+
+events:
+  ProductRepriced:
+    fields:
+      sku:     string
+      product: ref

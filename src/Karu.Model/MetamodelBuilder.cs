@@ -183,11 +183,19 @@ public static partial class MetamodelBuilder
             var queries = new List<QueryDef>();
             var commands = new List<CommandDef>();
             var contracts = new List<ContractDef>();
+            var events = new List<EventDef>();
+            var subscribers = new List<SubscriberDef>();
             if (f.App!.Root is YMap root)
             {
                 if (root["contracts"] is YMap cts)
                     foreach (var (key, node) in cts.Entries)
                         contracts.Add(BuildContract(f.Folder, key.Value, (YMap)node));
+                if (root["events"] is YMap evs)
+                    foreach (var (key, node) in evs.Entries)
+                        events.Add(BuildEvent(f.Folder, key.Value, node as YMap));
+                if (root["subscribers"] is YSeq subs)
+                    foreach (var node in subs.Items)
+                        subscribers.Add(BuildSubscriber(f.Folder, (YMap)node));
                 if (root["queries"] is YMap map)
                     foreach (var (key, node) in map.Entries)
                         queries.Add(BuildQuery(f.Folder, key.Value, (YMap)node, byName));
@@ -195,7 +203,10 @@ public static partial class MetamodelBuilder
                     foreach (var (key, node) in cmds.Entries)
                         commands.Add(BuildCommand(f.Folder, key.Value, (YMap)node, root["permissions"] as YMap, byName, folders));
             }
-            features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries) { Commands = commands, Contracts = contracts });
+            features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries)
+            {
+                Commands = commands, Contracts = contracts, Events = events, Subscribers = subscribers,
+            });
         }
 
         var sources = ((YMap)loaded.Datasources!.Root!).Entries
@@ -316,7 +327,18 @@ public static partial class MetamodelBuilder
         var rules = RuleNames(feature, c["rules"]);
         if (kind == CommandKind.Delete && rules.Count > 0)
             throw new InvalidOperationException($"Unvalidated rules on delete command '{name}'");
-        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles) { Rules = rules };
+        var handler = OptionalText(c["handler"]) is { } h ? Qualify(feature, h) : null;
+        IReadOnlyList<string> emits = c["emits"] switch
+        {
+            YScalar one => [Qualify(feature, one.Value)],
+            YSeq many => many.Items.Select(i => Qualify(feature, Text(i))).ToArray(),
+            null => [],
+            _ => throw new InvalidOperationException($"Unvalidated emits of command '{name}'"),
+        };
+        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles, handler, emits)
+        {
+            Rules = rules,
+        };
     }
 
     // ---- contracts, computed fields and rules (validated by ContractRules) ----
@@ -329,6 +351,8 @@ public static partial class MetamodelBuilder
         {
             "calculation" => ContractKind.Calculation,
             "rule" => ContractKind.Rule,
+            "commandHandler" => ContractKind.CommandHandler,
+            "eventHandler" => ContractKind.EventHandler,
             var k => throw new InvalidOperationException($"Unvalidated contract kind '{k}' of contract '{name}'"),
         };
         FieldType? output = c["output"] is { } o
@@ -336,9 +360,38 @@ public static partial class MetamodelBuilder
                 : throw new InvalidOperationException($"Unvalidated output '{Text(o)}' of contract '{name}'")
             : null;
         if ((kind == ContractKind.Calculation) != (output != null))
-            throw new InvalidOperationException($"Unvalidated contract '{name}': a calculation needs an output and a rule has none");
-        return new ContractDef(name, feature, kind, Qualify(feature, Text(c["input"])), output, RuleNames(feature, c["reads"]));
+            throw new InvalidOperationException($"Unvalidated contract '{name}': only a calculation has an output, and it needs one");
+        var inputText = OptionalText(c["input"]);
+        var eventText = OptionalText(c["event"]);
+        var (input, @event) = kind switch
+        {
+            ContractKind.Calculation or ContractKind.Rule or ContractKind.CommandHandler =>
+                inputText != null && eventText == null ? (Qualify(feature, inputText), (string?)null)
+                    : throw new InvalidOperationException($"Unvalidated contract '{name}': a {Text(c["kind"])} needs an input and has no event"),
+            ContractKind.EventHandler =>
+                inputText == null && eventText != null ? ("", Qualify(feature, eventText))
+                    : throw new InvalidOperationException($"Unvalidated contract '{name}': an event handler needs an event and has no input"),
+            _ => throw new InvalidOperationException($"Unvalidated contract kind {kind} of contract '{name}'"),
+        };
+        return new ContractDef(name, feature, kind, input, output, RuleNames(feature, c["reads"]), @event);
     }
+
+    // ---- events and subscribers (validated by EventRules) ----
+
+    /// <summary>An event with its fields in declaration order; <paramref name="e"/> is null for <c>Name:</c> with no
+    /// body.</summary>
+    static EventDef BuildEvent(string feature, string name, YMap? e)
+    {
+        var fields = ((e?["fields"] as YMap)?.Entries ?? [])
+            .Select(f => new EventFieldDef(f.Key.Value, Rules.FieldRules.TypeOf(Text(f.Value)) is { } t
+                and (FieldType.String or FieldType.Int or FieldType.Decimal or FieldType.Bool or FieldType.Date or FieldType.DateTime)
+                ? t : throw new InvalidOperationException($"Unvalidated type '{Text(f.Value)}' of field '{f.Key.Value}' of event '{name}'")))
+            .ToArray();
+        return new EventDef(name, feature, fields);
+    }
+
+    static SubscriberDef BuildSubscriber(string feature, YMap s) =>
+        new(Qualify(feature, Text(s["on"])), Qualify(feature, Text(s["handler"])), feature);
 
     /// <summary>Refuses unvalidated contract input that the rules should have caught: a contract input that is not an
     /// entity of its feature, a reads item that is not an entity, a computed field whose contract is not a calculation
@@ -347,7 +400,7 @@ public static partial class MetamodelBuilder
     {
         foreach (var c in model.Contracts)
         {
-            if (model.FindEntity(c.Input)?.Feature != c.Feature)
+            if (c.HasInput && model.FindEntity(c.Input)?.Feature != c.Feature)
                 throw new InvalidOperationException($"Unvalidated input '{c.Input}' of contract '{c.QualifiedName}'");
             foreach (var r in c.Reads.Where(r => model.FindEntity(r) == null))
                 throw new InvalidOperationException($"Unvalidated reads item '{r}' of contract '{c.QualifiedName}'");

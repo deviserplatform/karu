@@ -1,0 +1,14 @@
+entities:
+  StockItem:
+    fields:
+      sku:    { type: string, required: true, unique: true, max: 40 }
+      onHand: { type: int, required: true, min: 0 }
+
+contracts:
+  ApplyStockMovement: { kind: commandHandler, input: StockItem }
+
+commands:
+  ReceiveStock:
+    on: StockItem
+    input: { quantity: { type: int, required: true, min: 1 } }
+    handler: ApplyStockMovement

@@ -1,6 +1,6 @@
 # Karu.Extensions.Sdk
 
-The API that extension authors write calculations and rules against. It references no NuGet package and no other
+The API that extension authors write calculations, rules, command handlers and event subscribers against. It references no NuGet package and no other
 project (a test checks the project file), so an extension project depends only on this SDK and the .NET shared
 framework. It is a project reference for now; NuGet packaging comes later.
 
@@ -36,7 +36,22 @@ public sealed class PremiumNeedsWarranty : Rule
 - `Rule`: override `RuleResult Check(EntityRecord record)`. Return `RuleResult.Ok`, `RuleResult.Fail(field, message)`
   (field null for an error on the whole record) or `RuleResult.Fail(params RuleError[])` for several errors. Every
   error field must be a field of the input entity, otherwise the call is an extension failure.
-- `ICalculation` and `IRule` are the untyped interfaces behind the base classes; derive from the base classes.
+- `CommandHandler`: override `HandlerResult Handle(EntityRecord record, EntityRecord input)` (see Command handlers).
+- `EventSubscriber`: override `SubscriberResult Handle(EventRecord e)` (see Event subscribers). It is not named
+  `EventHandler`, which clashes with `System.EventHandler` under implicit usings.
+- `ICalculation`, `IRule`, `ICommandHandler` and `IEventSubscriber` are the untyped interfaces behind the base classes;
+  derive from the base classes.
+
+The contract's `kind` in YAML decides which base class implements it:
+
+| YAML `kind` | Declares | Base class | Method |
+| --- | --- | --- | --- |
+| `calculation` | `input: <Entity>`, `output: <type>` | `Calculation<TOut>` | `Calculate` |
+| `rule` | `input: <Entity>` | `Rule` | `Check` |
+| `commandHandler` | `input: <Entity>`, no `output` | `CommandHandler` | `Handle` |
+| `eventHandler` | `event: <Event>`, no `input` or `output` | `EventSubscriber` | `Handle` |
+
+Every kind may declare `reads: [<Entity>, ...]`, which is a declaration only: no extension reads data beyond its input.
 
 ### The record
 
@@ -78,6 +93,157 @@ Errors are specific:
 An exception thrown by extension code is caught by the invoker and becomes an extension failure: the save is rolled
 back and the client gets a 500 `extensionFailed` (the details go to the log only).
 
+## Command handlers
+
+A command handler runs C# logic when a command saves its record. A custom command, or the explicit
+`kind: create | update | delete` form of a standard command, names one `commandHandler` contract whose `input` is the
+command's entity:
+
+```yaml
+contracts:
+  ApplyPriceChange: { kind: commandHandler, input: Product }
+
+commands:
+  RepriceProduct:
+    on: Product
+    availableWhen: { status: Active }
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+    emits: ProductRepriced
+```
+
+A custom command with a `handler` and no `transition` or `sets` is valid. Several commands may share one handler; each
+call tells it which command runs.
+
+The sample's handler (`samples/backoffice/extensions/Catalogue.Extensions/ApplyPriceChange.cs`):
+
+```csharp
+[KaruContract("Catalogue.ApplyPriceChange")]
+public sealed class ApplyPriceChange : CommandHandler
+{
+    public override HandlerResult Handle(EntityRecord record, EntityRecord input)
+    {
+        var price = record.Get<decimal>("price");
+        var percent = input.Get<decimal>("percent");
+        return HandlerResult.Ok.Set("price", Math.Round(price * (100 + percent) / 100, 2, MidpointRounding.AwayFromZero));
+    }
+}
+```
+
+- `record` is the record as the command would store it: the stored record (or the create's values) with `sets` and the
+  transition applied, every field readable, computed ones included (as for rules). Its `Id` is null on a create.
+- `input` holds the command's validated input values. Its `Entity` is the command's qualified name, e.g.
+  `Catalogue.RepriceProduct`, and it has no id. The input of an explicit standard command has no fields. Reading an
+  input the command does not declare throws `UnknownFieldException` with a did-you-mean.
+- `HandlerResult` is immutable:
+  - `HandlerResult.Ok` accepts with no changes;
+  - `result.Set(field, value)` returns a new result with one more change; setting a field again replaces its value and
+    keeps its first position;
+  - `HandlerResult.Fail(field, message)` (field null for the whole record) or `HandlerResult.Fail(params RuleError[])`
+    refuses. A failed result has no changes, and `Set` on it throws `InvalidOperationException`;
+  - `Valid`, `Changes` (in order) and `Errors` read it back.
+- Change values are string, int, decimal, bool, `DateOnly`, `DateTime` (UTC), a reference as `long` or `RecordRef` (its
+  id is used), an enum value as string, or null.
+
+What the platform does with the result, inside the command's transaction:
+
+1. The command's and the entity's rules run first, as guards. If they fail, the handler is not called.
+2. A refusal answers 422 with one error per handler error, code `handler`, in the handler's order. Nothing is written.
+3. Each change is checked. Changing a field the entity does not have, the id, a computed field or a state field
+   (state fields change only through `transition`), a value that breaks the field's rules (`the handler set 'price'
+   to -1: Price must be at least 0.`), a reference to a record that does not exist, a value of the wrong type, and any
+   change from a delete handler are extension failures: 500 `extensionFailed`, rolled back.
+4. The changes are applied to the record, stored calculations are recalculated, and, when there was at least one
+   change, the entity's rules run again on the changed record (422 code `rule`). The command's rules are not run again.
+5. The record is written, then the events in `emits` fire (see Event subscribers).
+
+A delete handler may only accept or refuse; a refused delete answers 422.
+
+## Event subscribers
+
+A feature declares events with typed fields, a command lists the events it fires in `emits` (one name or a list, events
+of its own feature), and any feature may subscribe an `eventHandler` contract to an event:
+
+```yaml
+events:
+  ProductRepriced: { fields: { sku: string, price: decimal, percent: decimal } }
+
+subscribers:
+  - { on: ProductRepriced, handler: RecordPriceChange }
+
+contracts:
+  RecordPriceChange: { kind: eventHandler, event: ProductRepriced }
+```
+
+Event field types are string, int, decimal, bool, date and datetime. Events fire only when listed in `emits`; implicit
+create, update and delete never emit. When an event fires, each field is filled by name from the command's input first,
+then from the record as written (after the handler's changes and the stored calculations; for a delete, the record
+before the delete). An enum field fills a string event field as its value name. A field that matches neither, or
+whose type differs, is a load error (KARU924), so a fired event is always complete. Every event also carries its source
+entity and record id.
+
+The sample's subscriber (`samples/backoffice/extensions/Catalogue.Extensions/RecordPriceChange.cs`):
+
+```csharp
+[KaruContract("Catalogue.RecordPriceChange")]
+public sealed class RecordPriceChange : EventSubscriber
+{
+    public override SubscriberResult Handle(EventRecord e) =>
+        SubscriberResult.Ok.Create("PriceChange", new Dictionary<string, object?>
+        {
+            ["product"] = e.SourceId,
+            ["price"] = e.Get<decimal>("price"),
+            ["percent"] = e.Get<decimal>("percent"),
+        });
+}
+```
+
+- `EventRecord` is read-only: `Event` (the qualified event name), `SourceEntity` (e.g. `Catalogue.Product`), `SourceId`
+  (`long`), `Get<T>(field)` and `IsNull(field)`, with the record API's did-you-mean and type errors.
+- `SubscriberResult` is immutable:
+  - `SubscriberResult.Ok` accepts with no writes;
+  - `result.Create(entity, values)` appends a create of a record;
+  - `result.Run(command, id, input)` appends a run of a custom command on record `id` (input optional);
+  - `SubscriberResult.Fail(message)` refuses. A refused result has no writes;
+  - `Valid`, `Writes` (`CreateWrite(Entity, Values)` and `RunWrite(Command, Id, Input)`, in order) and `Refusal` read
+    it back.
+- Names may be unqualified (the subscriber's own feature) or qualified. Values take the types of handler changes.
+
+### The effects model
+
+Extensions never write to the database. A handler returns changes to its own record, and a subscriber returns writes;
+the platform applies them:
+
+- Subscribers run synchronously in the emitting command's transaction, after its write, in model order (features in
+  manifest order, then declaration order). Each subscriber's writes are applied before the next subscriber runs.
+- Each write goes through the same pipeline as a client's request: validation, availability, rules, computed fields,
+  the command's handler and its `emits`. Writes run as the system, with no role check, so an entity with no create
+  permission (the sample's `PriceChange`) can still be written by its subscriber.
+- Events fired by a write are dispatched depth-first: their subscribers run before the outer subscriber's next write.
+- The response is sent after every subscriber has finished and the transaction commits.
+
+### Limits
+
+- **Own feature only.** A subscriber creates records of its own feature's entities and runs its own feature's custom
+  commands. Writing another feature's element (`a subscriber writes in its own feature 'catalogue' only; it wrote
+  'Orders.Order'.`), an unknown entity or command, or a standard-kind command is an extension failure. Updates and
+  deletes of other records wait for a data-access change. A handler changes only its own record.
+- **No external calls.** Handlers and subscribers must not call systems outside the database (mail, HTTP, files):
+  their effects cannot be rolled back. External effects go to notifications (ADR-0027) or, later, the outbox
+  ([ADR-0028](../../docs/adr/0028-same-transaction-event-subscribers.md)).
+- **5 levels.** The command's own events are level 1. An event at level 6 is an extension failure (500) whose log
+  message names the subscriber whose write fired it and the chain, e.g. `Contract 'Catalogue.OnPing' failed: events
+  nest deeper than 5 levels: Catalogue.Ping → Catalogue.Pong → Catalogue.Ping → Catalogue.Pong → Catalogue.Ping →
+  Catalogue.Pong`.
+- **Rollback.** Any failure rolls back the whole request, the emitting command included:
+  - a refusal answers 422 `{ "field": null, "code": "subscriber", "message": "<the refusal>" }`;
+  - a refused write answers 422 code `subscriber`, e.g. `Catalogue.RecordPriceChange could not create Price change:
+    Price is required.`;
+  - an exception, or a nesting too deep, answers 500 `extensionFailed` (details in the log).
+- **Deleting a repriced product is refused.** In the sample, every reprice leaves a `PriceChange` row that references
+  the product, so deleting a repriced product answers 409 (referenced). This is intended: the price history keeps its
+  product.
+
 ## The extensions folder and building
 
 Extension projects live next to the model, one folder per project:
@@ -104,7 +270,7 @@ Extension projects live next to the model, one folder per project:
   warning (KARU913).
 - `karu validate` loads and matches extensions only when the model itself has no errors. `karu ui`, `karu migrations
   add` and `karu migrate` never load them. Implementation-side diagnostics point at the C# file and the line of the
-  class's `Calculate` or `Check` method, read from the portable PDB (the DLL at line 1 without a PDB).
+  class's `Calculate`, `Check` or `Handle` method, read from the portable PDB (the DLL at line 1 without a PDB).
 
 ### Diagnostics KARU911–920
 
@@ -116,10 +282,10 @@ Extension projects live next to the model, one folder per project:
 | KARU914 | error | the DLL:1:1 | the DLL could not be loaded (not a .NET assembly, a missing dependency) |
 | KARU915 | error | the contract name in YAML | a declared contract has no implementation in any extension project |
 | KARU916 | error | the class | the class's `[KaruContract]` names a contract the model does not declare (with did-you-mean) |
-| KARU917 | error | the class | the class implements the contract as a rule but the model declares a calculation, or the reverse |
+| KARU917 | error | the class | the class implements another kind than the model declares, e.g. `ApplyPriceChange implements contract 'Catalogue.ApplyPriceChange' as an event handler, but the model declares it as a command handler` |
 | KARU918 | error | the class | the calculation returns another type than the contract's `output` |
 | KARU919 | error | the second class | the contract is already implemented by another class (named with its file and line) |
-| KARU920 | error | the class | unusable: no `[KaruContract]` attribute, not public, or no public parameterless constructor |
+| KARU920 | error | the class | unusable: no `[KaruContract]` attribute, not public, or no public parameterless constructor (the message names its base class, e.g. `CommandHandler` or `EventSubscriber`) |
 
 Abstract classes are skipped. When a project is not built (KARU912) or cannot be loaded (KARU914), KARU915 is not
 reported, because that project may hold the missing implementations. Any error stops `karu validate` (exit 1) and the
@@ -154,6 +320,46 @@ JSON round trip (`ToJson()`, `FromJson()`) byte for byte:
 ```
 
 A calculation that returns null has `"value":null`. A failure for a contract the invoker does not know has no `kind`.
+
+### Command handler calls
+
+The input names the command and carries the record (every field, computed ones included) and the command's input:
+
+```json
+{"command":"Catalogue.RepriceProduct","record":{"id":7,"sku":"TV-55","name":"OLED","price":100.00,"warrantyMonths":24,"status":"Active","brand":{"id":3,"display":"Lumina"},"premium":false},"input":{"percent":10}}
+```
+
+A valid outcome always has `changes` (maybe `{}`), in the handler's order; an invalid one has none:
+
+```json
+{"contract":"Catalogue.ApplyPriceChange","kind":"commandHandler","valid":true,"errors":[],"changes":{"price":110.00}}
+{"contract":"Catalogue.ApplyPriceChange","kind":"commandHandler","valid":false,"errors":[{"field":"price","message":"..."}]}
+```
+
+A command that does not name the contract as its handler is a failure:
+`Contract 'X' was called for command 'C', which does not name it as its handler.`
+
+### Event subscriber calls
+
+The input is the event, its source and every field of the event (`EventRecord.ToJson()`):
+
+```json
+{"event":"Catalogue.ProductRepriced","source":{"entity":"Catalogue.Product","id":7},"fields":{"sku":"TV-55","price":110.00,"percent":10}}
+```
+
+A valid outcome always has `writes` (maybe `[]`), in order, with qualified names; a refusal has exactly one error with
+field null and no writes:
+
+```json
+{"contract":"Catalogue.RecordPriceChange","kind":"eventHandler","valid":true,"errors":[],"writes":[{"create":"Catalogue.PriceChange","values":{"product":7,"price":110.00,"percent":10}}]}
+{"contract":"Catalogue.X","kind":"eventHandler","valid":true,"errors":[],"writes":[{"run":"Catalogue.DiscontinueProduct","id":7,"input":{}}]}
+{"contract":"Catalogue.RecordPriceChange","kind":"eventHandler","valid":false,"errors":[{"field":null,"message":"Prices are frozen."}]}
+```
+
+In `changes`, `values` and `input`, a reference is the target's id as a JSON integer, not `{id, display}`; decimals are
+exact JSON numbers. `InvocationResult.FromJson` rejects `changes` or `writes` on another kind or on an invalid outcome,
+and a valid handler or subscriber outcome without them. The engine reads only this JSON (`InvocationResult.Changes`,
+`InvocationResult.Writes`), never the extension's objects, so an out-of-process host can produce the same results.
 
 This invocation format is not the data API's format: the data API sends decimals as strings, the invocation format
 as exact JSON numbers. The two never meet; `Karu.Data` converts typed values on both sides.
@@ -192,9 +398,38 @@ RuleOutcome outcome = host.Check("Catalogue.PremiumNeedsWarranty", product); // 
   instead.` So does an unknown or unimplemented contract, the wrong kind (`Check` on a calculation), a record of
   another entity, or a `T` other than the output's type (or its nullable form).
 
+Command handlers and event subscribers have two helpers each, from the sample's `Catalogue.Extensions.Tests`:
+
+```csharp
+var product = host.Record("Catalogue.Product", new() { ["price"] = 200.00m });
+var input = host.Input("Catalogue.RepriceProduct", new() { ["percent"] = -12.5m });
+HandlerOutcome h = host.Handle("Catalogue.RepriceProduct", product, input); // Valid, Changes, Errors
+// h.Changes is [price = 175.00m]
+
+var e = host.Event("Catalogue.ProductRepriced", sourceId: 7,
+    new() { ["sku"] = "TV-55", ["price"] = 110.00m, ["percent"] = 10m });
+SubscriberOutcome s = host.Dispatch("Catalogue.RecordPriceChange", e);      // Valid, Writes, Refusal
+// s.Writes is [CreateWrite("Catalogue.PriceChange", { product = 7L, price = 110.00m, percent = 10m })]
+```
+
+- `Input(command, values)` builds the input record of a command (qualified name), with the did-you-mean and type
+  errors of `Record`.
+- `Handle(command, record, input)` runs the command's handler as the engine calls it. A command without a handler, a
+  record of another entity, an input of another command, or a failure throws `ExtensionTestException`. `Changes` holds
+  typed values (decimal, `long` for references), read back from the JSON.
+- `Event(event, sourceId, values, sourceEntity)` builds an event. `sourceEntity` is optional when exactly one entity's
+  commands emit the event.
+- `Dispatch(contract, event)` runs an event handler. `Writes` are `CreateWrite` and `RunWrite` with qualified names
+  and typed values; a refusal sets `Refusal` and leaves `Writes` empty. An event the contract does not handle, or a
+  failure, throws `ExtensionTestException`.
+- The helpers check what the invoker checks (unknown fields, foreign-feature writes, wrong types), not what the engine
+  checks inside the transaction: field rules on changes, state fields, rules run again, and the subscriber's writes
+  through the pipeline. Those are covered by the data and runtime tests.
+
 ## Walkthrough: the sample
 
-`samples/backoffice` (add-extension-sdk D14) has one stored calculation and one rule on `Catalogue.Product`.
+`samples/backoffice` (add-extension-sdk D14) has one stored calculation and one rule on `Catalogue.Product`, and
+(add-handlers-and-events D10) a command handler and an event subscriber (step 6).
 
 1. **Declare the contracts and use them** in `features/catalogue/catalogue.app.yaml`:
 
@@ -246,3 +481,11 @@ RuleOutcome outcome = host.Check("Catalogue.PremiumNeedsWarranty", product); // 
    `{"errors":[{"field":"warrantyMonths","code":"rule","message":"Premium products need at least 12 warranty months."}]}`
    and nothing is stored; with price `1299.00` (and 12 months) it is a 201 with `premium: true`. The web app shows
    `premium` read-only on the product's detail page and leaves it off the create page.
+
+6. **Reprice (add-handlers-and-events).** The sample adds the `PriceChange` entity (product, price, percent), the
+   command `RepriceProduct` (Active products, Manager, `input: { percent }`, handler `ApplyPriceChange`, emits
+   `ProductRepriced`) and the subscriber `RecordPriceChange`, shown under Command handlers and Event subscribers above.
+   `migrations/<dialect>/0003_add_price_change.sql` adds the table. A Manager who reprices an Active product of price
+   `100.00` by 10 percent gets a 200 with price `110.00`, and a `PriceChange` for that product with price `110.00` and
+   percent `10.00` is stored in the same transaction. `PriceChange` has no create, update or delete permission, so
+   only the subscriber writes it; Managers read it through its default pages and the data API.

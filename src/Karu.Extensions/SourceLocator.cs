@@ -10,8 +10,8 @@ public sealed record SourceLocation(string File, int Line, int Col);
 
 /// <summary>
 /// Finds the source line of an extension class from its portable PDB (design D6, step 5): the first non-hidden sequence
-/// point of the class's <c>Calculate</c> or <c>Check</c> method (any other method of the class when it declares
-/// neither), at column 1. Without a PDB, or without debug information for the class, the location is the DLL at 1:1.
+/// point of the class's <c>Calculate</c>, <c>Check</c> or <c>Handle</c> method (any other method of the class when it
+/// declares none of them), at column 1. Without a PDB, or without debug information for the class, the location is the DLL at 1:1.
 /// </summary>
 public sealed class SourceLocator : IDisposable
 {
@@ -49,12 +49,21 @@ public sealed class SourceLocator : IDisposable
         const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Static |
                                       BindingFlags.Public | BindingFlags.NonPublic;
         var methods = type.GetMethods(declared);
-        var preferred = methods.Where(m => m.Name is "Calculate" or "Check" && m.GetParameters().Length == 1);
+        var preferred = methods.Where(IsContractMethod).ToArray();
         IEnumerable<MethodBase> candidates = [.. preferred, .. methods.Except(preferred), .. type.GetConstructors(declared)];
         foreach (var method in candidates)
             if (Locate(method) is { } found) return found;
         return Dll;
     }
+
+    /// <summary><c>Calculate(record)</c>, <c>Check(record)</c>, <c>Handle(record, input)</c> (command handler) or
+    /// <c>Handle(e)</c> (event subscriber).</summary>
+    static bool IsContractMethod(MethodInfo m) => m.Name switch
+    {
+        "Calculate" or "Check" => m.GetParameters().Length == 1,
+        "Handle" => m.GetParameters().Length is 1 or 2,
+        _ => false,
+    };
 
     SourceLocation? Locate(MethodBase method)
     {

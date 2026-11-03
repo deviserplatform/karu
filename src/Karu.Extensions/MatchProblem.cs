@@ -24,12 +24,14 @@ public enum MatchProblemKind
 /// </summary>
 public sealed record MatchProblem(MatchProblemKind Kind, string? Contract, Type? Type, SourceLocation? Location)
 {
-    /// <summary>NotImplemented: the declared kind ("calculation" or "rule"). WrongKind: the declared kind, with
+    /// <summary>NotImplemented: the declared kind ("calculation", "rule", "command handler" or "event handler",
+    /// add-handlers-and-events design D4). WrongKind: the declared kind, with
     /// <see cref="Actual"/> the class's kind. WrongOutput: the declared output (e.g. bool), with <see cref="Actual"/>
     /// what the class returns (e.g. decimal).</summary>
     public string? Expected { get; init; }
     /// <summary>See <see cref="Expected"/>. NoAttribute, NotPublic and NoParameterlessConstructor: the base it derives
-    /// from (Calculation, Rule, or the interface ICalculation/IRule). NotCreatable: the constructor's exception message.</summary>
+    /// from (Calculation, Rule, CommandHandler, EventSubscriber, or the interface ICalculation, IRule, ICommandHandler,
+    /// IEventSubscriber). NotCreatable: the constructor's exception message.</summary>
     public string? Actual { get; init; }
     /// <summary>UnknownContract: the closest declared contract (did-you-mean), or null.</summary>
     public string? Suggestion { get; init; }
@@ -50,7 +52,7 @@ public sealed record MatchProblem(MatchProblemKind Kind, string? Contract, Type?
             $"{Type!.Name} implements contract '{Contract}', which the model does not declare" +
             (Suggestion is null ? "" : $"; did you mean '{Suggestion}'?"),
         MatchProblemKind.WrongKind =>
-            $"{Type!.Name} implements contract '{Contract}' as a {Actual}, but the model declares it as a {Expected}",
+            $"{Type!.Name} implements contract '{Contract}' as {A(Actual!)}, but the model declares it as {A(Expected!)}",
         MatchProblemKind.WrongOutput => $"{Type!.Name} returns {Actual}, but contract '{Contract}' declares output {Expected}",
         MatchProblemKind.Duplicate =>
             $"contract '{Contract}' is already implemented by {First!.FullName} " +
@@ -61,4 +63,7 @@ public sealed record MatchProblem(MatchProblemKind Kind, string? Contract, Type?
         MatchProblemKind.NotCreatable => $"{Type!.Name} could not be created: {Actual}",
         _ => throw new InvalidOperationException($"Unknown match problem {Kind}"),
     };
+
+    /// <summary>The word with its indefinite article: "a rule", "an event handler".</summary>
+    static string A(string word) => ("aeiouAEIOU".Contains(word[0]) ? "an " : "a ") + word;
 }

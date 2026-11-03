@@ -33,7 +33,7 @@ public class RuleTargetTests
     [Fact]
     public void Rules_only_command_still_does_nothing() =>
         ExtFixture.Single("ext-rules-only", App, 18, 3, Codes.CommandShape,
-            "command 'CheckProduct' does nothing: a command declares 'transition', 'sets' or 'kind'");
+            "command 'CheckProduct' does nothing: a command declares 'transition', 'sets', 'handler' or 'kind'");
 
     public static TheoryData<string> Fixtures() =>
         new(Directory.GetDirectories(TestPaths.Fixtures).Select(d => Path.GetFileName(d)!).OrderBy(x => x));

@@ -6,7 +6,8 @@ namespace Karu.Model.Rules;
 /// <summary>The contract rules of add-extension-sdk (design D4, D12): contract names (KARU305, KARU505, through
 /// <see cref="NameRules.CheckContract"/>), contract shape (KARU901), <c>reads</c> targets (KARU905) and feature cycles
 /// (KARU906), computed entity fields (KARU902, KARU903), the items of entity and command <c>rules</c> lists (KARU904)
-/// and unused contracts (KARU908, warning). A feature whose application file has YAML or schema errors is skipped, and
+/// and unused contracts (KARU908, warning; add-handlers-and-events D4: a command's <c>handler</c> and a subscriber's
+/// <c>handler</c> count as uses, and <see cref="EventRules"/> reports what they name). A feature whose application file has YAML or schema errors is skipped, and
 /// names into it are not reported, so one broken key does not cascade. The metamodel builder relies on these rules:
 /// whatever passes here, it can build.</summary>
 static class ContractRules
@@ -84,6 +85,11 @@ static class ContractRules
                 if ((f.App!["entities"] as YMap)?[entity.Name] is YMap body && body["rules"] is YSeq rules)
                     CheckRules(run, f, entity, rules);
             }
+            // Handlers and subscribers only count as uses here; EventRules reports what they name (KARU921, KARU925).
+            foreach (var (_, node) in (f.App!["commands"] as YMap)?.Entries ?? [])
+                if (node is YMap c && c["handler"] is YScalar handler) Lookup(run, f, handler, report: null);
+            foreach (var node in (f.App!["subscribers"] as YSeq)?.Items ?? [])
+                if (node is YMap s && s["handler"] is YScalar handler) Lookup(run, f, handler, report: null);
             foreach (var (_, node) in (f.App!["commands"] as YMap)?.Entries ?? [])
             {
                 if (node is not YMap c || c["rules"] is not YSeq rules) continue;
@@ -105,19 +111,67 @@ static class ContractRules
         foreach (var contract in run.Contracts.Values.SelectMany(m => m.Values))
             if (!contract.Used && !misnamed.Contains(contract.Key))
                 diags.Add(Diagnostic.Warning(contract.Key, Codes.UnusedContract,
-                    $"contract '{contract.Name}' is not used by any computed field or rules list"));
+                    $"contract '{contract.Name}' is not used by any computed field, rules list, command handler or subscriber"));
     }
 
     // ---- contracts ----
 
+    /// <summary>"a calculation", "a rule", "a command handler" or "an event handler" for a YAML contract kind.</summary>
+    internal static string KindText(string? kind) => kind switch
+    {
+        "calculation" => "a calculation",
+        "rule" => "a rule",
+        "commandHandler" => "a command handler",
+        "eventHandler" => "an event handler",
+        _ => $"of kind '{kind}'",   // unreachable: the schema allows only the four kinds
+    };
+
+    /// <summary>KARU901 (design D4): a calculation needs an output, no other kind has one; a calculation, rule or
+    /// command handler needs an input and declares no event; an event handler needs an event and declares no input.
+    /// The input must be an entity of the contract's own feature; the event is checked by <see cref="EventRules"/>.</summary>
     static void CheckShape(Run run, Contract c)
     {
         var outputKey = c.Body.KeyOf("output");
-        if (c.Kind == "calculation" && outputKey == null)
-            run.Error(c.Key, Codes.ContractShape,
-                $"contract '{c.Name}' is a calculation and declares no output; add output: string, int, decimal, bool, date or datetime");
-        if (c.Kind == "rule" && outputKey != null)
-            run.Error(outputKey, Codes.ContractShape, $"contract '{c.Name}' is a rule; a rule has no output");
+        var inputKey = c.Body.KeyOf("input");
+        var eventKey = c.Body.KeyOf("event");
+        var needsInput = false;
+        switch (c.Kind)
+        {
+            case "calculation":
+                if (outputKey == null)
+                    run.Error(c.Key, Codes.ContractShape,
+                        $"contract '{c.Name}' is a calculation and declares no output; add output: string, int, decimal, bool, date or datetime");
+                needsInput = true;
+                break;
+            case "rule":
+                if (outputKey != null)
+                    run.Error(outputKey, Codes.ContractShape, $"contract '{c.Name}' is a rule; a rule has no output");
+                needsInput = true;
+                break;
+            case "commandHandler":
+                if (outputKey != null)
+                    run.Error(outputKey, Codes.ContractShape, $"contract '{c.Name}' is a command handler; a command handler has no output");
+                needsInput = true;
+                break;
+            case "eventHandler":
+                if (outputKey != null)
+                    run.Error(outputKey, Codes.ContractShape, $"contract '{c.Name}' is an event handler; an event handler has no output");
+                if (eventKey == null)
+                    run.Error(c.Key, Codes.ContractShape, $"contract '{c.Name}' is an event handler and declares no event; add event: <Event>");
+                if (inputKey != null)
+                    run.Error(inputKey, Codes.ContractShape,
+                        $"contract '{c.Name}' is an event handler, which receives its event, not a record; remove input");
+                return;
+            default:
+                return;   // reported by the schema check
+        }
+        if (eventKey != null)
+            run.Error(eventKey, Codes.ContractShape, $"contract '{c.Name}' is {KindText(c.Kind)}; only event handlers declare event");
+        if (needsInput && inputKey == null)
+        {
+            run.Error(c.Key, Codes.ContractShape, $"contract '{c.Name}' is {KindText(c.Kind)} and declares no input; add input: <Entity>");
+            return;
+        }
 
         if (c.Body["input"] is not YScalar input) return;   // reported by the schema check
         var text = input.Value;
@@ -261,12 +315,13 @@ static class ContractRules
             $"field '{name}' is computed by '{text}', which feature '{target.Folder}' does not declare" + (s != null ? $"; did you mean '{s}'?" : ""),
             Codes.ComputedTarget, q => $"field '{name}' is computed by '{text}', but there is no feature '{q}'");
         if (contract == null) return;
-        if (contract.Kind == "rule")
+        if (contract.Kind != "calculation")
         {
-            run.Error(computed, Codes.ComputedTarget, $"field '{name}' is computed by '{text}', which is a rule; computed names a calculation");
+            run.Error(computed, Codes.ComputedTarget,
+                $"field '{name}' is computed by '{text}', which is {KindText(contract.Kind)}; computed names a calculation");
             return;
         }
-        if (contract.Kind != "calculation" || contract.Input == null) return;   // reported at the contract
+        if (contract.Input == null) return;   // reported at the contract
         if (contract.Input != entity)
         {
             run.Error(computed, Codes.ComputedTarget,
@@ -301,9 +356,9 @@ static class ContractRules
                 return $"'{text}' is not a contract of feature '{target.Folder}'{hint}";
             }, Codes.RuleTarget, q => $"'{text}' is not a contract: there is no feature '{q}'");
             if (contract == null) continue;
-            if (contract.Kind == "calculation")
+            if (contract.Kind != "rule")
             {
-                run.Error(item, Codes.RuleTarget, $"'{text}' is a calculation; rules names rules only");
+                run.Error(item, Codes.RuleTarget, $"'{text}' is {KindText(contract.Kind)}; rules names rules only");
                 continue;
             }
             if (on != null && contract.Kind == "rule" && contract.Input != null && contract.Input != on)

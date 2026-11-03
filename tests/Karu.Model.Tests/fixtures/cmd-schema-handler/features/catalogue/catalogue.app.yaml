@@ -8,4 +8,4 @@ commands:
   DecideProduct:
     on: Product
     sets: { decidedAt: $now }
-    handler: CreateShipment
+    uses: [ShippingCarrier]
