@@ -96,6 +96,22 @@ public class CatalogueExtensionTests
         Assert.Equal(1137.49m, Assert.Single(Reprice(1299.99m, -12.5m).Changes).Value);
     }
 
+    [Theory]
+    [InlineData("price", false)]
+    [InlineData("price", true)]
+    [InlineData("percent", false)]
+    [InlineData("percent", true)]
+    public void Repriced_event_with_a_missing_amount_retains_the_existing_failure(string field, bool explicitNull)
+    {
+        var values = new Dictionary<string, object?> { ["price"] = 110.00m, ["percent"] = 10m };
+        if (explicitNull) values[field] = null;
+        else values.Remove(field);
+        var e = Host.Event("Catalogue.ProductRepriced", sourceId: 7, values);
+
+        var error = Assert.Throws<ExtensionTestException>(() => Host.Dispatch("Catalogue.RecordPriceChange", e));
+        Assert.Equal($"Contract 'Catalogue.RecordPriceChange' failed: Catalogue.ProductRepriced.{field} is null; read it as Decimal? instead.", error.Message);
+    }
+
     // extension-sdk "Unit test of a subscriber"
     [Fact]
     public void Repriced_event_creates_one_price_change_for_the_source_product()

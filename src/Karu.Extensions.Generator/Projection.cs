@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Karu.Shared;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Karu.Extensions.Generator;
+
+// Immutable input identity makes replacing an AdditionalText with identical contents cache the parse step.
+internal sealed class ModelInput : IEquatable<ModelInput>
+{
+    internal ModelInput(string path, string? text) { Path = path; Text = text; }
+    internal string Path { get; }
+    internal string? Text { get; }
+    public bool Equals(ModelInput? other) => other != null && Path == other.Path && Text == other.Text;
+    public override bool Equals(object? other) => Equals(other as ModelInput);
+    public override int GetHashCode() => Path.GetHashCode() ^ (Text?.GetHashCode() ?? 0);
+}
+
+// Cached projections expose immutable collections; only Parse owns mutable builders.
+internal sealed class Feature : IEquatable<Feature>
+{
+    internal Feature(ModelInput input, string qualifier, IEnumerable<Entity> entities, IEnumerable<Contract> contracts,
+        IEnumerable<Command> commands, IEnumerable<Event> events, IEnumerable<Diagnostic> diagnostics)
+    {
+        Input = input; Qualifier = qualifier; Entities = entities.ToImmutableArray(); Contracts = contracts.ToImmutableArray(); Commands = commands.ToImmutableArray(); Events = events.ToImmutableArray();
+        Diagnostics = diagnostics.ToImmutableArray();
+    }
+    internal ModelInput Input { get; }
+    internal string Qualifier { get; }
+    internal ImmutableArray<Entity> Entities { get; }
+    internal ImmutableArray<Contract> Contracts { get; }
+    internal ImmutableArray<Command> Commands { get; }
+    internal ImmutableArray<Event> Events { get; }
+    internal ImmutableArray<Diagnostic> Diagnostics { get; }
+    public bool Equals(Feature? other) => other != null && Input.Equals(other.Input);
+    public override bool Equals(object? other) => Equals(other as Feature);
+    public override int GetHashCode() => Input.GetHashCode();
+}
+
+internal sealed class Entity
+{
+    internal Entity(string name, ModelYamlNode node, IEnumerable<Field> fields) { Name = name; Node = node; Fields = fields.ToImmutableArray(); }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+    internal ImmutableArray<Field> Fields { get; }
+}
+
+internal sealed class Field
+{
+    internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference)
+    { Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; }
+    internal string Name { get; }
+    internal string Type { get; }
+    internal bool Required { get; }
+    internal ModelYamlNode Node { get; }
+    internal ImmutableArray<string> Values { get; }
+    internal string? Reference { get; }
+}
+
+internal sealed class Generation
+{
+    internal SortedDictionary<string, string> Sources { get; } = new SortedDictionary<string, string>(StringComparer.Ordinal);
+    internal List<Diagnostic> Diagnostics { get; } = new List<Diagnostic>();
+}
+
+internal sealed class Command
+{
+    internal Command(string name, string entity, string handler, ModelYamlNode node, ModelYamlNode? entityNode, ModelYamlNode? handlerNode, IEnumerable<Field> fields)
+    { Name = name; Entity = entity; Handler = handler; Node = node; EntityNode = entityNode; HandlerNode = handlerNode; Fields = fields.ToImmutableArray(); }
+    internal string Name { get; }
+    internal string Entity { get; }
+    internal string Handler { get; }
+    internal ModelYamlNode Node { get; }
+    internal ModelYamlNode? EntityNode { get; }
+    internal ModelYamlNode? HandlerNode { get; }
+    internal ImmutableArray<Field> Fields { get; }
+}
+internal sealed class Event
+{
+    internal Event(string name, ModelYamlNode node, IEnumerable<Field> fields) { Name = name; Node = node; Fields = fields.ToImmutableArray(); }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+    internal ImmutableArray<Field> Fields { get; }
+}
+
+internal sealed class Contract
+{
+    internal Contract(string name, string kind, string input, string output, ModelYamlNode node, ModelYamlNode? inputNode)
+    { Name = name; Kind = kind; Input = input; Output = output; Node = node; InputNode = inputNode; }
+    internal string Name { get; }
+    internal string Kind { get; }
+    internal string Input { get; }
+    internal string Output { get; }
+    internal ModelYamlNode Node { get; }
+    internal ModelYamlNode? InputNode { get; }
+}
+
+internal static class Projection
+{
+    sealed class Builder
+    {
+        internal Builder(ModelInput input, string qualifier) { Input = input; Qualifier = qualifier; }
+        internal ModelInput Input { get; }
+        internal string Qualifier { get; }
+        internal List<Entity> Entities { get; } = new List<Entity>();
+        internal List<Contract> Contracts { get; } = new List<Contract>();
+        internal List<Command> Commands { get; } = new List<Command>();
+        internal List<Event> Events { get; } = new List<Event>();
+        internal List<Diagnostic> Diagnostics { get; } = new List<Diagnostic>();
+        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics);
+    }
+    static readonly Regex Words = new Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[-_ ]+");
+    internal static string Qualifier(string name) => string.Concat(Words.Split(name).Where(w => w.Length > 0)
+        .Select(w => char.ToUpperInvariant(w[0]) + w.Substring(1).ToLowerInvariant()));
+    internal static string Property(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name.Substring(1);
+    internal static string Identifier(string name) => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None
+        || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
+    internal static string Literal(string text) => SymbolDisplay.FormatLiteral(text, true);
+    internal static ModelYamlNode? Find(ModelYamlNode node, string key) => node.Entries.FirstOrDefault(e => e.Key.Value == key).Value;
+
+    internal static Feature Parse(ModelInput input, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var filename = Path.GetFileName(input.Path);
+        var feature = new Builder(input, Qualifier(filename.Substring(0, filename.Length - ".app.yaml".Length)));
+        if (input.Text == null)
+        {
+            feature.Diagnostics.Add(Errors.Yaml(input, null, "additional file text is unavailable"));
+            return feature.Build();
+        }
+        var parsed = ModelYamlReader.Parse(input.Text, input.Path);
+        ct.ThrowIfCancellationRequested();
+        foreach (var d in parsed.Diagnostics)
+            feature.Diagnostics.Add(Errors.Yaml(input, new ModelYamlNode { Line = d.Line, Column = d.Column }, d.Code + ": " + d.Message));
+        if (parsed.Root == null || feature.Diagnostics.Count != 0) return feature.Build();
+        if (!Map(feature, parsed.Root, feature.Qualifier)) return feature.Build();
+        if (!ValidIdentifier(feature.Qualifier))
+            feature.Diagnostics.Add(Errors.Shape(input, parsed.Root, feature.Qualifier, "feature name is not a C# identifier"));
+        var entities = Find(parsed.Root, "entities");
+        if (entities != null && Map(feature, entities, feature.Qualifier + ".entities")) foreach (var entry in entities.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Name(feature, entry.Key, feature.Qualifier) || !Map(feature, entry.Value, feature.Qualifier + "." + entry.Key.Value)) continue;
+            var entityName = entry.Key.Value;
+            var entityFields = ReadFields(feature, entityName, feature.Qualifier + "." + entityName, Find(entry.Value, "fields"), false, ct);
+            feature.Entities.Add(new Entity(entityName, entry.Key, entityFields));
+        }
+        var contracts = Find(parsed.Root, "contracts");
+        if (contracts != null && Map(feature, contracts, feature.Qualifier + ".contracts")) foreach (var entry in contracts.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var qualified = feature.Qualifier + "." + entry.Key.Value;
+            if (!Name(feature, entry.Key, qualified) || !Map(feature, entry.Value, qualified)) continue;
+            var kind = Find(entry.Value, "kind");
+            var entityInput = Find(entry.Value, "input");
+            var output = Find(entry.Value, "output");
+            if (kind == null || kind.Kind != ModelYamlNodeKind.Scalar || (kind.Value != "calculation" && kind.Value != "rule" && kind.Value != "commandHandler" && kind.Value != "eventHandler"))
+            {
+                feature.Diagnostics.Add(Errors.Shape(input, kind ?? entry.Key, qualified, "unsupported contract kind"));
+                continue;
+            }
+            if (kind.Value == "eventHandler") entityInput = Find(entry.Value, "event");
+            if (kind.Value == "eventHandler" && (entityInput == null || entityInput.Kind != ModelYamlNodeKind.Scalar || entityInput.Value.Length == 0))
+                feature.Diagnostics.Add(Errors.Shape(input, entityInput ?? entry.Key, qualified, "event must name the declared event; supply its feature's .app.yaml as AdditionalFiles"));
+            if (kind.Value != "eventHandler" && (entityInput == null || entityInput.Kind != ModelYamlNodeKind.Scalar || entityInput.Value.Length == 0))
+                feature.Diagnostics.Add(Errors.Shape(input, entityInput ?? entry.Key, qualified, "input must name an entity"));
+            if (kind.Value == "calculation" && (output == null || output.Kind != ModelYamlNodeKind.Scalar || Emission.ScalarType(output.Value) == null || output.Value == "ref"))
+                feature.Diagnostics.Add(Errors.Shape(input, output ?? entry.Key, qualified, "calculation output must be string, int, decimal, bool, date or datetime"));
+            if (kind.Value != "calculation" && output != null)
+                feature.Diagnostics.Add(Errors.Shape(input, output, qualified, "only calculations have an output"));
+            feature.Contracts.Add(new Contract(entry.Key.Value, kind.Value, entityInput?.Value ?? "", output?.Value ?? "", entry.Key, entityInput));
+        }
+        var declarations = Find(parsed.Root, "commands");
+        if (declarations != null && Map(feature, declarations, feature.Qualifier + ".commands")) foreach (var entry in declarations.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Name(feature, entry.Key, feature.Qualifier) || !Map(feature, entry.Value, feature.Qualifier + "." + entry.Key.Value)) continue;
+            var qualified = feature.Qualifier + "." + entry.Key.Value;
+            var entity = Find(entry.Value, "on");
+            var kind = Find(entry.Value, "kind");
+            var handler = Find(entry.Value, "handler");
+            if (entity == null || entity.Kind != ModelYamlNodeKind.Scalar || entity.Value.Length == 0)
+                feature.Diagnostics.Add(Errors.Shape(input, entity ?? entry.Key, qualified, "on must name an entity"));
+            if (kind != null && (kind.Kind != ModelYamlNodeKind.Scalar || (kind.Value != "create" && kind.Value != "update" && kind.Value != "delete")))
+                feature.Diagnostics.Add(Errors.Shape(input, kind, qualified, "explicit command kind must be create, update or delete; omit kind for custom commands"));
+            if (handler != null && (handler.Kind != ModelYamlNodeKind.Scalar || handler.Value.Length == 0))
+                feature.Diagnostics.Add(Errors.Shape(input, handler, qualified, "handler must name a commandHandler contract"));
+            var commandInput = Find(entry.Value, "input");
+            if (kind != null && commandInput != null)
+                feature.Diagnostics.Add(Errors.Shape(input, commandInput, qualified, "an explicit standard command declares no input fields"));
+            var fields = ReadFields(feature, entry.Key.Value + "Input", qualified, commandInput, true, ct);
+            feature.Commands.Add(new Command(entry.Key.Value, entity?.Value ?? "", handler?.Value ?? "", entry.Key, entity, handler, fields));
+        }
+        declarations = Find(parsed.Root, "events");
+        if (declarations != null && Map(feature, declarations, feature.Qualifier + ".events")) foreach (var entry in declarations.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var qualified = feature.Qualifier + "." + entry.Key.Value;
+            if (!Name(feature, entry.Key, qualified) || !Map(feature, entry.Value, qualified)) continue;
+            var fields = new List<Field>();
+            var map = Find(entry.Value, "fields");
+            if (map != null && Map(feature, map, qualified + ".fields")) foreach (var pair in map.Entries)
+            {
+                if (!Name(feature, pair.Key, qualified)) continue;
+                var type = pair.Value.Value;
+                if (pair.Value.Kind != ModelYamlNodeKind.Scalar || Emission.ScalarType(type) == null || type == "ref")
+                { feature.Diagnostics.Add(Errors.Shape(input, pair.Value, qualified + "." + pair.Key.Value, "event fields must name a scalar type")); continue; }
+                fields.Add(new Field(pair.Key.Value, type, false, pair.Key, Array.Empty<string>(), null));
+            }
+            feature.Events.Add(new Event(entry.Key.Value, entry.Key, fields));
+        }
+        return feature.Build();
+    }
+
+    static List<Field> ReadFields(Builder feature, string owner, string qualified, ModelYamlNode? fields, bool commandInput, CancellationToken ct)
+    {
+        var result = new List<Field>();
+        if (fields == null || !Map(feature, fields, qualified + ".fields")) return result;
+        foreach (var pair in fields.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var name = qualified + "." + pair.Key.Value;
+            if (!Name(feature, pair.Key, name) || !Map(feature, pair.Value, name)) continue;
+            var reference = Find(pair.Value, "ref");
+            var typeNode = Find(pair.Value, "type");
+            var type = reference != null ? "ref" : typeNode?.Value ?? "";
+            if ((reference != null && (typeNode != null || reference.Kind != ModelYamlNodeKind.Scalar || reference.Value.Length == 0))
+                || (reference == null && (typeNode == null || typeNode.Kind != ModelYamlNodeKind.Scalar || (Emission.ScalarType(type) == null && type != "enum") || type == "ref")))
+            {
+                feature.Diagnostics.Add(Errors.Shape(feature.Input, typeNode ?? reference ?? pair.Key, name, "unsupported field type or reference"));
+                continue;
+            }
+            if (commandInput && (Find(pair.Value, "computed") != null || Find(pair.Value, "stored") != null))
+                feature.Diagnostics.Add(Errors.Shape(feature.Input, pair.Key, name, "command input fields cannot be computed or stored"));
+            var required = Find(pair.Value, "required");
+            if (required != null && required.ScalarKind != ModelYamlScalarKind.Boolean)
+                feature.Diagnostics.Add(Errors.Shape(feature.Input, required, name, "required must be a boolean"));
+            var enumValues = new List<string>();
+            var values = Find(pair.Value, "values");
+            if (type == "enum")
+            {
+                if (values == null || values.Kind != ModelYamlNodeKind.Sequence || values.Items.Count == 0)
+                    feature.Diagnostics.Add(Errors.Shape(feature.Input, values ?? pair.Key, name, "enum values must be a nonempty sequence"));
+                else foreach (var value in values.Items)
+                {
+                    if (Name(feature, value, name)) enumValues.Add(value.Value);
+                    if (value.Value == "value__" || enumValues.Count(v => v == value.Value) > 1 || value.Value == owner + Property(pair.Key.Value))
+                        feature.Diagnostics.Add(Errors.Collision(feature.Input, value, owner + Property(pair.Key.Value) + "." + value.Value, "enum infrastructure, " + value.Value));
+                }
+            }
+            result.Add(new Field(pair.Key.Value, type, required != null && bool.TryParse(required.Value, out var flag) && flag, pair.Key, enumValues, reference?.Value));
+        }
+        return result;
+    }
+
+    internal static string Qualified(Feature feature, string name) => name.IndexOf('.') >= 0 ? name : feature.Qualifier + "." + name;
+    static bool ValidIdentifier(string name) => !name.StartsWith("@", StringComparison.Ordinal)
+        && (SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None);
+    static bool Name(Builder feature, ModelYamlNode node, string qualified)
+    {
+        if (node.Kind == ModelYamlNodeKind.Scalar && ValidIdentifier(node.Value)) return true;
+        feature.Diagnostics.Add(Errors.Shape(feature.Input, node, qualified, "name must be a C# identifier"));
+        return false;
+    }
+    static bool Map(Builder feature, ModelYamlNode node, string qualified)
+    {
+        if (node.Kind == ModelYamlNodeKind.Mapping) return true;
+        feature.Diagnostics.Add(Errors.Shape(feature.Input, node, qualified, "expected a mapping"));
+        return false;
+    }
+}
+
+internal static class Errors
+{
+    // The public KARUG message templates deliberately retain the design's terminal periods.
+#pragma warning disable RS1032
+    static readonly DiagnosticDescriptor YamlError = new DiagnosticDescriptor("KARUG001", "Invalid application YAML", "Cannot generate typed API: {0}.", "Karu", DiagnosticSeverity.Error, true);
+    static readonly DiagnosticDescriptor ShapeError = new DiagnosticDescriptor("KARUG002", "Unsupported model projection", "Cannot generate typed API for '{0}': {1}.", "Karu", DiagnosticSeverity.Error, true);
+    static readonly DiagnosticDescriptor CollisionError = new DiagnosticDescriptor("KARUG003", "Generated name collision", "Cannot generate '{0}': names collide after C# conversion ({1}).", "Karu", DiagnosticSeverity.Error, true);
+#pragma warning restore RS1032
+    internal static Diagnostic Yaml(ModelInput input, ModelYamlNode? node, string reason) => Diagnostic.Create(YamlError, Location(input, node), reason);
+    internal static Diagnostic Shape(ModelInput input, ModelYamlNode? node, string qualified, string reason) => Diagnostic.Create(ShapeError, Location(input, node), qualified, reason);
+    internal static Diagnostic Collision(ModelInput input, ModelYamlNode? node, string symbol, string names) => Diagnostic.Create(CollisionError, Location(input, node), symbol, names);
+    internal static Location Location(ModelInput input, ModelYamlNode? node)
+    {
+        var text = SourceText.From(input.Text ?? "");
+        var line = text.Lines[Math.Min(Math.Max((node?.Line ?? 1) - 1, 0), text.Lines.Count - 1)];
+        var start = Math.Min(line.Start + Math.Max((node?.Column ?? 1) - 1, 0), line.End);
+        var length = Math.Min(node?.Value.Length ?? 1, line.End - start);
+        var span = new TextSpan(start, length);
+        return Microsoft.CodeAnalysis.Location.Create(input.Path, span, text.Lines.GetLinePositionSpan(span));
+    }
+}

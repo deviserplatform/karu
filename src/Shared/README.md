@@ -1,0 +1,3 @@
+# Shared YAML reader boundary
+
+`ModelYamlReader.cs` is the single-source, netstandard2.0-safe YAML event parser linked into runtime and compiler tooling. It depends only on YamlDotNet 18.1.0 and BCL APIs. Its per-call parse result contains source-positioned nodes and parser diagnostics; no runtime model, JSON, or schema types cross this boundary. `Karu.Model/Yaml/YamlTree.cs` adapts the shared nodes to its existing public `YNode` tree and retains Newtonsoft JSON conversion, token mapping, and schema validation. Scalar classification is shared while the adapter retains its existing numeric conversion policy. Parser state is local to each parse, so parallel reads do not share positions.

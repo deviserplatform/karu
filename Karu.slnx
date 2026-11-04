@@ -11,6 +11,7 @@
     <Project Path="src/Karu.Data.Sqlite/Karu.Data.Sqlite.csproj" />
     <Project Path="src/Karu.Data/Karu.Data.csproj" />
     <Project Path="src/Karu.Extensions.Sdk/Karu.Extensions.Sdk.csproj" />
+    <Project Path="src/Karu.Extensions.Generator/Karu.Extensions.Generator.csproj" />
     <Project Path="src/Karu.Extensions.Testing/Karu.Extensions.Testing.csproj" />
     <Project Path="src/Karu.Extensions/Karu.Extensions.csproj" />
     <Project Path="src/Karu.Metamodel/Karu.Metamodel.csproj" />
@@ -26,6 +27,7 @@
     <Project Path="tests/Karu.Data.Tests/Karu.Data.Tests.csproj" />
     <Project Path="tests/Karu.Extensions.Testing.Tests/Karu.Extensions.Testing.Tests.csproj" />
     <Project Path="tests/Karu.Extensions.Tests/Karu.Extensions.Tests.csproj" />
+    <Project Path="tests/Karu.Extensions.Generator.Tests/Karu.Extensions.Generator.Tests.csproj" />
     <Project Path="tests/Karu.Metamodel.Tests/Karu.Metamodel.Tests.csproj" />
     <Project Path="tests/Karu.Model.Tests/Karu.Model.Tests.csproj" />
     <Project Path="tests/Karu.Runtime.Tests/Karu.Runtime.Tests.csproj" />

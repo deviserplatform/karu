@@ -32,7 +32,7 @@ The typed layer is a Roslyn incremental source generator reading `*.app.yaml` as
 
 * Good, because after Phase 3 a renamed YAML field breaks the extension build, not production
 * Good, because no generated code in Git
-* Bad, because until Phase 3, field names in extension code are strings and are not checked by the compiler
+* Bad, because untyped field names remain strings and are not checked by the compiler; opted-in typed extensions receive compiler checking
 * Bad, because a source generator must be built and maintained
 * Bad, because the generator must ship its YAML parser (YamlDotNet) next to it in `analyzers/dotnet/cs`; a missing dependency surfaces only as warning CS8785 and is hidden by the compiler server, so CI builds SDK consumers with `UseSharedCompilation=false`
 * Bad, because until the typed layer is used, a misspelt field name fails only at call time and only on the code path that reads it
@@ -59,4 +59,5 @@ The typed layer is a Roslyn incremental source generator reading `*.app.yaml` as
 * Source: design plan decision D4, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
 * Phase 0 spike: one calculation and one rule built each way (D4, D5): [spikes/extensions/FINDINGS.md](../../spikes/extensions/FINDINGS.md).
 * Amended 2026-10-29 with the Phase 0 spike findings: decision outcome, consequences (generator cost and dependency bundling).
-* Amended 2026-11-02: the untyped record API is built in change add-extension-sdk (`src/Karu.Extensions.Sdk`). The SDK type is named `EntityRecord`, not `Record`, because `Record` collides with `Xunit.Record` (spike surprise 3) and with `Karu.Data.Records.Record`. It keeps `Get<T>`, `IsNull`, `Ref` and `Id`, with did-you-mean errors for misspelt fields. The typed source generator remains to be built; this decision's schedule for it is unchanged.
+* Amended 2026-11-02: the untyped record API is built in change add-extension-sdk (`src/Karu.Extensions.Sdk`). The SDK type is named `EntityRecord`, not `Record`, because `Record` collides with `Xunit.Record` (spike surprise 3) and with `Karu.Data.Records.Record`. It keeps `Get<T>`, `IsNull`, `Ref` and `Id`, with did-you-mean errors for misspelt fields. At that point the typed source generator remained future work; the later implementation note records its completion.
+* Implementation note (add-typed-records): the optional `Karu.Extensions.Generator` now supplies compiler-only typed entity/command/event views and attributed abstract contract bases from explicitly supplied application AdditionalFiles. The backoffice sample opts in for its four extension kinds. Generated code remains build output only; the SDK stays dependency-free, the untyped API remains supported, and runtime invocation/result/wire behavior is unchanged.

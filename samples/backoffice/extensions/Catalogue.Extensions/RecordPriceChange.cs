@@ -1,16 +1,17 @@
 using Karu.Extensions.Sdk;
+using Karu.Generated.Catalogue;
 
 namespace Catalogue.Extensions;
 
 /// <summary>Records each reprice as a PriceChange of the repriced product, with the new price and the percent.</summary>
-[KaruContract("Catalogue.RecordPriceChange")]
-public sealed class RecordPriceChange : EventSubscriber
+public sealed class RecordPriceChange : RecordPriceChangeEventSubscriber
 {
-    public override SubscriberResult Handle(EventRecord e) =>
-        SubscriberResult.Ok.Create("PriceChange", new Dictionary<string, object?>
+    public override SubscriberResult Handle(ProductRepricedEvent e) =>
+        SubscriberResult.Ok.Create(PriceChange.EntityName, new Dictionary<string, object?>
         {
-            ["product"] = e.SourceId,
-            ["price"] = e.Get<decimal>("price"),
-            ["percent"] = e.Get<decimal>("percent"),
+            [PriceChange.Fields.Product] = e.SourceId,
+            // Partial events must retain the previous non-nullable read failure, not return null writes.
+            [PriceChange.Fields.Price] = e.Price ?? e.Record.Get<decimal>(ProductRepricedEvent.Fields.Price),
+            [PriceChange.Fields.Percent] = e.Percent ?? e.Record.Get<decimal>(ProductRepricedEvent.Fields.Percent),
         });
 }

@@ -1,10 +1,10 @@
 using Karu.Extensions.Sdk;
+using Karu.Generated.Catalogue;
 
 namespace Catalogue.Extensions;
 
 /// <summary>A product is premium from a price of 1000.</summary>
-[KaruContract("Catalogue.IsPremium")]
-public sealed class IsPremium : Calculation<bool>
+public sealed class IsPremium : IsPremiumCalculation
 {
-    public override bool Calculate(EntityRecord record) => record.Get<decimal>("price") >= 1000m;
+    public override bool? Calculate(Product input) => input.Price >= 1000m;
 }
