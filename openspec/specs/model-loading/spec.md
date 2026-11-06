@@ -290,9 +290,27 @@ changes nothing else at runtime.
 #### Scenario: Hint on a command input
 - **GIVEN** a command input `reason: { type: string, renamedFrom: note }`
 - **WHEN** the model is loaded
-- **THEN** loading fails with KARU313 at `renamedFrom`, saying it applies to entity fields only
+- **THEN** loading fails with KARU313 at `renamedFrom`, saying it cannot be used on command inputs
 
 #### Scenario: Entity rename hint not supported
-- **GIVEN** an entity declaring `renamedFrom: Item` beside its `fields`
-- **WHEN** the model is loaded
-- **THEN** loading fails with an unknown-key schema error at `renamedFrom`
+- **GIVEN** an entity declaring `renamedFrom: Item` beside its `fields`, while business-table rename generation is unsupported
+- **WHEN** the model is loaded and a migration is requested against an old Item table snapshot
+- **THEN** the registry hint loads, but the generator still refuses the removed/table-renamed entity and writes no migration
+
+### Requirement: Registry-only rename hints
+An entity or approval definition SHALL accept renamedFrom naming its old same-feature PascalCase name, or a qualified old feature/name for registry identity only. It MUST NOT name itself, another current declaration, or an old name claimed by another declaration of that registry kind. The hint MUST NOT rename business tables, change storage-name derivation or make unsupported entity migrations legal.
+
+#### Scenario: Approval rename loads
+- **GIVEN** ProductApproval declares renamedFrom ItemApproval and ItemApproval is not declared
+- **WHEN** the model loads
+- **THEN** it retains the resolved old qualified registry name without changing any business storage name
+
+#### Scenario: Ambiguous hints rejected
+- **GIVEN** two approval definitions claim the same old qualified name, or a hint claims another current definition
+- **WHEN** the model loads
+- **THEN** it reports a positioned error at the conflicting hint
+
+#### Scenario: Registry hint does not affect application drift
+- **GIVEN** a model with compatible business tables and only a registry hint added or removed
+- **WHEN** its application snapshot is compared
+- **THEN** the hint alone produces no application schema drift or generated DDL

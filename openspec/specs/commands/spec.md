@@ -171,7 +171,7 @@ input values, and an empty body counts as `{}`. The input values, `sets` and the
 transaction, and the response SHALL be 200 with the stored record.
 
 #### Scenario: Publish a product
-- **GIVEN** product 7 in state Draft and a caller with role Manager
+- **GIVEN** an isolated command fixture without approvals, product 7 in state Draft, PublishProduct permitted to Manager and a caller with role Manager
 - **WHEN** the caller sends `POST /api/command/catalogue/PublishProduct/7` with no body
 - **THEN** the response is 200 with `status` `"Active"`, and a following read returns Active
 
@@ -190,7 +190,7 @@ A command SHALL be refused, with nothing written, when the record's state is not
 with errors on the input fields). Unknown input keys MUST be 422 `unknownField`.
 
 #### Scenario: Wrong state
-- **GIVEN** product 7 in state Active
+- **GIVEN** an isolated command fixture without approvals, PublishProduct permitted to Manager, and product 7 in state Active
 - **WHEN** a permitted caller posts `PublishProduct` for product 7
 - **THEN** the response is 409 with code `notAvailable` whose message names state `Active`, and product 7 is unchanged
 
@@ -215,12 +215,12 @@ nothing written. A delete and the commands of the record are not affected by `re
 ### Requirement: Per-record actions
 Every record and list row returned by the data, record, list-page, create, update and command endpoints SHALL carry
 `_actions`, the actions the caller may run on it now: `update`, `delete`, then command names in declaration order.
-An action is listed only when the role, the `from` states, `availableWhen` and `readonlyWhen` (for update) allow it.
+A System-only command MUST never be listed for a user caller. An action is listed only when the role, the `from` states, `availableWhen` and `readonlyWhen` (for update) allow it.
 
 #### Scenario: Draft product for a manager
 - **GIVEN** product 7 in state Draft, the catalogue permissions of the pilot model, and a caller with roles Manager and Sales
 - **WHEN** the caller reads product 7
-- **THEN** its `_actions` is `["update", "PublishProduct"]`
+- **THEN** its `_actions` is `["update"]`; System-only PublishProduct is absent
 
 #### Scenario: Read-only product for an admin
 - **GIVEN** Product with `readonlyWhen: { status: Discontinued }`, product 8 in state Discontinued, and a caller with roles Admin and Manager

@@ -61,7 +61,7 @@ rule's input record SHALL hold every field, computed ones included.
 - **THEN** the call fails, saying `premium` is calculated and calculations cannot read it
 
 ### Requirement: Contract attribute and base classes
-An implementation SHALL be a public, non-abstract class with a public parameterless constructor and a direct or inherited attribute naming its contract as `<Feature>.<Name>`. A calculation SHALL derive from the calculation base of its output type, a rule from the rule base, a command handler from the command handler base, and an event handler from the event subscriber base. Generated contract bases SHALL satisfy these rules without repeating an attribute on the concrete class.
+An implementation SHALL be a public, non-abstract class with a public parameterless constructor and a direct or inherited attribute naming its contract as `<Feature>.<Name>`. It SHALL derive from the base for its kind: the calculation base of its output type, or the rule, command handler, event subscriber or approver resolver base. Generated contract bases SHALL satisfy these rules without repeating an attribute on the concrete class.
 
 #### Scenario: Calculation implementation
 - **GIVEN** a class `IsPremium` with the attribute `Catalogue.IsPremium`, deriving from the bool calculation base class
@@ -108,7 +108,7 @@ A property the entity does not have MUST be rejected before extension code runs.
 
 ### Requirement: One invoker interface
 Every call to an extension SHALL go through one invoker interface that takes a contract name and a JSON input and
-returns an invocation result. A result is exactly one of: a calculation value as JSON; an outcome (valid, plus a list of
+returns an invocation result. A result is exactly one of: a calculation value as JSON; an approver subject list as JSON; an outcome (valid, plus a list of
 `{ field, message }` errors, plus a handler's changes or a subscriber's writes when valid); or a failure with a
 message. Results MUST survive a JSON round trip unchanged.
 
@@ -337,7 +337,7 @@ Both project-reference and packaged consumers SHALL receive the generator and it
 #### Scenario: Cold packaged consumer
 - **GIVEN** a locally packed generator and an isolated consumer with no project reference to that generator
 - **WHEN** it builds without shared compilation
-- **THEN** typed entity views and all four contract kinds compile without missing-parser or generator-load diagnostics
+- **THEN** typed entity views and all five contract kinds, including approverResolver compile without missing-parser or generator-load diagnostics
 
 #### Scenario: Missing dependency is caught
 - **GIVEN** the same package with its parser DLL deliberately removed in an isolated test copy
@@ -345,7 +345,7 @@ Both project-reference and packaged consumers SHALL receive the generator and it
 - **THEN** the test detects the generator dependency failure and cannot pass on missing generated types alone
 
 ### Requirement: Sample proves compile-time rename safety
-The sample SHALL implement all four contract kinds using generated bases, typed reads and generated field constants while keeping its existing results. An automated experiment SHALL build the sample against an isolated YAML copy, rename a field its implementation reads, require a C# missing-member build error, and restore a passing build. The tracked sample model MUST remain unchanged.
+The sample SHALL implement the calculation, rule, command-handler and event-handler contract kinds using generated bases, typed reads and generated field constants while keeping its existing results. An automated experiment SHALL build the sample against an isolated YAML copy, rename a field its implementation reads, require a C# missing-member build error, and restore a passing build. The tracked sample model MUST remain unchanged.
 
 #### Scenario: Sample field rename
 - **GIVEN** the typed sample builds successfully
@@ -364,3 +364,29 @@ Generated declarations SHALL exist only in the compilation by default and MUST N
 - **GIVEN** a checkout containing no generated extension source
 - **WHEN** the opted-in sample builds
 - **THEN** its typed API compiles and no generated source appears outside ignored build output
+
+### Requirement: Approver resolver contract
+An approver resolver SHALL receive a read-only entity record through the existing JSON invoker and return a list of stable identity subjects, never platform user IDs, roles or writes. It MUST support an untyped base and generated typed contract base with inherited binding. Resolver exceptions, malformed JSON results and empty subject strings MUST become invocation failures, without leaking implementation details to API callers.
+
+#### Scenario: Subject-list round trip
+- **GIVEN** a resolver returning [dev:manager.dev, dev:finance.dev]
+- **WHEN** it is invoked and its result is serialized, deserialized and serialized again
+- **THEN** the result remains an approvers string array with identical subjects and no database or infrastructure type in the SDK
+
+#### Scenario: Typed and untyped parity
+- **GIVEN** typed and untyped resolvers selecting the same subject from the same Product data
+- **WHEN** each is invoked through the runtime invoker and the extension test helper
+- **THEN** both return the same wire result and match the same declared contract
+
+#### Scenario: Invalid resolver output
+- **GIVEN** a resolver that throws or returns a result containing a non-string or blank subject
+- **WHEN** it runs
+- **THEN** invocation fails with the qualified contract name, and an approval activation rolls back as extensionFailed
+
+### Requirement: Generated resolver compile-time safety
+The optional generator SHALL resolve approverResolver input entities, emit typed resolver bases using the existing typed views and binding conventions, and diagnose missing or ambiguous inputs at the YAML position. Existing four-kind generated extensions MUST remain source-compatible. The runtime SDK MUST remain dependency-free and the generator MUST add no new package.
+
+#### Scenario: Resolver input rename
+- **GIVEN** a typed resolver reading a generated Product field
+- **WHEN** an isolated model copy renames that field without changing the resolver source
+- **THEN** compilation fails on the missing typed member and succeeds after source restoration, without altering tracked sample files
