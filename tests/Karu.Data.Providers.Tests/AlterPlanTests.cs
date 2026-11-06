@@ -271,6 +271,74 @@ public class AlterPlanTests
         Assert.Equal(all.Scripts[0].Script, one.Script);
     }
 
+    /// <summary>add-approvals-engine group 3: registry hints must not weaken the unsupported business-table rename
+    /// boundary. Load the original rename-entity-hint scenario through the public builder, then request both dialects.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Entity_registry_hint_does_not_legalize_removed_or_table_renamed_business_entities(bool tableOnly)
+    {
+        using var ws = new Workspace();
+        var fixture = Path.Combine(RepoRoot(), "tests", "Karu.Model.Tests", "fixtures", "rename-entity-hint");
+        var built = MetamodelBuilder.Build(fixture);
+        Assert.Empty(built.Diagnostics);
+        var product = Assert.Single(built.Model!.Entities);
+        Assert.Equal("Catalogue.Item", product.RenamedFrom);
+        Assert.Equal("catalogue_product", product.Table);
+        var old = tableOnly
+            ? new ModelSnapshot([ModelSnapshot.From([product]).Tables[0] with { Table = "catalogue_item" }])
+            : ModelSnapshot.From([new EntityDef("catalogue", "Item", product.DeclaredFields)]);
+        ScriptWriter.WriteSnapshot(ws.SnapshotPath, old);
+        var before = File.ReadAllBytes(ws.SnapshotPath);
+        var plan = PlanBoth(ws, old, [product]);
+        Assert.Empty(plan.Scripts);
+        Assert.False(plan.NoChanges);
+        Assert.Equal(tableOnly
+            ? ["Catalogue.Product: table renamed from catalogue_item to catalogue_product"]
+            : new[] { "Catalogue.Item: entity removed" }, plan.Unsupported);
+        Assert.Equal(before, File.ReadAllBytes(ws.SnapshotPath));
+        Assert.Equal(new[] { ws.SnapshotPath }, Directory.GetFiles(ws.Root, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void Adding_and_removing_entity_and_approval_registry_hints_is_snapshot_and_DDL_neutral()
+    {
+        using var ws = new Workspace();
+        var fixture = Path.Combine(RepoRoot(), "tests", "Karu.Model.Tests", "fixtures", "approval-valid");
+        foreach (var file in Directory.GetFiles(fixture, "*.yaml", SearchOption.AllDirectories))
+        {
+            var to = Path.Combine(ws.Root, Path.GetRelativePath(fixture, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(file, to);
+        }
+        var withHints = MetamodelBuilder.Build(ws.Root);
+        Assert.Empty(withHints.Diagnostics);
+        var entity = Assert.Single(withHints.Model!.Entities);
+        Assert.Equal("Catalogue.Item", entity.RenamedFrom);
+        Assert.Equal("Legacy.ItemApproval", Assert.Single(withHints.Model.Approvals).RenamedFrom);
+        var app = Path.Combine(ws.Root, "features/catalogue/catalogue.app.yaml");
+        File.WriteAllText(app, File.ReadAllText(app).Replace("    renamedFrom: Item\n", "")
+            .Replace("    renamedFrom: Legacy.ItemApproval\n", ""));
+        var withoutHints = MetamodelBuilder.Build(ws.Root);
+        Assert.Empty(withoutHints.Diagnostics);
+        Assert.Null(Assert.Single(withoutHints.Model!.Entities).RenamedFrom);
+        Assert.Null(Assert.Single(withoutHints.Model.Approvals).RenamedFrom);
+        var hinted = ModelSnapshot.From(withHints.Model.Entities);
+        var plain = ModelSnapshot.From(withoutHints.Model.Entities);
+        Assert.Equal(Encoding.UTF8.GetBytes(plain.ToJson()), Encoding.UTF8.GetBytes(hinted.ToJson()));
+        Assert.DoesNotContain("renamedFrom", hinted.ToJson());
+        foreach (var (old, current) in new[] { (plain, hinted), (hinted, plain) })
+        {
+            var diff = SnapshotDiff.Compare(old, current);
+            Assert.Empty(diff.Operations);
+            Assert.Empty(diff.Unsupported);
+            var plan = ScriptWriter.PlanAll([DataSources.Probe("sqlite"), DataSources.Probe("postgresql")], ws.MigrationsDir, old, current);
+            Assert.True(plan.NoChanges);
+            Assert.Empty(plan.Scripts);
+        }
+        Assert.False(Directory.Exists(ws.MigrationsDir));
+    }
+
     [Fact]
     public void Refused_and_unchanged_plans_have_no_review_or_warnings()
     {

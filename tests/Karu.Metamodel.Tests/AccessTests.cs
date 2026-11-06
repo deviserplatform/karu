@@ -24,6 +24,9 @@ public class AccessTests
         new("CancelOrder", "orders", "Orders.Order", CommandKind.Custom,
             new TransitionDef("status", ["Draft", "Submitted"], "Cancelled"), availableWhen, [], [], roles ?? []);
 
+    static CommandDef SystemCommand() => new("SystemFinish", "orders", "Orders.Order", CommandKind.Custom,
+        new TransitionDef("status", ["Draft"], "Submitted"), null, [], [], ["System"]);
+
     static CommandDef Kind(CommandKind kind, ConditionDef? availableWhen = null) =>
         new($"{kind}Order", "orders", "Orders.Order", kind, null, availableWhen, [], [], []);
 
@@ -53,6 +56,31 @@ public class AccessTests
         foreach (var action in Enum.GetValues<StandardAction>())
             Assert.False(Access.Allows(bare, noEntry, action, everyone));
         Assert.False(Access.Allows(model, order, StandardAction.Read, With()));
+    }
+
+    [Fact]
+    public void System_custom_command_is_never_allowed_to_external_callers()
+    {
+        var order = Order();
+        var command = SystemCommand();
+        var model = Model(order, [command], AllRoles);
+        Assert.False(Access.Allows(model, command, Caller.Unrestricted));
+        Assert.False(Access.Allows(model, command, With("Admin", "System")));
+        Assert.False(Access.Allows(Model(order, [command]), command, Caller.Unrestricted));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Resolved_System_permission_is_denied_before_all_external_bypasses(bool accessChecks)
+    {
+        // The builder removes the reserved token from Roles and sets the distinct flag.
+        var command = Cancel() with { SystemOnly = true };
+        var model = Model(Order(), [command], accessChecks ? AllRoles : []);
+        Assert.Empty(command.Roles);
+        foreach (var caller in new[] { Caller.Unrestricted, With("Admin"), With("System"),
+                     new Caller("System", new HashSet<string> { "Admin", "System" }), With() })
+            Assert.False(Access.Allows(model, command, caller));
     }
 
     [Fact]

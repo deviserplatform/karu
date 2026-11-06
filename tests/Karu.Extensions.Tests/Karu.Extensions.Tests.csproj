@@ -28,6 +28,8 @@
     <ProjectReference Include="fixtures/mismatch/extensions/Mismatch.Extensions/Mismatch.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/twin/extensions/Twin.Extensions/Twin.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/handlers/extensions/Handlers.Extensions/Handlers.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/resolvers/extensions/Resolvers.Extensions/Resolvers.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/resolvers-mismatch/extensions/ResolversMismatch.Extensions/ResolversMismatch.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/handlers-mismatch/extensions/HandlersMismatch.Extensions/HandlersMismatch.Extensions.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

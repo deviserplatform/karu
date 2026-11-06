@@ -161,7 +161,7 @@ internal static class Projection
             var kind = Find(entry.Value, "kind");
             var entityInput = Find(entry.Value, "input");
             var output = Find(entry.Value, "output");
-            if (kind == null || kind.Kind != ModelYamlNodeKind.Scalar || (kind.Value != "calculation" && kind.Value != "rule" && kind.Value != "commandHandler" && kind.Value != "eventHandler"))
+            if (kind == null || kind.Kind != ModelYamlNodeKind.Scalar || (kind.Value != "calculation" && kind.Value != "rule" && kind.Value != "commandHandler" && kind.Value != "eventHandler" && kind.Value != "approverResolver"))
             {
                 feature.Diagnostics.Add(Errors.Shape(input, kind ?? entry.Key, qualified, "unsupported contract kind"));
                 continue;

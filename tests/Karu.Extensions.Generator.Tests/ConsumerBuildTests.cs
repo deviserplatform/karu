@@ -12,7 +12,7 @@ namespace Karu.Extensions.Generator.Tests;
 public sealed class ConsumerBuildTests(ITestOutputHelper output)
 {
     [Fact]
-    public async Task Project_reference_consumer_builds_all_four_generated_contract_kinds_and_runs()
+    public async Task Project_reference_consumer_builds_all_five_generated_contract_kinds_and_runs()
     {
         using var harness = new ConsumerBuildHarness(output);
         var directory = harness.Consumer();
@@ -26,7 +26,7 @@ public sealed class ConsumerBuildTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Cold_local_package_consumer_builds_all_four_contract_kinds_and_runs_without_generator_project_reference()
+    public async Task Cold_local_package_consumer_builds_all_five_contract_kinds_and_runs_without_generator_project_reference()
     {
         using var harness = new ConsumerBuildHarness(output);
         await harness.Pack();

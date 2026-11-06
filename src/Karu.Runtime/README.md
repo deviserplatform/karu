@@ -89,8 +89,11 @@ dotnet run --project src/Karu.Cli -- migrate samples/backoffice
 
 Run against a temp copy so the repository stays clean. The sample declares roles and `infra/identity.yaml`
 (change add-commands-and-state-machines), so it runs in Development and every call but `/api/session` needs a signed-in
-dev user (here `manager.dev`, kept in a cookie jar). Product bodies carry no `status`: a new product is Draft, and
-`PublishProduct` makes it Active.
+dev user (here `manager.dev`, kept in a cookie jar). Product bodies carry no `status`: a new product is Draft and
+starts the sample's `ProductApproval` (change add-approvals-engine). `PublishProduct` is `[System]`: nobody runs it
+directly; it runs as the approval's completion when a Manager approves through the approval API. A Manager must have
+signed in with `POST /api/session` before products can be created (only persisted, signed-in users are assigned;
+otherwise the create is 422 `approvalUnavailable` and nothing is stored). There is no approval page in the renderer.
 
 ```bash
 export PATH=$HOME/.dotnet:$PATH
@@ -104,7 +107,11 @@ curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Brand -H 'content-t
 curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Category -H 'content-type: application/json' -d '{"name":"Televisions"}'
 curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Product -H 'content-type: application/json' \
   -d '{"sku":"TV-55-OLED","name":"55\" OLED TV","brand":1,"category":1,"price":"1299.00","warrantyMonths":24}'
-curl -si -b $T/jar -X POST localhost:5180/api/command/catalogue/PublishProduct/1
+curl -si -b $T/jar -X POST localhost:5180/api/command/catalogue/PublishProduct/1   # 403: [System] only
+curl -si -b $T/jar localhost:5180/api/approvals/pending
+curl -si -b $T/jar -X POST localhost:5180/api/approvals/1/decision -H 'content-type: application/json' \
+  -d '{"decision":"Approved","comment":"Ready"}'
+curl -si -b $T/jar localhost:5180/api/data/catalogue/Product/1
 curl -si -b $T/jar 'localhost:5180/api/data/catalogue/Product?sort=brand'
 curl -si -b $T/jar localhost:5180/api/query/catalogue/ActiveProducts
 curl -si -b $T/jar 'localhost:5180/api/lookup/catalogue/Brand?q=lum'
@@ -114,11 +121,19 @@ curl -si localhost:5180/api/data/catalogue/Product   # no cookie: 401 unauthenti
 
 Expected: the sign-in is 200 with `"user":{"name":"manager.dev","roles":["Manager","Sales"]}`; metadata 200 with
 `modelCommit`; Brand and Category POST 201 with id 1; Product POST 201 with `"brand":{"id":1,"display":"Lumina"}`,
-`"price":"1299.00"`, `"status":"Draft"` and `"_actions":["update","PublishProduct"]`; the command 200 with
-`"status":"Active"` and `"_actions":["update","DiscontinueProduct"]`; the list holds that product; the query returns
+`"price":"1299.00"`, `"status":"Draft"` and `"_actions":["update"]`; the direct PublishProduct 403; the pending list
+one item with `"assignmentId":1`, `"definition":"Catalogue.ProductApproval"`, `"recordId":1` and
+`"stepName":"ManagerReview"`; the decision 200 `{"assignmentId":1,"requestId":1,"status":"Approved"}`; the product read
+`"status":"Active"`; the list holds that product; the query returns
 `{"items":[{"id":1,"sku":"TV-55-OLED",...,"brand.name":"Lumina",...}],"total":1,"page":1,"size":20}`; the lookup
 returns `{"items":[{"id":1,"display":"Lumina"}],"total":1}`; `/api/nope` is 404 with the error body; the call
 without a cookie is 401. Every response carries `X-Karu-Model-Commit` (`unknown` for a copy outside Git).
+
+Rejecting instead (`{"decision":"Rejected","comment":"Not ready"}`) runs the `[System]` `RejectPublication`, whose
+handler changes nothing: the product stays Draft and the comment is kept in the approval audit
+(`karu_approval_audit`). There is no resubmit: an ordinary edit of a rejected Draft product does not start a new run.
+A stuck run (approver gone, role revoked, or deployed under another model commit, which makes decisions 409
+`modelChanged`) is cancelled by soft-deleting the product as `admin.dev`; neither completion command runs.
 
 ### Records by id and list pages
 
@@ -151,6 +166,22 @@ is 200 with `"price":"1199.00"`; the PUT without `name` is 422 with `{"field":"n
 `Unknown list page 'catalogue/BrandList'.`
 
 ## Development identity
+
+### Platform initialization and persisted approvers
+
+After the existing application-migration and environment gates pass, the runtime automatically applies its versioned
+platform migrations and synchronizes entity/approval registries in the same locked initialization transaction. This
+does not apply application migrations: run `karu migrate` separately after model changes. Registry history is retained;
+registry `renamedFrom` hints preserve registry identity only and never rename an application table. A registry collision
+or failed platform initialization aborts startup with exit 3 and rolls back the initialization transaction.
+
+Development users are persisted only by a successful `POST /api/session`. The store uses subject `dev:<exact-name>`,
+sets display name to the configured name, leaves email null, preserves ID/first-seen time on later sign-ins, and refreshes
+last-seen time. `GET /api/session`, user enumeration, logout, and approval/list reads do not provision identities. Users
+must sign in at least once before they can be assigned as approvers. Cookies issued before platform identity storage was
+introduced must sign in again; they are not implicitly provisioned. If persistence fails, sign-in returns an error and
+does not issue a cookie. Role membership is read from the current development identity configuration, not stored in the
+platform user row.
 
 `infra/identity.yaml` declares `devIdentity.users`, each with a `name` and its `roles`. It is for development only:
 the runtime refuses to start with exit 2 unless the environment is Development, printing
@@ -191,6 +222,143 @@ the sign-in is 200 with `"user":{"name":"manager.dev","roles":["Manager","Sales"
 user; the list with the jar is 200; `boss.dev` is 422 with code `unknownUser` on `user`; the sign-out is 204 and
 expires the cookie, after which the list is 401. Started without `--environment Development` the runtime prints the
 refusal above and exits 2.
+
+### My pending approvals (API-only)
+
+`GET /api/approvals/pending?page=1&size=25` lists only the configured, authenticated,
+persisted user's eligible Pending assignments on Active steps of Pending requests.
+Sign in successfully with `POST /api/session` first: an old cookie alone is not
+provisioned by listing. Anonymous/unconfigured/unpersisted identities get 401
+`unauthenticated`, even when ordinary role checks are off and even if paging is bad.
+
+The response has exactly `items`, `total`, `page`, `size`. Every item has exactly:
+
+```json
+{"assignmentId":12,"requestId":8,"definition":"Catalogue.ReviewBrand","entity":"Catalogue.Brand","recordId":5,"stepName":"Review","requestedAt":"2026-01-02T03:04:05.123Z","modelCommit":"starting-commit"}
+```
+
+No other assignees, their comments or business record contents are returned. Items
+are ordered by requested time ascending, then assignment ID ascending, including
+stable timestamp ties. Page defaults to 1, size to 25, maximum size 100. Total uses
+the same ownership/status/current eligibility/live/read filters before pagination;
+a page beyond the end is empty while retaining total. Only `page` and `size` are
+accepted. Malformed paging returns 400 `invalidPaging` on its field with `Page must
+be a positive integer.` or `Size must be an integer between 1 and 100.` Unknown
+keys return 400 `unknownParameter` with `Unknown approval query parameter '<name>'.`
+
+Role eligibility uses the active step's stored source/role plus current configured
+membership, not caller-supplied roles or the current approval declaration. Resolver
+assignments remain frozen selections, not newly interpreted role steps. Later
+sign-ins do not enlarge snapshots. Missing/deleted/unreadable targets are excluded.
+Removed/changed definitions do not hide eligible history; names come from current
+registry identity. Requests from another model commit remain visible with their
+starting `modelCommit`; listing never executes old code or attempts completion.
+
+Counts and items are compiled through the neutral SqlKata seam inside one consistent
+read snapshot (SQLite deferred transaction, PostgreSQL repeatable read), without
+acquiring the approval writer gate or provisioning users. This is an API-only
+workflow, not an approval inbox renderer. Platform-only completion commands remain
+absent from ordinary metadata and per-record actions.
+
+### Deciding an approval (API-only)
+
+`POST /api/approvals/{assignmentId}/decision` with exactly
+`{"decision":"Approved"|"Rejected","comment":"..."}`. `comment` is optional and
+defaults to the empty string; it is kept byte-for-byte (whitespace included) and may
+hold at most 2000 UTF-16 code units. On success the response is 200, sent only after
+the decision, step/request progression, the System completion command, its emitted
+event subscribers and the approval audit have committed together:
+
+```json
+{"assignmentId":12,"requestId":8,"status":"Approved"}
+```
+
+`status` is the request status after progression: `Pending` (more approvals needed),
+`Approved` or `Rejected`. There is no idempotency token: repeating a settled decision
+is 409 `approvalNotPending`, never a second completion. The deciding user needs
+ownership, current eligibility (the step's stored role for role steps, a still
+configured identity for resolver steps) and read permission on the target, but no
+permission on the `[System]` completion command, which stays unrunnable over
+`/api/command` for every caller.
+
+Error precedence, each step answered before the next is looked at:
+
+1. 401 `unauthenticated`: no configured, persisted, signed-in identity.
+2. 404 `notFound` `Approval assignment was not found.`: invalid, missing and other
+   users' assignment IDs give the identical body, before the body is read.
+3. 403 `forbidden` `You may not decide this approval.`: owned, but the role was
+   revoked or the target is no longer readable.
+4. Body: 400 `malformedJson`; 422 `unknownField` on the key (`Unknown approval
+   decision field '<name>'.`); 422 `invalidDecision` on `decision` (also when it is
+   missing or the body is not an object); 422 `invalidComment` on `comment` (null,
+   non-string or longer than 2000).
+5. Inside the writer gate: 409 `approvalNotPending` when the assignment, step or
+   request has settled or the target left its trigger state or was deleted; 409
+   `modelChanged` when the request started under a different model commit (it stays
+   Pending; cancel it by an ordinary permitted state exit or delete).
+6. Business work: 422 `approvalUnavailable` when a next step lacks eligible signed-in
+   approvers, then the completion command's own validation (422), availability (409),
+   rule/handler (422) and subscriber (422 `subscriber`) refusals and 500
+   `extensionFailed` in their ordinary envelopes.
+7. 503 `approvalBusy` after five seconds waiting for the writer gate; 500
+   `approvalFailed` `Approval work failed; nothing was committed.` for storage or
+   audit failures after rollback.
+
+Every failure rolls back the whole attempt and leaves the assignment Pending, so the
+same decision can be retried. Refusals are logged as warnings with method, path and
+trace identifier only; `approvalFailed` and `extensionFailed` log the internal cause
+server-side. Response bodies never carry SQL, connection strings or extension
+exception text.
+
+```bash
+curl -s -c jar -H 'Content-Type: application/json' -d '{"user":"manager.dev"}' localhost:5000/api/session
+curl -s -b jar localhost:5000/api/approvals/pending
+curl -s -b jar -H 'Content-Type: application/json' -d '{"decision":"Rejected","comment":"Not ready"}' \
+  localhost:5000/api/approvals/12/decision
+```
+
+### Approval lifecycle and model upgrades
+
+For a model declaring approvals, creating into a default trigger state or genuinely
+entering that state starts its matching definitions in declaration order. The hooks
+run inside the same root write transaction, before emitted events, including writes
+from subscribers and System completion commands. Eligible approvers must already
+have signed in. A new request also requires a persisted initiating user; an old dev
+cookie alone does not provision one. A failed activation or all-skipped completion
+rolls back the triggering record write and all platform/subscriber/audit effects.
+
+Unchanged-state updates do not retrigger approvals. Startup does not backfill
+existing records already in a trigger state. There is no automatic resubmit policy;
+a genuinely fresh entry can start a new run after the prior run has settled.
+Leaving a request's stored trigger state or soft-deleting its record cancels its
+Pending work without executing either terminal command. Settled decisions and
+Approved/Skipped steps remain history. Completion stages its own request terminal
+before moving the record, preventing self-cancellation; other Pending definitions
+on that record still cancel on their trigger exits.
+
+After deploying a different model commit, old requests are not completed using new
+code. They retain their starting commit and remain subject to the decision service's
+modelChanged guard. Cancellation still works through an otherwise permitted normal
+exit/delete operation, even if the current approval declaration was removed,
+changed or renamed: it uses stored trigger snapshots and stable registry identity,
+not old model code. Registry renames do not perform business-table DDL; deploy a
+compatible business schema separately. Cancellation never broadens the caller's
+ordinary command/delete permissions and never invents a persisted System user.
+
+Every runtime write acquires the same provider writer gate before actor/target reads,
+with a five-second acquisition bound. Concurrent decisions and exit/delete writes
+serialize; nested effects reuse that transaction and gate. No extension or pipeline
+work is automatically retried. Root record/command routes use the same approval
+failure contract: 422 approvalUnavailable, 503 approvalBusy, and 500 approvalFailed
+with `Approval work failed; nothing was committed.` after storage/audit rollback.
+Normal completion input errors remain 422, unavailable commands 409, missing records
+404, subscriber refusals 422 and extension failures 500 extensionFailed, with their
+ordinary error envelopes. Internal SQL/connection causes are logged, not returned.
+
+These lifecycle features add no renderer behavior. The shared sample uses them for
+ProductApproval (see Hand verification); the independent approval API fixtures
+exercise failure cases without changing the generic no-approvals command examples
+below.
 
 ### Commands, deletes and per-record actions
 

@@ -202,10 +202,14 @@ tension, found while writing these files.
     application model (`notifications:`), channels as adapters bound in `infra/notifications.yaml`. The MVP
     delivers in-app only (plus a log channel for development); email, Teams, Slack and Discord come later as
     adapters. Interpretation of "for MVP just simple notification": please confirm.
-18. **Approver resolution beyond roles.** `approvers: { role: Manager }` covers the pilot. "The customer's
-    account manager" or "the requester's manager" needs a contract of kind `approverResolver`
-    (`approvers: { resolver: AccountManagerOf }`), which is C#. Delegation and reassignment are left out of
-    the MVP. Is that acceptable?
+18. ~~Approver resolution beyond roles.~~ **Settled (change add-approvals-engine):** `approvers: { role: Manager }`
+    covers the pilot, and the backoffice sample uses it (ProductApproval, one Manager `any` step, publishing on
+    approval). "The customer's account manager" or "the requester's manager" is a contract of kind
+    `approverResolver` (`approvers: { resolver: AccountManagerOf }`) in C#, returning stable subjects of persisted,
+    configured users; the sample needs none. Delegation and reassignment stay out of the MVP: an assignment whose
+    approver lost the role or left is resolved by cancelling the run (an authorized state exit or an Admin soft delete),
+    not by handing it to someone else. Rejection has no resubmit; a later genuine re-entry of the trigger state starts
+    a new run.
 19. **Escalation** (`escalate: { after: P3D, to: { role: Admin } }`) uses an ISO 8601 duration and is carried
     out by a platform job (Quartz, ADR-0013). Reassign to the escalation role, or only add them as approvers?
     Anything more elaborate (several parallel groups inside one step) waits for a real case.

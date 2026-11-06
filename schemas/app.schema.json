@@ -3,6 +3,15 @@
   "title": "Karu feature application model (*.app.yaml)",
   "type": "object",
   "properties": {
+    "approvals": {
+      "type": "object",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*$": {
+          "$ref": "#/definitions/approval"
+        }
+      },
+      "additionalProperties": false
+    },
     "entities": {
       "type": "object",
       "description": "Entities by name (PascalCase).",
@@ -15,6 +24,7 @@
             "description": "Fields by name (camelCase).",
             "additionalProperties": { "$ref": "#/definitions/field" }
           },
+          "renamedFrom": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$", "description": "Registry identity only; never renames business tables." },
           "readonlyWhen": {
             "$ref": "#/definitions/condition",
             "description": "While this condition is true for a record, the record cannot be updated."
@@ -221,6 +231,182 @@
   },
   "additionalProperties": false,
   "definitions": {
+    "approval": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "string",
+          "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$"
+        },
+        "renamedFrom": {
+          "type": "string",
+          "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$"
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "enters": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Za-z0-9]*$"
+            }
+          },
+          "required": [
+            "enters"
+          ],
+          "additionalProperties": false
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Za-z0-9]*$"
+              },
+              "approvers": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "role": {
+                        "$ref": "#/definitions/role"
+                      }
+                    },
+                    "required": [
+                      "role"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "resolver": {
+                        "type": "string",
+                        "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$"
+                      }
+                    },
+                    "required": [
+                      "resolver"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "rule": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "any",
+                      "all"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "atLeast": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "atLeast"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "when": {
+                "$ref": "#/definitions/condition"
+              }
+            },
+            "required": [
+              "name",
+              "approvers",
+              "rule"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "onApproved": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$"
+                },
+                "input": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[a-z][A-Za-z0-9]*$": {
+                      "type": "string",
+                      "enum": [
+                        "$comment"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "onRejected": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$"
+                },
+                "input": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[a-z][A-Za-z0-9]*$": {
+                      "type": "string",
+                      "enum": [
+                        "$comment"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "on",
+        "trigger",
+        "steps",
+        "onApproved",
+        "onRejected"
+      ],
+      "additionalProperties": false
+    },
     "field": {
     "type": "object",
     "description": "A field. Give either type or ref.",
@@ -290,7 +476,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["calculation", "rule", "commandHandler", "eventHandler"],
+          "enum": ["calculation", "rule", "commandHandler", "eventHandler", "approverResolver"],
           "description": "calculation returns a value of output; rule checks a record; commandHandler changes the record a command saves; eventHandler reacts to event."
         },
         "input": {

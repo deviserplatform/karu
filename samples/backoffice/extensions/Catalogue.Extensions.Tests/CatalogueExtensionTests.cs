@@ -112,6 +112,21 @@ public class CatalogueExtensionTests
         Assert.Equal($"Contract 'Catalogue.RecordPriceChange' failed: Catalogue.ProductRepriced.{field} is null; read it as Decimal? instead.", error.Message);
     }
 
+    // approvals "Reject without publication": the onRejected handler accepts the reason and changes nothing.
+    [Theory]
+    [InlineData("Not ready")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Rejection_changes_nothing_on_the_draft_product(string? reason)
+    {
+        var outcome = Host.Handle("Catalogue.RejectPublication",
+            Host.Record("Catalogue.Product", new() { ["status"] = "Draft", ["price"] = 10.00m }),
+            Host.Input("Catalogue.RejectPublication", new() { ["reason"] = reason }));
+        Assert.True(outcome.Valid);
+        Assert.Empty(outcome.Errors);
+        Assert.Empty(outcome.Changes);
+    }
+
     // extension-sdk "Unit test of a subscriber"
     [Fact]
     public void Repriced_event_creates_one_price_change_for_the_source_product()

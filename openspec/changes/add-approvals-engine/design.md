@@ -150,6 +150,8 @@ Pinned new messages (existing command/rule/subscriber errors retain their curren
 
 Missing decision maps invalidDecision; explicit null comment maps invalidComment. Existing command validation errors (422), unavailable commands (409), subscriber refusals (422 subscriber), exceptions (500 extensionFailed), and ordinary record notFound retain their current formats. Route any approval-related failure from record writes through the same mapper, not only the decision endpoint. Log safe correlation and full internal cause; never send SQL, connection strings or exception details to callers. Unexpected storage/audit failures map approvalFailed after rollback.
 
+Accepted implementation divergences: the read-only owner/eligibility/read check that precedes body parsing lives in `src/Karu.Data/Approvals/ApprovalDecisionService.cs`, outside group 14's file list, so 404/403 still precede body errors in the order above. A body that is valid JSON but not an object (for example `[]` or `"x"`) returns 422 invalidDecision rather than 400 malformedJson; malformedJson is reserved for unparseable JSON.
+
 ### D11. Sample and compatibility ownership
 
 Late sample group adds ProductApproval triggered by Draft, Manager any, onApproved PublishProduct, and onRejected `{command: RejectPublication,input:{reason:$comment}}`. Add System-only handler-only RejectPublication with optional string reason (max 2000). Its small generated-base handler returns success with no record changes: the platform audit is the rejection record, so no new Product field/DDL is needed. Add its unit test and keep existing four sample contract implementations and typed-rename experiment intact. Removing an obsolete PublishProduct primary hint is configuration cleanup only; no new UI keyword/page.

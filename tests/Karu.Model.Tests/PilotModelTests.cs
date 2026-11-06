@@ -66,9 +66,9 @@ public class PilotModelTests
         Assert.Empty(build.Diagnostics);
         var app = build.Model!;
         var feature = Assert.Single(app.Features);
-        Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty", "Catalogue.ApplyPriceChange", "Catalogue.RecordPriceChange"],
-            feature.Contracts.Select(c => c.QualifiedName));
-        Assert.Equal([ContractKind.Calculation, ContractKind.Rule, ContractKind.CommandHandler, ContractKind.EventHandler],
+        Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty", "Catalogue.ApplyPriceChange", "Catalogue.RecordPriceChange",
+            "Catalogue.RecordRejection"], feature.Contracts.Select(c => c.QualifiedName));
+        Assert.Equal([ContractKind.Calculation, ContractKind.Rule, ContractKind.CommandHandler, ContractKind.EventHandler, ContractKind.CommandHandler],
             feature.Contracts.Select(c => c.Kind));
         var handler = app.FindContract("Catalogue.ApplyPriceChange")!;
         Assert.Equal(("Catalogue.Product", (FieldType?)null, (string?)null), (handler.Input, handler.Output, handler.Event));
@@ -124,14 +124,35 @@ public class PilotModelTests
         Assert.Equal(new CondCompare("status", CondOp.Eq, "Discontinued"), product.ReadonlyWhen);
 
         var feature = Assert.Single(app.Features);
-        Assert.Equal(["PublishProduct", "DiscontinueProduct", "RepriceProduct"], feature.Commands.Select(c => c.Name));
+        Assert.Equal(["PublishProduct", "RejectPublication", "DiscontinueProduct", "RepriceProduct"], feature.Commands.Select(c => c.Name));
         var publish = feature.Commands[0];
         Assert.Equal((CommandKind.Custom, "Catalogue.Product", "status", "Active"),
             (publish.Kind, publish.Entity, publish.Transition!.Field, publish.Transition.To));
         Assert.Equal(["Draft"], publish.Transition.From);
-        Assert.Equal(["Active"], feature.Commands[1].Transition!.From);
-        Assert.Equal("Discontinued", feature.Commands[1].Transition!.To);
+        Assert.Equal(["Active"], feature.Commands[2].Transition!.From);
+        Assert.Equal("Discontinued", feature.Commands[2].Transition!.To);
         Assert.Same(publish, app.FindCommand("catalogue", "PublishProduct"));
+
+        // approvals "Approval-gated publication sample" (add-approvals-engine D11): PublishProduct and the handler-only
+        // RejectPublication (optional string reason, no business mutation) are [System]; ProductApproval starts on
+        // entering Draft with one Manager any step, publishing on approval and binding the comment on rejection.
+        Assert.True(publish.SystemOnly);
+        var reject = feature.Commands[1];
+        Assert.True(reject.SystemOnly);
+        Assert.Null(reject.Transition);
+        Assert.Equal("Catalogue.RecordRejection", reject.Handler);
+        var approval = Assert.Single(app.Approvals);
+        Assert.Equal(("Catalogue.ProductApproval", "Catalogue.Product", "Draft"), (approval.QualifiedName, approval.Entity, approval.TriggerState));
+        var step = Assert.Single(approval.Steps);
+        Assert.Equal("ManagerReview", step.Name);
+        Assert.Equal((ApprovalApproverKind.Role, "Manager"), (step.Approver.Kind, step.Approver.Name));
+        Assert.Equal(ApprovalRuleKind.Any, step.Rule.Kind);
+        Assert.Null(step.When);
+        Assert.Equal("Catalogue.PublishProduct", approval.OnApproved.Command);
+        Assert.Empty(approval.OnApproved.Inputs);
+        Assert.Equal("Catalogue.RejectPublication", approval.OnRejected.Command);
+        var binding = Assert.Single(approval.OnRejected.Inputs);
+        Assert.Equal(("reason", ApprovalInputSourceKind.Comment), (binding.Input, binding.Source.Kind));
 
         // access-control "Pilot roles" and the catalogue permissions (design D13: Brand and Category delete: [Admin])
         Assert.Equal(["Sales", "Warehouse", "Support", "Manager", "Finance", "Admin"], app.Roles);
@@ -148,7 +169,10 @@ public class PilotModelTests
             Assert.Equal(["Manager"], p.Update);
             Assert.Equal(["Admin"], p.Delete);
         }
-        Assert.All(feature.Commands, c => Assert.Equal(["Manager"], c.Roles));
+        // User-runnable commands are Manager-only; the two approval completions are [System] with no user role.
+        Assert.All(feature.Commands.Where(c => !c.SystemOnly), c => Assert.Equal(["Manager"], c.Roles));
+        Assert.Equal(["PublishProduct", "RejectPublication"], feature.Commands.Where(c => c.SystemOnly).Select(c => c.Name));
+        Assert.All(feature.Commands.Where(c => c.SystemOnly), c => Assert.Empty(c.Roles));
     }
 
     // metamodel "Pilot handler, event and subscriber built" (add-handlers-and-events D10)

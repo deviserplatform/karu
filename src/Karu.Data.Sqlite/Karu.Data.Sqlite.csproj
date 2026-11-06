@@ -9,7 +9,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Karu.Data.Sqlite.Tests" />
+    <EmbeddedResource Include="migrations/sqlite/*.sql" />
   </ItemGroup>
+
 
   <ItemGroup>
     <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />

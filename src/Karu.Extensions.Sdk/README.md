@@ -1,6 +1,6 @@
 # Karu.Extensions.Sdk
 
-The API that extension authors write calculations, rules, command handlers and event subscribers against. It references no NuGet package and no other
+The API that extension authors write calculations, rules, command handlers, event subscribers and approver resolvers against. It references no NuGet package and no other
 project (a test checks the project file), so an extension project depends only on this SDK and the .NET shared
 framework. It is a project reference for now; NuGet packaging comes later.
 
@@ -130,7 +130,8 @@ public sealed class PremiumNeedsWarranty : Rule
 - `CommandHandler`: override `HandlerResult Handle(EntityRecord record, EntityRecord input)` (see Command handlers).
 - `EventSubscriber`: override `SubscriberResult Handle(EventRecord e)` (see Event subscribers). It is not named
   `EventHandler`, which clashes with `System.EventHandler` under implicit usings.
-- `ICalculation`, `IRule`, `ICommandHandler` and `IEventSubscriber` are the untyped interfaces behind the base classes;
+- `ApproverResolver`: override `IReadOnlyList<string> Resolve(EntityRecord record)` (see Approver resolvers).
+- `ICalculation`, `IRule`, `ICommandHandler`, `IEventSubscriber` and `IApproverResolver` are the untyped interfaces behind the base classes;
   derive from the base classes.
 
 The contract's `kind` in YAML decides which base class implements it:
@@ -141,6 +142,7 @@ The contract's `kind` in YAML decides which base class implements it:
 | `rule` | `input: <Entity>` | `Rule` | `Check` |
 | `commandHandler` | `input: <Entity>`, no `output` | `CommandHandler` | `Handle` |
 | `eventHandler` | `event: <Event>`, no `input` or `output` | `EventSubscriber` | `Handle` |
+| `approverResolver` | `input: <Entity>`, no `output` or `event` | `ApproverResolver` | `Resolve` |
 
 Every kind may declare `reads: [<Entity>, ...]`, which is a declaration only: no extension reads data beyond its input.
 
@@ -183,6 +185,80 @@ Errors are specific:
 
 An exception thrown by extension code is caught by the invoker and becomes an extension failure: the save is rolled
 back and the client gets a 500 `extensionFailed` (the details go to the log only).
+
+## Approver resolvers
+
+Declare a resolver on an entity of its own feature, then reference it from an approval step:
+
+```yaml
+contracts:
+  AccountManagerOf: { kind: approverResolver, input: Product }
+# Within an approval's steps:
+# - name: Review
+#   approvers: { resolver: AccountManagerOf }
+#   rule: any
+```
+
+```csharp
+[KaruContract("Catalogue.AccountManagerOf")]
+public sealed class AccountManagerOf : ApproverResolver
+{
+    public override IReadOnlyList<string> Resolve(EntityRecord record) =>
+        record.Get<decimal>("price") >= 5000m
+            ? ["dev:manager.dev", "dev:finance.dev"]
+            : ["dev:manager.dev"];
+}
+```
+
+The interface and abstract base both expose exactly
+`IReadOnlyList<string> Resolve(EntityRecord record)`. The resolver reads the live record inside the
+transaction, including calculated readable fields. It is pure selection: return stable identity subjects,
+not database user IDs, display names, roles, changes or writes. Do not make external calls inside the
+transaction. Bindings may be inherited from an attributed abstract base; abstract bases are ignored by
+implementation discovery. Typed resolver generation and the `ExtensionTestHost.Resolve` helper are
+introduced separately; the untyped API and existing JSON channel are the runtime boundary.
+
+Invoke through `IExtensionInvoker.InvokeAsync(contract, record.ToJson(), ct)`, never reflection from the
+engine. The input uses the ordinary entity-record wire format, not a new envelope. Successful results
+contain **only** these three keys, in this canonical order:
+
+```json
+{"contract":"Catalogue.AccountManagerOf","kind":"approverResolver","approvers":["dev:manager.dev","dev:finance.dev"]}
+```
+
+- Construct with `InvocationResult.ForApprovers(string contract, IReadOnlyList<string> approvers)`;
+  consume `Contract`, `Kind`, `Approvers` (`IReadOnlyList<string>`) and `Failure` (`string?`).
+  `Approvers` is a defensive read-only copy; order, case, exact non-blank text and duplicates are preserved.
+  `Value` and `Valid` are null and `Errors`, `Changes`, `Writes` are empty on success.
+- `ToJson()`, `WriteTo(Utf8JsonWriter)`, `FromJson(string)` and `FromJson(JsonElement)` use the same strict
+  variant. `FromJson` throws `WireFormatException` on missing/non-array approvers, null/non-string/blank
+  items, duplicate/unknown properties, a wrong kind, or any conflicting `value`, `valid`, `errors`,
+  `changes`, `writes` or `failure` property. `ForApprovers` rejects a null list with
+  `ArgumentNullException` and null/empty/whitespace-only items with `ArgumentException`.
+- In-process exceptions, invalid input and invalid resolver output become an ordinary invocation failure;
+  they do not escape the invoker. For example:
+
+  ```json
+  {"contract":"Catalogue.AccountManagerOf","kind":"approverResolver","failure":"Contract 'Catalogue.AccountManagerOf' failed: boom"}
+  ```
+
+  A failure has no `approvers`; `Approvers` is empty on the result object. Log the internal failure text,
+  but do not expose extension exception details to API callers (500 `extensionFailed`). Cancellation
+  requested before invocation remains task cancellation, as for other contracts.
+- An empty array is valid at this boundary. Activation must reject an empty/insufficient eligible set as
+  `approvalUnavailable`. The engine deduplicates subjects with ordinal comparison before thresholds,
+  checks currently configured identities and already-persisted sign-ins, and treats unknown, removed or
+  unprovisioned subjects as `extensionFailed`. Neither this SDK nor the invoker provisions users or knows
+  infrastructure identity/database types.
+- Matching uses existing KARU915 (missing), KARU917 (wrong kind), KARU919 (duplicate) and KARU920
+  (unusable) diagnostics. The kind is named `approverResolver`; implementation diagnostics use the
+  `Resolve` portable-PDB sequence point, or the DLL at 1:1 without a PDB. A resolver referenced by an
+  approval step counts as used for KARU908.
+
+Runtime/wire coverage lives in `tests/Karu.Extensions.Tests/ApproverResolverTests.cs` and
+`ApproverResolverWireTests.cs`. Loader and source-location coverage is in `ApproverResolverMatchingTests.cs`,
+with isolated `fixtures/resolvers` (inherited binding) and `fixtures/resolvers-mismatch` (missing, wrong-kind,
+duplicate and unusable implementations). No shared sample model is changed by this SDK addition.
 
 ## Command handlers
 
@@ -361,7 +437,7 @@ Extension projects live next to the model, one folder per project:
   warning (KARU913).
 - `karu validate` loads and matches extensions only when the model itself has no errors. `karu ui`, `karu migrations
   add` and `karu migrate` never load them. Implementation-side diagnostics point at the C# file and the line of the
-  class's `Calculate`, `Check` or `Handle` method, read from the portable PDB (the DLL at line 1 without a PDB).
+  class's `Calculate`, `Check`, `Handle` or `Resolve` method, read from the portable PDB (the DLL at line 1 without a PDB).
 
 ### Diagnostics KARU911–920
 
@@ -376,7 +452,7 @@ Extension projects live next to the model, one folder per project:
 | KARU917 | error | the class | the class implements another kind than the model declares, e.g. `ApplyPriceChange implements contract 'Catalogue.ApplyPriceChange' as an event handler, but the model declares it as a command handler` |
 | KARU918 | error | the class | the calculation returns another type than the contract's `output` |
 | KARU919 | error | the second class | the contract is already implemented by another class (named with its file and line) |
-| KARU920 | error | the class | unusable: no `[KaruContract]` attribute, not public, or no public parameterless constructor (the message names its base class, e.g. `CommandHandler` or `EventSubscriber`) |
+| KARU920 | error | the class | unusable: no `[KaruContract]` attribute, not public, or no public parameterless constructor (the message names its base class, e.g. `CommandHandler`, `EventSubscriber` or `ApproverResolver`) |
 
 Abstract classes are skipped. When a project is not built (KARU912) or cannot be loaded (KARU914), KARU915 is not
 reported, because that project may hold the missing implementations. Any error stops `karu validate` (exit 1) and the
@@ -401,7 +477,7 @@ runs. A missing property reads as null. A calculation's input may not carry a no
 {"id":7,"sku":"TV-55","name":"OLED","price":1299.00,"warrantyMonths":24,"status":"Active","brand":{"id":3,"display":"Lumina"}}
 ```
 
-The result (`InvocationResult`) holds exactly one of a calculation value, a rule outcome or a failure, and survives a
+The result (`InvocationResult`) holds exactly one of a calculation value, an outcome, an approver subject list or a failure, and survives a
 JSON round trip (`ToJson()`, `FromJson()`) byte for byte:
 
 ```json

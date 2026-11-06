@@ -1,5 +1,6 @@
 using Karu.Data.Commands;
 using Karu.Data.Migrations;
+using Karu.Data.Platform;
 using Karu.Data.Providers;
 using Karu.Data.Records;
 using Karu.Metamodel;
@@ -71,6 +72,27 @@ public static class RuntimeHost
             if (problems.Count > 0)
                 throw new RuntimeStartupException(3, problems.Select(p => p.Message).ToList());
 
+            // Platform DDL and registries share the runner's single locked initialization transaction.
+            // Application migrations remain operator-applied and must pass their gate first.
+            try
+            {
+                new PlatformMigrationRunner(provider.PlatformMigrations).Initialize((connection, transaction) =>
+                    new PlatformRegistrySynchronizer(provider).Synchronize(model, connection, transaction));
+            }
+            catch (RegistryConflictException error)
+            {
+                throw new RuntimeStartupException(3, [$"{error.Code}: {error.Message}"]);
+            }
+            catch (PlatformMigrationException error)
+            {
+                throw new RuntimeStartupException(3, [error.Message]);
+            }
+            catch (Exception)
+            {
+                // Provider failures may contain SQL, credentials or connection strings. Never print those at startup.
+                throw new RuntimeStartupException(3, ["Platform initialization failed; no platform changes were committed."]);
+            }
+
             // Design D10: the metadata body per role set, computed on first use. Without roles there is one body, the
             // unrestricted one, computed now as before.
             var metadata = new MetadataCache(model, build.Ui, commit.Commit);
@@ -79,10 +101,22 @@ public static class RuntimeHost
             configureLogging?.Invoke(builder.Logging);
             // A factory registration: the container disposes what its factories return (not instances given to AddSingleton).
             builder.Services.AddSingleton(_ => active);
+            builder.Services.AddSingleton(sp => new PlatformUserStore(sp.GetRequiredService<ActiveDataSource>().Provider));
+            builder.Services.AddSingleton<IApproverDirectory>(new DevApproverDirectory(build.Identity));
+            // Enable the gate for every runtime write, not just models with current definitions (history survives removal).
+            builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalRuntimeContext(
+                sp.GetRequiredService<PlatformUserStore>(), sp.GetRequiredService<IApproverDirectory>(), commit.Commit,
+                DevApproverDirectory.SubjectFor));
             // Design D11: the extension invoker (with no contracts for a model without extensions) computes fields and
             // runs rules; RecordActions evaluates conditions only.
-            builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, invoker));
-            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model, extensions: invoker));
+            builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, invoker,
+                sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
+            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model, extensions: invoker,
+                approvals: sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
+            builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalDecisionService(
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), invoker));
+            builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalPendingService(
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
             builder.Services.AddSingleton(sp => new RecordActions(sp.GetRequiredService<ActiveDataSource>().Provider, model));
             builder.Services.AddSingleton(metadata);
             if (build.Identity is { } identity) builder.Services.AddDevIdentity(identity);
@@ -101,10 +135,24 @@ public static class RuntimeHost
                 logger.LogInformation("Extension project {Project} loaded from {Dll}", project.Name, project.Dll);
 
             app.UseMiddleware<ModelCommitMiddleware>(commit.Commit);
+            app.Use(async (context, next) =>
+            {
+                try { await next(context); }
+                catch (Exception error) when (!context.Response.HasStarted && ApprovalErrors.Map(error) is { } result)
+                {
+                    // Root services have rolled back/unwound first. Full cause is internal; the mapper exposes only
+                    // pinned safe messages or the normal command validation/refusal envelope on every write route.
+                    if (error is Karu.Data.Approvals.ApprovalFailedException)
+                        logger.LogError(error, "Approval work failed on {Method} {Path}; trace {Trace}", context.Request.Method, context.Request.Path.Value, context.TraceIdentifier);
+                    else logger.LogWarning("Approval work refused on {Method} {Path}; trace {Trace}", context.Request.Method, context.Request.Path.Value, context.TraceIdentifier);
+                    await result.ExecuteAsync(context);
+                }
+            });
             if (build.Identity is not null) app.UseAuthentication();
             app.UseAccessGate(model);
             SessionEndpoints.Map(app, model, build.Identity);
             ApiEndpoints.Map(app, model, build.Ui, metadata);
+            ApprovalEndpoints.Map(app, model);
 
             if (webRoot is not null)
             {

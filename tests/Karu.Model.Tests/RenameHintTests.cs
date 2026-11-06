@@ -73,11 +73,11 @@ public class RenameHintTests
     }
 
     [Fact]
-    public void Entity_rename_hint_is_an_unknown_key()
+    public void Entity_rename_hint_preserves_registry_name_without_changing_business_table()
     {
-        var d = Assert.Single(ModelLoader.Load(Fixture("rename-entity-hint")).Diagnostics);
-        Assert.Equal((Severity.Error, AppFile, 3, 5, Codes.UnknownKey), (d.Severity, d.File, d.Line, d.Col, d.Code));
-        Assert.StartsWith("unknown key 'renamedFrom'", d.Message);
+        var entity = Build("rename-entity-hint").FindEntity("Catalogue.Product")!;
+        Assert.Equal("Catalogue.Item", entity.RenamedFrom);
+        Assert.Equal(Naming.Table("catalogue", "Product"), entity.Table);
     }
 
     [Fact]

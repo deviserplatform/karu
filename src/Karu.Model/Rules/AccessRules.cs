@@ -7,7 +7,7 @@ namespace Karu.Model.Rules;
 
 /// <summary>Role, permission and identity rules (design D3, D4): permission keys and shapes (KARU810), undeclared roles
 /// in permissions and dev users (KARU811), custom commands no role may run (KARU812, a warning, only when roles are
-/// declared), a model with roles but no <c>infra/identity.yaml</c> (KARU706) and duplicate dev users (KARU506).
+/// declared), invalid System tokens (KARU813), a model with roles but no <c>infra/identity.yaml</c> (KARU706) and duplicate dev users (KARU506).
 /// Structural problems are left to the schema check: values of the wrong YAML type and role names that do not match
 /// the role pattern are skipped, and an identity file with errors gets no identity rules.</summary>
 static class AccessRules
@@ -24,6 +24,10 @@ static class AccessRules
     public static void Check(LoadedModel model, List<Diagnostic> diags)
     {
         var roles = DeclaredRoles(model);
+        foreach (var role in (((model.Manifest?.Root as YMap)?["roles"] as YSeq)?.Items ?? []).OfType<YScalar>())
+            if (role.Value == "System")
+                diags.Add(Diagnostic.Error(role, Codes.SystemPermission,
+                    "System is a platform permission, not an application role; remove it from app.yaml roles"));
         foreach (var f in model.Features)
             if (f.App?.Root is YMap app) CheckFeature(f.Folder, app, roles, diags);
         CheckIdentity(model, roles, diags);
@@ -84,7 +88,7 @@ static class AccessRules
                         $"permissions entry '{name}' is a {{ read, create, update, delete }} block, but '{name}' is a command, and a command takes a role list, e.g. {name}: [{(roles.AccessChecks ? roles.Declared[0] : "Manager")}]"));
                     continue;
                 }
-                if (value is YSeq list) CheckRoles(list, $"the permissions of command '{name}'", roles, diags);
+                if (value is YSeq list && !IsSystemOnly(list)) CheckRoles(list, $"the permissions of command '{name}'", roles, diags);
                 continue;
             }
             if (queries.Contains(name))
@@ -120,6 +124,12 @@ static class AccessRules
     {
         foreach (var role in list.Items.OfType<YScalar>())
         {
+            if (role.Value == "System")
+            {
+                diags.Add(Diagnostic.Error(role, Codes.SystemPermission,
+                    $"System in {where} is a platform permission, allowed only as the sole permission [System] of a custom command"));
+                continue;
+            }
             if (!RoleName.IsMatch(role.Value) || roles.Set.Contains(role.Value)) continue;
             string hint;
             if (!roles.AccessChecks) hint = $"; app.yaml declares no roles, so add 'roles: [{role.Value}]' to app.yaml";
@@ -131,6 +141,9 @@ static class AccessRules
             diags.Add(Diagnostic.Error(role, Codes.UndeclaredRole, $"role '{role.Value}' in {where} is not declared in app.yaml{hint}"));
         }
     }
+
+    internal static bool IsSystemOnly(YNode? node) =>
+        node is YSeq { Items.Count: 1 } list && list.Items[0] is YScalar { Value: "System" };
 
     // ---- identity ----
 

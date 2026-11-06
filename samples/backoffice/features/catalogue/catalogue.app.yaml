@@ -43,6 +43,7 @@ contracts:
   PremiumNeedsWarranty: { kind: rule, input: Product }
   ApplyPriceChange:     { kind: commandHandler, input: Product }
   RecordPriceChange:    { kind: eventHandler, event: ProductRepriced }
+  RecordRejection:      { kind: commandHandler, input: Product }
 
 stateMachines:
   Product.status:
@@ -50,9 +51,15 @@ stateMachines:
     Active: [Discontinued]
 
 commands:
+  # Platform-only: run by ProductApproval's onApproved, never by a user (permission [System] below).
   PublishProduct:
     on: Product
     transition: { from: Draft, to: Active }
+  # Platform-only onRejected completion: the product stays Draft; the approval audit keeps the rejection comment.
+  RejectPublication:
+    on: Product
+    input: { reason: { type: string, max: 2000 } }
+    handler: RecordRejection
   DiscontinueProduct:
     on: Product
     transition: { from: Active, to: Discontinued }
@@ -69,11 +76,26 @@ events:
 subscribers:
   - { on: ProductRepriced, handler: RecordPriceChange }
 
+# A new product enters its default Draft state and waits for one signed-in Manager (design D11). The Manager must have
+# signed in (POST /api/session) before products can be created. Decide via GET /api/approvals/pending and
+# POST /api/approvals/{assignmentId}/decision; an Admin soft delete cancels a stuck run.
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: ManagerReview
+        approvers: { role: Manager }
+        rule: any
+    onApproved: PublishProduct
+    onRejected: { command: RejectPublication, input: { reason: $comment } }
+
 permissions:
   Product:            { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   Category:           { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
-  PublishProduct:     [Manager]
+  PublishProduct:     [System]
+  RejectPublication:  [System]
   DiscontinueProduct: [Manager]
   PriceChange:        { read: [Manager] }
   RepriceProduct:     [Manager]

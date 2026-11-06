@@ -14,7 +14,9 @@ namespace Karu.Runtime;
 /// data-api, ui-metadata, named-queries, entity-references, commands, access-control; design D4, D8, D10).</summary>
 /// <remarks>Every endpoint resolves its element (404 when unknown), then checks the caller's permission with
 /// <see cref="Access"/> (403 <c>forbidden</c>) before it parses the id or body or reads or writes a record (design D4),
-/// so a caller without permission cannot probe which ids exist.</remarks>
+/// so a caller without permission cannot probe which ids exist. System-only commands are excluded by that same
+/// decision even with ordinary checks off; names, roles, cookies, headers and JSON cannot select platform origin.
+/// Trusted completion must use the internal execution scope, not this endpoint or a privileged Caller.</remarks>
 public static class ApiEndpoints
 {
     /// <summary>The key of the per-record actions, always the last key of a record or row (design D8).</summary>
@@ -131,6 +133,7 @@ public static class ApiEndpoints
             if (model.FindCommand(feature, command) is not { Kind: CommandKind.Custom } def || model.FindEntity(def.Entity) is not { } entity)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown command '{feature}/{command}'.")]);
             var caller = context.GetCaller(model);
+            // Keep the System boundary before id/body parsing, storage and extension dispatch, even in no-role mode.
             if (!Access.Allows(model, def, caller)) return Forbidden(def.Label.Text, entity);
             if (ParseId(id) is not { } key)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id} was not found.")]);
@@ -312,7 +315,7 @@ public static class ApiEndpoints
     public static IResult ExtensionFailed(ExtensionFailedException e) =>
         Errors(StatusCodes.Status500InternalServerError, [new FieldError(null, "extensionFailed", e.PublicMessage)]);
 
-    private static IResult Errors(int status, IEnumerable<FieldError> errors) =>
+    internal static IResult Errors(int status, IEnumerable<FieldError> errors) =>
         Results.Json(new { errors = errors.Select(e => new { field = e.Field, code = e.Code, message = e.Message }).ToList() }, statusCode: status);
 }
 

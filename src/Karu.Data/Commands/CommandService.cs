@@ -17,10 +17,13 @@ namespace Karu.Data.Commands;
 /// update. An entity with computed fields and no invoker throws <see cref="InvalidOperationException"/>; a failing
 /// calculation throws <see cref="ExtensionFailedException"/> and nothing is written. The entity's rules, then the
 /// command's, run on the record as it would be stored; their errors return <see cref="CommandStatus.Invalid"/>.</param>
-public sealed class CommandService(IDialectProvider dialect, AppModel model, TimeProvider? time = null, IExtensionInvoker? extensions = null)
+public sealed class CommandService(IDialectProvider dialect, AppModel model, TimeProvider? time = null, IExtensionInvoker? extensions = null, Karu.Data.Approvals.ApprovalRuntimeContext? approvals = null)
 {
     private readonly SavePipeline _pipeline = new(dialect, model, extensions, time);
     private readonly RecordService _records = new(dialect, model, extensions);
+
+    internal Action<DbConnection>? BeforeGate { get; init; }
+    internal Action<DbConnection, DbTransaction>? AfterGate { get; init; }
 
     /// <summary>Test seam: runs on the command's connection and transaction right before the guarded write, so a test
     /// can change the state in the meantime (a concurrent change on PostgreSQL, the same transaction on SQLite).</summary>
@@ -45,28 +48,19 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
         var entity = model.FindEntity(command.Entity)
             ?? throw new ArgumentException($"Command {command.Name} runs on {command.Entity}, which the model does not hold", nameof(command));
 
-        WriteOutcome outcome;
-        using (var connection = dialect.Connections.Open())
-        using (var tx = connection.BeginTransaction())
-        {
-            outcome = _pipeline.Run(new SaveScope(connection, tx, caller, _pipeline), command, id, input);
-            if (!outcome.IsOk)
+        return RootSave.Execute(dialect, _pipeline, approvals, caller,
+            scope => _pipeline.Run(scope, command, id, input), (_, outcome) =>
             {
-                tx.Rollback();
-                return CommandResult.Failed(outcome.Status switch
+                if (!outcome.IsOk) return CommandResult.Failed(outcome.Status switch
                 {
                     WriteStatus.NotFound => CommandStatus.NotFound,
                     WriteStatus.NotAvailable => CommandStatus.NotAvailable,
                     WriteStatus.Invalid => CommandStatus.Invalid,
                     _ => throw new InvalidOperationException($"A command ended as {outcome.Status}."),
                 }, outcome.Errors);
-            }
-            tx.Commit();
-        }
-
-        // 6. Read back.
-        var record = _records.Get(entity, id)
-            ?? throw new InvalidOperationException($"{entity.Name} {id} could not be read back after {command.Name}.");
-        return CommandResult.Ok(record);
+                var record = _records.Get(entity, id)
+                    ?? throw new InvalidOperationException($"{entity.Name} {id} could not be read back after {command.Name}.");
+                return CommandResult.Ok(record);
+            }, BeforeGate, AfterGate);
     }
 }

@@ -20,11 +20,13 @@ public sealed record EntityPermissions(
     };
 }
 
-/// <summary>Who is calling: the signed-in user's name and roles. <see cref="Unrestricted"/> is allowed everything.</summary>
+/// <summary>Who is calling: the signed-in user's name and roles. <see cref="Unrestricted"/> bypasses ordinary
+/// permissions, never the platform-only System boundary.</summary>
 public sealed record Caller(string? Name, IReadOnlySet<string> Roles)
 {
-    /// <summary>The caller used when access checks are off and by <c>karu ui</c> without <c>--user</c>: no name, no
-    /// roles, and every <see cref="Access"/> check returns true, even when the model declares roles.</summary>
+    /// <summary>The caller used for anonymous no-role requests and by <c>karu ui</c> without <c>--user</c>: no name, no
+    /// roles, and ordinary <see cref="Access"/> checks return true, even when the model declares roles.
+    /// System commands remain denied; this caller is neither a persisted actor nor trusted platform authority.</summary>
     public static Caller Unrestricted { get; } = new(null, new HashSet<string>()) { IsUnrestricted = true };
 
     /// <summary>True only for <see cref="Unrestricted"/>.</summary>
@@ -35,7 +37,8 @@ public sealed record Caller(string? Name, IReadOnlySet<string> Roles)
 }
 
 /// <summary>The one place that decides what a caller may do (design D4): deny by default when the model declares
-/// roles, everything allowed when it declares none. Enforcement and metadata both call it.</summary>
+/// roles, ordinary actions allowed when it declares none. System commands are always denied to external callers,
+/// before either bypass. Enforcement, metadata, per-record actions and CLI previews all call it.</summary>
 public static class Access
 {
     /// <summary>True when the caller may run <paramref name="action"/> on <paramref name="entity"/>: access checks are
@@ -44,9 +47,14 @@ public static class Access
         !model.AccessChecks || caller.IsUnrestricted || caller.HasAnyRole(entity.Permissions.For(action));
 
     /// <summary>True when the caller may run <paramref name="command"/>. A <c>kind</c> command uses its entity's list
-    /// of that kind; a custom command uses its own list.</summary>
+    /// of that kind; an ordinary custom command uses its own list. System-only commands are never user actions,
+    /// regardless of roles, name, no-role mode or <see cref="Caller.Unrestricted"/>.</summary>
     public static bool Allows(AppModel model, CommandDef command, Caller caller)
     {
+        // The resolved flag is authoritative; also fail closed for code-built commands with the reserved token.
+        // This is an external-user decision: neither Unrestricted nor a caller named/roled System is platform authority.
+        // Trusted completion execution is owned by the internal transaction scope, never a public Caller bypass.
+        if (command.SystemOnly || (command.Kind == CommandKind.Custom && command.Roles.Count == 1 && command.Roles[0] == "System")) return false;
         if (!model.AccessChecks || caller.IsUnrestricted) return true;
         if (command.Kind == CommandKind.Custom) return caller.HasAnyRole(command.Roles);
         var entity = model.FindEntity(command.Entity)

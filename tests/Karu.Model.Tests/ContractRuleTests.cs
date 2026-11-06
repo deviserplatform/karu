@@ -40,6 +40,29 @@ public class ContractRuleTests
 {
     const string App = ExtFixture.App;
 
+    [Theory]
+    [InlineData("kind: approverResolver", "declares no input", "ManagerOf:")]
+    [InlineData("kind: approverResolver, input: Product, output: bool", "no output", "output:")]
+    [InlineData("kind: approverResolver, input: Product, event: Changed", "only event handlers", "event:")]
+    [InlineData("kind: approverResolver, input: Orders.Order", "own feature", "Orders.Order")]
+    [InlineData("kind: approverResolver, input: Prodct", "did you mean 'Product'", "Prodct")]
+    public void Resolver_declarations_follow_entity_input_no_output_no_event_contract(string body, string message, string token)
+    {
+        using var m = new ApprovalFixture(ApprovalFixture.Valid + $"\ncontracts:\n  ManagerOf: {{ {body} }}\n");
+        Assert.Contains(message, m.Error(Codes.ContractShape, token).Message);
+    }
+
+    [Fact]
+    public void Unused_resolver_warns_but_is_buildable()
+    {
+        using var m = new ApprovalFixture(ApprovalFixture.Valid + "\ncontracts:\n  ManagerOf: { kind: approverResolver, input: Catalogue.Product }\n");
+        var result = m.Build();
+        var warning = Assert.Single(result.Diagnostics);
+        Assert.Equal((Codes.UnusedContract, Severity.Warning), (warning.Code, warning.Severity));
+        Assert.Equal(ApprovalFixture.At(m.Text(), "ManagerOf:"), (warning.Line, warning.Col));
+        Assert.Equal(ContractKind.ApproverResolver, result.Model!.FindContract("Catalogue.ManagerOf")!.Kind);
+    }
+
     [Fact]
     public void Valid_fixture_loads_with_no_diagnostics() => Assert.Empty(ExtFixture.Load("ext-valid"));
 

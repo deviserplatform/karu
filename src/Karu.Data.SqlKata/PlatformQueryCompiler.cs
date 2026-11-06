@@ -1,0 +1,92 @@
+using global::SqlKata.Compilers;
+using Karu.Data.Dialect;
+using Karu.Data.Platform;
+
+namespace Karu.Data.SqlKata;
+
+/// <summary>Compiles neutral fixed-platform operations with the same dialect compiler as application queries.</summary>
+public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqlite)
+{
+    public CompiledSql Compile(PlatformQuery query)
+    {
+        if (query.Columns.Count == 0) throw new ArgumentException("Platform query requires columns.", nameof(query));
+        PlatformSchema.Validate(query.Table, query.Columns);
+        var q = new global::SqlKata.Query(PlatformSchema.TableName(query.Table))
+            .Select(query.Columns.Select(PlatformSchema.ColumnName).ToArray());
+        if (query.EqualityColumn is { } column) Filter(q, query.Table, [(column, query.EqualityValue)]);
+        if (query.Conditions is { } conditions) Filter(q, query.Table, conditions);
+        if (query.OrderBy is { } order)
+        {
+            PlatformSchema.Validate(query.Table, order.Select(item => item.Column));
+            foreach (var item in order)
+                if (item.Descending) q.OrderByDesc(PlatformSchema.ColumnName(item.Column));
+                else q.OrderBy(PlatformSchema.ColumnName(item.Column));
+        }
+        if (query.Limit is { } limit)
+        {
+            if (limit < 1) throw new ArgumentOutOfRangeException(nameof(query));
+            q.Limit(limit);
+        }
+        return CompileQuery(q);
+    }
+
+    public CompiledSql Compile(PlatformUpdate update)
+    {
+        PlatformSchema.ValidateUpdate(update);
+        var q = new global::SqlKata.Query(PlatformSchema.TableName(update.Table));
+        Filter(q, update.Table, update.Conditions);
+        return CompileQuery(q.AsUpdate(update.Values.ToDictionary(pair => PlatformSchema.ColumnName(pair.Key), pair => pair.Value)));
+    }
+
+    /// <summary>Fixed platform joins plus validated model-owned live-target EXISTS branches. All data values,
+    /// including roles and registry names, are bound. One predicate builder serves both count and items.</summary>
+    public CompiledSql Compile(ApprovalPendingQuery query)
+    {
+        if (query.ApproverId <= 0 || query.Page < 1 || query.Size is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(query));
+        var q = new global::SqlKata.Query("karu_approval_assignment as a")
+            .Join("karu_approval_step as s", "s.id", "a.step_id")
+            .Join("karu_approval_request as r", "r.id", "s.request_id")
+            .Join("karu_approval_definition as d", "d.id", "r.definition_id")
+            .Join("karu_entity_type as e", "e.id", "d.entity_type_id")
+            .Where("a.approver_id", query.ApproverId).Where("a.status", "Pending")
+            .Where("s.status", "Active").Where("r.status", "Pending")
+            .Where(source => source.Where("s.approver_kind", "Resolver").OrWhere(role =>
+                role.Where("s.approver_kind", "Role").WhereIn("s.approver_role", query.CurrentRoles)));
+        if (query.ReadableEntities.Count == 0) q.WhereIn("e.id", Array.Empty<long>());
+        else q.Where(targets =>
+        {
+            foreach (var entity in query.ReadableEntities)
+                targets.OrWhere(target => target.Where("e.qualified_name", entity.QualifiedName)
+                    .WhereExists(new global::SqlKata.Query(entity.Table + " as b").Select("b.id")
+                        .WhereColumns("b.id", "=", "r.record_id").WhereNull("b.deleted_at")));
+            return targets;
+        });
+        if (query.Count) return CompileQuery(q.AsCount());
+        q.Select("a.id as assignment_id", "r.id as request_id", "d.qualified_name as definition", "e.qualified_name as entity",
+            "r.record_id", "s.step_name", "r.requested_at", "r.model_commit");
+        q.OrderBy("r.requested_at", "a.id");
+        var offset = ((long)query.Page - 1) * query.Size;
+        // SqlKata's offset is Int32. A valid far-away page is empty, not an overflowing/negative offset or a 500.
+        if (offset > int.MaxValue) q.WhereIn("a.id", Array.Empty<long>());
+        else q.Offset((int)offset);
+        return CompileQuery(q.Limit(query.Size));
+    }
+
+    private static void Filter(global::SqlKata.Query query, PlatformTable table, IReadOnlyList<(PlatformColumn Column, object? Value)> conditions)
+    {
+        PlatformSchema.Validate(table, conditions.Select(condition => condition.Column));
+        foreach (var condition in conditions) query.Where(PlatformSchema.ColumnName(condition.Column), condition.Value);
+    }
+
+    private CompiledSql CompileQuery(global::SqlKata.Query query)
+    {
+        Compiler compiler = dialect switch
+        {
+            KataDialect.Sqlite => new SqliteCompiler(), KataDialect.PostgreSql => new PostgresCompiler(),
+            KataDialect.SqlServer => new SqlServerCompiler(), _ => throw new ArgumentOutOfRangeException(nameof(dialect))
+        };
+        var result = compiler.Compile(query);
+        return new CompiledSql(result.Sql, result.NamedBindings.ToDictionary(pair => pair.Key.TrimStart('@'), pair => (object?)pair.Value));
+    }
+}

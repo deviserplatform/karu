@@ -1,0 +1,36 @@
+entities:
+  Product:
+    renamedFrom: Item
+    fields:
+      title: { type: string }
+      price: { type: decimal }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+stateMachines:
+  Product.status: { Draft: [Active] }
+commands:
+  Publish: { on: Product, transition: { from: Draft, to: Active } }
+  Reject: { on: Product, sets: { title: $input.reason }, input: { reason: { type: string, required: true, max: 2000 } } }
+permissions:
+  Publish: [System]
+  Reject: [System]
+contracts:
+  ManagerOf: { kind: approverResolver, input: Product }
+approvals:
+  ProductApproval:
+    renamedFrom: Legacy.ItemApproval
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: Review
+        approvers: { role: Manager }
+        rule: any
+      - name: ResolverReview
+        approvers: { resolver: ManagerOf }
+        rule: all
+        when: { field: price, op: ge, value: 100 }
+      - name: Finance
+        approvers: { role: Finance }
+        rule: { atLeast: 2 }
+        when: { field: price, op: ge, value: 5000.00 }
+    onApproved: Publish
+    onRejected: { command: Reject, input: { reason: $comment } }

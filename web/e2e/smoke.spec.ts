@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
+import { decide } from './fixtures';
 
 // Real runtime, freshly migrated pilot database (see serve.sh). Both projects share the database,
 // so every test uses its own SKU, brand and category names.
@@ -74,7 +75,8 @@ test('sign in as manager.dev; the start page shows Products and navigation', asy
 type Seeded = { sku: string; status?: 'Draft' | 'Active' | 'Discontinued'; price?: string };
 
 /** Creates a brand, a category and the given products through the data API; returns the product ids by SKU. Products
- * start as Draft and reach their status through the PublishProduct and DiscontinueProduct commands. */
+ * start as Draft with a pending ProductApproval; Active is reached by approving it (PublishProduct is [System]), and
+ * Discontinued then through the DiscontinueProduct command. */
 async function seedProducts(request: APIRequestContext, ti: Ti, products: Seeded[]) {
   const ids: Record<string, number> = {};
   const refs: Record<string, number> = {};
@@ -91,9 +93,9 @@ async function seedProducts(request: APIRequestContext, ti: Ti, products: Seeded
     expect(res.status(), await res.text()).toBe(201);
     const id = (await res.json()).id;
     ids[p.sku] = id;
-    const moves = p.status === 'Active' ? ['PublishProduct'] : p.status === 'Discontinued' ? ['PublishProduct', 'DiscontinueProduct'] : [];
-    for (const command of moves) {
-      const r = await request.post(`/api/command/catalogue/${command}/${id}`);
+    if (p.status === 'Active' || p.status === 'Discontinued') expect((await decide(request, id)).status).toBe('Approved');
+    if (p.status === 'Discontinued') {
+      const r = await request.post(`/api/command/catalogue/DiscontinueProduct/${id}`);
       expect(r.status(), await r.text()).toBe(200);
     }
   }
@@ -156,8 +158,8 @@ test('create a product (no Status control) and see it in the list as Draft', asy
   await expect(row).toContainText(refs.category);
   await expect(row).toContainText('Draft');
   if (ti.project.name !== 'phone') await expect(row.locator('[data-col="status"]')).toHaveText('Draft');
-  // manager.dev may publish a Draft product from its row
-  await expect(row.getByTestId('record-action-PublishProduct')).toBeVisible();
+  // publication is the [System] completion of the product's approval: no Publish button for anyone
+  await expect(row.getByTestId('record-action-PublishProduct')).toHaveCount(0);
 });
 
 test('duplicate SKU shows the server message under Sku and clears on edit', async ({ page }, ti) => {
@@ -258,8 +260,8 @@ test('open a product, change its price and save; the new price survives a reload
   await expect(rows(page, ti).filter({ hasText: s })).toContainText('1,499.50');
 });
 
-// web-renderer "Product lifecycle end to end"
-test('product lifecycle: publish, then discontinue with confirm, then read-only', async ({ page }, ti) => {
+// web-renderer "Product lifecycle end to end"; publication goes through the approval API (add-approvals-engine)
+test('product lifecycle: approve to publish, then discontinue with confirm, then read-only', async ({ page }, ti) => {
   const request = await signIn(page);
   const s = sku(ti, 'LIFE');
   const { ids } = await seedProducts(request, ti, [{ sku: s }]);
@@ -269,8 +271,10 @@ test('product lifecycle: publish, then discontinue with confirm, then read-only'
   await expect(progress.getByTestId('state-step-label')).toHaveText(['Draft', 'Active', 'Discontinued']);
   await expect(current(page)).toHaveAttribute('data-value', 'Draft');
   await expect(header(page).getByTestId('record-action-DiscontinueProduct')).toHaveCount(0);
+  await expect(header(page).getByTestId('record-action-PublishProduct')).toHaveCount(0);
 
-  await header(page).getByTestId('record-action-PublishProduct').click();
+  expect((await decide(request, ids[s])).status).toBe('Approved');
+  await page.reload();
   await expect(current(page)).toHaveAttribute('data-value', 'Active');
   await expect(page.getByTestId('field-status')).toHaveValue('Active');
   await expect(header(page).getByTestId('record-action-PublishProduct')).toHaveCount(0);
@@ -324,10 +328,10 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
 
 // web-renderer "Views end to end" (add-views): both projects share the database, so the view is narrowed to this
 // test's SKUs with a user filter, which the view keeps (views and user filters only narrow).
-test('views end to end: publish the Draft product from Draft products; Active products lists both', async ({ page }, ti) => {
+test('views end to end: approve the Draft product; it leaves Draft products and Active products lists both', async ({ page }, ti) => {
   const request = await signIn(page);
   const prefix = sku(ti, 'VIEW');
-  await seedProducts(request, ti, [
+  const { ids } = await seedProducts(request, ti, [
     { sku: `${prefix}-A`, status: 'Active' },
     { sku: `${prefix}-D`, status: 'Draft' },
   ]);
@@ -342,8 +346,11 @@ test('views end to end: publish the Draft product from Draft products; Active pr
   await expect(rows(page, ti)).toHaveCount(1);
   const draft = rows(page, ti).filter({ hasText: `${prefix}-D` });
   await expect(draft).toHaveCount(1);
-  await draft.getByTestId('record-action-PublishProduct').click();
-  // the list reloads with the view and the filter: the published product left the view
+  await expect(draft.getByTestId('record-action-PublishProduct')).toHaveCount(0);
+  // approving publishes it (API only); re-applying the filter reloads the view: the published product left it
+  expect((await decide(request, ids[`${prefix}-D`])).status).toBe('Approved');
+  await page.getByTestId('filter-remove').first().click();
+  await addFilter(page, 'sku', 'startsWith', prefix, 'text');
   await expect(rows(page, ti)).toHaveCount(0);
   await expect(page.getByTestId('empty')).toHaveText('No records match the filters.');
 

@@ -90,18 +90,16 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.False(pages["BrandDetail"].TryGetProperty("stateField", out _));
         Assert.DoesNotContain(pages["BrandDetail"].GetProperty("fields").EnumerateArray(), f => f.TryGetProperty("readOnly", out _));
 
-        // ui-metadata "Manager actions on products": update and the three commands (RepriceProduct of
-        // add-handlers-and-events D10 has no hint), no delete
+        // ui-metadata "Manager actions on products": update and the user-runnable commands (RepriceProduct of
+        // add-handlers-and-events D10 has no hint), no delete. PublishProduct and RejectPublication are [System]
+        // approval completions (add-approvals-engine) and never appear.
         foreach (var name in new[] { "ProductList", "ProductDetail" })
         {
             var actions = pages[name].GetProperty("recordActions").EnumerateArray().ToList();
-            Assert.Equal(["update", "PublishProduct", "DiscontinueProduct", "RepriceProduct"], actions.Select(a => a.GetProperty("name").GetString()));
+            Assert.Equal(["update", "DiscontinueProduct", "RepriceProduct"], actions.Select(a => a.GetProperty("name").GetString()));
             Assert.Equal(("catalogue.commands.RepriceProduct", "Reprice product"),
-                (actions[3].GetProperty("label").GetProperty("key").GetString(), actions[3].GetProperty("label").GetProperty("text").GetString()));
-            Assert.Equal(("catalogue.commands.PublishProduct", "Publish product", "primary"),
-                (actions[1].GetProperty("label").GetProperty("key").GetString(), actions[1].GetProperty("label").GetProperty("text").GetString(),
-                    actions[1].GetProperty("intent").GetString()));
-            Assert.Equal(("danger", true), (actions[2].GetProperty("intent").GetString(), actions[2].GetProperty("confirm").GetBoolean()));
+                (actions[2].GetProperty("label").GetProperty("key").GetString(), actions[2].GetProperty("label").GetProperty("text").GetString()));
+            Assert.Equal(("danger", true), (actions[1].GetProperty("intent").GetString(), actions[1].GetProperty("confirm").GetBoolean()));
         }
         Assert.Equal("create", Assert.Single(pages["ProductList"].GetProperty("actions").EnumerateArray()).GetProperty("name").GetString());
 
@@ -204,8 +202,8 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
 
 /// <summary>
 /// data-api "Draft products" on the sample (add-views design D11): a fresh runtime over a copy of samples/backoffice
-/// with the products of the spec scenario, created as Draft and published through PublishProduct (state fields
-/// change only through commands).
+/// with the products of the spec scenario, created as Draft and published by approving their ProductApproval (the
+/// System-only PublishProduct runs as its completion; state fields change only through commands).
 /// </summary>
 public sealed class SampleViewTests : IDisposable
 {
@@ -217,13 +215,14 @@ public sealed class SampleViewTests : IDisposable
     public async Task Draft_products_view_lists_the_draft_products_by_name()
     {
         var api = CommandsApi.For(_factory);
+        await api.SignIn(); // The sample's ProductApproval needs a persisted, signed-in Manager before products exist.
         var brand = await api.Create("Brand", new { name = "Lumina" });
         var category = await api.Create("Category", new { name = "Televisions" });
         object Product(string sku, string name) => new { sku, name, brand, category, price = "1299.00", warrantyMonths = 12 };
         var oled55 = await api.Create("Product", Product("TV-55-OLED", "OLED 55"));
         await api.Create("Product", Product("TV-65-OLED", "OLED 65"));
         await api.Create("Product", Product("SB-200", "Soundbar 200"));
-        var published = await api.Command("PublishProduct", oled55, CommandsApi.Manager);
+        var published = await api.Decide(oled55);
         Assert.True(published.Status == HttpStatusCode.OK, $"{(int)published.Status} {published.Text}");
 
         static List<string> Skus(Reply r)

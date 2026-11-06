@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Karu.Data.Query;
+using Karu.Data.Platform;
 using Karu.Data.Schema;
 using Karu.Metamodel;
 
@@ -15,6 +16,9 @@ public interface IConnectionFactory
 public interface IQueryCompiler
 {
     CompiledQuery Compile(ResolvedQuery query);
+    CompiledSql Compile(PlatformQuery query);
+    CompiledSql Compile(PlatformUpdate update);
+    CompiledSql Compile(ApprovalPendingQuery query) => throw new NotSupportedException("Approval pending queries are not supported by this compiler.");
 }
 
 /// <summary>Converts between field values and their storage form.</summary>
@@ -110,6 +114,16 @@ public interface IDialectProvider
     IDbErrorMapper Errors { get; }
     IJournalSql Journal { get; }
     IMigrationSessionSql MigrationSession { get; }
+    IPlatformMigrationProvider PlatformMigrations { get; }
+    IPlatformSql PlatformSql { get; }
+
+    /// <summary>Begins a root write transaction with the database-wide approval writer gate held. The default
+    /// retains compatibility for standalone providers and consumers.</summary>
+    DbTransaction BeginWriteTransaction(DbConnection connection, TimeSpan timeout) => connection.BeginTransaction();
+
+    /// <summary>A consistent read snapshot, without the approval writer gate. Standalone providers retain a
+    /// safe serializable default; concrete providers may select an appropriate non-writing snapshot transaction.</summary>
+    DbTransaction BeginReadTransaction(DbConnection connection) => connection.BeginTransaction(System.Data.IsolationLevel.Serializable);
 
     /// <summary>Idempotent; Dapper type handlers are process-wide, so call once at process start.</summary>
     void RegisterTypeHandlers();

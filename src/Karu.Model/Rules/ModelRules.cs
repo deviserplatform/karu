@@ -33,6 +33,8 @@ public static class ModelRules
         CommandRules.Check(model, limits, diags);
         EventRules.Check(model, diags);
         AccessRules.Check(model, diags);
+        ApprovalRules.Check(model, diags);
+        RenameRules.CheckRegistries(model, diags);
         DatasourceRules.Check(model.Datasources, diags);
         UiRules.Check(model, diags);
     }

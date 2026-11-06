@@ -8,14 +8,17 @@ public static class AccessGate
 {
     public const string UnauthenticatedMessage = "Sign in to use this application.";
 
-    /// <summary>The caller for <see cref="Access"/>: <see cref="Caller.Unrestricted"/> when the model declares no roles;
-    /// otherwise the signed-in user's name and roles, or a caller without name and roles (allowed nothing) when nobody
-    /// is signed in.</summary>
+    /// <summary>The caller for <see cref="Access"/>: the signed-in user's name and roles, or the unrestricted caller
+    /// when no user is signed in and the model declares no roles (otherwise an anonymous, unprivileged caller).
+    /// Ordinary actions remain unrestricted when the model declares no roles; System commands
+    /// are denied independently by <see cref="Access"/>.</summary>
     public static Caller GetCaller(this HttpContext context, AppModel model)
     {
-        if (!model.AccessChecks) return Caller.Unrestricted;
+        // Ordinary no-role access is decided by Access, not by replacing an authenticated initiating actor.
+        // Neither this identity nor client-supplied System claims creates the internal platform execution scope.
         var user = context.User;
-        if (user.Identity is not { IsAuthenticated: true } id) return new Caller(null, new HashSet<string>(StringComparer.Ordinal));
+        if (user.Identity is not { IsAuthenticated: true } id)
+            return model.AccessChecks ? new Caller(null, new HashSet<string>(StringComparer.Ordinal)) : Caller.Unrestricted;
         var roles = user.FindAll(ClaimTypes.Role).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
         return new Caller(id.Name, roles);
     }

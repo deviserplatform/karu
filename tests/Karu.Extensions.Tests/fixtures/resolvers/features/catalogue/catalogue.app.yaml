@@ -1,0 +1,23 @@
+entities:
+  Product:
+    fields:
+      title: { type: string }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+stateMachines:
+  Product.status: {}
+commands:
+  Finish: { on: Product, sets: { title: $input.note }, input: { note: { type: string } } }
+permissions:
+  Finish: [System]
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: Review
+        approvers: { resolver: AccountManagerOf }
+        rule: any
+    onApproved: Finish
+    onRejected: Finish
+contracts:
+  AccountManagerOf: { kind: approverResolver, input: Product }

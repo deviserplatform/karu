@@ -1,4 +1,5 @@
 using Karu.Data.Dialect;
+using Karu.Data.Platform;
 using Karu.Data.Query;
 using global::SqlKata;
 using global::SqlKata.Compilers;
@@ -34,6 +35,10 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
             _ => throw new NotSupportedException(dialect.ToString()),
         };
     }
+
+    public CompiledSql Compile(PlatformQuery query) => new PlatformQueryCompiler(_dialect).Compile(query);
+    public CompiledSql Compile(PlatformUpdate update) => new PlatformQueryCompiler(_dialect).Compile(update);
+    public CompiledSql Compile(ApprovalPendingQuery query) => new PlatformQueryCompiler(_dialect).Compile(query);
 
     public CompiledQuery Compile(ResolvedQuery rq)
     {

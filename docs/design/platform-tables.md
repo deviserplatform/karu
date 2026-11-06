@@ -52,15 +52,24 @@ erDiagram
 | Table | Columns | Notes |
 | --- | --- | --- |
 | `karu_approval_definition` | `id` PK, `qualified_name` UNIQUE, `entity_type_id` FK | `Orders.OrderApproval`. Registry from the `approvals:` blocks. |
-| `karu_approval_request` | `id` PK, `definition_id` FK, `record_id`, `status`, `model_commit`, `requested_by` FK→user, `requested_at`, `completed_at` | One run of an approval on one record. `status`: Pending, Approved, Rejected, Cancelled. UNIQUE `(definition_id, record_id)` WHERE `status = 'Pending'`, so a record has at most one open run per definition. `model_commit` is the Git commit of the model that started it (design principle 5). |
-| `karu_approval_step` | `id` PK, `request_id` FK, `step_no`, `step_name` *(snapshot)*, `rule` *(snapshot)*, `status`, `activated_at`, `completed_at` | UNIQUE `(request_id, step_no)`. `status`: Waiting, Active, Approved, Skipped, Cancelled. `rule`: any, all or atLeast n. |
-| `karu_approval_assignment` | `id` PK, `step_id` FK, `approver_id` FK→user, `status`, `comment`, `decided_at` | The ServiceNow-style approval record: one per approver and step. UNIQUE `(step_id, approver_id)`. `status`: Pending, Approved, Rejected, Cancelled. |
+| `karu_approval_request` | `id` PK, `definition_id` FK, `record_id`, `status`, `model_commit`, `requested_by` FK→user, `requested_at`, `completed_at`, `trigger_field` *(snapshot)*, `trigger_state` *(snapshot)* | One run of an approval on one record. `status`: Pending, Approved, Rejected, Cancelled. UNIQUE `(definition_id, record_id)` WHERE `status = 'Pending'`, so a record has at most one open run per definition. The trigger snapshots support cancellation after the current definition is removed or changed. `model_commit` is the Git commit of the model that started it. |
+| `karu_approval_step` | `id` PK, `request_id` FK, `step_no`, `step_name` *(snapshot)*, `rule` *(snapshot)*, `status`, `activated_at`, `completed_at`, `approver_kind` *(snapshot)*, `approver_role` *(nullable snapshot)* | UNIQUE `(request_id, step_no)`. `status`: Waiting, Active, Approved, Skipped, Cancelled. `rule`: any, all or atLeast n. Role sources have a nonempty role; Resolver sources have a null role. |
+| `karu_approval_assignment` | `id` PK, `step_id` FK, `approver_id` FK→user, `status`, `comment`, `decided_at` | The approval decision assignment: one per approver and step. UNIQUE `(step_id, approver_id)`. `status`: Pending, Approved, Rejected, Cancelled. |
+| `karu_approval_audit` | `id` PK, `request_id` FK, `assignment_id` FK NULL, `action`, `actor_id` FK NULL, `actor_kind`, `command_name` NULL, `target_entity_type_id` FK NULL, `target_record_id` NULL, `comment` NULL, `request_model_commit`, `execution_model_commit`, `occurred_at` | Append-only scoped approval audit. Action and actor kind are checked closed sets; target ID fields are both null or both present. No credentials or arbitrary record/input payloads. |
 
 Reading it: "what is waiting for me" is `assignment` where `approver_id` is me and `status = Pending` and its step is
 Active; "approvals on this record" joins `request` by `(definition_id, record_id)`.
 
 The tables hold no workflow logic. A later workflow engine reuses `karu_user`, `karu_entity_type` and the
 registry pattern, and adds its own definition and instance tables, rather than overloading these.
+
+## Platform approvals and audit (change: add-approvals-engine)
+
+The runtime-owned platform migration sequence is separate from `karu_migrations`; it runs only after application migrations have been applied by the operator. `karu_platform_migrations` records each embedded version, resource name, SHA-256 checksum and applied UTC time. Initialization holds one database-scoped lock and transaction across journal creation, checksum/future-version validation, all pending scripts, and the optional registry synchronization callback. SQLite acquires its write reservation before inspecting schema; PostgreSQL holds a transaction advisory lock. A script or callback failure rolls back the complete initialization attempt.
+
+The first platform migration adds the six shared/approval tables plus `karu_approval_audit`. Platform rows have no soft-delete column; generic `record_id` is intentionally not a business-table foreign key. Requests snapshot `trigger_field`/`trigger_state`, and steps snapshot `approver_kind` plus nullable `approver_role`, so pending runs remain interpretable after model changes. Audit is deliberately scoped to approval lifecycle/decision/completion work, not general CRUD. It stores action, actor kind/identity, request and execution model commits, optional comment/command and optional target, never credentials or arbitrary record/input JSON. Request/step/assignment states and rules are constrained in SQL, and partial uniqueness permits historical terminal runs while preventing duplicate pending runs.
+
+Platform reads use neutral allowlisted table/column descriptions compiled through SqlKata; caller data remains bound parameters. Provider-specific generated-ID, insertion and initialization-lock behavior stays behind dialect contracts. This does not alter application migration numbering, snapshots or startup application-migration behavior.
 
 ## Notifications
 

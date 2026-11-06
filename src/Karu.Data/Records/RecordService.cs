@@ -23,9 +23,13 @@ namespace Karu.Data.Records;
 /// return in rule order and nothing is written. An entity with rules and no invoker throws
 /// <see cref="InvalidOperationException"/> like one with computed fields.</para>
 /// </summary>
-public sealed class RecordService(IDialectProvider dialect, AppModel model, IExtensionInvoker? extensions = null)
+public sealed class RecordService(IDialectProvider dialect, AppModel model, IExtensionInvoker? extensions = null, Karu.Data.Approvals.ApprovalRuntimeContext? approvals = null)
 {
     private readonly SavePipeline _pipeline = new(dialect, model, extensions);
+
+    // Boundary observation only; production still acquires the real provider gate before any actor/target reads.
+    internal Action<DbConnection>? BeforeGate { get; init; }
+    internal Action<DbConnection, DbTransaction>? AfterGate { get; init; }
 
     /// <summary>The calculation steps for this service's invoker (the pipeline's).</summary>
     internal RecordCalculations Calculations => _pipeline.Calculations;
@@ -82,21 +86,14 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// </summary>
     /// <param name="caller">The request's caller, for nested writes; <see cref="Caller.Unrestricted"/> when null.</param>
     public CreateResult Create(EntityDef entity, JsonElement body, Caller? caller = null)
-    {
-        using var connection = dialect.Connections.Open();
-        using var tx = connection.BeginTransaction();
-        var outcome = _pipeline.Create(Scope(connection, tx, caller), entity, body);
-        if (!outcome.IsOk)
-        {
-            tx.Rollback();
-            return new CreateResult(null, outcome.Errors);
-        }
-        tx.Commit();
-
-        var newId = outcome.Id!.Value;
-        var record = Get(connection, entity, newId) ?? throw new InvalidOperationException($"Created {entity.Name} {newId} could not be read back.");
-        return new CreateResult(record, []);
-    }
+        => RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
+            scope => _pipeline.Create(scope, entity, body), (connection, outcome) =>
+            {
+                if (!outcome.IsOk) return new CreateResult(null, outcome.Errors);
+                var newId = outcome.Id!.Value;
+                var record = Get(connection, entity, newId) ?? throw new InvalidOperationException($"Created {entity.Name} {newId} could not be read back.");
+                return new CreateResult(record, []);
+            }, BeforeGate, AfterGate);
 
     /// <summary>The live record <paramref name="id"/> of <paramref name="entity"/>, or null when it is missing or soft-deleted.</summary>
     public Record? Get(EntityDef entity, long id)
@@ -116,25 +113,18 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// </summary>
     /// <param name="caller">The request's caller, for nested writes; <see cref="Caller.Unrestricted"/> when null.</param>
     public UpdateResult Update(EntityDef entity, long id, JsonElement body, Caller? caller = null)
-    {
-        using var connection = dialect.Connections.Open();
-        using var tx = connection.BeginTransaction();
-        var outcome = _pipeline.Update(Scope(connection, tx, caller), entity, id, body);
-        if (!outcome.IsOk)
-        {
-            tx.Rollback();
-            return outcome.Status switch
+        => RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
+            scope => _pipeline.Update(scope, entity, id, body), (connection, outcome) =>
             {
-                WriteStatus.NotFound => UpdateResult.Missing,
-                WriteStatus.NotAvailable => UpdateResult.Refused(outcome.Errors[0]),
-                _ => new UpdateResult(null, outcome.Errors, false),
-            };
-        }
-        tx.Commit();
-
-        var record = Get(connection, entity, id) ?? throw new InvalidOperationException($"Updated {entity.Name} {id} could not be read back.");
-        return new UpdateResult(record, [], false);
-    }
+                if (!outcome.IsOk) return outcome.Status switch
+                {
+                    WriteStatus.NotFound => UpdateResult.Missing,
+                    WriteStatus.NotAvailable => UpdateResult.Refused(outcome.Errors[0]),
+                    _ => new UpdateResult(null, outcome.Errors, false),
+                };
+                var record = Get(connection, entity, id) ?? throw new InvalidOperationException($"Updated {entity.Name} {id} could not be read back.");
+                return new UpdateResult(record, [], false);
+            }, BeforeGate, AfterGate);
 
     /// <summary>
     /// Soft-delete the live record <paramref name="id"/> (design D6), in one transaction: the live check
@@ -147,28 +137,16 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// </summary>
     /// <param name="caller">The request's caller, for nested writes; <see cref="Caller.Unrestricted"/> when null.</param>
     public DeleteResult Delete(EntityDef entity, long id, Caller? caller = null)
-    {
-        using var connection = dialect.Connections.Open();
-        using var tx = connection.BeginTransaction();
-        var outcome = _pipeline.Delete(Scope(connection, tx, caller), entity, id);
-        if (!outcome.IsOk)
-        {
-            tx.Rollback();
-            return outcome.Status switch
+        => RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
+            scope => _pipeline.Delete(scope, entity, id), (_, outcome) => outcome.Status switch
             {
+                WriteStatus.Ok => DeleteResult.Deleted,
                 WriteStatus.NotFound => DeleteResult.Missing,
                 WriteStatus.NotAvailable => new DeleteResult(DeleteStatus.NotAvailable, outcome.Errors),
                 WriteStatus.Referenced => new DeleteResult(DeleteStatus.Referenced, outcome.Errors),
                 WriteStatus.Invalid => new DeleteResult(DeleteStatus.Invalid, outcome.Errors),
                 _ => throw new InvalidOperationException($"A delete ended as {outcome.Status}."),
-            };
-        }
-        tx.Commit();
-        return DeleteResult.Deleted;
-    }
-
-    private SaveScope Scope(DbConnection connection, DbTransaction tx, Caller? caller) =>
-        new(connection, tx, caller ?? Caller.Unrestricted, _pipeline);
+            }, BeforeGate, AfterGate);
 
     private Record? Get(DbConnection connection, EntityDef entity, long id) =>
         _pipeline.Reader.Read(connection, null, entity, id) is { } record ? Calculated(entity, record) : null;

@@ -71,6 +71,9 @@ public sealed record EntityDef
     /// the feature has no entry for it.</summary>
     public EntityPermissions Permissions { get; init; } = EntityPermissions.None;
 
+    /// <summary>Registry-only previous entity name; does not affect the storage table name.</summary>
+    public string? RenamedFrom { get; init; }
+
     /// <summary>Qualified names of the entity's rule contracts (e.g. Catalogue.PremiumNeedsWarranty), in declaration
     /// order; empty when it has none.</summary>
     public IReadOnlyList<string> Rules

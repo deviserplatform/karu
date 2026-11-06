@@ -1,24 +1,21 @@
 using System.Data.Common;
+using Karu.Data.Platform;
 using Karu.Metamodel;
 
 namespace Karu.Data.Records;
 
-/// <summary>
-/// One save's connection, transaction and caller (add-handlers-and-events D7). The public wrappers of
-/// <see cref="RecordService"/> and <c>CommandService</c> open the connection and transaction, build the scope at
-/// depth 0 and own commit, rollback and read-back; the <see cref="SavePipeline"/> cores only write inside it.
-/// Nested writes (subscriber writes, D8) run in <see cref="Nested"/>: the same connection, transaction, caller and
-/// pipeline, one level deeper.
-/// </summary>
+/// <summary>A caller-owned unit of work. Only root wrappers acquire a gate and commit/roll back/read back.
+/// Completion and subscriber cores reuse this connection/transaction; scopes never own or dispose them.
+/// Platform authority is internal provenance, not a Caller role or unrestricted access.</summary>
 internal sealed class SaveScope
 {
-    public SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline)
-        : this(connection, transaction, caller, pipeline, 0, [], null)
-    {
-    }
+    public SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline,
+        string? modelCommit = null, PlatformUser? initiatingActor = null)
+        : this(connection, transaction, caller, pipeline, 0, [], null, null, modelCommit, initiatingActor, new ApprovalChainState()) { }
 
-    private SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline, int depth,
-        IReadOnlyList<string> events, string? subscriber)
+    private SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline,
+        int depth, IReadOnlyList<string> events, string? subscriber, TrustedExecution? platformOrigin,
+        string? modelCommit, PlatformUser? initiatingActor, ApprovalChainState approvalChain)
     {
         Connection = connection;
         Transaction = transaction;
@@ -27,32 +24,50 @@ internal sealed class SaveScope
         Depth = depth;
         Events = events;
         Subscriber = subscriber;
+        PlatformOrigin = platformOrigin;
+        ModelCommit = modelCommit;
+        InitiatingActor = initiatingActor;
+        ApprovalChain = approvalChain;
     }
 
     public DbConnection Connection { get; }
-
     public DbTransaction Transaction { get; }
-
-    /// <summary>The request's caller (<c>$user</c> of <c>sets</c>); <see cref="Caller.Unrestricted"/> when none was given.</summary>
+    /// <summary>The real initiating caller for $user, even in no-role mode and trusted completion.</summary>
     public Caller Caller { get; }
-
-    /// <summary>The pipeline whose cores write in this scope.</summary>
     public SavePipeline Pipeline { get; }
-
-    /// <summary>0 for the request's own write; each <see cref="Nested"/> level adds 1.</summary>
+    /// <summary>Event depth only. Approval activations/completions use the separate shared counter.</summary>
     public int Depth { get; }
-
-    /// <summary>The qualified names of the events whose subscribers' writes led to this scope, outermost first (empty for
-    /// the request's own write; D8 names this chain when events nest too deep).</summary>
     public IReadOnlyList<string> Events { get; }
-
-    /// <summary>The qualified subscriber (event handler) whose write runs in this scope; null for the request's own
-    /// write.</summary>
     public string? Subscriber { get; }
+    public string? ModelCommit { get; }
+    public PlatformUser? InitiatingActor { get; }
+    public ApprovalChainState ApprovalChain { get; }
+    internal TrustedExecution? PlatformOrigin { get; }
+    internal sealed record TrustedExecution(string? InitiatingSubject, string? ModelCommit, long? AuditCorrelation);
 
-    /// <summary>A scope for a write made by this one: same connection, transaction, caller and pipeline, depth + 1.</summary>
-    /// <param name="event">The event whose subscriber makes the write (appended to <see cref="Events"/>).</param>
-    /// <param name="subscriber">That subscriber (<see cref="Subscriber"/> of the nested scope).</param>
     public SaveScope Nested(string? @event = null, string? subscriber = null) =>
-        new(Connection, Transaction, Caller, Pipeline, Depth + 1, @event is null ? Events : [.. Events, @event], subscriber ?? Subscriber);
+        new(Connection, Transaction, Caller, Pipeline, Depth + 1, @event is null ? Events : [.. Events, @event],
+            subscriber ?? Subscriber, PlatformOrigin, ModelCommit, InitiatingActor, ApprovalChain);
+
+    /// <summary>Only platform code can select this origin. It bypasses authorization only, not business checks.
+    /// It never increments event depth, changes the actor, opens a connection or commits.</summary>
+    internal SaveScope AsTrustedPlatform(long? requestId = null) =>
+        new(Connection, Transaction, Caller, Pipeline, Depth, Events, Subscriber,
+            new TrustedExecution(InitiatingActor?.Subject, ModelCommit, requestId ?? PlatformOrigin?.AuditCorrelation),
+            ModelCommit, InitiatingActor, ApprovalChain);
+}
+
+/// <summary>Total approval activations/completions in a root transaction, shared by every nested scope.
+/// A later failed operation rolls the whole root back; no separate extension/pipeline retry is allowed.</summary>
+internal sealed class ApprovalChainState
+{
+    public const int Maximum = 16;
+    private readonly List<string> _chain = [];
+    public void Advance(string definition)
+    {
+        _chain.Add(definition);
+        if (_chain.Count > Maximum)
+            throw new ExtensionFailedException(definition,
+                $"Approval chain exceeds {Maximum} activations/completions: {string.Join(" → ", _chain)}");
+    }
 }

@@ -1,0 +1,10 @@
+entities:
+  Product:
+    fields:
+      price: { type: decimal }
+contracts:
+  TypedPick: { kind: approverResolver, input: Product }
+  UntypedPick: { kind: approverResolver, input: Product }
+  BrokenPick: { kind: approverResolver, input: Product }
+  BlankPick: { kind: approverResolver, input: Product }
+  EmptyPick: { kind: approverResolver, input: Product }

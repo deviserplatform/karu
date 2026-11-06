@@ -7,7 +7,7 @@ namespace Karu.Model.Rules;
 /// <see cref="NameRules.CheckContract"/>), contract shape (KARU901), <c>reads</c> targets (KARU905) and feature cycles
 /// (KARU906), computed entity fields (KARU902, KARU903), the items of entity and command <c>rules</c> lists (KARU904)
 /// and unused contracts (KARU908, warning; add-handlers-and-events D4: a command's <c>handler</c> and a subscriber's
-/// <c>handler</c> count as uses, and <see cref="EventRules"/> reports what they name). A feature whose application file has YAML or schema errors is skipped, and
+/// <c>handler</c> count as uses, as does an approval's resolver; their owning rules report what they name). A feature whose application file has YAML or schema errors is skipped, and
 /// names into it are not reported, so one broken key does not cascade. The metamodel builder relies on these rules:
 /// whatever passes here, it can build.</summary>
 static class ContractRules
@@ -90,6 +90,11 @@ static class ContractRules
                 if (node is YMap c && c["handler"] is YScalar handler) Lookup(run, f, handler, report: null);
             foreach (var node in (f.App!["subscribers"] as YSeq)?.Items ?? [])
                 if (node is YMap s && s["handler"] is YScalar handler) Lookup(run, f, handler, report: null);
+            // ApprovalRules checks resolver kind/input; a named resolver is a use just like a handler.
+            foreach (var (_, node) in (f.App!["approvals"] as YMap)?.Entries ?? [])
+                foreach (var step in ((node as YMap)?["steps"] as YSeq)?.Items ?? [])
+                    if (((step as YMap)?["approvers"] as YMap)?["resolver"] is YScalar resolver)
+                        Lookup(run, f, resolver, report: null);
             foreach (var (_, node) in (f.App!["commands"] as YMap)?.Entries ?? [])
             {
                 if (node is not YMap c || c["rules"] is not YSeq rules) continue;
@@ -123,11 +128,12 @@ static class ContractRules
         "rule" => "a rule",
         "commandHandler" => "a command handler",
         "eventHandler" => "an event handler",
-        _ => $"of kind '{kind}'",   // unreachable: the schema allows only the four kinds
+        "approverResolver" => "an approver resolver",
+        _ => $"of kind '{kind}'",   // unreachable: the schema allows only the five kinds
     };
 
     /// <summary>KARU901 (design D4): a calculation needs an output, no other kind has one; a calculation, rule or
-    /// command handler needs an input and declares no event; an event handler needs an event and declares no input.
+    /// command handler or approver resolver needs an input and declares no event; an event handler needs an event and declares no input.
     /// The input must be an entity of the contract's own feature; the event is checked by <see cref="EventRules"/>.</summary>
     static void CheckShape(Run run, Contract c)
     {
@@ -151,6 +157,11 @@ static class ContractRules
             case "commandHandler":
                 if (outputKey != null)
                     run.Error(outputKey, Codes.ContractShape, $"contract '{c.Name}' is a command handler; a command handler has no output");
+                needsInput = true;
+                break;
+            case "approverResolver":
+                if (outputKey != null)
+                    run.Error(outputKey, Codes.ContractShape, $"contract '{c.Name}' is an approver resolver; an approver resolver has no output");
                 needsInput = true;
                 break;
             case "eventHandler":

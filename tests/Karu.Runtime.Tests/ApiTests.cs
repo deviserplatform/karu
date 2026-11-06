@@ -100,10 +100,10 @@ public class ApiTests : IClassFixture<CatalogueFactory>
         Assert.Equal("1299.00", created.GetProperty("price").GetString());
         Assert.Equal(24, created.GetProperty("warrantyMonths").GetInt32());
 
-        // Design D8: _actions is the last key. manager.dev (Manager, Sales) may update a Draft product and publish it,
-        // but not delete it (delete: [Admin]).
+        // Design D8: _actions is the last key. manager.dev (Manager, Sales) may update a Draft product but not delete it
+        // (delete: [Admin]); publishing is the [System] completion of its ProductApproval, never a user action.
         Assert.Equal("_actions", created.EnumerateObject().Last().Name);
-        Assert.Equal("""["update","PublishProduct"]""", created.GetProperty("_actions").GetRawText());
+        Assert.Equal("""["update"]""", created.GetProperty("_actions").GetRawText());
 
         var list = await Json(await _client.GetAsync("/api/data/catalogue/Product?size=100"));
         var item = Assert.Single(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("sku").GetString() == "TV-55-OLED");

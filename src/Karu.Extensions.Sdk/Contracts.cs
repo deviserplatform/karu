@@ -75,3 +75,17 @@ public abstract class EventSubscriber : IEventSubscriber
 {
     public abstract SubscriberResult Handle(EventRecord e);
 }
+
+/// <summary>The untyped side of an approver resolver. Return configured subject identifiers for a record.</summary>
+public interface IApproverResolver
+{
+    IReadOnlyList<string> Resolve(EntityRecord record);
+}
+
+/// <summary>Base class for a pure approver selection contract. The live, read-only record includes readable computed
+/// fields. Return stable subject strings, not roles or database IDs; do not make external calls or return writes.
+/// Empty lists are valid SDK results; eligibility, provisioning checks and ordinal deduplication belong to activation.</summary>
+public abstract class ApproverResolver : IApproverResolver
+{
+    public abstract IReadOnlyList<string> Resolve(EntityRecord record);
+}

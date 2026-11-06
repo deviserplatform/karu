@@ -206,6 +206,8 @@ public static partial class MetamodelBuilder
             features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries)
             {
                 Commands = commands, Contracts = contracts, Events = events, Subscribers = subscribers,
+                Approvals = f.App!.Root is YMap approvalRoot
+                    ? BuildApprovals(f.Folder, approvalRoot, byName, contracts) : [],
             });
         }
 
@@ -228,6 +230,7 @@ public static partial class MetamodelBuilder
             defs.Add(BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value)));
         return new EntityDef(feature, entity, defs)
         {
+            RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
             Rules = RuleNames(feature, node["rules"]),
             Permissions = permissions == null ? EntityPermissions.None : new EntityPermissions(
@@ -324,6 +327,8 @@ public static partial class MetamodelBuilder
                 ?? throw new InvalidOperationException($"Unvalidated sets value '{Text(e.Value)}' in command '{name}'")))
             .ToArray();
         IReadOnlyList<string> roles = kind == CommandKind.Custom ? Roles(permissions?[name]) : [];
+        var systemOnly = roles.Count == 1 && roles[0] == "System";
+        if (systemOnly) roles = [];
         var rules = RuleNames(feature, c["rules"]);
         if (kind == CommandKind.Delete && rules.Count > 0)
             throw new InvalidOperationException($"Unvalidated rules on delete command '{name}'");
@@ -338,7 +343,72 @@ public static partial class MetamodelBuilder
         return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles, handler, emits)
         {
             Rules = rules,
+            SystemOnly = systemOnly,
         };
+    }
+
+    // Approval references are semantically checked by ApprovalRules (group 3). Guards here reject
+    // unvalidated input rather than silently manufacturing a partial graph.
+    static IReadOnlyList<ApprovalDef> BuildApprovals(string feature, YMap root,
+        IReadOnlyDictionary<string, EntityDef> entities, IReadOnlyList<ContractDef> contracts)
+    {
+        var approvals = new List<ApprovalDef>();
+        foreach (var (key, node) in (root["approvals"] as YMap)?.Entries ?? [])
+        {
+            var approval = (YMap)node;
+            var qualifiedEntity = Qualify(feature, Text(approval["on"]));
+            if (!entities.TryGetValue(qualifiedEntity, out var entity) || entity.Feature != feature || entity.StateMachines.Count != 1)
+                throw new InvalidOperationException($"Unvalidated approval '{key.Value}': requires an own-feature entity with one state machine");
+            var trigger = Text(((YMap)approval["trigger"]!)["enters"]);
+            var triggerField = entity.StateMachines[0].Field;
+            if (!entity.Field(triggerField)!.EnumValues.Contains(trigger))
+                throw new InvalidOperationException($"Unvalidated trigger '{trigger}' of approval '{key.Value}'");
+            var steps = new List<ApprovalStepDef>();
+            foreach (var item in ((YSeq)approval["steps"]!).Items)
+            {
+                var step = (YMap)item;
+                var source = (YMap)step["approvers"]!;
+                ApprovalApproverDef approver;
+                if (source["role"] is YScalar role && source["resolver"] == null)
+                    approver = new(ApprovalApproverKind.Role, role.Value);
+                else if (source["resolver"] is YScalar resolver && source["role"] == null)
+                {
+                    var qualified = Qualify(feature, resolver.Value);
+                    var contract = contracts.FirstOrDefault(c => c.QualifiedName == qualified);
+                    if (contract is not { Kind: ContractKind.ApproverResolver } || contract.Input != entity.QualifiedName)
+                        throw new InvalidOperationException($"Unvalidated resolver '{qualified}' of approval '{key.Value}'");
+                    approver = new(ApprovalApproverKind.Resolver, qualified, contract);
+                }
+                else throw new InvalidOperationException($"Unvalidated approver source of approval '{key.Value}'");
+                var rule = step["rule"] switch
+                {
+                    YScalar { Value: "any" } => ApprovalRuleDef.Any,
+                    YScalar { Value: "all" } => ApprovalRuleDef.All,
+                    YMap threshold when int.TryParse(OptionalText(threshold["atLeast"]), out var count) && count > 0
+                        => ApprovalRuleDef.AtLeastCount(count),
+                    _ => throw new InvalidOperationException($"Unvalidated rule of approval '{key.Value}'"),
+                };
+                var condition = step["when"] is { } when ? Condition(entity, when, $"approval '{key.Value}'", entities) : null;
+                steps.Add(new ApprovalStepDef(Text(step["name"]), rule, approver, condition));
+            }
+            approvals.Add(new ApprovalDef(key.Value, feature, entity.QualifiedName, triggerField, trigger, steps,
+                Completion(approval["onApproved"]!), Completion(approval["onRejected"]!),
+                OptionalText(approval["renamedFrom"]) is { } old ? Qualify(feature, old) : null));
+        }
+        return approvals;
+
+        ApprovalCompletionDef Completion(YNode node)
+        {
+            if (node is YScalar command) return new(Qualify(feature, command.Value), []);
+            var completion = (YMap)node;
+            var bindings = new List<ApprovalInputBindingDef>();
+            foreach (var (name, value) in (completion["input"] as YMap)?.Entries ?? [])
+            {
+                if (OptionalText(value) != "$comment") throw new InvalidOperationException("Unvalidated approval input binding");
+                bindings.Add(new(name.Value, new(ApprovalInputSourceKind.Comment)));
+            }
+            return new(Qualify(feature, Text(completion["command"])), bindings);
+        }
     }
 
     // ---- contracts, computed fields and rules (validated by ContractRules) ----
@@ -353,6 +423,7 @@ public static partial class MetamodelBuilder
             "rule" => ContractKind.Rule,
             "commandHandler" => ContractKind.CommandHandler,
             "eventHandler" => ContractKind.EventHandler,
+            "approverResolver" => ContractKind.ApproverResolver,
             var k => throw new InvalidOperationException($"Unvalidated contract kind '{k}' of contract '{name}'"),
         };
         FieldType? output = c["output"] is { } o
@@ -365,7 +436,7 @@ public static partial class MetamodelBuilder
         var eventText = OptionalText(c["event"]);
         var (input, @event) = kind switch
         {
-            ContractKind.Calculation or ContractKind.Rule or ContractKind.CommandHandler =>
+            ContractKind.Calculation or ContractKind.Rule or ContractKind.CommandHandler or ContractKind.ApproverResolver =>
                 inputText != null && eventText == null ? (Qualify(feature, inputText), (string?)null)
                     : throw new InvalidOperationException($"Unvalidated contract '{name}': a {Text(c["kind"])} needs an input and has no event"),
             ContractKind.EventHandler =>

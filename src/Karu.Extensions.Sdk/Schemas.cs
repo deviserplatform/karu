@@ -5,10 +5,11 @@ namespace Karu.Extensions.Sdk;
 public enum FieldKind { Id, String, Int, Decimal, Bool, Date, DateTime, Enum, Ref }
 
 /// <summary>The kind of a contract: a calculation returns a value, a rule a <see cref="RuleResult"/>, a command handler
-/// a <see cref="HandlerResult"/> and an event handler a <see cref="SubscriberResult"/>. The SDK's own enum, apart from
+/// a <see cref="HandlerResult"/>, an event handler a <see cref="SubscriberResult"/> and an approver resolver a list of
+/// stable subjects. The SDK's own enum, apart from
 /// the metamodel's <c>Karu.Metamodel.ContractKind</c>. The JSON names are <c>calculation</c>, <c>rule</c>,
-/// <c>commandHandler</c> and <c>eventHandler</c>.</summary>
-public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler }
+/// <c>commandHandler</c>, <c>eventHandler</c> and <c>approverResolver</c>.</summary>
+public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, ApproverResolver }
 
 /// <summary>One field of an entity as an extension sees it.</summary>
 /// <param name="Name">The field name as declared in YAML (e.g. <c>price</c>).</param>
@@ -109,6 +110,10 @@ public sealed record ContractSchema
                         if (schema.IdField is not null)
                             throw new ArgumentException($"Command handler '{qualifiedName}': the input of '{name}' has no id field.", nameof(commands));
                     }
+                break;
+            case ContractKind.ApproverResolver:
+                if (output is not null) throw new ArgumentException($"Approver resolver '{qualifiedName}' has no output type.", nameof(output));
+                NoHandlerParts(qualifiedName, "Approver resolver", commands, targets);
                 break;
             case ContractKind.EventHandler:
                 if (output is not null) throw new ArgumentException($"Event handler '{qualifiedName}' has no output type.", nameof(output));

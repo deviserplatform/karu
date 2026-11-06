@@ -26,5 +26,4 @@ navigation:
       - Brand
       - Category
 actions:
-  PublishProduct:     { intent: primary }
   DiscontinueProduct: { intent: danger, confirm: true }

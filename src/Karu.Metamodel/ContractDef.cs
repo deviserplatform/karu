@@ -2,7 +2,7 @@ namespace Karu.Metamodel;
 
 /// <summary>What a contract is: a calculation returns a value, a rule checks a record, a command handler changes the
 /// record its command saves, and an event handler reacts to an event.</summary>
-public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler }
+public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, ApproverResolver }
 
 /// <summary>A contract of a feature: a calculation, rule, command handler or event handler that a C# extension
 /// implements (add-extension-sdk design D3, add-handlers-and-events design D2).</summary>
@@ -36,6 +36,10 @@ public sealed record ContractDef
                 if (output != null)
                     throw new ArgumentException($"Contract {name} is a command handler; a command handler has no output", nameof(output));
                 RequireInputWithoutEvent(name, "a command handler", input, @event);
+                break;
+            case ContractKind.ApproverResolver:
+                if (output != null) throw new ArgumentException($"Contract {name} is an approver resolver and has no output", nameof(output));
+                RequireInputWithoutEvent(name, "an approver resolver", input, @event);
                 break;
             case ContractKind.EventHandler:
                 if (output != null)

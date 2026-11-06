@@ -313,7 +313,7 @@ public sealed class CliTests : IDisposable
             "  PriceChange:        { read: [Manager] }\n  RepriceProduct:     [Manager]\n",
         ];
         var current = File.ReadAllText(Catalogue);
-        var rewound = current;
+        var rewound = SampleApprovals.Remove(current); // Schema-neutral, but not present at 0002 (add-approvals-engine).
         foreach (var text in added)
         {
             Assert.Contains(text, rewound);

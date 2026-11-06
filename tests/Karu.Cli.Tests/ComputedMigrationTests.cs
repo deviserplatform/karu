@@ -56,6 +56,7 @@ public sealed class ComputedMigrationTests : IDisposable
     /// first migration.</summary>
     void RewindTo0001()
     {
+        File.WriteAllText(Catalogue, SampleApprovals.Remove(File.ReadAllText(Catalogue)));
         foreach (var text in SamplePriceChanges) Edit(Catalogue, text, "");
         foreach (var f in Directory.GetFiles(Migrations, "0003_*.sql", SearchOption.AllDirectories)) File.Delete(f);
         var snapshot = File.ReadAllText(Snapshot);
