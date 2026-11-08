@@ -123,6 +123,22 @@ public sealed class ApprovalCancellationTests
         Assert.Equal("Cancelled", h.Seed.Request(request).Status);
     }
 
+    // Review finding 1: a run left Pending by an out-of-band state change (the case pinned above) must not block a
+    // later genuine re-entry. Today activation hits ux_karu_approval_request_pending and every re-entry fails with
+    // approvalFailed. Expected outcome is one proposal (stale run cancelled, fresh run started); D9 decision is open.
+    [PostgresFact(Skip = "pending D9 decision, review finding 1")]
+    public void Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing()
+    {
+        using var h = new ApprovalHookFixture(); var stale = h.Enter();
+        h.ExistingState("Active");
+        Assert.Equal(CommandStatus.Ok, h.Run("Enter").Status);
+        Assert.Equal("Draft", h.Records().Get(h.Product, 1)!["status"]);
+        Assert.Equal("Cancelled", h.Seed.Request(stale).Status);
+        Assert.Single(h.Seed.AuditRows(stale), a => a.Entry.Action == "Cancelled");
+        var fresh = Assert.Single(h.Requests(), r => r.Status == "Pending");
+        Assert.NotEqual(stale, fresh.Id);
+    }
+
     [PostgresFact]
     public void Completion_keeps_its_terminal_status_but_cancels_other_definitions_and_entity_ids_isolate_equal_record_ids()
     {
