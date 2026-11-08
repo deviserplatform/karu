@@ -1,4 +1,4 @@
-import { Page, test as base } from '@playwright/test';
+import { APIRequestContext, Page, expect, test as base } from '@playwright/test';
 
 export const COMMIT = '3f9c2a1b7d4e5f60718293a4b5c6d7e8f9012345';
 const L = (key: string, text: string) => ({ key, text });
@@ -639,6 +639,27 @@ function queryList(products: Product[], url: URL, withViews = false): { items: Q
     return a < b ? -dir : a > b ? dir : x.id - y.id;
   });
   return { items: rows.slice((pg - 1) * size, pg * size), total: rows.length, page: pg, size };
+}
+
+/**
+ * Real runtime only (serve.sh): the sample's ProductApproval (add-approvals-engine) is the only way a product leaves
+ * Draft for Active, since PublishProduct is [System]. Finds the signed-in caller's pending assignment on Product `id`
+ * (paging, because the shared database keeps every earlier test's undecided Draft products pending) and decides it
+ * through POST /api/approvals/{assignmentId}/decision. No renderer approval feature is involved.
+ */
+export async function decide(request: APIRequestContext, id: number, decision: 'Approved' | 'Rejected' = 'Approved', comment = '') {
+  for (let page = 1; ; page++) {
+    const res = await request.get(`/api/approvals/pending?page=${page}&size=100`);
+    expect(res.status(), await res.text()).toBe(200);
+    const body = (await res.json()) as { items: { assignmentId: number; entity: string; recordId: number }[]; total: number };
+    const item = body.items.find((i) => i.entity === 'Catalogue.Product' && i.recordId === id);
+    if (item) {
+      const r = await request.post(`/api/approvals/${item.assignmentId}/decision`, { data: { decision, comment } });
+      expect(r.status(), await r.text()).toBe(200);
+      return (await r.json()) as { assignmentId: number; requestId: number; status: string };
+    }
+    expect(page * 100, `no pending approval for Product ${id}`).toBeLessThan(body.total);
+  }
 }
 
 export { base as test };

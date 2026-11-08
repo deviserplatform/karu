@@ -33,7 +33,7 @@ public class CommandLoadingTests
     [InlineData("cmd-schema-handler", 11, 5, Codes.UnknownKey, "unknown key 'uses'", CommandKeys)]
     [InlineData("cmd-schema-emits", 11, 5, Codes.UnknownKey, "unknown key 'notify'", CommandKeys)]
     [InlineData("cmd-schema-events", 7, 1, Codes.UnknownKey, "unknown key 'ports' at the top level of the file",
-        "Allowed keys: entities, queries, stateMachines, commands, permissions, contracts, events, subscribers")]
+        "Allowed keys: approvals, entities, queries, stateMachines, commands, permissions, contracts, events, subscribers")]
     [InlineData("cmd-schema-sets-today", 10, 24, Codes.BadPattern, "'today' does not match the required pattern", "'sets' > 'decidedAt'")]
     [InlineData("cmd-schema-kind-archive", 10, 11, Codes.NotAllowedValue, "'archive' is not allowed as 'kind'", "Use one of: create, update, delete")]
     [InlineData("cmd-schema-permission-write", 8, 29, Codes.UnknownKey, "unknown key 'write'", "Allowed keys: read, create, update, delete")]

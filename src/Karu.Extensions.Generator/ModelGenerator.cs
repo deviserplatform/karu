@@ -46,6 +46,8 @@ public sealed class ModelGenerator : IIncrementalGenerator
                 output.Sources.Add(feature.Qualifier + "." + contract.Name + "CommandHandler.g.cs", HandlerEmission.Handler(feature, contract, ordered));
             foreach (var declaration in feature.Events)
                 output.Sources.Add(feature.Qualifier + "." + declaration.Name + "Event.g.cs", EventEmission.View(feature, declaration));
+            foreach (var contract in feature.Contracts.Where(c => c.Kind == "approverResolver"))
+                output.Sources.Add(feature.Qualifier + "." + contract.Name + "ApproverResolver.g.cs", ResolverEmission.Resolver(feature, contract));
             foreach (var contract in feature.Contracts.Where(c => c.Kind == "eventHandler"))
             {
                 var input = Projection.Qualified(feature, contract.Input).Split('.');

@@ -61,7 +61,7 @@ internal static class Resolution
             }
             foreach (var contract in feature.Contracts)
             {
-                var suffix = contract.Kind switch { "calculation" => "Calculation", "rule" => "Rule", "commandHandler" => "CommandHandler", _ => "EventSubscriber" };
+                var suffix = contract.Kind switch { "calculation" => "Calculation", "rule" => "Rule", "commandHandler" => "CommandHandler", "eventHandler" => "EventSubscriber", _ => "ApproverResolver" };
                 Type(contract.Name + suffix, contract.Node, contract.Name);
                 var input = Projection.Qualified(feature, contract.Input);
                 if (contract.Kind == "eventHandler")

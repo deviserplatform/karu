@@ -23,6 +23,8 @@ public sealed record ExtensionLoadResult(IReadOnlyList<Diagnostic> Diagnostics, 
 /// <summary>
 /// Discovers, loads and matches the model's extension projects (design D6) and reports KARU911–920. Karu never builds
 /// them: it loads the newer of <c>bin/Debug/net10.0/&lt;P&gt;.dll</c> and <c>bin/Release/net10.0/&lt;P&gt;.dll</c>.
+/// All kinds, including approver resolvers with inherited bindings, use the shared matcher and source locator;
+/// resolver usage warnings are handled by model semantic validation, not by implementation discovery.
 /// </summary>
 public static class ExtensionLoader
 {

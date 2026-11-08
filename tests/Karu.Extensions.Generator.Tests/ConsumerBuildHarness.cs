@@ -75,7 +75,7 @@ internal sealed class ConsumerBuildHarness : IDisposable
         File.WriteAllText(log, output);
         _output.WriteLine($"{command}\nEXIT: {code}\nEvidence: {log}");
         foreach (var line in output.Split('\n').Where(line => line.Contains("error CS878", StringComparison.Ordinal)
-            || line.Contains("error CS8032", StringComparison.Ordinal) || line.Contains("All four typed contracts", StringComparison.Ordinal)))
+            || line.Contains("error CS8032", StringComparison.Ordinal) || line.Contains("All five typed contracts", StringComparison.Ordinal)))
             _output.WriteLine(line.Trim());
         return new ConsumerProcessResult(code, output, command, log);
     }

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Karu.Data.Platform;
 using Karu.Metamodel;
 using Karu.Metamodel.Infra;
 
@@ -44,6 +45,15 @@ public static class SessionEndpoints
             if (identity.FindDevUser(name) is not { } user)
                 return Error(StatusCodes.Status422UnprocessableEntity, "user", "unknownUser",
                     $"'{name}' is not a development user; known users: {string.Join(", ", identity.DevUsers.Select(d => d.Name))}.");
+            try
+            {
+                context.RequestServices.GetRequiredService<PlatformUserStore>().Upsert(DevApproverDirectory.SubjectFor(user.Name), user.Name, null);
+            }
+            catch (Exception error)
+            {
+                app.Logger.LogError(error, "Platform sign-in persistence failed");
+                return Error(StatusCodes.Status500InternalServerError, null, "signInFailed", "Sign-in failed; no session was issued.");
+            }
             context.Response.Cookies.Append(DevIdentity.CookieName, user.Name, DevIdentity.CookieOptions());
             return Results.Json(Session(user));
         });

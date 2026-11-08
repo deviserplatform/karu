@@ -43,6 +43,9 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
     /// <summary>Every event, feature by feature, each feature's in declaration order.</summary>
     public IEnumerable<EventDef> Events => Features.SelectMany(f => f.Events);
 
+    /// <summary>Approval definitions in feature and declaration order.</summary>
+    public IEnumerable<ApprovalDef> Approvals => Features.SelectMany(f => f.Approvals);
+
     /// <summary>An event by qualified name, e.g. Catalogue.ProductRepriced.</summary>
     public EventDef? FindEvent(string qualifiedName) =>
         Events.FirstOrDefault(e => e.QualifiedName == qualifiedName);

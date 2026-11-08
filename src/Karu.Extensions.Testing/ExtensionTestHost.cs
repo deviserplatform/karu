@@ -121,6 +121,14 @@ public sealed class ExtensionTestHost
         return new RuleOutcome(result.Valid!.Value, result.Errors);
     }
 
+    /// <summary>Runs an approver resolver for a record and returns its ordered subject list.</summary>
+    public IReadOnlyList<string> Resolve(string contract, EntityRecord record)
+    {
+        var schema = Contract(contract, ContractKind.ApproverResolver, "Resolve");
+        CheckRecord(contract, schema, record);
+        return Invoke(contract, record.ToJson()).Approvers;
+    }
+
     /// <summary>Builds the input record of <paramref name="command"/> (qualified, e.g. <c>Catalogue.RepriceProduct</c>):
     /// named by the command, holding its input fields (none for an explicit standard command), unset ones null. An
     /// unknown input name throws the SDK's <see cref="UnknownFieldException"/> (did-you-mean), a value of the wrong type
@@ -252,6 +260,7 @@ public sealed class ExtensionTestHost
         ContractKind.Rule => "a rule; use Check",
         ContractKind.CommandHandler => "a command handler; use Handle with a command that names it",
         ContractKind.EventHandler => "an event handler; use Dispatch",
+        ContractKind.ApproverResolver => "an approver resolver; use Resolve",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

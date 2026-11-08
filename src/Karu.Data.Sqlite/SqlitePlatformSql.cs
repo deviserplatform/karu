@@ -1,0 +1,31 @@
+using System.Data.Common;
+using Karu.Data.Dialect;
+using Karu.Data.Platform;
+using Microsoft.Data.Sqlite;
+
+namespace Karu.Data.Sqlite;
+
+public sealed class SqlitePlatformSql : IPlatformSql
+{
+    public CompiledSql Insert(PlatformInsert insert) => PlatformSqlBuilder.Insert(insert);
+    public object Timestamp(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+    public string GeneratedIdExpression => "last_insert_rowid()";
+    public string InitializationLock => "BEGIN IMMEDIATE";
+}
+
+public sealed class SqlitePlatformMigrationProvider(IConnectionFactory connections) : IPlatformMigrationProvider
+{
+    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", ReadScript())];
+    public string CreateJournal => "CREATE TABLE IF NOT EXISTS karu_platform_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f','now')));";
+    public string ReadJournal => "SELECT version,name,checksum FROM karu_platform_migrations ORDER BY version;";
+    public string InsertJournal => "INSERT INTO karu_platform_migrations(version,name,checksum) VALUES(@version,@name,@checksum);";
+    public DbConnection OpenConnection() => connections.Open();
+    public DbTransaction BeginInitialization(DbConnection connection) => ((SqliteConnection)connection).BeginTransaction(deferred: false);
+    private static string ReadScript() => Resource("Karu.Data.Sqlite.migrations.sqlite.0001_approvals.sql");
+    private static string Resource(string name)
+    {
+        using var stream = typeof(SqlitePlatformMigrationProvider).Assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing embedded platform migration '{name}'.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+}

@@ -6,10 +6,10 @@ files or reference the runtime model assemblies. The same linked
 `src/Shared/ModelYamlReader.cs` parses application YAML for both compiler and runtime;
 schema/layer validation remains the runtime loader's responsibility.
 
-The generator implements entity/command-input/event views and all four contract
-kinds: calculation, rule, commandHandler and eventHandler. Both analyzer project
+The generator implements entity/command-input/event views and all five contract
+kinds: calculation, rule, commandHandler, eventHandler and approverResolver. Both analyzer project
 references and locally packed consumers are verified without compiler-server state.
-The sample remains untyped until its separate migration step.
+The existing sample's typed implementations remain unchanged in this slice.
 
 ## Analyzer distribution
 
@@ -56,7 +56,7 @@ dotnet test tests/Karu.Extensions.Generator.Tests -p:UseSharedCompilation=false 
 ```
 
 The serialized tests use unique source trees, bin/obj artifacts, local feeds, package
-versions and NuGet caches. Both positive consumers implement and invoke all four
+versions and NuGet caches. Both positive consumers implement and invoke all five
 contract kinds. A separate parser-stripped package must fail with a real missing
 YamlDotNet generator diagnostic, not just missing generated declarations. ZIP/nuspec,
 actual csc analyzer arguments, restored assets and consumer assembly references are
@@ -203,6 +203,45 @@ Typed reads do not turn result dictionaries into typed writes. Handler change ty
 subscriber permitted targets, payload validation, permission checks and transactional
 rollback remain the existing runtime's responsibility. No write builders, serializers,
 reference navigation or new invocation protocol are generated.
+
+## Approver resolvers
+
+`AccountManagerOf: { kind: approverResolver, input: Product }` generates
+`AccountManagerOfApproverResolver`. The suffix is always appended to the contract
+name; for example, `PickApprover` generates `PickApproverApproverResolver`.
+The base carries the inherited qualified contract binding, and its sealed
+`Resolve(EntityRecord)` bridge wraps the existing entity view before calling:
+
+```csharp
+public sealed class ManagerResolver : AccountManagerOfApproverResolver
+{
+    public override System.Collections.Generic.IReadOnlyList<string> Resolve(Product record) =>
+        record.Price > 1000m ? new[] { "dev:manager.dev" } : System.Array.Empty<string>();
+}
+```
+
+Return stable identity subjects, never IDs, roles or writes. The SDK keeps ordering,
+case and duplicates; the approval engine later checks persisted/current eligibility
+and deduplicates ordinally. Empty selections are valid resolver results, not a
+promise that a required approval step can activate. No identity is provisioned by
+selection. Resolver code must remain pure and must not perform external calls.
+
+In extension unit tests, use the existing JSON invocation channel through:
+
+```csharp
+var host = ExtensionTestHost.Load(modelFolder, typeof(ManagerResolver).Assembly);
+var product = host.Record("Catalogue.Product", new() { ["price"] = 1500m });
+var subjects = host.Resolve("Catalogue.AccountManagerOf", product);
+```
+
+Typed and untyped implementations use the same helper and wire format. Failures
+throw ExtensionTestException; wrong entity/helper/contract inputs retain qualified
+diagnostics. `ResolverGenerationTests`, `ResolverHelperTests`, and
+`ResolverConsumerRenameTests` exercise typed bridging, inherited binding, malformed
+output, input/collision diagnostics, isolated field rename failure/restoration and
+an explicit rebuild inspecting generated sources only in ignored obj artifacts.
+Both cold consumer modes compile and invoke all five contract kinds with shared
+compilation disabled. The shared sample model is not edited by these experiments.
 
 ## Diagnostics and incremental behavior
 

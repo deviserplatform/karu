@@ -1,5 +1,8 @@
 using Karu.Data.Dialect;
+using Karu.Data.Platform;
 using Karu.Data.SqlKata;
+using System.Data.Common;
+using Dapper;
 
 namespace Karu.Data.PostgreSql;
 
@@ -16,6 +19,7 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
     public PostgreSqlProvider(string? connectionString)
     {
         _connections = new PostgreSqlConnectionFactory(connectionString);
+        PlatformMigrations = new PostgreSqlPlatformMigrationProvider(_connections);
         Types = new PostgreSqlTypeMapper();
         Ddl = new PostgreSqlDdlGenerator(Types);
     }
@@ -26,11 +30,39 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
     public DialectLimits Limits { get; } = new(MaxParameters: 65535, MaxDecimalPrecision: 28);
 
     public IConnectionFactory Connections => _connections;
+
+    public DbTransaction BeginReadTransaction(DbConnection connection) => connection.BeginTransaction(System.Data.IsolationLevel.RepeatableRead);
+
+    public DbTransaction BeginWriteTransaction(DbConnection connection, TimeSpan timeout)
+    {
+        var transaction = connection.BeginTransaction();
+        try
+        {
+            var milliseconds = checked((int)timeout.TotalMilliseconds);
+            connection.Execute("SELECT set_config('lock_timeout', @timeout, true)", new { timeout = milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "ms" }, transaction: transaction);
+            connection.Execute("SELECT pg_advisory_xact_lock(721947104)", transaction: transaction);
+            return transaction;
+        }
+        catch (Npgsql.PostgresException error) when (error.SqlState == "55P03")
+        {
+            transaction.Rollback();
+            transaction.Dispose();
+            throw new Karu.Data.Approvals.ApprovalBusyException(error);
+        }
+        catch
+        {
+            transaction.Rollback();
+            transaction.Dispose();
+            throw;
+        }
+    }
     public IValueConverter Values { get; } = new PostgreSqlValueConverter();
     public ITypeMapper Types { get; }
     public IDdlGenerator Ddl { get; }
     public IJournalSql Journal { get; } = new PostgreSqlJournalSql();
     public IMigrationSessionSql MigrationSession { get; } = new PostgreSqlMigrationSessionSql();
+    public IPlatformMigrationProvider PlatformMigrations { get; }
+    public IPlatformSql PlatformSql { get; } = new PostgreSqlPlatformSql();
 
     public IQueryCompiler QueryCompiler { get; } = new SqlKataQueryCompiler(KataDialect.PostgreSql);
     public IWriteBuilder Writes { get; } = new PostgreSqlWriteBuilder();

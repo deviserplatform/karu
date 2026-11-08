@@ -57,6 +57,8 @@ public sealed class InProcessInvoker : IExtensionInvoker
                 ContractKind.Rule => Check(schema, (IRule)bound.Implementation, EntityRecord.FromJson(schema.Input, input)),
                 ContractKind.CommandHandler => Handle(schema, (ICommandHandler)bound.Implementation, input),
                 ContractKind.EventHandler => Dispatch(schema, (IEventSubscriber)bound.Implementation, input),
+                ContractKind.ApproverResolver => InvocationResult.ForApprovers(contract,
+                    ((IApproverResolver)bound.Implementation).Resolve(EntityRecord.FromJson(schema.Input, input))),
                 _ => throw new ArgumentOutOfRangeException(nameof(contract), schema.Kind, null),
             };
         }

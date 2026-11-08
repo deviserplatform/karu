@@ -63,6 +63,21 @@ internal static class TestSupport
         return client;
     }
 
+    /// <summary>The sample's ProductApproval (add-approvals-engine group 15): finds the signed-in client's pending
+    /// assignment on Product <paramref name="productId"/> and decides it through the decision API. Products reach
+    /// Active only this way; PublishProduct is [System]. Returns the request ID.</summary>
+    public static async Task<long> Decide(HttpClient client, long productId, string decision = "Approved", string comment = "")
+    {
+        using var list = await client.GetAsync("/api/approvals/pending?size=100");
+        var page = await list.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(list.StatusCode == HttpStatusCode.OK, page.GetRawText());
+        var item = page.GetProperty("items").EnumerateArray().Single(i =>
+            i.GetProperty("entity").GetString() == "Catalogue.Product" && i.GetProperty("recordId").GetInt64() == productId);
+        using var r = await client.PostAsJsonAsync($"/api/approvals/{item.GetProperty("assignmentId").GetInt64()}/decision", new { decision, comment });
+        Assert.True(r.StatusCode == HttpStatusCode.OK, $"decide {productId}: {(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+        return item.GetProperty("requestId").GetInt64();
+    }
+
     /// <summary>Copies samples/backoffice (without its data folder) into a new temp folder.</summary>
     public static string CopyBackoffice()
     {

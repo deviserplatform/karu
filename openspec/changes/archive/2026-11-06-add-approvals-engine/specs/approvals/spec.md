@@ -1,0 +1,199 @@
+## Purpose
+
+Runs sequential approvals declared in the application model as durable platform records, giving each eligible approver a pending assignment and completing business commands atomically with decisions.
+
+## ADDED Requirements
+
+### Requirement: Approval declarations
+A feature SHALL support approvals keyed by unique PascalCase element names, each with on, trigger.enters, a nonempty ordered steps list, onApproved and onRejected. Each step SHALL have a unique name, exactly one role or resolver approver source, a rule of any, all or {atLeast: positive integer}, and optional ADR-0002 when. Unknown keys including escalate, delegation and reassignment MUST be errors.
+
+#### Scenario: Ordered conditional approval
+- **GIVEN** OrderApproval on Order, trigger Submitted, a Manager step with rule any and a Finance step with rule {atLeast: 2} and when total ge 5000.00
+- **WHEN** the model loads
+- **THEN** the ordered steps and typed condition load successfully without embedding procedural logic in YAML
+
+#### Scenario: Unsupported escalation
+- **GIVEN** a step containing escalate: {after: P3D, to: {role: Admin}}
+- **WHEN** the model loads
+- **THEN** a positioned schema diagnostic rejects escalate and lists the supported step keys
+
+### Requirement: Approval references checked at load
+The approval entity MUST be in its own feature with exactly one state machine, and enters MUST name a value of that state field. Roles MUST be declared application roles, never System. Resolvers MUST name same-feature approverResolver contracts with that entity as input. Completion targets MUST be custom commands on that entity with exactly [System] permission. Cross-kind names and collisions MUST be positioned errors.
+
+#### Scenario: Invalid trigger and resolver
+- **GIVEN** an approval naming a nonexistent trigger state and a rule contract as its resolver
+- **WHEN** the model loads
+- **THEN** both semantic errors are reported at their respective YAML values
+
+#### Scenario: Ambiguous state machine
+- **GIVEN** an approval on an entity with two state machines
+- **WHEN** the model loads
+- **THEN** loading fails rather than guessing which state field trigger.enters means
+
+### Requirement: Completion input binding
+onApproved and onRejected SHALL accept a command name or {command, input}. Binding values MUST be exactly $comment and target declared string command inputs; every required input MUST be bound. $comment SHALL be the triggering decision's comment, or the empty string on automatic approval. It MUST NOT become a general command sets token. The completion command's normal input validation SHALL still run.
+
+#### Scenario: Rejection reason
+- **GIVEN** onRejected: {command: RejectOrder, input: {reason: $comment}} and a required string reason input
+- **WHEN** an approver rejects with comment Customer withdrew
+- **THEN** the system runs RejectOrder with reason Customer withdrew in the decision transaction
+
+#### Scenario: Unknown binding or token
+- **GIVEN** a binding to an undeclared input, a non-string input or a value $input.reason
+- **WHEN** the model loads
+- **THEN** it reports an error at that binding
+
+### Requirement: Trigger entry and activation
+Creating a live record in its default trigger state or transitioning from a different state into it SHALL start one request per matching definition, in declaration order, in the write transaction. The request SHALL record its initiating user and starting model_commit. Updating within the same state MUST NOT start another run. Anonymous or untrusted user-originated writes MUST NOT start approvals.
+
+#### Scenario: Default Draft entry
+- **GIVEN** a signed-in Manager and an approval triggered by entering Draft
+- **WHEN** that caller creates a Product in its default Draft state
+- **THEN** the product, request and first eligible step assignments commit together with model_commit from the running model
+
+#### Scenario: Activation failure rolls back entry
+- **GIVEN** no already-signed-in user is eligible for a required Manager step
+- **WHEN** a command enters that step's trigger state
+- **THEN** it returns 422 approvalUnavailable and neither the state change nor request, assignments or audit rows commit
+
+#### Scenario: No duplicate on ordinary update
+- **GIVEN** a pending Draft product approval
+- **WHEN** the product's non-state fields are updated
+- **THEN** no second run is created
+
+### Requirement: Step progression
+The engine SHALL consider steps in order, evaluate when on the current transaction's record at activation, mark false steps Skipped, and activate only one eligible step at a time. any requires one approval, all every snapshotted assignment, and atLeast n at least n distinct approvals. First rejection SHALL terminate the request regardless of rule. Empty or insufficient eligible sets MUST fail activation, not approve vacuously.
+
+#### Scenario: Two required approvals
+- **GIVEN** an active step with three distinct assignees and rule {atLeast: 2}
+- **WHEN** the first assignee approves and then the second approves
+- **THEN** the first decision leaves the step active, the second approves it, remaining pending assignments are Cancelled, and the next step is considered once
+
+#### Scenario: All and any rules
+- **GIVEN** otherwise identical steps with two assignees, one using all and one any
+- **WHEN** one assignee approves in each run
+- **THEN** the all run remains pending and the any run progresses
+
+#### Scenario: Every step skipped
+- **GIVEN** all step conditions are false
+- **WHEN** a record enters the trigger state
+- **THEN** every step is Skipped, onApproved runs immediately with an empty comment, and any completion failure rolls back the triggering write
+
+#### Scenario: First rejection
+- **GIVEN** a step with prior approvals and one still-pending assignment
+- **WHEN** that assignee rejects
+- **THEN** the request is Rejected, the active step is Cancelled, all remaining pending assignments and waiting steps are Cancelled, and onRejected runs once
+
+### Requirement: Approver eligibility and snapshots
+Role resolution SHALL use persisted users still configured in the dev identity with the required current role. Resolver results SHALL be distinct stable subjects of persisted, currently configured users. Only activation creates assignments; later sign-ins MUST NOT change an active snapshot. Decisions SHALL recheck current role for role assignments and current configured identity for resolver assignments; resolvers MUST NOT be rerun to rewrite active assignments.
+
+#### Scenario: Unsigned-in and newly signed-in users
+- **GIVEN** two configured Managers but only one has signed in at activation
+- **WHEN** the other signs in later
+- **THEN** only the first has an assignment in that step; the other may be assigned at a later step's activation
+
+#### Scenario: Role revoked
+- **GIVEN** an assignment to a Manager who loses that role in the current dev identity
+- **WHEN** the user lists pending approvals or attempts its decision
+- **THEN** the list omits it and the decision is 403 forbidden with no changes
+
+#### Scenario: Resolver results validated
+- **GIVEN** a resolver returns repeated subjects, an empty set, or an unknown/unprovisioned subject
+- **WHEN** its step activates
+- **THEN** duplicates count once, an empty/insufficient set returns 422 approvalUnavailable, and an unknown/unprovisioned subject fails as 500 extensionFailed with the whole write rolled back
+
+### Requirement: Atomic decision and completion
+Each decision SHALL commit assignment changes, step/request progression, completion command validation/rules/handler, audit and emitted-event subscriber writes in one transaction. No part SHALL commit independently. A refusal, extension error, audit/database failure or later-step activation failure MUST roll back all effects of this attempt, preserving earlier committed decisions and leaving the attempted assignment pending.
+
+#### Scenario: Completion rule failure
+- **GIVEN** the final pending assignment and an onApproved command whose business rule refuses
+- **WHEN** the assignee approves
+- **THEN** the error is returned, the assignment/request remain Pending, and the target record and audit remain as before the attempt
+
+#### Scenario: Completion subscriber failure
+- **GIVEN** onApproved emits an event whose subscriber fails after writing another record
+- **WHEN** the final approval is attempted on SQLite or PostgreSQL
+- **THEN** the command, subscriber record, new audit and decision all roll back and the same assignment can be retried
+
+#### Scenario: Next step cannot activate
+- **GIVEN** an approval would finish step one but step two lacks enough eligible users
+- **WHEN** the step-one assignee approves
+- **THEN** 422 approvalUnavailable rolls back that decision and step one remains as before the attempt
+
+### Requirement: Serialized decisions and record changes
+Competing decisions and writes to the same target record SHALL serialize and recheck live state and assignment status inside the transaction. Each assignment MUST settle at most once and each request MUST run its terminal command at most once. A retry after successful commit SHALL be a conflict, not an additional completion.
+
+#### Scenario: Concurrent final approvals
+- **GIVEN** two pending assignees in a final any step
+- **WHEN** both approve concurrently through separate connections
+- **THEN** one completes the run, the other receives 409 approvalNotPending, and the completion command and its audit/subscriber work exist once
+
+#### Scenario: Decision races cancellation
+- **GIVEN** a pending approval and a concurrent permitted command leaving its trigger state
+- **WHEN** both attempt to commit
+- **THEN** they serialize, observe committed state and never leave a Pending assignment able to complete the old run after cancellation
+
+### Requirement: Cancel pending runs on state exit
+A successful write that leaves a request's trigger state, or soft-deletes its target, SHALL cancel that Pending request and its active/waiting steps and pending assignments in the same transaction, without either terminal command. Completed decisions and skipped/approved steps MUST remain historical. Terminal approval completion MUST NOT be misclassified as cancellation.
+
+#### Scenario: Leaving the state and returning
+- **GIVEN** a pending Submitted request
+- **WHEN** a permitted cancel command moves its record to Cancelled and a later command returns it to Submitted
+- **THEN** the old request is Cancelled with history retained, and the re-entry creates a new request
+
+#### Scenario: Soft delete rollback
+- **GIVEN** a pending approval and an explicit delete command with a failing subscriber
+- **WHEN** the target is deleted
+- **THEN** deletion and approval cancellation both roll back
+
+### Requirement: Model commit mismatch
+A decision on a request whose starting model_commit differs from the running model commit MUST return 409 modelChanged and leave it pending. State-exit and soft-delete cancellation MUST still work under the current model without executing old completion logic. The starting commit MUST never be rewritten.
+
+#### Scenario: Deployment during approval
+- **GIVEN** a request started at commit A and a runtime deployed at commit B
+- **WHEN** an eligible assignee decides it, then a permitted command leaves its trigger state
+- **THEN** the decision is refused with modelChanged, the command can cancel the request, and its model_commit remains A
+
+### Requirement: My pending approvals API
+GET /api/approvals/pending SHALL require a signed-in persisted identity even when access checks are off, and return only that user's eligible Pending assignments on Active steps of Pending requests with live readable targets. It SHALL return {items,total,page,size}, default page 1 and size 25, maximum size 100, ordered by requestedAt then assignmentId. Items MUST NOT expose other users' assignments or comments.
+
+#### Scenario: Private paged list
+- **GIVEN** two signed-in eligible Managers with different assignments and read permission on their targets
+- **WHEN** each calls /api/approvals/pending?page=1&size=25
+- **THEN** each sees only their own assignment IDs, request IDs, definition/entity/record IDs, step name, requestedAt and modelCommit, with a total computed using identical eligibility filters
+
+#### Scenario: Invalid paging
+- **GIVEN** a signed-in user
+- **WHEN** page is zero, size exceeds 100, or an unsupported query parameter is supplied
+- **THEN** the response is 400 invalidPaging or unknownParameter, and nothing is written
+
+### Requirement: Decision API authorization and input
+POST /api/approvals/{assignmentId}/decision SHALL accept exactly {decision: Approved|Rejected, comment: string}, with comment optional, default empty and at most 2000 characters. It MUST require ownership, current eligibility and target read permission, but not user permission to execute the System completion command. Success SHALL be 200 {assignmentId,requestId,status} with request status after progression.
+
+#### Scenario: Own rejection with comment
+- **GIVEN** a signed-in eligible assignee with target read permission
+- **WHEN** they post {decision: Rejected, comment: Not ready}
+- **THEN** the request completes atomically with status Rejected and preserves the exact comment
+
+#### Scenario: Unauthorized probe
+- **GIVEN** a signed-in caller who is not the owner or lacks eligibility/read permission
+- **WHEN** they post a decision
+- **THEN** a non-owner or nonexistent assignment returns the same 404 notFound shape; an owned but ineligible/unreadable assignment returns 403 forbidden; no record or command information leaks
+
+#### Scenario: Invalid and duplicate decision
+- **GIVEN** an owned assignment
+- **WHEN** malformed JSON, an unknown key, an invalid decision, a non-string/overlong comment, or a repeated settled decision is submitted
+- **THEN** responses are respectively 400 malformedJson, 422 unknownField, 422 invalidDecision, 422 invalidComment, or 409 approvalNotPending, with no new writes
+
+### Requirement: Approval-gated publication sample
+The backoffice sample SHALL start ProductApproval on creation in Draft, assign its Manager step with rule any and run System-only PublishProduct for Draft to Active after approval. Rejection SHALL leave the product Draft, retaining the rejection comment in audit. The sample MUST document sign-in provisioning, API-only approval and cancelling a stuck run by an authorized state-exit or soft delete.
+
+#### Scenario: Publish only after approval
+- **GIVEN** manager.dev has signed in and creates a valid sample product
+- **WHEN** the Manager tries PublishProduct directly and then approves their pending assignment
+- **THEN** direct publication is 403 forbidden, approval succeeds, and the product becomes Active
+
+#### Scenario: Reject without publication
+- **GIVEN** a new Draft sample product and its Manager assignment
+- **WHEN** the Manager rejects with a comment
+- **THEN** the product remains Draft, the request is Rejected, the comment is auditable, and no renderer approval feature is needed

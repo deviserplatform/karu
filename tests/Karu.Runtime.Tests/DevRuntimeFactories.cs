@@ -106,6 +106,24 @@ public sealed class CommandsApi(HttpClient client)
 
     public Task<Reply> Get(string path, string user) => Send(HttpMethod.Get, path, user);
 
+    /// <summary>POST /api/session for <paramref name="user"/>: persists the platform user, which approval assignment
+    /// and starting an approval (creating a sample Product) need; the cookie header alone never provisions it.</summary>
+    public async Task SignIn(string user = Manager)
+    {
+        var r = await Send(HttpMethod.Post, "/api/session", null, new { user });
+        Assert.True(r.Status == HttpStatusCode.OK, $"sign in {user}: {(int)r.Status} {r.Text}");
+    }
+
+    /// <summary>Decides <paramref name="user"/>'s pending sample ProductApproval assignment on Product <paramref name="id"/>
+    /// through the decision API (PublishProduct is [System] in the sample).</summary>
+    public async Task<Reply> Decide(long id, string user = Manager, string decision = "Approved", string comment = "")
+    {
+        var pending = await Get("/api/approvals/pending?size=100", user);
+        Assert.True(pending.Status == HttpStatusCode.OK, pending.Text);
+        var item = pending.Body.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("recordId").GetInt64() == id);
+        return await Send(HttpMethod.Post, $"/api/approvals/{item.GetProperty("assignmentId").GetInt64()}/decision", user, new { decision, comment });
+    }
+
     public Task<Reply> Command(string command, long id, string user, object? body = null, string? raw = null) =>
         Send(HttpMethod.Post, $"/api/command/catalogue/{command}/{id}", user, body, raw);
 

@@ -206,6 +206,83 @@ public class AccessRuleTests
         Assert.DoesNotContain(m.Load().Diagnostics, d => d.Code == Codes.CommandWithoutRoles);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Exact_sole_System_permission_is_distinct_from_roles_even_without_access_checks(bool withRoles)
+    {
+        using var m = new TempModel("cmd-lifecycle")
+            .Edit(AppFile, "PublishProduct:     [Manager]", "PublishProduct:     [System]");
+        if (!withRoles)
+        {
+            m.Edit("app.yaml", $"roles: [{PilotRoles}]", "roles: []");
+            m.Delete(IdentityFile);
+            // Keep this case focused on the reserved token, not ordinary undeclared roles.
+            m.Write(AppFile, m.Text(AppFile)[..m.Text(AppFile).IndexOf("permissions:", StringComparison.Ordinal)]
+                + "permissions:\n  PublishProduct: [System]\n");
+        }
+        var built = MetamodelBuilder.Build(m.Dir);
+        Assert.Empty(built.Diagnostics);
+        var command = built.Model!.FindCommand("catalogue", "PublishProduct")!;
+        Assert.True(command.SystemOnly);
+        Assert.Empty(command.Roles);
+        Assert.DoesNotContain("System", built.Model.Roles);
+    }
+
+    // KARU813 is reserved for invalid uses of the platform-only System permission, not undeclared user roles.
+    [Theory]
+    [InlineData("[System, Manager]")]
+    [InlineData("[Manager, System]")]
+    [InlineData("[System, System]")]
+    public void System_must_be_the_exact_sole_custom_command_permission(string list)
+    {
+        using var m = new TempModel("cmd-lifecycle")
+            .Edit(AppFile, "PublishProduct:     [Manager]", "PublishProduct:     " + list);
+        var errors = m.Load().Diagnostics;
+        Assert.NotEmpty(errors);
+        Assert.All(errors, d => { Assert.Equal("KARU813", d.Code); Assert.Contains("System", d.Message); });
+        Assert.Equal(At(m.Text(AppFile), "System"), (errors[0].Line, errors[0].Col));
+        Assert.Null(MetamodelBuilder.Build(m.Dir).Model);
+    }
+
+    [Theory]
+    [InlineData("read")]
+    [InlineData("create")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public void System_is_not_an_entity_CRUD_role(string action)
+    {
+        using var m = new TempModel("cmd-several-sources");
+        m.Write(OrdersFile, m.Text(OrdersFile) + $"\npermissions:\n  Order: {{ {action}: [System] }}\n");
+        var d = Single(m, Severity.Error, OrdersFile, "System", "KARU813");
+        Assert.Contains("sole permission", d.Message);
+    }
+
+    [Fact]
+    public void System_cannot_be_declared_as_an_application_role()
+    {
+        using var m = new TempModel("cmd-lifecycle")
+            .Edit("app.yaml", $"roles: [{PilotRoles}]", $"roles: [{PilotRoles}, System]");
+        var d = Single(m, Severity.Error, "app.yaml", "System", "KARU813");
+        Assert.Contains("application role", d.Message);
+    }
+
+    [Fact]
+    public void System_cannot_be_granted_to_a_dev_user()
+    {
+        using var m = new TempModel("cmd-lifecycle").Edit(IdentityFile, "roles: [Finance]", "roles: [System]");
+        var d = Single(m, Severity.Error, IdentityFile, "System", "KARU813");
+        Assert.Contains("dev user", d.Message);
+    }
+
+    [Fact]
+    public void System_does_not_legalize_standard_command_permissions()
+    {
+        using var m = OrdersWithRoles(OrderPermissions + "  DeleteOrder: [System]\n");
+        var d = Single(m, Severity.Error, OrdersFile, "DeleteOrder", Codes.PermissionTarget, occurrence: 2);
+        Assert.Contains("kind: delete", d.Message);
+    }
+
     // ---- 6.2 identity ----
 
     [Fact]

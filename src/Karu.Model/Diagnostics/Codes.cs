@@ -65,6 +65,9 @@ public static class Codes
     /// <summary>A renamedFrom hint that names the field itself, another declared field of the entity, or a platform
     /// field (id, deletedAt); an old name given by two fields of one entity; or renamedFrom on a command input.</summary>
     public const string RenameHint = "KARU313";
+    /// <summary>A registry-only entity/approval rename hint names itself, a current declaration, a duplicate old claim
+    /// or a rename cycle. Local old names are qualified with the current feature.</summary>
+    public const string RegistryRenameHint = "KARU314";
     /// <summary>A query uses a { param: ... } value; query parameters are not supported yet.</summary>
     public const string QueryParamNotSupported = "KARU323";
 
@@ -107,6 +110,8 @@ public static class Codes
     public const string DuplicateElementName = "KARU505";
     /// <summary>Two dev users in infra/identity.yaml share a name.</summary>
     public const string DuplicateDevUser = "KARU506";
+    /// <summary>An approval repeats a step name within its ordered steps.</summary>
+    public const string DuplicateApprovalStep = "KARU507";
 
     // 6xx layout and version
     /// <summary>A feature listed in app.yaml has no folder or no app file.</summary>
@@ -164,12 +169,22 @@ public static class Codes
     public const string UndeclaredRole = "KARU811";
     /// <summary>Roles are declared and a custom command has no permissions entry, so no role may run it (warning).</summary>
     public const string CommandWithoutRoles = "KARU812";
+    /// <summary>System used as an app/dev role, CRUD permission or mixed custom-command permission.</summary>
+    public const string SystemPermission = "KARU813";
+    /// <summary>An approval's entity is not own-feature, has zero/multiple machines or has no such trigger state.</summary>
+    public const string ApprovalTarget = "KARU814";
+    /// <summary>An approval step needs a declared ordinary role or a matching own-feature approver resolver.</summary>
+    public const string ApprovalApprover = "KARU815";
+    /// <summary>An approval completion must name a System-only custom command on the approval's entity.</summary>
+    public const string ApprovalCompletion = "KARU816";
+    /// <summary>An unknown/non-string completion binding or an unbound required command input.</summary>
+    public const string ApprovalInput = "KARU817";
 
     // 9xx contracts and extensions: the model side (901-908, YAML), the implementation side (911-920, extensions/) and
     // 921-927 handlers, events and subscribers (YAML)
     /// <summary>A contract's shape: a calculation without output, a rule with one, a calculation, rule or command
     /// handler without input, a command handler or event handler with an output, an event handler without event or
-    /// with an input, <c>event</c> on a kind other than an event handler, or an input that is not an entity of the
+    /// with an input, an approver resolver without input or with output/event, <c>event</c> on a kind other than an event handler, or an input that is not an entity of the
     /// contract's own feature.</summary>
     public const string ContractShape = "KARU901";
     /// <summary>A <c>computed</c> value that names no contract of the feature, a rule, a calculation on another entity,
@@ -190,7 +205,8 @@ public static class Codes
     /// <summary>A computed field that is not stored, used in a query, condition, user filter or view.</summary>
     public const string NotStoredInQuery = "KARU907";
     /// <summary>A contract that nothing uses (warning): a calculation no computed field names, a rule no rules list
-    /// names, a command handler no command's <c>handler</c> names, or an event handler no subscriber names.</summary>
+    /// names, a command handler no command's <c>handler</c> names, an event handler no subscriber names, or an approver
+    /// resolver no approval step names.</summary>
     public const string UnusedContract = "KARU908";
     /// <summary>A folder or file under extensions/ that is not an extension project folder (warning).</summary>
     public const string ExtensionFolder = "KARU911";

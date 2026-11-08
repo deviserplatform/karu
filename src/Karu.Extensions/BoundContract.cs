@@ -17,6 +17,7 @@ public sealed record BoundContract
             ContractKind.Rule => (Implementation is IRule, "a rule", nameof(IRule)),
             ContractKind.CommandHandler => (Implementation is ICommandHandler, "a command handler", nameof(ICommandHandler)),
             ContractKind.EventHandler => (Implementation is IEventSubscriber, "an event handler", nameof(IEventSubscriber)),
+            ContractKind.ApproverResolver => (Implementation is IApproverResolver, "an approver resolver", nameof(IApproverResolver)),
             _ => throw new ArgumentOutOfRangeException(nameof(Schema), Schema.Kind, null),
         };
         if (!fits)

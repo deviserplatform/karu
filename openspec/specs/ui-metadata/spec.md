@@ -211,12 +211,12 @@ MUST be left out of `pages` and navigation, and a group left empty MUST be dropp
 ### Requirement: Record actions in metadata
 List and detail pages SHALL carry `recordActions`: the record actions of the page's entity that the caller's roles
 allow, in the `_actions` order. Each has `name` (`update`, `delete` or a command name), `label`, and the hints `intent`,
-`confirm` and `hidden` when given. A command with `input` carries `input` as form fields.
+`confirm` and `hidden` when given. A command with `input` carries `input` as form fields. System-only commands MUST be absent for every user caller.
 
 #### Scenario: Manager actions on products
 - **GIVEN** the pilot model and a caller with roles Manager and Sales
 - **WHEN** the caller requests metadata
-- **THEN** `ProductDetail` has `recordActions` `update`, `PublishProduct` (label key `catalogue.commands.PublishProduct`, text `Publish product`, `intent: primary`) and `DiscontinueProduct` (`intent: danger`, `confirm: true`), and no `delete`
+- **THEN** `ProductDetail` has `recordActions` `update`, `DiscontinueProduct` (`intent: danger`, `confirm: true`), and `RepriceProduct`, and no `delete`, `PublishProduct` or System-only rejection command
 
 #### Scenario: Input fields
 - **GIVEN** a command `CancelOrder` with `input: { reason: { type: string, required: true, max: 200 } }`

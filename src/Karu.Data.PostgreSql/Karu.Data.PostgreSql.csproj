@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Karu.Data.PostgreSql.Tests" />
+    <EmbeddedResource Include="migrations/postgresql/*.sql" />
   </ItemGroup>
 
   <ItemGroup>

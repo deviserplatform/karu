@@ -66,7 +66,7 @@ public sealed class SampleEventApiTests
     }
 
     /// <summary>The scenario's requests, in order. Indexes used by <see cref="AssertScenario"/>:
-    /// 0 brand, 1 category, 2-3 product A (100.00) created and published, 4 reprice by 10, 5 read A, 6 price changes;
+    /// 0 brand, 1 category, 2-3 product A (100.00) created and approved (published), 4 reprice by 10, 5 read A, 6 price changes;
     /// 7-8 product B (950.00, warrantyMonths 6) created and published, 9 reprice by 10, 10 read B;
     /// 11 product C (Draft), 12 reprice it; 13-14 product D (1299.99) created and published, 15 reprice by -12.5;
     /// 16 price changes at the end.</summary>
@@ -86,7 +86,8 @@ public sealed class SampleEventApiTests
         {
             var id = (await Send("POST", $"{Data}/Product",
                 new { sku, name = "Product " + sku, brand, category, price, warrantyMonths })).GetProperty("id").GetInt64();
-            if (publish) await Send("POST", $"/api/command/catalogue/PublishProduct/{id}", new { });
+            // PublishProduct is [System]: the Manager approves the product's ProductApproval (add-approvals-engine).
+            if (publish) await Send("POST", $"/api/approvals/{await Assignment(client, id)}/decision", new { decision = "Approved" });
             return id;
         }
 
@@ -109,6 +110,10 @@ public sealed class SampleEventApiTests
     }
 
     private static long Id(Exchange e) => e.Json.GetProperty("id").GetInt64();
+
+    private static async Task<long> Assignment(HttpClient client, long product) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/approvals/pending?size=100")).GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("recordId").GetInt64() == product).GetProperty("assignmentId").GetInt64();
 
     private static List<JsonElement> Items(Exchange e) => [.. e.Json.GetProperty("items").EnumerateArray()];
 

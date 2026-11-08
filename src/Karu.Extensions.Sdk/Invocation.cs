@@ -15,7 +15,7 @@ public interface IExtensionInvoker
 
 /// <summary>
 /// The outcome of one contract call. Exactly one of <see cref="Value"/> (a calculation's value; JSON null when it
-/// returned null), <see cref="Valid"/> (an outcome of a rule, command handler or event handler, with
+/// returned null), <see cref="Approvers"/> (a resolver's subjects), <see cref="Valid"/> (an outcome of a rule, command handler or event handler, with
 /// <see cref="Errors"/>) and <see cref="Failure"/> is set. A valid command-handler outcome also holds
 /// <see cref="Changes"/>, a valid event-handler outcome <see cref="Writes"/>.
 /// JSON: <c>{"contract":"Catalogue.IsPremium","kind":"calculation","value":true}</c>,
@@ -23,14 +23,17 @@ public interface IExtensionInvoker
 /// <c>{"contract":"…","kind":"commandHandler","valid":true,"errors":[],"changes":{"price":110.00}}</c>,
 /// <c>{"contract":"…","kind":"eventHandler","valid":true,"errors":[],"writes":[{"create":"Catalogue.PriceChange","values":{…}},{"run":"Catalogue.X","id":7,"input":{…}}]}</c>,
 /// <c>{"contract":"…","kind":"eventHandler","valid":false,"errors":[{"field":null,"message":"…"}]}</c>,
+/// <c>{"contract":"…","kind":"approverResolver","approvers":["dev:manager.dev"]}</c>,
 /// <c>{"contract":"…","kind":"calculation","failure":"Contract '…' failed: boom"}</c>. <c>kind</c> is left out of a
 /// failure for a contract the invoker does not know. <c>changes</c> and <c>writes</c> are always present on a valid
-/// outcome of their kind (maybe empty) and never elsewhere. Reference values in them are ids (JSON integers).
+/// outcome of their kind (maybe empty) and never elsewhere. Approvers is present only on a successful resolver result
+/// (maybe empty), with no value, valid, errors, changes or writes. Reference values in writes are ids (JSON integers).
 /// </summary>
 public sealed class InvocationResult
 {
     InvocationResult(string contract, ContractKind? kind, JsonElement? value, bool? valid, IReadOnlyList<RuleError> errors, string? failure,
-        IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null, IReadOnlyList<WriteRequest>? writes = null)
+        IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null, IReadOnlyList<WriteRequest>? writes = null,
+        IReadOnlyList<string>? approvers = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(contract);
         Contract = contract;
@@ -41,11 +44,25 @@ public sealed class InvocationResult
         Failure = failure;
         Changes = changes ?? [];
         Writes = writes ?? [];
+        Approvers = approvers ?? [];
     }
 
     /// <summary>A calculation's value as wire-format JSON (a JSON null element for a null result).</summary>
     public static InvocationResult ForValue(string contract, JsonElement value) =>
         new(contract, ContractKind.Calculation, value.Clone(), null, [], null);
+
+    /// <summary>A resolver's selected stable subjects, defensively copied in order; duplicates are preserved for the
+    /// engine. Empty lists are valid. No persistence or configured-identity lookup happens here.</summary>
+    /// <exception cref="ArgumentException">A null, empty or whitespace-only subject.</exception>
+    public static InvocationResult ForApprovers(string contract, IReadOnlyList<string> approvers)
+    {
+        ArgumentNullException.ThrowIfNull(approvers);
+        var subjects = approvers.ToArray();
+        if (subjects.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("A resolver subject must be a non-blank string.", nameof(approvers));
+        return new(contract, ContractKind.ApproverResolver, null, null, [], null,
+            approvers: Array.AsReadOnly(subjects));
+    }
 
     /// <summary>A rule's outcome: valid when there are no errors.</summary>
     public static InvocationResult ForOutcome(string contract, IReadOnlyList<RuleError> errors)
@@ -112,6 +129,8 @@ public sealed class InvocationResult
     public IReadOnlyList<KeyValuePair<string, JsonElement>> Changes { get; }
     /// <summary>A valid event-handler outcome's writes in order, with qualified names; empty otherwise.</summary>
     public IReadOnlyList<WriteRequest> Writes { get; }
+    /// <summary>A resolver's stable identity subjects in order; empty for every other result.</summary>
+    public IReadOnlyList<string> Approvers { get; }
     /// <summary>A refused subscriber's message; null otherwise.</summary>
     public string? Refusal => Kind == ContractKind.EventHandler && Valid == false ? Errors[0].Message : null;
 
@@ -162,9 +181,16 @@ public sealed class InvocationResult
                         break;
                     case ContractKind.Rule:
                     case ContractKind.Calculation:
+                    case ContractKind.ApproverResolver:
                     case null:
                         break;
                 }
+        }
+        if (Kind == ContractKind.ApproverResolver && Failure is null)
+        {
+            writer.WriteStartArray("approvers");
+            foreach (var subject in Approvers) writer.WriteStringValue(subject);
+            writer.WriteEndArray();
         }
         if (Failure is not null) writer.WriteString("failure", Failure);
         writer.WriteEndObject();
@@ -184,9 +210,10 @@ public sealed class InvocationResult
         }
     }
 
-    /// <summary>Reads a result strictly: unknown properties, a wrong JSON kind, not exactly one of value, valid and
+    /// <summary>Reads a result strictly: unknown properties, a wrong JSON kind, not exactly one of value, valid, approvers and
     /// failure, <c>changes</c> or <c>writes</c> on another kind or on an invalid outcome, a valid handler or subscriber
-    /// outcome without them, or a refused subscriber outcome without exactly one error with no field throw
+    /// outcome without them, a resolver without an array of non-blank strings or with another variant's properties,
+    /// or a refused subscriber outcome without exactly one error with no field throw
     /// <see cref="WireFormatException"/>.</summary>
     public static InvocationResult FromJson(JsonElement json)
     {
@@ -198,6 +225,7 @@ public sealed class InvocationResult
         List<RuleError>? errors = null;
         IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null;
         List<WriteRequest>? writes = null;
+        List<string>? approvers = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in json.EnumerateObject())
         {
@@ -214,12 +242,25 @@ public sealed class InvocationResult
                 case "failure": failure = Str(p); break;
                 case "changes": changes = WriteRequest.ReadValues(p.Value, "an invocation result's changes"); break;
                 case "writes": writes = ReadWrites(p.Value); break;
+                case "approvers":
+                    if (p.Value.ValueKind != JsonValueKind.Array) throw Bad("has approvers that are not an array");
+                    approvers = p.Value.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String
+                        ? v.GetString()! : throw Bad("has an approver that is not a string")).ToList();
+                    break;
                 default: throw Bad($"has the unknown property '{p.Name}'");
             }
         }
         if (string.IsNullOrEmpty(contract)) throw Bad("has no contract");
-        if ((value is null ? 0 : 1) + (valid is null ? 0 : 1) + (failure is null ? 0 : 1) != 1)
-            throw Bad("holds exactly one of value, valid and failure");
+        if ((value is null ? 0 : 1) + (valid is null ? 0 : 1) + (failure is null ? 0 : 1) + (approvers is null ? 0 : 1) != 1)
+            throw Bad("holds exactly one of value, valid, approvers and failure");
+        if (approvers is not null)
+        {
+            if (kind != ContractKind.ApproverResolver) throw Bad("has approvers, so its kind is approverResolver");
+            if (errors is not null || changes is not null || writes is not null)
+                throw Bad("has errors, changes or writes on a resolver result");
+            if (approvers.Any(string.IsNullOrWhiteSpace)) throw Bad("has a blank approver subject");
+            return ForApprovers(contract, approvers);
+        }
         if (failure is not null)
         {
             if (errors is not null) throw Bad("has errors on a failure");
@@ -260,6 +301,7 @@ public sealed class InvocationResult
                     throw Bad("is a refused event handler outcome, which holds exactly one error with field null");
                 return ForSubscriber(contract, errors[0].Message, []);
             case ContractKind.Calculation:
+            case ContractKind.ApproverResolver:
             case null:
                 throw Bad("has valid, so its kind is rule, commandHandler or eventHandler");
             default:
@@ -297,13 +339,14 @@ public sealed class InvocationResult
         return list;
     }
 
-    /// <summary>The JSON name of a kind: calculation, rule, commandHandler or eventHandler.</summary>
+    /// <summary>The JSON name of a kind: calculation, rule, commandHandler, eventHandler or approverResolver.</summary>
     public static string KindName(ContractKind kind) => kind switch
     {
         ContractKind.Calculation => "calculation",
         ContractKind.Rule => "rule",
         ContractKind.CommandHandler => "commandHandler",
         ContractKind.EventHandler => "eventHandler",
+        ContractKind.ApproverResolver => "approverResolver",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -313,7 +356,8 @@ public sealed class InvocationResult
         "rule" => ContractKind.Rule,
         "commandHandler" => ContractKind.CommandHandler,
         "eventHandler" => ContractKind.EventHandler,
-        var other => throw Bad($"has kind '{other}'; kind is calculation, rule, commandHandler or eventHandler"),
+        "approverResolver" => ContractKind.ApproverResolver,
+        var other => throw Bad($"has kind '{other}'; kind is calculation, rule, commandHandler, eventHandler or approverResolver"),
     };
 
     static WireFormatException Bad(string what) => new($"an invocation result {what}");

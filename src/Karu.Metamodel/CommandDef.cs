@@ -100,6 +100,9 @@ public sealed record CommandDef
         Label = new Label($"{feature}.commands.{name}", Naming.LabelText(name));
     }
 
+    /// <summary>Platform-only permission, never an ordinary application role.</summary>
+    public bool SystemOnly { get; init; }
+
     public string Name { get; }
     /// <summary>Folder name of the declaring feature (the command URL segment), e.g. catalogue.</summary>
     public string Feature { get; }

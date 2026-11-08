@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
+import { decide } from './fixtures';
 
 // add-handlers-and-events task 9.5: the real runtime over the sample with its built extension project (serve.sh).
 // RepriceProduct (Active products only, input `percent`) runs the handler ApplyPriceChange and emits ProductRepriced,
@@ -13,7 +14,8 @@ async function signIn(page: Page, user = 'manager.dev'): Promise<APIRequestConte
   return page.request;
 }
 
-/** Creates a brand, a category and one product with `price` through the data API, published to Active. */
+/** Creates a brand, a category and one product with `price` through the data API, published to Active by approving
+ * its ProductApproval (PublishProduct is [System]). */
 async function activeProduct(request: APIRequestContext, ti: Ti, sku: string, price: string) {
   const refs: Record<string, number> = {};
   for (const entity of ['Brand', 'Category']) {
@@ -26,8 +28,7 @@ async function activeProduct(request: APIRequestContext, ti: Ti, sku: string, pr
   });
   expect(res.status(), await res.text()).toBe(201);
   const id: number = (await res.json()).id;
-  const published = await request.post(`/api/command/catalogue/PublishProduct/${id}`);
-  expect(published.status(), await published.text()).toBe(200);
+  expect((await decide(request, id)).status).toBe('Approved');
   return id;
 }
 

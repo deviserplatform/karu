@@ -74,7 +74,8 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
 
         foreach (var write in outcome.Writes)
         {
-            var nested = scope.Nested(@event.QualifiedName, subscriber);
+            // Trusted subscriber effects retain the root actor/commit/correlation and use its transaction.
+            var nested = scope.Nested(@event.QualifiedName, subscriber).AsTrustedPlatform();
             switch (write)
             {
                 case WriteRequest.Create create:

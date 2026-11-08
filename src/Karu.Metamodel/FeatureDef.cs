@@ -21,4 +21,8 @@ public sealed record FeatureDef(string Name, string Qualifier, IReadOnlyList<Ent
 
     /// <summary>Subscribers in declaration order.</summary>
     public IReadOnlyList<SubscriberDef> Subscribers { get; init; } = [];
+
+    /// <summary>Approval definitions in declaration order.</summary>
+    public IReadOnlyList<ApprovalDef> Approvals { get => _approvals; init => _approvals = Array.AsReadOnly(value.ToArray()); }
+    private readonly IReadOnlyList<ApprovalDef> _approvals = Array.AsReadOnly(Array.Empty<ApprovalDef>());
 }

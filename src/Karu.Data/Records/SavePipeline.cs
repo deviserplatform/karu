@@ -3,8 +3,10 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dapper;
+using Karu.Data.Approvals;
 using Karu.Data.Dialect;
 using Karu.Data.Events;
+using Karu.Data.Platform;
 using Karu.Data.Query;
 using Karu.Extensions.Sdk;
 using Karu.Metamodel;
@@ -16,7 +18,7 @@ namespace Karu.Data.Records;
 /// The four write cores (add-handlers-and-events D7), shared by <see cref="RecordService"/>, <c>CommandService</c>
 /// and nested writes: the pipeline of add-extension-sdk D8 (validation, live and availability checks, references, the
 /// proposed record, stored calculations, rules, the write) inside a caller-owned <see cref="SaveScope"/>.
-/// <para>A core never commits, rolls back or reads back; the scope's owner does. Each write statement maps a unique
+/// <para>A core never commits, rolls back or performs response read-back; the scope's owner does. Each write statement maps a unique
 /// violation to a <c>unique</c> error and the core returns at once, touching the connection no more (PostgreSQL aborts
 /// the transaction on it), so a rollback is the only next statement. Other database errors and
 /// <see cref="ExtensionFailedException"/> propagate.</para>
@@ -28,6 +30,11 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     public AppModel Model => model;
+
+    internal ApprovalAuditWriter? ApprovalAudit { get; set; }
+    internal ApprovalStateHooks? ApprovalHooks { get; set; }
+    internal PlatformUserStore? ApprovalUsers { get; set; }
+    internal IApproverDirectory? ApproverDirectory { get; set; }
 
     public IDialectProvider Dialect => dialect;
 
@@ -91,6 +98,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         // Step 6 (group 8): the explicit create command's events, from the record as written (with its new id).
         if (proposed is not null) proposed[entity.Id.Name] = newId;
+        ApprovalHooks?.After(scope, entity, newId, null, command?.QualifiedName);
+        AuditWrite(scope, "RecordCreated", entity, newId, command?.QualifiedName);
         var eventErrors = FireEvents(scope, command, entity, newId, NoInput, proposed);
         if (eventErrors.Count > 0) return Invalid(eventErrors);
         return WriteOutcome.Ok(newId);
@@ -138,12 +147,15 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         }
 
         // Step 5: the write.
+        var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
         var update = dialect.Writes.Update(entity, id, stored);
         if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
             return Invalid([unique!]);
         if (rows == 0) return NotFound();
 
         // Step 6 (group 8): the explicit update command's events.
+        ApprovalHooks?.After(scope, entity, id, approvalBefore, command?.QualifiedName);
+        AuditWrite(scope, "RecordUpdated", entity, id, command?.QualifiedName);
         var eventErrors = FireEvents(scope, command, entity, id, NoInput, proposed);
         if (eventErrors.Count > 0) return Invalid(eventErrors);
         return WriteOutcome.Ok(id);
@@ -198,10 +210,13 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         // Step 5: the write.
         var now = DateTime.UtcNow;
         var deletedAt = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
         var delete = dialect.Writes.SoftDelete(entity, id, dialect.Values.ToDb(entity.DeletedAt, deletedAt)!);
         if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
 
         // Step 6 (group 8): the explicit delete command's events, from the record before the delete.
+        ApprovalHooks?.After(scope, entity, id, approvalBefore, command?.QualifiedName);
+        AuditWrite(scope, "RecordDeleted", entity, id, command?.QualifiedName);
         var eventErrors = FireEvents(scope, command, entity, id, NoInput, before);
         if (eventErrors.Count > 0) return Invalid(eventErrors);
         return WriteOutcome.Ok(id);
@@ -217,6 +232,11 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// <exception cref="ArgumentException">The command is a <c>kind</c> command, or its entity is not in the model.</exception>
     public WriteOutcome Run(SaveScope scope, CommandDef command, long id, JsonElement input)
     {
+        // Caller.Unrestricted, role/name spoofing and no-role mode never create internal platform provenance.
+        // Trusted completions/subscribers bypass only user permissions; all business checks below still run.
+        if (scope.PlatformOrigin is null && (command.SystemOnly ||
+            (command.Roles.Count == 1 && command.Roles[0] == "System")))
+            return Invalid([new FieldError(null, "forbidden", "System commands may only be run by the platform.")]);
         if (command.Kind != CommandKind.Custom)
             throw new ArgumentException($"Command {command.Name} is a kind: {command.Kind.ToString().ToLowerInvariant()} command; it runs as the standard action", nameof(command));
         var entity = model.FindEntity(command.Entity)
@@ -281,6 +301,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             var stateField = entity.Field(tr.Field)!;
             guard = new UpdateGuard(tr.Field, tr.From.Select(v => dialect.Values.ToDb(stateField, v)).ToList());
         }
+        var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
         var update = dialect.Writes.Update(entity, id, stored, guard);
         BeforeWrite?.Invoke(connection, tx);
         if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
@@ -293,6 +314,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
         }
 
+        ApprovalHooks?.After(scope, entity, id, approvalBefore, command.QualifiedName);
         return WithEvents(scope, command, entity, id, validation.Values, proposed);
     }
 
@@ -300,8 +322,24 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     private static WriteOutcome WithEvents(SaveScope scope, CommandDef command, EntityDef entity, long id,
         IReadOnlyDictionary<string, object?> input, IReadOnlyDictionary<string, object?>? written)
     {
+        scope.Pipeline.AuditWrite(scope, "CommandExecuted", entity, id, command.QualifiedName);
         var eventErrors = FireEvents(scope, command, entity, id, input, written);
         return eventErrors.Count > 0 ? Invalid(eventErrors) : WriteOutcome.Ok(id);
+    }
+
+    /// <summary>Only approval-correlated trusted writes are audited, never general CRUD. Audit precedes events and
+    /// root commit; a database failure escapes immediately so the owner rolls back before making any further query.</summary>
+    private void AuditWrite(SaveScope scope, string action, EntityDef entity, long id, string? command)
+    {
+        if (ApprovalAudit is null || scope.PlatformOrigin?.AuditCorrelation is not { } requestId) return;
+        var request = new ApprovalRepository(dialect).GetRequest(scope.Connection, scope.Transaction, requestId)
+            ?? throw new InvalidOperationException("Approval audit correlation does not identify a request.");
+        var entityQuery = dialect.QueryCompiler.Compile(new PlatformQuery(PlatformTable.EntityType,
+            [PlatformColumn.Id], PlatformColumn.QualifiedName, entity.QualifiedName));
+        var entityId = scope.Connection.QuerySingle<long>(entityQuery.Sql, entityQuery.Parameters, scope.Transaction);
+        ApprovalAudit.Append(scope.Connection, scope.Transaction, new ApprovalAuditEntry(requestId, null, action,
+            scope.InitiatingActor?.Id, "System", command, entityId, id, null, request.ModelCommit,
+            scope.ModelCommit ?? throw new InvalidOperationException("Approval audit requires the running model commit."), DateTime.UtcNow));
     }
 
     /// <summary>The error code of a handler's refusal (command-handlers \"Handler errors\").</summary>

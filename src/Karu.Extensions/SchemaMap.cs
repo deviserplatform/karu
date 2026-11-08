@@ -37,7 +37,7 @@ public static class SchemaMap
     /// <summary>
     /// The contract as the invoker sees it (add-handlers-and-events design D6):
     /// <list type="bullet">
-    /// <item>a calculation or rule: its input entity (looked up in <paramref name="model"/>) and a calculation's output
+    /// <item>a calculation, rule or approver resolver: its input entity (looked up in <paramref name="model"/>) and a calculation's output
     /// kind;</item>
     /// <item>a command handler: its input entity and <c>commands</c>, every command of the model whose handler it is (in
     /// model order), mapped to <see cref="CommandInput"/>;</item>
@@ -54,6 +54,7 @@ public static class SchemaMap
         {
             case Karu.Metamodel.ContractKind.Calculation:
             case Karu.Metamodel.ContractKind.Rule:
+            case Karu.Metamodel.ContractKind.ApproverResolver:
                 return new ContractSchema(contract.QualifiedName, kind, Entity(InputOf(contract, model)),
                     contract.Output is { } output ? Kind(output) : null);
             case Karu.Metamodel.ContractKind.CommandHandler:
@@ -115,6 +116,7 @@ public static class SchemaMap
         Karu.Metamodel.ContractKind.Rule => SdkKind.Rule,
         Karu.Metamodel.ContractKind.CommandHandler => SdkKind.CommandHandler,
         Karu.Metamodel.ContractKind.EventHandler => SdkKind.EventHandler,
+        Karu.Metamodel.ContractKind.ApproverResolver => SdkKind.ApproverResolver,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }
