@@ -33,6 +33,13 @@ export interface MetadataOptions {
   /** false: ProductList names no `detailPage`, so its rows stay inert. Default true. */
   detailPage?: boolean;
   /**
+   * true: metadata as a Manager receives it with the sample's ProductApproval (design D2): the platform page
+   * `karu.MyApprovals` and the `Approvals` navigation group last, and the `approvals` block on ProductDetail.
+   */
+  approvals?: boolean;
+  /** Replaces the approval definitions of both blocks (with `approvals`); default `[PRODUCT_APPROVAL]`. */
+  approvalDefinitions?: ApprovalDefinition[];
+  /**
    * true: ProductList is the query-based list page (ui-metadata: List page on a query), with path columns, no default
    * sort and the user `filters`; its data comes from /api/list/catalogue/ProductList. Default false (today's runtime).
    */
@@ -175,6 +182,61 @@ const queryProductList = (o: MetadataOptions) => ({
   ...(o.views ? { views: PRODUCT_VIEWS } : {}),
 });
 
+/** The request, step and assignment statuses with their labels, in the order of design D2. */
+export const APPROVAL_STATUSES = ['Pending', 'Waiting', 'Active', 'Approved', 'Rejected', 'Skipped', 'Cancelled'].map((v) => ({
+  value: v, label: L(`karu.approvals.status.${v}`, v),
+}));
+const commentInput = [{ field: 'comment', label: L('karu.approvals.comment', 'Comment'), type: 'string', maxLength: 2000 }];
+/** The two decisions of every approvals block (design D2), reusing the record action shape. */
+export const APPROVAL_DECISIONS = [
+  { name: 'Approved', label: L('karu.approvals.approve', 'Approve'), intent: 'primary', input: commentInput },
+  { name: 'Rejected', label: L('karu.approvals.reject', 'Reject'), intent: 'danger', input: commentInput },
+];
+export interface ApprovalDefinition {
+  name: string;
+  label: { key: string; text: string };
+  entity: string;
+  detailPage?: string;
+  steps: { name: string; label: { key: string; text: string } }[];
+}
+/** The sample's `Catalogue.ProductApproval` with its one step `ManagerReview`, as a Manager receives it. */
+export const PRODUCT_APPROVAL: ApprovalDefinition = {
+  name: 'Catalogue.ProductApproval', label: L('catalogue.approvals.ProductApproval', 'Product approval'),
+  entity: 'Catalogue.Product', detailPage: 'ProductDetail',
+  steps: [{ name: 'ManagerReview', label: L('catalogue.approvals.ProductApproval.steps.ManagerReview', 'Manager review') }],
+};
+const approvalColumn = (field: string, text: string, type: string, extra: object = {}) => ({
+  field, label: L(`karu.approvals.columns.${field}`, text), type, ...extra,
+});
+/** The `approvals` block of the My approvals page (design D2). */
+export const myApprovalsBlock = (definitions: ApprovalDefinition[] = [PRODUCT_APPROVAL]) => ({
+  dataEndpoint: '/api/approvals/pending',
+  title: L('karu.pages.MyApprovals', 'My approvals'),
+  columns: [
+    approvalColumn('record', 'Record', 'string'), approvalColumn('definition', 'Approval', 'string'),
+    approvalColumn('stepName', 'Step', 'string'), approvalColumn('requestedAt', 'Requested', 'datetime'),
+  ],
+  definitions, decisions: APPROVAL_DECISIONS, statuses: APPROVAL_STATUSES,
+});
+/** The `approvals` block of ProductDetail (design D2); the record id is appended to `dataEndpoint`. */
+export const productApprovalsBlock = (definitions: ApprovalDefinition[] = [PRODUCT_APPROVAL]) => ({
+  dataEndpoint: '/api/approvals/record/catalogue/Product',
+  title: L('karu.approvals.title', 'Approvals'),
+  columns: [
+    approvalColumn('approver', 'Approver', 'string'), approvalColumn('status', 'Status', 'enum', { values: APPROVAL_STATUSES }),
+    approvalColumn('comment', 'Comment', 'string'), approvalColumn('decidedAt', 'Decided', 'datetime'),
+  ],
+  definitions, decisions: APPROVAL_DECISIONS, statuses: APPROVAL_STATUSES,
+});
+/** The platform page `karu.MyApprovals` (no `entity`) and its navigation group. */
+export const myApprovalsPage = (definitions: ApprovalDefinition[] = [PRODUCT_APPROVAL]) => ({
+  name: 'karu.MyApprovals', template: 'approvals', route: 'approvals', title: L('karu.pages.MyApprovals', 'My approvals'),
+  isDefault: true, dataEndpoint: '/api/approvals/pending', approvals: myApprovalsBlock(definitions),
+});
+export const APPROVALS_NAV_GROUP = {
+  label: L('karu.navigation.approvals', 'Approvals'), items: [{ label: L('karu.pages.MyApprovals', 'My approvals'), page: 'karu.MyApprovals' }],
+};
+
 export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
   app: { name: 'backoffice', label: L('app.label', 'Backoffice') },
   modelCommit,
@@ -186,7 +248,8 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       ...(o.viewNav ? PRODUCT_VIEWS.map(viewNavItem) : []),
       ...(o.brands ? [{ label: L('catalogue.pages.BrandList', 'Brands'), page: 'BrandList' }] : []),
     ],
-  }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : [])],
+  }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : []),
+  ...(o.approvals ? [APPROVALS_NAV_GROUP] : [])],
   pages: [
     o.queryList || o.views ? queryProductList(o) : {
       name: 'ProductList', template: 'list', route: 'catalogue/product', title: L('catalogue.pages.ProductList', 'Products'),
@@ -216,6 +279,7 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       fields: productFields(!!o.lifecycle),
       ...(o.sections === false ? {} : { sections: PRODUCT_SECTIONS }),
       ...(o.lifecycle ? { recordActions: hide(PRODUCT_RECORD_ACTIONS, o.hiddenActions), stateField: PRODUCT_STATE_FIELD } : {}),
+      ...(o.approvals ? { approvals: productApprovalsBlock(o.approvalDefinitions) } : {}),
     },
     ...(o.brands ? [brandList(o)] : []),
     ...(o.orders ? [orderList(o)] : []),
@@ -223,6 +287,8 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       name: 'MysteryPage', template: 'kanban', route: 'catalogue/mystery', title: L('p.mystery', 'Mystery'),
       isDefault: false, entity: 'catalogue/Product', dataEndpoint: '/api/data/catalogue/Product',
     },
+    // The platform page comes after every feature page (design D3).
+    ...(o.approvals ? [myApprovalsPage(o.approvalDefinitions)] : []),
   ],
 });
 
@@ -660,6 +726,141 @@ export async function decide(request: APIRequestContext, id: number, decision: '
     }
     expect(page * 100, `no pending approval for Product ${id}`).toBeLessThan(body.total);
   }
+}
+
+/** One item of GET /api/approvals/pending, for Product `recordId` on the sample's ProductApproval unless overridden. */
+export const pendingItem = (assignmentId: number, recordId: number, display: string, o: Partial<PendingItemBody> = {}): PendingItemBody => ({
+  assignmentId, requestId: 100 + assignmentId, definition: 'Catalogue.ProductApproval', entity: 'Catalogue.Product', recordId,
+  stepName: 'ManagerReview', requestedAt: '2026-11-08T10:00:00.000Z', modelCommit: COMMIT, display, ...o,
+});
+export interface PendingItemBody {
+  assignmentId: number; requestId: number; definition: string; entity: string; recordId: number;
+  stepName: string; requestedAt: string; modelCommit: string; display: string;
+}
+export interface PendingMock {
+  /** The items the endpoint serves, in order; tests may change it (e.g. remove a decided item) between requests. */
+  items: PendingItemBody[];
+  /** Every GET /api/approvals/pending URL, in order. */
+  requests: URL[];
+  /** One-shot error answers for the next requests, consumed in order (e.g. `{ status: 401, json: ... }`). */
+  failures: Reply[];
+}
+
+/**
+ * Mocks GET /api/approvals/pending as the runtime pages it (approvals: My pending approvals API): `page` and `size`
+ * (default 1 and 25) slice `items`, `total` counts them all. Register after `mockApi`, which does not route approvals.
+ */
+export async function mockPending(page: Page, items: PendingItemBody[] = []): Promise<PendingMock> {
+  const mock: PendingMock = { items: [...items], requests: [], failures: [] };
+  await page.route('**/api/approvals/pending**', (r) => {
+    const url = new URL(r.request().url());
+    mock.requests.push(url);
+    const failure = mock.failures.shift();
+    if (failure) return fulfill(r, failure);
+    const pg = Number(url.searchParams.get('page') ?? 1);
+    const size = Number(url.searchParams.get('size') ?? 25);
+    return r.fulfill({ json: { items: mock.items.slice((pg - 1) * size, pg * size), total: mock.items.length, page: pg, size } });
+  });
+  return mock;
+}
+
+export interface ApprovalAssignmentBody {
+  assignmentId: number; approver: string; status: string; comment: string | null; decidedAt: string | null; canDecide: boolean;
+}
+export interface ApprovalStepBody {
+  stepNo: number; stepName: string; status: string; rule: string; activatedAt: string | null; completedAt: string | null;
+  assignments: ApprovalAssignmentBody[];
+}
+export interface ApprovalRequestBody {
+  requestId: number; definition: string; status: string; requestedAt: string; completedAt: string | null;
+  requestedBy: string; modelCommit: string; steps: ApprovalStepBody[];
+}
+/** An assignment of the record approvals body (design D4): Pending, undecided and not decidable unless overridden. */
+export const approvalAssignment = (assignmentId: number, approver: string, o: Partial<ApprovalAssignmentBody> = {}): ApprovalAssignmentBody => ({
+  assignmentId, approver, status: 'Pending', comment: null, decidedAt: null, canDecide: false, ...o,
+});
+/** A step of the record approvals body: the sample's Active `ManagerReview` step with rule any unless overridden. */
+export const approvalStep = (assignments: ApprovalAssignmentBody[], o: Partial<ApprovalStepBody> = {}): ApprovalStepBody => ({
+  stepNo: 1, stepName: 'ManagerReview', status: 'Active', rule: 'any', activatedAt: '2026-11-08T10:00:00.000Z', completedAt: null, assignments, ...o,
+});
+/** A request of the record approvals body: a Pending ProductApproval run unless overridden. */
+export const approvalRequest = (requestId: number, steps: ApprovalStepBody[], o: Partial<ApprovalRequestBody> = {}): ApprovalRequestBody => ({
+  requestId, definition: 'Catalogue.ProductApproval', status: 'Pending', requestedAt: '2026-11-08T10:00:00.000Z', completedAt: null,
+  requestedBy: 'manager.dev', modelCommit: COMMIT, steps, ...o,
+});
+export interface RecordApprovalsMock {
+  /** The runs each Product id serves (`items`), newest first; a missing id answers `items: []`. Tests may change it. */
+  records: Map<number, ApprovalRequestBody[]>;
+  /** Every GET /api/approvals/record/catalogue/Product/<id> URL, in order. */
+  requests: URL[];
+  /** One-shot error answers for the next requests, consumed in order. */
+  failures: Reply[];
+}
+
+/**
+ * Mocks GET /api/approvals/record/catalogue/Product/<id> (approvals: Record approvals API) with `{ items }` from
+ * `records`. Register after `mockApi`, which does not route approvals.
+ */
+export async function mockRecordApprovals(page: Page, records: Record<number, ApprovalRequestBody[]> = {}): Promise<RecordApprovalsMock> {
+  const mock: RecordApprovalsMock = { records: new Map(Object.entries(records).map(([id, items]) => [Number(id), items])), requests: [], failures: [] };
+  await page.route('**/api/approvals/record/catalogue/Product/**', (r) => {
+    const url = new URL(r.request().url());
+    mock.requests.push(url);
+    const failure = mock.failures.shift();
+    if (failure) return fulfill(r, failure);
+    const id = Number(url.pathname.split('/').pop());
+    return r.fulfill({ json: { items: mock.records.get(id) ?? [] } });
+  });
+  return mock;
+}
+
+export interface DecisionMock {
+  /** Every POST /api/approvals/<id>/decision, in order: the assignment id and the JSON body. */
+  posts: { assignmentId: number; body: { decision?: string; comment?: string } }[];
+  /** Canned answers per assignment id, used for every post to it (e.g. a 409); others answer 200. */
+  answers: Map<number, Reply>;
+  /** Holds every answer until `release()` is called (for checks while a decision is in flight). */
+  hold: boolean;
+  release: () => void;
+}
+export const approvalNotPending = () => err(409, 'approvalNotPending', 'This approval is no longer pending.');
+export const decisionForbidden = () => err(403, 'forbidden', 'You may not decide this approval.');
+export const invalidComment = () => err(422, 'invalidComment', 'Comment must be a string of at most 2000 characters.', 'comment');
+export const modelChanged = () =>
+  err(409, 'modelChanged', 'The model has changed since this approval was requested; cancel this run before starting another.');
+
+/**
+ * Mocks POST /api/approvals/<assignmentId>/decision (approvals: Decide an approval): records the bodies and answers 200
+ * `{ assignmentId, requestId, status }` (status = the decision), or the canned `answers` entry. `onDecided` runs before a
+ * 200 is sent, so a test can change the pending/record/product mocks the reload then reads.
+ */
+export async function mockDecisions(page: Page, onDecided: (assignmentId: number, decision: string) => void = () => {}): Promise<DecisionMock> {
+  let waiting: (() => void)[] = [];
+  const mock: DecisionMock = {
+    posts: [], answers: new Map(), hold: false,
+    release: () => { mock.hold = false; const w = waiting; waiting = []; w.forEach((f) => f()); },
+  };
+  await page.route('**/api/approvals/*/decision', async (r) => {
+    const assignmentId = Number(new URL(r.request().url()).pathname.split('/')[3]);
+    const body = (r.request().postDataJSON() ?? {}) as { decision?: string; comment?: string };
+    mock.posts.push({ assignmentId, body });
+    if (mock.hold) await new Promise<void>((resolve) => waiting.push(resolve));
+    const canned = mock.answers.get(assignmentId);
+    if (canned) return fulfill(r, canned);
+    onDecided(assignmentId, body.decision ?? '');
+    return r.fulfill({ json: { assignmentId, requestId: 100 + assignmentId, status: body.decision } });
+  });
+  return mock;
+}
+
+/** Records every request to an approvals endpoint (`/api/approvals/...`), for tests that expect none. */
+export function approvalRequests(page: Page): string[] {
+  const seen: string[] = [];
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith('/api/approvals')) seen.push(path);
+  });
+  return seen;
 }
 
 export { base as test };

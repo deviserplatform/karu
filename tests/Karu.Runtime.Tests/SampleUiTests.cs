@@ -106,8 +106,9 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         // ui-metadata "Pilot navigation" and "Draft products item" (add-views design D11): the product list, its three
         // views in lifecycle order, then brands and categories; the start route stays the product list
         Assert.Equal("catalogue/product", body.GetProperty("startRoute").GetString());
-        var group = Assert.Single(body.GetProperty("navigation").EnumerateArray());
-        Assert.Equal("Catalogue", group.GetProperty("label").GetProperty("text").GetString());
+        var groups = body.GetProperty("navigation").EnumerateArray().ToList();
+        Assert.Equal(["Catalogue", "Approvals"], groups.Select(g => g.GetProperty("label").GetProperty("text").GetString()));
+        var group = groups[0];
         var items = group.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList"],
             items.Select(i => i.GetProperty("page").GetString()));

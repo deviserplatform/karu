@@ -75,7 +75,7 @@ const PAGE_SIZE = 20;
           <ng-container cdkColumnDef="karu-actions">
             <th cdk-header-cell *cdkHeaderCellDef class="border-b border-line px-3 py-2 font-semibold text-muted"><span class="sr-only">Actions</span></th>
             <td cdk-cell *cdkCellDef="let r" class="border-b border-line px-3 py-2" data-col="karu-actions">
-              <karu-record-actions class="justify-end" [actions]="p.recordActions" [record]="r" [entity]="p.entity" placement="row" (result)="actionDone($event)" />
+              <karu-record-actions class="justify-end" [actions]="p.recordActions" [record]="r" [entity]="p.entity ?? ''" placement="row" (result)="actionDone($event)" />
             </td>
           </ng-container>
         }
@@ -117,7 +117,7 @@ const PAGE_SIZE = 20;
             }
           }
           @if (hasRecordActions()) {
-            <karu-record-actions class="mt-2" [actions]="p.recordActions" [record]="r" [entity]="p.entity" placement="row" (result)="actionDone($event)" />
+            <karu-record-actions class="mt-2" [actions]="p.recordActions" [record]="r" [entity]="p.entity ?? ''" placement="row" (result)="actionDone($event)" />
           }
         </li>
       }

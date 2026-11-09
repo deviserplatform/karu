@@ -81,6 +81,33 @@ export interface RecordBase {
   id: number;
   _actions?: string[];
 }
+/** One step of an approval definition, with its label (`<feature>.approvals.<Approval>.steps.<Step>`). */
+export interface ApprovalStepMeta {
+  name: string;
+  label: Label;
+}
+/** An approval definition in an `approvals` block; `detailPage` is absent when the caller may not read the entity. */
+export interface ApprovalDefinitionMeta {
+  name: string;
+  label: Label;
+  /** Qualified entity name, as the approval APIs return it (e.g. `Catalogue.Product`). */
+  entity: string;
+  detailPage?: string;
+  steps: ApprovalStepMeta[];
+}
+/**
+ * The server-computed approvals block (design D2) of the My approvals page and of detail pages whose entity has a
+ * definition. `decisions` reuse the record action shape, so the input dialog works unchanged; `statuses` label every
+ * request, step and assignment status. A detail page appends `/<id>` to `dataEndpoint`.
+ */
+export interface ApprovalsMeta {
+  dataEndpoint: string;
+  title: Label;
+  columns: FieldMeta[];
+  definitions: ApprovalDefinitionMeta[];
+  decisions: RecordActionMeta[];
+  statuses: { value: string; label: Label }[];
+}
 /**
  * A view condition in explicit form (design D8): `{ field, op, value }` (no `value` for `isNull`, an array for `in`),
  * `{ all }`, `{ any }` or `{ not }`. Shown for review only; the renderer sends the view name, never the condition.
@@ -103,7 +130,9 @@ export interface PageMeta {
   route: string;
   title: Label;
   isDefault: boolean;
-  entity: string;
+  entity?: string;
+  /** The approvals block (design D2): on the platform page `karu.MyApprovals` and on detail pages with approvals. */
+  approvals?: ApprovalsMeta;
   /** e.g. /api/data/catalogue/Product; a detail page appends `/<id>`; a query list page is /api/list/<feature>/<Page>. */
   dataEndpoint: string;
   // list

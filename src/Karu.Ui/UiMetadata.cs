@@ -46,8 +46,9 @@ public sealed record UiPage
     public required string Route { get; init; }
     public required UiLabel Title { get; init; }
     public bool IsDefault { get; init; }
-    public required string Entity { get; init; }
+    public string? Entity { get; init; }
     public required string DataEndpoint { get; init; }
+    public UiApprovals? Approvals { get; init; }
     public IReadOnlyList<UiField>? Columns { get; init; }
     public IReadOnlyList<UiAction>? Actions { get; init; }
     public UiSort? DefaultSort { get; init; }
@@ -90,6 +91,17 @@ public sealed record UiRecordAction
 
 /// <summary>The state field drawn as progress on a detail page: its name and values in declaration order.</summary>
 public sealed record UiStateField(string Field, IReadOnlyList<UiEnumValue> Values);
+
+public sealed record UiApprovalStep(string Name, UiLabel Label);
+
+public sealed record UiApprovalDefinition(string Name, UiLabel Label, string Entity, IReadOnlyList<UiApprovalStep> Steps)
+{
+    public string? DetailPage { get; init; }
+}
+
+public sealed record UiApprovals(string DataEndpoint, UiLabel Title, IReadOnlyList<UiField> Columns,
+    IReadOnlyList<UiApprovalDefinition> Definitions, IReadOnlyList<UiRecordAction> Decisions,
+    IReadOnlyList<UiEnumValue> Statuses);
 
 /// <summary>A block of a form or detail page: an optional title (null for the untitled section) and field names, each
 /// one in the page's fields.</summary>

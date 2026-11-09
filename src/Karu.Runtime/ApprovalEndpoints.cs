@@ -62,6 +62,28 @@ public static class ApprovalEndpoints
                 return ApiEndpoints.Errors(StatusCodes.Status401Unauthorized, [new FieldError(null, error.Code, error.Message)]);
             }
         });
+
+        // Design D4: unknown entity 404, then 401, then 403 read, then 400 unknownParameter, then record 404. Read-only.
+        app.MapGet("/api/approvals/record/{feature}/{entity}/{id}", (string feature, string entity, string id, HttpContext context, ApprovalRecordService approvals) =>
+        {
+            if (ApiEndpoints.Find(model, feature, entity) is not { } def) return ApiEndpoints.NotFound(feature, entity);
+            var caller = context.GetCaller(model);
+            try
+            {
+                approvals.Authenticate(caller);
+                if (ApiEndpoints.Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
+                foreach (var key in context.Request.Query.Keys)
+                    return ApiEndpoints.Errors(StatusCodes.Status400BadRequest,
+                        [new FieldError(key, "unknownParameter", $"Unknown approval query parameter '{key}'.")]);
+                if (ApiEndpoints.ParseId(id) is not { } recordId || approvals.For(caller, def, recordId) is not { } result)
+                    return ApiEndpoints.RecordNotFound(feature, entity, id);
+                return Results.Json(result);
+            }
+            catch (ApprovalDecisionException error) when (error.Error == ApprovalDecisionError.Unauthenticated)
+            {
+                return ApiEndpoints.Errors(StatusCodes.Status401Unauthorized, [new FieldError(null, error.Code, error.Message)]);
+            }
+        });
     }
 
     private static string? String(JsonElement value)

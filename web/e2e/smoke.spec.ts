@@ -62,10 +62,10 @@ test('sign in as manager.dev; the start page shows Products and navigation', asy
   // page stays Products, then its three views in lifecycle order, then brands and categories.
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   await expect(page.getByTestId('page-title')).toHaveText('Products');
-  await expect(page.getByTestId('nav-group')).toHaveText('Catalogue');
-  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories'])
+  await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue', 'Approvals']);
+  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'My approvals'])
     await expect(navLink(page, name)).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'My approvals']);
   await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
   await page.getByTestId('nav').getByRole('link', { name: 'Brands' }).click();
   await expect(page).toHaveURL(/\/catalogue\/brand$/);
@@ -117,6 +117,43 @@ async function addFilter(page: Page, field: string, op: string, value: string, k
 const current = (page: Page) => page.locator('[data-testid="state-step"][aria-current="step"]');
 const header = (page: Page) => page.getByTestId('detail-page').getByTestId('record-actions');
 const FIELDS = ['sku', 'name', 'brand', 'category', 'price', 'warrantyMonths', 'status', 'premium'];
+
+/** The record's Approvals list assignments of the viewport (table rows from `md`, cards below; one copy is hidden). */
+const assignments = (page: Page) => page.getByTestId('record-approvals').locator('[data-testid="approval-assignment"]:visible');
+/** manager.dev's own assignment on the open record: the one with decision buttons (admin.dev may hold another). */
+const ownAssignment = (page: Page) => assignments(page).filter({ has: page.getByTestId('decision-buttons') });
+
+/** Decides the signed-in user's assignment in the open record's Approvals list through the decision dialog. */
+async function decideInList(page: Page, decision: 'Approved' | 'Rejected', comment: string) {
+  const own = ownAssignment(page);
+  await expect(own).toHaveCount(1);
+  await own.getByTestId(`decision-${decision}`).click();
+  const dialog = page.getByTestId('input-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId('field-comment').fill(comment);
+  await dialog.getByTestId('input-submit').click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** My approvals rows of the viewport. */
+const approvalRows = (page: Page, ti: Ti) => (ti.project.name === 'phone' ? page.getByTestId('approval-card') : page.getByTestId('approval-row'));
+
+/**
+ * Pages through My approvals (design D8: the shared database holds many older pending products, oldest first) until
+ * the row with `display` shows; returns it, or null when no page has it. Bounded by the total.
+ */
+async function findApproval(page: Page, ti: Ti, display: string) {
+  await expect(page.getByTestId('approvals-total')).toBeVisible();
+  const total = Number((await page.getByTestId('approvals-total').innerText()).split(' ')[0]);
+  for (let n = 1; n <= Math.max(1, Math.ceil(total / 25)); n++) {
+    await expect(page.getByTestId('approvals-pager-status')).toContainText(total ? `Approvals ${(n - 1) * 25 + 1}–` : 'No approvals');
+    const row = approvalRows(page, ti).filter({ hasText: display });
+    if (await row.count()) return row;
+    if (await page.getByTestId('approvals-next').isDisabled()) break;
+    await page.getByTestId('approvals-next').click();
+  }
+  return null;
+}
 
 test('Products list shows the Brand name column from its query', async ({ page }, ti) => {
   const request = await signIn(page);
@@ -260,7 +297,7 @@ test('open a product, change its price and save; the new price survives a reload
   await expect(rows(page, ti).filter({ hasText: s })).toContainText('1,499.50');
 });
 
-// web-renderer "Product lifecycle end to end"; publication goes through the approval API (add-approvals-engine)
+// web-renderer "Product lifecycle end to end": publication is the approval, decided in the record's Approvals list
 test('product lifecycle: approve to publish, then discontinue with confirm, then read-only', async ({ page }, ti) => {
   const request = await signIn(page);
   const s = sku(ti, 'LIFE');
@@ -273,7 +310,8 @@ test('product lifecycle: approve to publish, then discontinue with confirm, then
   await expect(header(page).getByTestId('record-action-DiscontinueProduct')).toHaveCount(0);
   await expect(header(page).getByTestId('record-action-PublishProduct')).toHaveCount(0);
 
-  expect((await decide(request, ids[s])).status).toBe('Approved');
+  await decideInList(page, 'Approved', '');
+  await expect(current(page)).toHaveAttribute('data-value', 'Active');
   await page.reload();
   await expect(current(page)).toHaveAttribute('data-value', 'Active');
   await expect(page.getByTestId('field-status')).toHaveValue('Active');
@@ -308,7 +346,7 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
   await page.goto('/');
   await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
   await expect(page.getByTestId('action-create')).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'My approvals']);
 
   await page.getByTestId('user-menu').click();
   const reloaded = page.waitForEvent('load');
@@ -347,7 +385,8 @@ test('views end to end: approve the Draft product; it leaves Draft products and 
   const draft = rows(page, ti).filter({ hasText: `${prefix}-D` });
   await expect(draft).toHaveCount(1);
   await expect(draft.getByTestId('record-action-PublishProduct')).toHaveCount(0);
-  // approving publishes it (API only); re-applying the filter reloads the view: the published product left it
+  // approving publishes it (through the approval API, design D9); re-applying the filter reloads the view: the
+  // published product left it
   expect((await decide(request, ids[`${prefix}-D`])).status).toBe('Approved');
   await page.getByTestId('filter-remove').first().click();
   await addFilter(page, 'sku', 'startsWith', prefix, 'text');
@@ -417,6 +456,70 @@ test('as admin.dev, deleting a referenced brand shows the referenced message', a
   // the brand is still live
   const read = await page.request.get(`/api/data/catalogue/Brand/${refs.refIds['brand']}`);
   expect(read.status()).toBe(200);
+});
+
+// web-renderer "My approvals page", "Decision dialog", "Record follows the approval" against the runtime
+test('approve from My approvals: find the row, open the record, approve with a comment; the product is Active', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const s = sku(ti, 'APPR');
+  const { ids } = await seedProducts(request, ti, [{ sku: s }]);
+  const display = `Product ${s}`;
+  await page.goto('/');
+  await navLink(page, 'My approvals').click();
+  await expect(page).toHaveURL(/\/approvals$/);
+  await expect(page.getByTestId('page-title')).toHaveText('My approvals');
+  const row = await findApproval(page, ti, display);
+  expect(row, `no My approvals row for ${display}`).not.toBeNull();
+  await expect(row!).toContainText('Product approval');
+  await expect(row!).toContainText('Manager review');
+  await row!.getByTestId('approval-record-link').click();
+  await expect(page).toHaveURL(new RegExp(`/catalogue/product/${ids[s]}$`));
+  await expect(page.getByTestId('field-sku')).toHaveValue(s);
+  await expect(current(page)).toHaveAttribute('data-value', 'Draft');
+
+  await decideInList(page, 'Approved', 'Ready');
+  await expect(current(page)).toHaveAttribute('data-value', 'Active');
+  await expect(page.getByTestId('field-status')).toHaveValue('Active');
+  const request0 = page.getByTestId('approval-request').first();
+  await expect(request0.getByTestId('approval-status').first()).toHaveText('Approved');
+  const mine = assignments(page).filter({ hasText: 'manager.dev' });
+  await expect(mine.locator('[data-col="status"]')).toContainText('Approved');
+  await expect(mine.locator('[data-col="comment"]')).toContainText('Ready');
+  await expect(page.getByTestId('record-approvals').getByTestId('decision-buttons')).toHaveCount(0);
+});
+
+// approvals "Reject without publication" through the browser, and "Warehouse still sees the record list"
+test('reject in the record Approvals list: stays Draft, Rejected with the comment, gone from My approvals', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const s = sku(ti, 'REJ');
+  const { ids } = await seedProducts(request, ti, [{ sku: s }]);
+  const display = `Product ${s}`;
+  await page.goto(`/catalogue/product/${ids[s]}`);
+  await expect(page.getByTestId('field-sku')).toHaveValue(s);
+  await expect(page.getByTestId('approval-request').first().getByTestId('approval-status').first()).toHaveText('Pending');
+
+  await decideInList(page, 'Rejected', 'Not ready');
+  await expect(page.getByTestId('approval-request').first().getByTestId('approval-status').first()).toHaveText('Rejected');
+  const mine = assignments(page).filter({ hasText: 'manager.dev' });
+  await expect(mine.locator('[data-col="status"]')).toContainText('Rejected');
+  await expect(mine.locator('[data-col="comment"]')).toContainText('Not ready');
+  await page.reload();
+  await expect(current(page)).toHaveAttribute('data-value', 'Draft');
+  await expect(page.getByTestId('approval-request').first().getByTestId('approval-status').first()).toHaveText('Rejected');
+
+  await navLink(page, 'My approvals').click();
+  await expect(page).toHaveURL(/\/approvals$/);
+  expect(await findApproval(page, ti, display)).toBeNull();
+
+  // warehouse.dev may read products: the Approvals list is there, but no My approvals and no decision buttons
+  await signIn(page, 'warehouse.dev');
+  await page.goto(`/catalogue/product/${ids[s]}`);
+  await expect(page.getByTestId('user-name')).toHaveText('warehouse.dev');
+  await expect(page.getByTestId('record-approvals')).toBeVisible();
+  await expect(assignments(page).filter({ hasText: 'manager.dev' }).locator('[data-col="comment"]')).toContainText('Not ready');
+  await expect(page.getByTestId('record-approvals').getByTestId('decision-buttons')).toHaveCount(0);
+  await expect(navLink(page, 'My approvals')).toHaveCount(0);
+  await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue']);
 });
 
 test('phone layout has no horizontal scroll', async ({ page }, ti) => {

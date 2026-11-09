@@ -26,6 +26,12 @@ public static class EffectiveUi
     {
         var pages = Pages(model, ui, caller);
         var groups = model.Features.SelectMany(f => Navigation(ui, f, pages)).ToList();
+        if (ApprovalsUi.Visible(model, caller))
+        {
+            var (page, group) = ApprovalsUi.MyApprovals(model, caller);
+            pages.Add(new("", page, true));
+            groups.Add(group);
+        }
         return Envelope(model, pages.Where(p => p.Visible).ToList(), groups);
     }
 
@@ -100,6 +106,7 @@ public static class EffectiveUi
     /// <summary>A page is shown when the caller may read its entity; a form (create) page also needs create.</summary>
     private static bool Visible(AppModel model, UiPage page, Caller caller)
     {
+        if (page.Entity is null) return true;
         var entity = EntityOf(model, page.Entity);
         return Access.Allows(model, entity, StandardAction.Read, caller)
             && (page.Template != "form" || Access.Allows(model, entity, StandardAction.Create, caller));
@@ -205,6 +212,7 @@ public static class EffectiveUi
         ListPage = $"{entity.Name}List",
         RecordActions = RecordActions(model, ui, entity, caller),
         StateField = StateField(entity),
+        Approvals = ApprovalsUi.ForEntity(model, entity, caller),
     };
 
     /// <summary>The field of the entity's first state machine with its values and labels in declaration order.</summary>

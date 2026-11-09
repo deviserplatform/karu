@@ -221,7 +221,7 @@ public static class ApiEndpoints
     /// or a command label.</summary>
     public static string ForbiddenMessage(string action, EntityDef entity) => $"Your roles do not allow {action} on {entity.Label.Text}.";
 
-    private static IResult? Refused(AppModel model, EntityDef entity, StandardAction action, Caller caller) =>
+    internal static IResult? Refused(AppModel model, EntityDef entity, StandardAction action, Caller caller) =>
         Access.Allows(model, entity, action, caller) ? null : Forbidden(action.ToString().ToLowerInvariant(), entity);
 
     private static IResult Forbidden(string action, EntityDef entity) =>
@@ -270,7 +270,7 @@ public static class ApiEndpoints
     private static string? Q(IQueryCollection q, string key) => q.TryGetValue(key, out var v) && v.Count > 0 ? v[0] : null;
 
     /// <summary>A positive whole-number id, or null (answered as 404).</summary>
-    private static long? ParseId(string id) =>
+    internal static long? ParseId(string id) =>
         long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
 
     /// <summary>The body as JSON, or a 400 in the error shape when it is not valid JSON. With
@@ -301,13 +301,13 @@ public static class ApiEndpoints
             : null;
     }
 
-    private static IResult RecordNotFound(string feature, string entity, string id) =>
+    internal static IResult RecordNotFound(string feature, string entity, string id) =>
         Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"{feature}/{entity} {id} was not found.")]);
 
-    private static EntityDef? Find(AppModel model, string feature, string entity) =>
+    internal static EntityDef? Find(AppModel model, string feature, string entity) =>
         model.Features.FirstOrDefault(f => f.Name == feature)?.Entities.FirstOrDefault(e => e.Name == entity);
 
-    private static IResult NotFound(string feature, string entity) =>
+    internal static IResult NotFound(string feature, string entity) =>
         Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown entity '{feature}/{entity}'.")]);
 
     /// <summary>The 500 body of an extension failure: one error with field null, code <c>extensionFailed</c> and the

@@ -6,6 +6,15 @@ ASP.NET Core host. Endpoints:
   overrides (ADR-0007; a declared page has `isDefault: false`), computed for the caller's roles (pages, navigation,
   create actions and `recordActions` it may use). The body is serialised once per sorted role set and cached, so callers
   with the same roles get the same bytes; without roles there is one body.
+  Approvals add two computed defaults (no UI YAML keyword): the platform page `karu.MyApprovals` (template
+  `approvals`, route `approvals`, no `entity`, data from `/api/approvals/pending`) with a navigation group `Approvals`
+  after every feature group, for a caller who holds the role of some approval role step, when any step uses a resolver,
+  or for an unrestricted caller; and an `approvals` block (definitions with step labels, the Approve/Reject decisions
+  with an optional `comment` input of at most 2000 characters, status labels and column labels) on every detail page
+  whose entity has an approval definition, for every reader of that page. The start route stays the first feature
+  item. `karu ui samples/backoffice --user manager.dev` prints the same body as the runtime for that user apart from
+  `modelCommit` (page and group last, `ProductDetail` with `approvals`); `--user warehouse.dev` has only the block, and
+  `karu ui samples/backoffice catalogue` prints the feature's detail blocks without the platform page and group.
 - `GET|POST /api/data/{feature}/{Entity}`: list (`page`, `size`, `sort`, `dir`) and create. A reference is listed as
   `{ "id", "display" }` and posted as the referenced record's integer id. A state field (one with a state machine) is
   not in a create or update body (422 `readOnly`, "<Label> changes only through commands."); a new record starts at
@@ -91,9 +100,9 @@ Run against a temp copy so the repository stays clean. The sample declares roles
 (change add-commands-and-state-machines), so it runs in Development and every call but `/api/session` needs a signed-in
 dev user (here `manager.dev`, kept in a cookie jar). Product bodies carry no `status`: a new product is Draft and
 starts the sample's `ProductApproval` (change add-approvals-engine). `PublishProduct` is `[System]`: nobody runs it
-directly; it runs as the approval's completion when a Manager approves through the approval API. A Manager must have
-signed in with `POST /api/session` before products can be created (only persisted, signed-in users are assigned;
-otherwise the create is 422 `approvalUnavailable` and nothing is stored). There is no approval page in the renderer.
+directly; it runs as the approval's completion when a Manager approves, in the browser or through the approval API.
+A Manager must have signed in with `POST /api/session` before products can be created (only persisted, signed-in users
+are assigned; otherwise the create is 422 `approvalUnavailable` and nothing is stored).
 
 ```bash
 export PATH=$HOME/.dotnet:$PATH
@@ -111,6 +120,7 @@ curl -si -b $T/jar -X POST localhost:5180/api/command/catalogue/PublishProduct/1
 curl -si -b $T/jar localhost:5180/api/approvals/pending
 curl -si -b $T/jar -X POST localhost:5180/api/approvals/1/decision -H 'content-type: application/json' \
   -d '{"decision":"Approved","comment":"Ready"}'
+curl -si -b $T/jar localhost:5180/api/approvals/record/catalogue/Product/1
 curl -si -b $T/jar localhost:5180/api/data/catalogue/Product/1
 curl -si -b $T/jar 'localhost:5180/api/data/catalogue/Product?sort=brand'
 curl -si -b $T/jar localhost:5180/api/query/catalogue/ActiveProducts
@@ -122,12 +132,21 @@ curl -si localhost:5180/api/data/catalogue/Product   # no cookie: 401 unauthenti
 Expected: the sign-in is 200 with `"user":{"name":"manager.dev","roles":["Manager","Sales"]}`; metadata 200 with
 `modelCommit`; Brand and Category POST 201 with id 1; Product POST 201 with `"brand":{"id":1,"display":"Lumina"}`,
 `"price":"1299.00"`, `"status":"Draft"` and `"_actions":["update"]`; the direct PublishProduct 403; the pending list
-one item with `"assignmentId":1`, `"definition":"Catalogue.ProductApproval"`, `"recordId":1` and
-`"stepName":"ManagerReview"`; the decision 200 `{"assignmentId":1,"requestId":1,"status":"Approved"}`; the product read
-`"status":"Active"`; the list holds that product; the query returns
+one item with `"assignmentId":1`, `"definition":"Catalogue.ProductApproval"`, `"recordId":1`,
+`"stepName":"ManagerReview"` and `"display":"55\" OLED TV"`; the decision 200
+`{"assignmentId":1,"requestId":1,"status":"Approved"}`; the record approvals one Approved request whose
+`ManagerReview` step lists manager.dev's assignment `"status":"Approved"`, `"comment":"Ready"`, `"canDecide":false`;
+the product read `"status":"Active"`; the list holds that product; the query returns
 `{"items":[{"id":1,"sku":"TV-55-OLED",...,"brand.name":"Lumina",...}],"total":1,"page":1,"size":20}`; the lookup
 returns `{"items":[{"id":1,"display":"Lumina"}],"total":1}`; `/api/nope` is 404 with the error body; the call
 without a cookie is 401. Every response carries `X-Karu-Model-Commit` (`unknown` for a copy outside Git).
+
+In the browser (`cd web && npm run build`, then run the runtime with `--web-root $PWD/web/dist/karu-web/browser` (an absolute path: `dotnet run` resolves relative paths against the project folder), or
+`npx playwright test e2e/smoke.spec.ts` which does this through `e2e/serve.sh`): sign in as `manager.dev`, create a
+product, open **My approvals** in the `Approvals` navigation group, follow the row's record link, and choose
+**Approve** (or **Reject**) on your own assignment in the product's **Approvals** list; the dialog takes an optional
+comment of at most 2000 characters. The product turns Active (or stays Draft) and the list shows the decision with its
+comment. `warehouse.dev` sees the Approvals list of a product but no My approvals item and no decision buttons.
 
 Rejecting instead (`{"decision":"Rejected","comment":"Not ready"}`) runs the `[System]` `RejectPublication`, whose
 handler changes nothing: the product stays Draft and the comment is kept in the approval audit
@@ -223,7 +242,7 @@ user; the list with the jar is 200; `boss.dev` is 422 with code `unknownUser` on
 expires the cookie, after which the list is 401. Started without `--environment Development` the runtime prints the
 refusal above and exits 2.
 
-### My pending approvals (API-only)
+### My pending approvals
 
 `GET /api/approvals/pending?page=1&size=25` lists only the configured, authenticated,
 persisted user's eligible Pending assignments on Active steps of Pending requests.
@@ -234,10 +253,13 @@ provisioned by listing. Anonymous/unconfigured/unpersisted identities get 401
 The response has exactly `items`, `total`, `page`, `size`. Every item has exactly:
 
 ```json
-{"assignmentId":12,"requestId":8,"definition":"Catalogue.ReviewBrand","entity":"Catalogue.Brand","recordId":5,"stepName":"Review","requestedAt":"2026-01-02T03:04:05.123Z","modelCommit":"starting-commit"}
+{"assignmentId":12,"requestId":8,"definition":"Catalogue.ReviewBrand","entity":"Catalogue.Brand","recordId":5,"stepName":"Review","requestedAt":"2026-01-02T03:04:05.123Z","modelCommit":"starting-commit","display":"Acme"}
 ```
 
-No other assignees, their comments or business record contents are returned. Items
+`display` is the target record's display text (its `name`, else its first string
+field, else its id), read in the same snapshot after the page is selected, so totals
+and paging are unaffected. No other assignees, their comments or other business
+record contents are returned. Items
 are ordered by requested time ascending, then assignment ID ascending, including
 stable timestamp ties. Page defaults to 1, size to 25, maximum size 100. Total uses
 the same ownership/status/current eligibility/live/read filters before pagination;
@@ -256,11 +278,46 @@ starting `modelCommit`; listing never executes old code or attempts completion.
 
 Counts and items are compiled through the neutral SqlKata seam inside one consistent
 read snapshot (SQLite deferred transaction, PostgreSQL repeatable read), without
-acquiring the approval writer gate or provisioning users. This is an API-only
-workflow, not an approval inbox renderer. Platform-only completion commands remain
+acquiring the approval writer gate or provisioning users. The renderer's My approvals
+page (template `approvals`) reads this endpoint. Platform-only completion commands remain
 absent from ordinary metadata and per-record actions.
 
-### Deciding an approval (API-only)
+### Approvals on a record
+
+`GET /api/approvals/record/{feature}/{entity}/{id}` returns every approval run on one
+live record, newest first (requested time, then request ID, descending), each with
+its steps by number and their assignments by ID. It lists runs of every definition
+registered for the entity type, including definitions since removed from the model;
+`definition` is the current registry name. Names are `karu_user.display_name`.
+Nulls are written explicitly; Waiting and Skipped steps have `assignments: []`. The
+list is unpaged and the request never writes anything.
+
+```json
+{"items":[{"requestId":8,"definition":"Catalogue.ProductApproval","status":"Pending","requestedAt":"2026-11-08T10:00:00.123Z","completedAt":null,"requestedBy":"manager.dev","modelCommit":"3f9c...",
+  "steps":[{"stepNo":1,"stepName":"ManagerReview","status":"Active","rule":"any","activatedAt":"2026-11-08T10:00:00.123Z","completedAt":null,
+    "assignments":[{"assignmentId":12,"approver":"manager.dev","status":"Pending","comment":null,"decidedAt":null,"canDecide":true}]}]}]}
+```
+
+Any signed-in reader of the record sees every run, approver, status and comment.
+`canDecide` is true exactly when `GET /api/approvals/pending` would list that
+assignment for the caller: their own Pending assignment on an Active step of a
+Pending request, with the step's stored role among their current configured roles
+(or a resolver step). A different starting model commit does not clear it; the
+decision then answers 409 `modelChanged`.
+
+Errors, in this order: an unknown feature/entity 404 as `GET /api/data` answers; no
+configured, persisted, signed-in identity 401 `unauthenticated` (even with role
+checks off; with them on the access gate answers first); no read permission 403
+`forbidden` with the data API's message; any query parameter 400
+`unknownParameter`; an invalid id or a missing or soft-deleted record 404 with the
+data API's record-not-found body. Storage failures are 500 `approvalFailed`.
+
+```bash
+curl -s -c jar -H 'Content-Type: application/json' -d '{"user":"manager.dev"}' localhost:5000/api/session
+curl -s -b jar localhost:5000/api/approvals/record/catalogue/Product/7
+```
+
+### Deciding an approval
 
 `POST /api/approvals/{assignmentId}/decision` with exactly
 `{"decision":"Approved"|"Rejected","comment":"..."}`. `comment` is optional and
@@ -355,7 +412,8 @@ Normal completion input errors remain 422, unavailable commands 409, missing rec
 404, subscriber refusals 422 and extension failures 500 extensionFailed, with their
 ordinary error envelopes. Internal SQL/connection causes are logged, not returned.
 
-These lifecycle features add no renderer behavior. The shared sample uses them for
+The lifecycle itself adds no renderer behavior beyond My approvals, the record Approvals list and the decision
+dialog. The shared sample uses them for
 ProductApproval (see Hand verification); the independent approval API fixtures
 exercise failure cases without changing the generic no-approvals command examples
 below.

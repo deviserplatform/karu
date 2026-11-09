@@ -117,6 +117,8 @@ public static class RuntimeHost
                 sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), invoker));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalPendingService(
                 sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
+            builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalRecordService(
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
             builder.Services.AddSingleton(sp => new RecordActions(sp.GetRequiredService<ActiveDataSource>().Provider, model));
             builder.Services.AddSingleton(metadata);
             if (build.Identity is { } identity) builder.Services.AddDevIdentity(identity);
