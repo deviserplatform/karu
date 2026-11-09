@@ -39,12 +39,12 @@ internal static class ApprovalPendingApiCases
         Assert.Equal(new[] { first, shared }, Items(own).Select(i => i.GetProperty("recordId").GetInt64()));
         foreach (var item in Items(own))
         {
-            Keys(item, "assignmentId", "requestId", "definition", "entity", "recordId", "stepName", "requestedAt", "modelCommit");
+            Keys(item, "assignmentId", "requestId", "definition", "entity", "recordId", "stepName", "requestedAt", "modelCommit", "display");
+            Assert.Equal(item.GetProperty("recordId").GetInt64() == first ? "private business name" : "shared target", item.GetProperty("display").GetString());
             Assert.Equal("Catalogue.ReviewBrand", item.GetProperty("definition").GetString()); Assert.Equal("Catalogue.Brand", item.GetProperty("entity").GetString());
             Assert.Equal("Review", item.GetProperty("stepName").GetString()); Assert.Equal(RuntimeFactory.Commit, item.GetProperty("modelCommit").GetString());
             Assert.Equal(DateTimeKind.Utc, item.GetProperty("requestedAt").GetDateTime().Kind);
         }
-        Assert.DoesNotContain("private business name", own.GetRawText());
         var record = await manager.GetFromJsonAsync<JsonElement>($"/api/data/catalogue/Brand/{first}");
         Assert.DoesNotContain("CompleteBrand", record.GetProperty("_actions").GetRawText());
         Assert.DoesNotContain("RejectBrand", record.GetProperty("_actions").GetRawText());
@@ -62,6 +62,10 @@ internal static class ApprovalPendingApiCases
         Assert.Equal(At, Items(first)[0].GetProperty("requestedAt").GetDateTime());
         var second = await List(client, "?page=2&size=25"); Assert.Equal(30, second.GetProperty("total").GetInt64());
         Assert.Equal(expected.Skip(25), Items(second).Select(i => i.GetProperty("assignmentId").GetInt64()));
+        // Display text is read after paging, for exactly the page's items (design D5); totals and order are unchanged.
+        var names = history.Select((x, i) => (x.Assignment, Name: "not returned " + i)).ToDictionary(x => x.Assignment, x => x.Name);
+        foreach (var item in Items(first).Concat(Items(second)))
+            Assert.Equal(names[item.GetProperty("assignmentId").GetInt64()], item.GetProperty("display").GetString());
         Assert.Equal(expected.Take(7), Items(await List(client, "?size=7")).Select(i => i.GetProperty("assignmentId").GetInt64()));
         var distant = await List(client, "?page=2147483647&size=100"); Assert.Equal(30, distant.GetProperty("total").GetInt64()); Assert.Empty(Items(distant));
         Assert.Equal(100, distant.GetProperty("size").GetInt32()); Assert.Equal(int.MaxValue, distant.GetProperty("page").GetInt32());

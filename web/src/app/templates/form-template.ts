@@ -70,7 +70,8 @@ export class FormTemplate {
   }
 
   protected back() {
-    const list = this.md.meta()?.pages.find((p) => p.template === 'list' && p.entity === this.page().entity);
+    const entity = this.page().entity;
+    const list = entity ? this.md.meta()?.pages.find((p) => p.template === 'list' && p.entity === entity) : undefined;
     this.router.navigateByUrl('/' + (list?.route ?? this.md.meta()?.startRoute ?? ''));
   }
 }

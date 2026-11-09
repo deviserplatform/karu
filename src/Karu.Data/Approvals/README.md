@@ -322,7 +322,9 @@ The endpoint authenticates before paging validation; List rechecks within its ow
 read snapshot rather than treating preflight as lasting authorization.
 
 ApprovalPendingItem contains only AssignmentId, RequestId, Definition, Entity,
-RecordId, StepName, RequestedAt (UTC), ModelCommit. The neutral ApprovalPendingQuery
+RecordId, StepName, RequestedAt (UTC), ModelCommit and Display, the target's display
+text, read with RecordReader.Display in the same read transaction after the page is
+selected (at most one small read per item). The neutral ApprovalPendingQuery
 carries the actual actor ID, current configured roles, readable real application
 entities and paging/count mode. Its fixed platform joins filter assignment/step/request
 status, ownership and stored Role/Resolver eligibility. Validated model entities are
@@ -347,3 +349,29 @@ is exercised through the actual runtime; configured roleless adapter behavior an
 forged caller roles are also covered at the data service boundary. Provider tests
 verify one read snapshot across a separately committing real writer and SQL shape/
 parameterization for both dialects.
+
+## Record approval history reads
+
+`ApprovalRecordService(provider, model, runtime)` serves
+`GET /api/approvals/record/{feature}/{entity}/{id}`. `Authenticate(Caller)` is the
+same read-only preflight as the pending service. `For(Caller, EntityDef, long id)`
+returns `ApprovalRecordResult(Items)` or null when the record is missing or
+soft-deleted; the endpoint checks read permission on the entity first. In one
+BeginReadTransaction snapshot it checks the live record with RecordReader, resolves
+the entity type with FindEntityType, reads every registered definition of that type
+with `ApprovalRepository.DefinitionsForEntityType` (a PlatformQuery on the
+allowlisted entity_type_id, so removed definitions keep their history), and reads
+Requests(definitionId, recordId), Steps and Assignments for each. Items are ordered by
+requested time then request ID descending; requester and approver names come from
+karu_user.display_name.
+
+`ApprovalRecordRequest(RequestId, Definition, Status, RequestedAt, CompletedAt,
+RequestedBy, ModelCommit, Steps)`, `ApprovalRecordStep(StepNo, StepName, Status, Rule,
+ActivatedAt, CompletedAt, Assignments)` and `ApprovalRecordAssignment(AssignmentId,
+Approver, Status, Comment, DecidedAt, CanDecide)` serialise camelCase with explicit
+nulls. CanDecide comes from the internal `ApprovalEligibility.CanDecide` predicate:
+the caller's persisted user owns a Pending assignment on an Active step of a Pending
+request, the stored Role is among the current configured roles (or the step is a
+Resolver step), and the target is readable with those current roles. It mirrors the
+pending query's filters and ignores model-commit mismatch; both provider API suites
+pin the parity (canDecide assignments equal the pending items per user and record).

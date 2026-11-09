@@ -122,6 +122,9 @@ public sealed class ApprovalRepository(IDialectProvider provider)
         Rows(connection, transaction, T.ApprovalDefinition, [(C.QualifiedName, qualifiedName)], null).SingleOrDefault() is { } row ? Definition(row) : null;
     public ApprovalDefinitionIdentity? GetDefinition(DbConnection connection, DbTransaction transaction, long id) =>
         One(connection, transaction, T.ApprovalDefinition, id) is { } row ? Definition(row) : null;
+    /// <summary>Every registered definition on an entity type, current or removed from the model, ordered by ID.</summary>
+    public IReadOnlyList<ApprovalDefinitionIdentity> DefinitionsForEntityType(DbConnection connection, DbTransaction transaction, long entityTypeId) =>
+        Array.AsReadOnly(Rows(connection, transaction, T.ApprovalDefinition, [(C.EntityTypeId, entityTypeId)], [(C.Id, false)]).Select(Definition).ToArray());
     public ApprovalEntityIdentity? FindEntityType(DbConnection connection, DbTransaction transaction, string qualifiedName) =>
         Rows(connection, transaction, T.EntityType, [(C.QualifiedName, qualifiedName)], null).SingleOrDefault() is { } row
             ? new(Id(row), Text(row, "qualified_name")) : null;

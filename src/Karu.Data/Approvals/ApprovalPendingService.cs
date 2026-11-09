@@ -9,7 +9,7 @@ using static Karu.Data.Approvals.ApprovalStorage;
 namespace Karu.Data.Approvals;
 
 public sealed record ApprovalPendingItem(long AssignmentId, long RequestId, string Definition, string Entity,
-    long RecordId, string StepName, DateTime RequestedAt, string ModelCommit);
+    long RecordId, string StepName, DateTime RequestedAt, string ModelCommit, string Display);
 public sealed record ApprovalPendingResult(IReadOnlyList<ApprovalPendingItem> Items, long Total, int Page, int Size);
 
 /// <summary>Read-only owned-assignment snapshots. Never provisions identities or executes old model code. Status,
@@ -32,9 +32,16 @@ public sealed class ApprovalPendingService(IDialectProvider dialect, AppModel mo
         var total = scope.Connection.ExecuteScalar<long>(count.Sql, count.Parameters, scope.Transaction);
         var sql = dialect.QueryCompiler.Compile(query);
         var rows = scope.Connection.Query(sql.Sql, sql.Parameters, scope.Transaction).Cast<IDictionary<string, object?>>();
-        var items = rows.Select(row => new ApprovalPendingItem(Id(row, "assignment_id"), Id(row, "request_id"),
-            Text(row, "definition"), Text(row, "entity"), Id(row, "record_id"), Text(row, "step_name"),
-            Utc(row["requested_at"]!), Text(row, "model_commit"))).ToArray();
+        var reader = new RecordReader(dialect, model);
+        var items = rows.Select(row =>
+        {
+            var entity = model.FindEntity(Text(row, "entity"))!;
+            var recordId = Id(row, "record_id");
+            return new ApprovalPendingItem(Id(row, "assignment_id"), Id(row, "request_id"),
+                Text(row, "definition"), Text(row, "entity"), recordId, Text(row, "step_name"),
+                Utc(row["requested_at"]!), Text(row, "model_commit"),
+                reader.Display(scope.Connection, scope.Transaction, entity, recordId));
+        }).ToArray();
         return new ApprovalPendingResult(Array.AsReadOnly(items), total, page, size);
     });
 

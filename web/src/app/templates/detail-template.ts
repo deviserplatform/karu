@@ -1,11 +1,12 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { FieldError, MetadataService, PageMeta, RecordBase, isReadOnlyRecord } from '../core/metadata';
 import { FieldsForm, FormFields, applyServerErrors, buildForm, formValue, sectionsOf, setEditable, updatePayload } from './form-fields';
 import { ActionOutcome, RecordActions } from './record-actions';
+import { RecordApprovals } from './record-approvals';
 import { StateProgress } from './state-progress';
 
 type Rec = RecordBase & Record<string, unknown>;
@@ -15,11 +16,12 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
  * Detail page (design D10): GET <dataEndpoint>/<id>, edit in the page's sections, PUT every field.
  * 200 shows the stored values and "Saved"; 422 places errors on fields; 404 shows not found and a link to `listPage`.
  * A record whose `_actions` lacks `update` is shown read-only (no Save); `readOnly` fields are never editable nor sent;
- * `stateField` draws the state progress above the sections (design D11).
+ * `stateField` draws the state progress above the sections (design D11). A page with `approvals` shows the record's
+ * Approvals list below the sections (add-approvals-ui design D6); without it no approvals request is sent.
  */
 @Component({
   selector: 'karu-detail-template',
-  imports: [ReactiveFormsModule, RouterLink, FormFields, StateProgress, RecordActions],
+  imports: [ReactiveFormsModule, RouterLink, FormFields, StateProgress, RecordActions, RecordApprovals],
   template: `
     @let p = page();
     @let fg = form();
@@ -27,7 +29,7 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
       <div class="flex flex-wrap items-center gap-2">
         <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
         @if (state() === 'ready' && record(); as r) {
-          <karu-record-actions class="ml-auto" [actions]="p.recordActions" [record]="r" [entity]="p.entity" placement="header" (result)="actionDone($event)" />
+          <karu-record-actions class="ml-auto" [actions]="p.recordActions" [record]="r" [entity]="p.entity ?? ''" placement="header" (result)="actionDone($event)" />
         }
       </div>
 
@@ -78,6 +80,9 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
               <button type="button" data-testid="cancel" class="rounded border border-primary-600 px-4 py-2 font-medium text-primary-700 hover:bg-primary-50" (click)="back()">Back to list</button>
             </div>
           </form>
+          @if (p.approvals; as block) {
+            <karu-record-approvals [block]="block" [recordId]="id()" (decided)="approvalDecided()" />
+          }
         }
       }
     </div>
@@ -126,6 +131,19 @@ export class DetailTemplate {
   })();
 
   private loading?: Subscription;
+  private approvals = viewChild(RecordApprovals);
+
+  /** Reads the record's Approvals list again (after a decision, design D7); a page without `approvals` has none. */
+  reloadApprovals(): Promise<void> {
+    return this.approvals()?.reload() ?? Promise.resolve();
+  }
+
+  /** After a decision: the record (fields, progress, `_actions` buttons) and its Approvals list load again (design D7). */
+  protected approvalDecided() {
+    this.saved.set(false);
+    this.refresh();
+    void this.reloadApprovals();
+  }
 
   constructor() {
     effect(() => {
