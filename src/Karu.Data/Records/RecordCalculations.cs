@@ -13,7 +13,8 @@ namespace Karu.Data.Records;
 /// The calculation steps of the save pipeline and of reads (add-extension-sdk D8 step 3, D9), shared by
 /// <see cref="RecordService"/> and <c>CommandService</c>. Values in and out are typed as <see cref="Record"/> values:
 /// the id a <see cref="long"/> (absent or null before the first save), a reference a <see cref="RefValue"/>, the other
-/// types as <see cref="FieldRules"/> returns them. A proposed record is built by <see cref="RecordService"/>
+/// types as <see cref="FieldRules"/> returns them, a value field a <see cref="ValueRecord"/> of its typed parts or null (the
+/// contract sees a nested object; a child's contracts get the child record without its owner, see <see cref="SchemaMap.Entity"/>). A proposed record is built by <see cref="RecordService"/>
 /// (<c>ProposedForCreate</c>, <c>ProposedForUpdate</c>, <c>ProposedForCommand</c>).
 /// <para>Each calculation gets a record that holds only the non-computed fields (forCalculation, D5), its wire-format
 /// result is read with <see cref="WireFormat.Read"/> and checked against the field with
@@ -199,8 +200,19 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
         (FieldKind.Ref, _) => throw new InvalidOperationException(
             $"{owner}.{field.Name}: a reference must be resolved to its display text before a calculation, rule or handler sees it."),
         (FieldKind.Int, long l) => checked((int)l),
+        (FieldKind.Value, IReadOnlyDictionary<string, object?> parts) => ToSdkParts(owner, field, parts),
         _ => value,
     };
+
+    /// <summary>The parts of a value field's <see cref="ValueRecord"/> as SDK values keyed by part name, so the contract sees
+    /// the nested object (a part int read as a long becomes an int, as for a field).</summary>
+    private static Dictionary<string, object?> ToSdkParts(string owner, FieldSchema field, IReadOnlyDictionary<string, object?> parts)
+    {
+        var result = new Dictionary<string, object?>(parts.Count, StringComparer.Ordinal);
+        foreach (var (name, part) in parts)
+            result[name] = field.Part(name) is { } schema ? ToSdk($"{owner}.{field.Name}", schema, part) : part;
+        return result;
+    }
 
     private EntitySchema Schema(EntityDef entity) => _schemas.GetOrAdd(entity, SchemaMap.Entity);
 

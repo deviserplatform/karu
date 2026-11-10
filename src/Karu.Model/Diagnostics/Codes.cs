@@ -46,7 +46,7 @@ public static class Codes
     public const string ReservedTable = "KARU306";
     /// <summary>A field is named deletedAt, which the platform provides.</summary>
     public const string ReservedFieldDeletedAt = "KARU307";
-    /// <summary>A field declares neither or both of type and ref.</summary>
+    /// <summary>A field declares none or more than one of type, ref and value.</summary>
     public const string TypeOrRef = "KARU308";
     /// <summary>A reference field declares a key that applies to typed fields only (unique, min, max, values, precision, scale).</summary>
     public const string NotForReference = "KARU309";
@@ -70,6 +70,20 @@ public static class Codes
     public const string RegistryRenameHint = "KARU314";
     /// <summary>A query uses a { param: ... } value; query parameters are not supported yet.</summary>
     public const string QueryParamNotSupported = "KARU323";
+    /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
+    /// did-you-mean.</summary>
+    public const string ValueObjectUnresolved = "KARU315";
+    /// <summary>A value field where only scalar fields are allowed: a command input, an event payload field, a
+    /// <c>sets</c> target, <c>unique</c> on a value field, or a path that ends at a value field instead of a part.</summary>
+    public const string ValueFieldMisuse = "KARU316";
+    /// <summary>An invalid child collection: children without <c>aggregate: true</c>, a child that is not an entity of
+    /// the root's feature, a child that owns children, a child in two collections, or a child field named like its owner
+    /// field.</summary>
+    public const string ChildCollectionInvalid = "KARU317";
+    /// <summary>A child entity used on its own: as a reference target, query <c>from</c>, command or approval
+    /// <c>on</c>, permission entry, state machine, or with its own <c>readonlyWhen</c>; children are reached through
+    /// their root.</summary>
+    public const string ChildEntityMisuse = "KARU318";
 
     // 4xx UI file references (checked only when the feature's application and UI files have no errors)
     /// <summary>A grid query, form entity or navigation item names nothing, or an element of the wrong kind (e.g. an
@@ -98,6 +112,9 @@ public static class Codes
     /// listing the offered ones; also a reference compared with a value, because record ids are not written in YAML
     /// (suggests a user filter on a field of the referenced entity, e.g. brand.name).</summary>
     public const string UiViewOperator = "KARU409";
+    /// <summary>A UI page or navigation item names a child entity, which has no pages; its collection is shown on the
+    /// root's pages.</summary>
+    public const string UiChildEntity = "KARU410";
 
     // 5xx duplicates
     /// <summary>A key is defined twice in the same block.</summary>

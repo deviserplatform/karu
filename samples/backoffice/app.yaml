@@ -1,5 +1,5 @@
 schemaVersion: 1
 name: backoffice
 label: Back office
-features: [catalogue]
+features: [catalogue, customers]
 roles: [Sales, Warehouse, Support, Manager, Finance, Admin]

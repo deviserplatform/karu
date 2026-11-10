@@ -20,6 +20,9 @@ namespace Karu.Extensions.Testing;
 /// var e = host.Event("Catalogue.ProductRepriced", sourceId: 7, new() { ["sku"] = "TV-55", ["price"] = 110.00m, ["percent"] = 10m });
 /// SubscriberOutcome s = host.Dispatch("Catalogue.RecordPriceChange", e);       // Writes, Refusal
 /// </code>
+/// A value field is given as a nested dictionary of its parts (or null), as it arrives at runtime:
+/// <c>host.Record("Customers.Customer", new() { ["billing"] = new Dictionary&lt;string, object?&gt; { ["city"] = "Berlin" } })</c>.
+/// Handler changes and subscriber writes to a value field come back as an <see cref="ValueRecord"/> (or null).
 /// Calls go through <see cref="InProcessInvoker"/> and the JSON wire format, as at runtime (add-handlers-and-events
 /// design D9 for handlers and subscribers).
 /// </summary>
@@ -76,7 +79,8 @@ public sealed class ExtensionTestHost
     /// <summary>Builds a record of <paramref name="entity"/> (qualified, e.g. <c>Catalogue.Product</c>) with
     /// <see cref="EntityRecord.Create"/>: unset fields are null, an unknown field throws the SDK's
     /// <see cref="UnknownFieldException"/> (did-you-mean), a value of the wrong type its <see cref="FieldTypeException"/>.
-    /// Computed fields may be set (rules see them); calculations reject them, as at runtime. An unknown entity throws
+    /// A value field takes a nested dictionary of its parts (an unknown part throws the same exception naming the value
+    /// object); a child entity's record has no owner field. Computed fields may be set (rules see them); calculations reject them, as at runtime. An unknown entity throws
     /// <see cref="ExtensionTestException"/>.</summary>
     public EntityRecord Record(string entity, Dictionary<string, object?> values)
     {
@@ -161,7 +165,7 @@ public sealed class ExtensionTestHost
             throw new ExtensionTestException("A handler's record and input are not built for a calculation; build them with Record and Input.");
         var result = Invoke(handler, new HandlerInput(def.QualifiedName, record, input).ToJson());
         var changes = result.Changes
-            .Select(c => new KeyValuePair<string, object?>(c.Key, WireFormat.ReadEffect(schema.Input.Find(c.Key)!.Kind, c.Value)))
+            .Select(c => new KeyValuePair<string, object?>(c.Key, WireFormat.ReadEffect(schema.Input.Find(c.Key)!, c.Value)))
             .ToArray();
         return new HandlerOutcome(result.Valid!.Value, changes, result.Errors);
     }
@@ -214,7 +218,7 @@ public sealed class ExtensionTestHost
     }
 
     static Dictionary<string, object?> Typed(EntitySchema schema, IReadOnlyList<KeyValuePair<string, System.Text.Json.JsonElement>> values) =>
-        values.ToDictionary(v => v.Key, v => WireFormat.ReadEffect(schema.Find(v.Key)!.Kind, v.Value), StringComparer.Ordinal);
+        values.ToDictionary(v => v.Key, v => WireFormat.ReadEffect(schema.Find(v.Key)!, v.Value), StringComparer.Ordinal);
 
     InvocationResult Invoke(string contract, System.Text.Json.JsonElement input)
     {

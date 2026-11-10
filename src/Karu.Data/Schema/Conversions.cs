@@ -48,6 +48,8 @@ public static class Conversions
                 FieldType.Ref => old.Target!.Table == @new.Target!.Table
                     ? (ConversionKind.Same, null)
                     : (ConversionKind.Review, $"ref {old.Target.QualifiedName} to ref {@new.Target.QualifiedName}"),
+                // Snapshot columns are parts, never value fields (add-children-and-value-objects design D7).
+                FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
                 _ => (ConversionKind.Same, null),
             };
         // Both stored as text on every dialect (the more specific D4 row wins over "enum → string: Cast").

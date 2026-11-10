@@ -1,0 +1,49 @@
+# Runtime test fixture: queries, user filters and views over value-object parts (add-children-and-value-objects group 7).
+# Customer has TWO value fields of the same value object, so the part name "city" repeats (billing.city, shipping.city).
+# Migrations are generated into a temp copy at test setup and are not committed.
+valueObjects:
+  Address:
+    fields:
+      line1:      { type: string, required: true, max: 120 }
+      city:       { type: string, required: true, max: 80 }
+      country:    { type: string, required: true, min: 2, max: 2 }
+
+entities:
+  Customer:
+    fields:
+      number:   { type: string, required: true, unique: true, max: 20 }
+      name:     { type: string, required: true, max: 200 }
+      billing:  { value: Address, required: true }
+      shipping: { value: Address }
+  Order:
+    fields:
+      reference: { type: string, required: true, max: 20 }
+      customer:  { ref: Customer, required: true }
+
+queries:
+  CustomersByCity:
+    from: Customer
+    select: [name, billing.city, shipping.city, billing.country]
+    orderBy: [billing.city]
+  CustomersByShippingCity:
+    from: Customer
+    select: [name, billing.city, shipping.city]
+    orderBy: [shipping.city]
+  CustomersByShippingCityDesc:
+    from: Customer
+    select: [name, shipping.city]
+    orderBy: [{ field: shipping.city, dir: desc }]
+  GermanCustomers:
+    from: Customer
+    select: [name, billing.city]
+    where: { billing.country: DE }
+    orderBy: [billing.city]
+  OrdersByCity:
+    from: Order
+    select: [reference, customer.name, customer.billing.city, customer.shipping.city]
+    where: { not: { field: customer.shipping.city, op: isNull } }
+    orderBy: [customer.billing.city, reference]
+
+permissions:
+  Customer: { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Manager] }
+  Order:    { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Manager] }

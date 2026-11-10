@@ -12,8 +12,8 @@ public class ReferenceAndQueryTests
     static Diagnostic Single(string fixture) => Assert.Single(ModelLoader.Load(Fixture(fixture)).Diagnostics);
 
     [Theory]
-    [InlineData("ref-neither-type-nor-ref", Codes.TypeOrRef, "either 'type' or 'ref'")]
-    [InlineData("ref-with-type", Codes.TypeOrRef, "either 'type' or 'ref'")]
+    [InlineData("ref-neither-type-nor-ref", Codes.TypeOrRef, "needs exactly one of type, ref or value")]
+    [InlineData("ref-with-type", Codes.TypeOrRef, "needs exactly one of type, ref or value")]
     [InlineData("ref-unique", Codes.NotForReference, "'unique' does not apply to reference fields")]
     [InlineData("rule-field-named-deleted-at", Codes.ReservedFieldDeletedAt, "platform provides the deletedAt field")]
     [InlineData("ref-misspelt", Codes.ReferenceUnresolved, "no entity 'Brnd' exists")]

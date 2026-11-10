@@ -129,7 +129,7 @@ public static partial class UserFilters
                 if (!IdPattern().IsMatch(text) || !long.TryParse(text, NumberStyles.None, Inv, out var id) || id < 1) return false;
                 value = id;
                 return true;
-            default:
+            default: // FieldType.Value never gets here: Terminal returns the part of a value field (billing.city)
                 expected = "nothing: this field cannot be filtered";
                 return false;
         }
@@ -146,6 +146,13 @@ public static partial class UserFilters
                 ?? throw new InvalidOperationException($"{entity.Name} has no field '{segments[i]}' (filter path '{path}').");
             if (field is null)
                 throw new InvalidOperationException($"'{segments[i]}' cannot be filtered (filter path '{path}').");
+            if (field.Type == FieldType.Value)
+            {
+                // A value field is filtered by exactly one of its parts: billing.city.
+                if (i == segments.Length - 2 && field.Part(segments[i + 1]) is { } part) return part;
+                throw new InvalidOperationException(
+                    $"'{segments[i]}' on {entity.Name} is a value field and is filtered by exactly one of its parts (filter path '{path}').");
+            }
             if (i == segments.Length - 1) return field;
             if (field.Type != FieldType.Ref)
                 throw new InvalidOperationException($"'{segments[i]}' on {entity.Name} is not a reference (filter path '{path}').");

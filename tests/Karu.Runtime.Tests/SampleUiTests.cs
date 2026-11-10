@@ -107,7 +107,13 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         // views in lifecycle order, then brands and categories; the start route stays the product list
         Assert.Equal("catalogue/product", body.GetProperty("startRoute").GetString());
         var groups = body.GetProperty("navigation").EnumerateArray().ToList();
-        Assert.Equal(["Catalogue", "Approvals"], groups.Select(g => g.GetProperty("label").GetProperty("text").GetString()));
+        Assert.Equal(["Catalogue", "Customers", "Approvals"], groups.Select(g => g.GetProperty("label").GetProperty("text").GetString()));
+        // ui-metadata "Sample customers group": the customers feature has no UI file, so its group has the single item
+        // Customers (page CustomerList) between Catalogue and Approvals; the start route is still the product list.
+        var customersItem = Assert.Single(groups[1].GetProperty("items").EnumerateArray());
+        Assert.Equal(("CustomerList", "Customers"), (customersItem.GetProperty("page").GetString(), customersItem.GetProperty("label").GetProperty("text").GetString()));
+        Assert.False(customersItem.TryGetProperty("view", out _));
+        Assert.True(pages.ContainsKey("CustomerList") && pages.ContainsKey("CustomerCreate") && pages.ContainsKey("CustomerDetail"));
         var group = groups[0];
         var items = group.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList"],

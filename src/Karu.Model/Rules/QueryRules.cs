@@ -30,7 +30,7 @@ static class QueryRules
                 var ctx = $"query '{key.Value}'";
                 if (q["from"] is not YScalar fromNode) continue;
                 var from = ReferenceRules.Resolve(table, f, fromNode, ctx, diags);
-                if (from == null) continue;
+                if (from == null || AggregateRules.Misuse(from, fromNode, fromNode.Value, diags)) continue;
                 Terminal? Resolve(YScalar p) => ResolvePath(table, from, p, ctx, diags);
                 foreach (var item in (q["select"] as YSeq)?.Items ?? [])
                     if (item is YScalar s) Resolve(s);
@@ -84,17 +84,48 @@ static class QueryRules
             }
             if (fields[seg] is not YMap body) return null;   // reported by the schema check
             var r = body["ref"] as YScalar;
+            if (body.KeyOf("type") == null && r == null && body.KeyOf("value") != null)
+            {
+                // The value object itself is reported where the field is declared (KARU315).
+                if (ValueObjectRules.OfField(table, current.Feature, body) is not { } vo) return null;
+                // A value field is selected by exactly one of its parts.
+                var parts = vo.Fields?.Entries ?? [];
+                if (last)
+                {
+                    var first = parts.Count > 0 ? parts[0].Key.Value : "<part>";
+                    diags.Add(Diagnostic.Error(node, Codes.ValueFieldMisuse,
+                        $"{ctx} uses '{node.Value}', but a value field is selected by its parts, such as '{seg}.{first}'"));
+                    return null;
+                }
+                var partName = segs[i + 1];
+                if (parts.FirstOrDefault(e => e.Key.Value == partName) is not { Key: not null } part)
+                {
+                    var names = parts.Select(e => e.Key.Value).ToList();
+                    var sug = ReferenceRules.Suggest(partName, names);
+                    diags.Add(Diagnostic.Error(node, code ?? Codes.QueryPathUnresolved,
+                        $"{ctx} uses '{node.Value}', but value object '{vo.Name}' has no field '{partName}'" +
+                        (sug != null ? $"; did you mean '{sug}'?" : $". Fields: {string.Join(", ", names)}")));
+                    return null;
+                }
+                if (i + 2 < segs.Length)
+                {
+                    diags.Add(Diagnostic.Error(node, code ?? Codes.PathNotReference,
+                        $"{ctx} uses '{node.Value}', but '{partName}' is not a reference, so it has no field '{segs[i + 2]}'"));
+                    return null;
+                }
+                if (part.Value is not YMap partBody || partBody["type"] is not YScalar pt || FieldRules.TypeOf(pt.Value) is not { } ptype) return null;
+                var partValues = (partBody["values"] as YSeq)?.Items.OfType<YScalar>().Select(v => v.Value).ToArray() ?? [];
+                return new Terminal(ptype, partValues, IsTrue(body["required"]) && IsTrue(partBody["required"]));
+            }
             if (last)
             {
-                if (body.KeyOf("computed") != null && !(body["stored"] is YScalar st
-                    && YamlTreeLoader.ScalarToJson(st).Type == Newtonsoft.Json.Linq.JTokenType.Boolean && (bool)YamlTreeLoader.ScalarToJson(st)))
+                if (body.KeyOf("computed") != null && !IsTrue(body["stored"]))
                 {
                     diags.Add(Diagnostic.Error(node, Codes.NotStoredInQuery,
                         $"'{node.Value}' is calculated on read and has no column; only stored fields can be used in queries, conditions, user filters and views"));
                     return null;
                 }
-                var required = body["required"] is YScalar req && YamlTreeLoader.ScalarToJson(req).Type == Newtonsoft.Json.Linq.JTokenType.Boolean
-                    && (bool)YamlTreeLoader.ScalarToJson(req);
+                var required = IsTrue(body["required"]);
                 if (r != null) return new Terminal(FieldType.Ref, [], required);
                 if (body["type"] is not YScalar t || FieldRules.TypeOf(t.Value) is not { } type) return null;
                 var values = (body["values"] as YSeq)?.Items.OfType<YScalar>().Select(v => v.Value).ToArray() ?? [];
@@ -113,6 +144,9 @@ static class QueryRules
         }
         return null;
     }
+
+    static bool IsTrue(YNode? n) => n is YScalar st
+        && YamlTreeLoader.ScalarToJson(st) is { Type: Newtonsoft.Json.Linq.JTokenType.Boolean } j && (bool)j;
 
     /// <summary>Reads an ADR-0002 condition. Errors go to <paramref name="diags"/>; with null diagnostics (the
     /// builder, after validation) any error is a bug and throws. Returns null when any part is invalid.

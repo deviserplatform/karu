@@ -33,7 +33,12 @@ public sealed record UiField
     public IReadOnlyList<string>? Ops { get; init; }
     /// <summary>Detail pages: true on a field the user cannot edit (state fields and computed fields); absent otherwise.</summary>
     public bool? ReadOnly { get; init; }
+    /// <summary>Value-object form fields: the scalar part fields in declaration order.</summary>
+    public IReadOnlyList<UiField>? Fields { get; init; }
 }
+
+/// <summary>A child collection rendered as a nested form grid.</summary>
+public sealed record UiChildCollection(string Name, UiLabel Label, string Entity, IReadOnlyList<UiField> Fields);
 
 public sealed record UiAction(string Name, UiLabel Label, string Page);
 
@@ -71,6 +76,8 @@ public sealed record UiPage
     public IReadOnlyList<UiRecordAction>? RecordActions { get; init; }
     /// <summary>Detail pages: the field of the entity's first state machine with its values; null without one.</summary>
     public UiStateField? StateField { get; init; }
+    /// <summary>Aggregate-root collections shown as nested child grids on detail and create pages.</summary>
+    public IReadOnlyList<UiChildCollection>? Children { get; init; }
 }
 
 /// <summary>A record action of a list or detail page: <c>update</c>, <c>delete</c> or a command name, with its label,

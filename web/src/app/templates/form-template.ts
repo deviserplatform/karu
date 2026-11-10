@@ -3,12 +3,13 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MetadataService, PageMeta } from '../core/metadata';
+import { ChildGrid, addChildControls, childArray, childPayload, splitCollectionErrors } from './child-grid';
 import { FieldsForm, FormFields, applyServerErrors, buildForm, createPayload, sectionsOf } from './form-fields';
 
 /** Create form: the page's sections, POST to the data endpoint, back to the list on success. */
 @Component({
   selector: 'karu-form-template',
-  imports: [ReactiveFormsModule, FormFields],
+  imports: [ReactiveFormsModule, FormFields, ChildGrid],
   template: `
     @let p = page();
     @let fg = form();
@@ -24,6 +25,9 @@ import { FieldsForm, FormFields, applyServerErrors, buildForm, createPayload, se
 
     <form [formGroup]="fg" (ngSubmit)="save()" novalidate class="mt-4 flex flex-col gap-4">
       <karu-form-fields [sections]="sections()" [form]="fg" [submitted]="submitted()" />
+      @for (c of children(); track c.name) {
+        <karu-child-grid [collection]="c" [array]="arrayOf(c.name)" [record]="record()" [submitted]="submitted()" [errors]="collectionErrors()[c.name] ?? []" />
+      }
 
       <div class="flex flex-wrap gap-2" data-testid="form-actions">
         <button type="submit" data-testid="save" class="rounded bg-primary-600 px-4 py-2 font-medium text-on-primary hover:bg-primary-700">Save</button>
@@ -42,6 +46,10 @@ export class FormTemplate {
   protected submitted = signal(false);
   protected formErrors = signal<string[]>([]);
   protected sections = computed(() => sectionsOf(this.page()));
+  protected children = computed(() => this.page().children ?? []);
+  protected record = signal(null);
+  protected collectionErrors = signal<Record<string, string[]>>({});
+  protected arrayOf = (name: string) => childArray(this.form(), name);
 
   /** Built once from the page: route reuse is off for different pages, and the page input is fixed per instance. */
   protected form = (() => {
@@ -51,7 +59,11 @@ export class FormTemplate {
 
   private build() {
     const fg = buildForm(this.page().fields ?? []);
-    fg.valueChanges.subscribe(() => this.formErrors.set([]));
+    addChildControls(fg, this.page().children ?? []);
+    fg.valueChanges.subscribe(() => {
+      this.formErrors.set([]);
+      this.collectionErrors.set({});
+    });
     return fg;
   }
 
@@ -63,9 +75,13 @@ export class FormTemplate {
       fg.markAllAsTouched();
       return;
     }
-    this.http.post(this.page().dataEndpoint, createPayload(this.page().fields ?? [], fg)).subscribe({
+    this.http.post(this.page().dataEndpoint, { ...createPayload(this.page().fields ?? [], fg), ...childPayload(this.children(), fg) }).subscribe({
       next: () => this.back(),
-      error: (e: HttpErrorResponse) => this.formErrors.set(applyServerErrors(fg, e.error?.errors ?? [{ field: null, message: e.message }])),
+      error: (e: HttpErrorResponse) => {
+        const { byCollection, rest } = splitCollectionErrors(this.children(), e.error?.errors ?? [{ field: null, message: e.message }]);
+        this.collectionErrors.set(byCollection);
+        this.formErrors.set(applyServerErrors(fg, rest));
+      },
     });
   }
 

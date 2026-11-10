@@ -44,7 +44,16 @@ internal sealed class RecordReader(IDialectProvider dialect, AppModel model)
         var values = Typed(compiled, row);
         var record = new Record();
         foreach (var f in entity.Fields)
-            record[f.Name] = values.TryGetValue(f.Name, out var v) ? v.Value : null;
+        {
+            if (f.Type == FieldType.Value)
+            {
+                var parts = new List<KeyValuePair<FieldDef, object?>>();
+                foreach (var part in f.Parts)
+                    parts.Add(new(part, values.TryGetValue(f.StorageName(part), out var partValue) ? partValue.Value : null));
+                record[f.Name] = parts.All(p => p.Value is null) ? null : new ValueRecord(parts.Select(p => new KeyValuePair<string, object?>(p.Key.Name, p.Value)));
+            }
+            else record[f.Name] = values.TryGetValue(f.Name, out var v) ? v.Value : null;
+        }
         return record;
     }
 

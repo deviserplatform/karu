@@ -44,6 +44,8 @@ public static class FilterOps
             FieldType.Enum => Choice,
             FieldType.Int or FieldType.Decimal or FieldType.Date or FieldType.DateTime => Ordered,
             FieldType.Bool or FieldType.Ref => Single,
+            // A value field is filtered by its parts (For(part)), never as a whole.
+            FieldType.Value => [],
             _ => [],
         };
         if (ops.Length == 0) return ops;

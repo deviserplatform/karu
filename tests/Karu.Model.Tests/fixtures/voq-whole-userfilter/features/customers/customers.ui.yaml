@@ -1,0 +1,7 @@
+pages:
+  CustomerList:
+    template: list
+    grid:
+      query: Q
+      columns: [name, billing.city]
+      userFilters: [billing]

@@ -21,6 +21,7 @@ internal static class Resolution
                 invalid.Add(feature);
             }
         var entities = new HashSet<string>(files.SelectMany(f => f.Entities.Select(e => f.Qualifier + "." + e.Name)), StringComparer.Ordinal);
+        var valueObjects = new HashSet<string>(files.SelectMany(f => f.ValueObjects.Select(v => f.Qualifier + "." + v.Name)), StringComparer.Ordinal);
         var events = new HashSet<string>(files.SelectMany(f => f.Events.Select(e => f.Qualifier + "." + e.Name)), StringComparer.Ordinal);
         foreach (var feature in files)
         {
@@ -52,7 +53,14 @@ internal static class Resolution
                     if (field.Type == "enum") Type(owner + property, field.Node, owner + "." + field.Name);
                     if (field.Reference != null && !entities.Contains(Projection.Qualified(feature, field.Reference)))
                         diagnostics.Add(Errors.Shape(feature.Input, field.Node, feature.Qualifier + "." + owner + "." + field.Name, "unresolved entity reference '" + field.Reference + "'"));
+                    if (field.ValueObject != null && !valueObjects.Contains(Projection.Qualified(feature, field.ValueObject)))
+                        diagnostics.Add(Errors.Shape(feature.Input, field.Node, feature.Qualifier + "." + owner + "." + field.Name, "unresolved value object '" + field.ValueObject + "'"));
                 }
+            }
+            foreach (var valueObject in feature.ValueObjects)
+            {
+                Type(valueObject.Name + "Value", valueObject.Node, valueObject.Name);
+                Fields(valueObject.Name + "Value", valueObject.Node, valueObject.Fields, "ValueObjectName", "From", "ToParts", "EqualityContract", "Deconstruct", "Clone", "PrintMembers");
             }
             foreach (var entity in feature.Entities)
             {

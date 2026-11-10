@@ -57,6 +57,28 @@ public sealed class RecordActions(IDialectProvider dialect, AppModel model)
         return Freeze(result);
     }
 
+    /// <summary>
+    /// The collections of <paramref name="entity"/> whose <c>readonlyWhen</c> holds on the live record
+    /// <paramref name="id"/> now, in declaration order (add-children-and-value-objects D5, <c>_readOnly</c>). Empty for an
+    /// entity without such a collection, with no query.
+    /// </summary>
+    public IReadOnlyList<string> ReadOnlyCollections(EntityDef entity, long id)
+    {
+        var guarded = entity.Children.Where(c => c.ReadonlyWhen is not null).ToList();
+        if (guarded.Count == 0) return [];
+        var names = new List<string>();
+        using var connection = dialect.Connections.Open();
+        foreach (var collection in guarded)
+        {
+            var cq = dialect.QueryCompiler.Compile(QueryResolver.Matching(model, entity, [id], collection.ReadonlyWhen!, dialect.Values));
+            var output = cq.Select[0].OutputName;
+            var matched = connection.Query(cq.Data.Sql, new DynamicParameters(cq.Data.Parameters))
+                .Any(r => Convert.ToInt64(((IDictionary<string, object?>)r)[output], CultureInfo.InvariantCulture) == id);
+            if (matched) names.Add(collection.Name);
+        }
+        return names;
+    }
+
     private static IReadOnlyDictionary<long, IReadOnlyList<string>> Freeze(Dictionary<long, List<string>> result) =>
         result.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.AsReadOnly());
 }

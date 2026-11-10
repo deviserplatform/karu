@@ -1,0 +1,5 @@
+entities:
+  Order:
+    fields:
+      note: { type: string }
+      shipTo: { value: Address }

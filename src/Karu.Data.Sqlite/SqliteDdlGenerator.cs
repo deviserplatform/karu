@@ -63,11 +63,11 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
         var entity = op.Entity;
         var table = entity.Table;
         var temp = RebuildPrefix + table;
-        var adds = op.Columns.OfType<AddColumn>().ToDictionary(a => a.Field.Name);
-        var alters = op.Columns.OfType<AlterColumn>().ToDictionary(a => a.Field.Name);
+        var adds = op.Columns.OfType<AddColumn>().ToDictionary(a => a.Field.Column);
+        var alters = op.Columns.OfType<AlterColumn>().ToDictionary(a => a.Field.Column);
         var expressions = entity.Columns.Select(f =>
-            adds.TryGetValue(f.Name, out var add) ? SqliteConversions.Fill(entity, add)
-            : alters.TryGetValue(f.Name, out var alter) ? SqliteConversions.Copy(entity, alter)
+            adds.TryGetValue(f.Column, out var add) ? SqliteConversions.Fill(entity, add)
+            : alters.TryGetValue(f.Column, out var alter) ? SqliteConversions.Copy(entity, alter)
             : Q(f.Column));
         return
         [

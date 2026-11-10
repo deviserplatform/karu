@@ -29,6 +29,8 @@ public sealed class SqliteValueConverter : IValueConverter
                 FieldType.Enum => ToEnum(field, value),
                 FieldType.Date => ToDate(value).ToString(DateFormat, Inv),
                 FieldType.DateTime => ToDateTimeUtc(value).ToString(DateTimeFormat, Inv),
+                // Only parts reach storage (add-children-and-value-objects design D3).
+                FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
                 _ => throw new NotSupportedException(field.Type.ToString()),
             };
         }
@@ -61,6 +63,8 @@ public sealed class SqliteValueConverter : IValueConverter
                 FieldType.DateTime => DateTime.SpecifyKind(
                     DateTime.ParseExact((string)stored, [DateTimeFormat, "yyyy-MM-dd HH:mm:ss"], Inv, DateTimeStyles.None),
                     DateTimeKind.Utc),
+                // Only parts reach storage (add-children-and-value-objects design D3).
+                FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
                 _ => throw new NotSupportedException(field.Type.ToString()),
             };
         }

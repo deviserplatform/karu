@@ -148,8 +148,21 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
                 _ => throw new InvalidOperationException($"A delete ended as {outcome.Status}."),
             }, BeforeGate, AfterGate);
 
-    private Record? Get(DbConnection connection, EntityDef entity, long id) =>
-        _pipeline.Reader.Read(connection, null, entity, id) is { } record ? Calculated(entity, record) : null;
+    /// <summary>The live record with, for an aggregate root, each child collection (its live children ordered by id) under
+    /// the collection's name as <see cref="ChildRecords"/>.</summary>
+    private Record? Get(DbConnection connection, EntityDef entity, long id)
+    {
+        if (_pipeline.Reader.Read(connection, null, entity, id) is not { } record) return null;
+        Calculated(entity, record);
+        foreach (var collection in entity.Children)
+        {
+            var child = _pipeline.Aggregates.ChildOf(collection);
+            var items = _pipeline.Aggregates.Read(connection, null, collection, id);
+            foreach (var item in items) Calculated(child, item);
+            record[collection.Name] = new ChildRecords(child, items);
+        }
+        return record;
+    }
 
     /// <summary>D9: <paramref name="record"/> with its computed fields that are not stored calculated.</summary>
     private Record Calculated(EntityDef entity, Record record)

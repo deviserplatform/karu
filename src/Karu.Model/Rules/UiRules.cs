@@ -84,9 +84,28 @@ static class UiRules
 
     // ---- pages ----
 
+    /// <summary>KARU410 at <paramref name="at"/> when <paramref name="entity"/> is a child entity: it has no pages.</summary>
+    static bool ChildHasNoPages(Context c, FeatureSymbols feature, string entity, YNode at)
+    {
+        if (!feature.Children.TryGetValue(entity, out var child)) return false;
+        c.Error(at, Codes.UiChildEntity,
+            $"'{entity}' is a child of {child.Root} and has no pages; show its collection on {child.Root}'s pages");
+        return true;
+    }
+
+    /// <summary>The child entity a default page name (<c>CustomerAddressList</c>, Detail, Create) belongs to, or null.</summary>
+    static string? ChildOfPageName(FeatureSymbols feature, string name) =>
+        new[] { "List", "Detail", "Create" }.Select(suffix => DefaultPageEntity(feature, name, suffix))
+            .FirstOrDefault(e => e != null && feature.Children.ContainsKey(e.Name))?.Name;
+
     static void CheckPage(Context c, FeatureSymbols feature, YScalar key, YMap page)
     {
         var name = key.Value;
+        if (ChildOfPageName(feature, name) is { } childPage)
+        {
+            ChildHasNoPages(c, feature, childPage, key);
+            return;
+        }
         if (DefaultPageEntity(feature, name, "Create") is { } created)
         {
             c.Error(key, Codes.UiPageName,
@@ -307,6 +326,7 @@ static class UiRules
         var where = $"the form of page '{page}'";
         if (Split(c, feature, entityNode, where) is not (var target, var name) || !c.AppValid(target)) return;
         var text = entityNode.Value;
+        if (target.Entities.ContainsKey(name) && ChildHasNoPages(c, target, name, entityNode)) return;
         if (!target.Entities.TryGetValue(name, out var entity))
         {
             if (target.Queries.ContainsKey(name))
@@ -402,6 +422,12 @@ static class UiRules
         if (Split(c, feature, node, where) is not (var target, var name) || !c.AppValid(target) || !c.UiValid(target)) return;
         var file = c.Files.GetValueOrDefault(target);
         var declared = file?.Page(name);
+        if (declared == null && file?.Pages?.KeyOf(name) == null
+            && (ChildOfPageName(target, name) ?? (target.Children.ContainsKey(name) ? name : null)) is { } childItem)
+        {
+            ChildHasNoPages(c, target, childItem, node);
+            return;
+        }
         if (declared != null || file?.Pages?.KeyOf(name) != null)
         {
             if (declared?["template"] is YScalar { Value: "detail" })

@@ -30,10 +30,15 @@ public class AlterPlanTests
         return [.. build.Model!.Entities];
     }
 
+    /// <summary>The sample's entities as of its third migration <c>0003_add_price_change</c>: without the customers
+    /// feature that add-children-and-value-objects added (script 0004).</summary>
+    private static IReadOnlyList<EntityDef> SampleEntitiesAt0003() =>
+        [.. CurrentSampleEntities().Where(e => e.Feature != "customers")];
+
     /// <summary>The sample's entities as of its second migration <c>0002_add_premium</c>: without the
     /// <c>PriceChange</c> entity that add-handlers-and-events added (script 0003).</summary>
     private static IReadOnlyList<EntityDef> SampleEntitiesAt0002() =>
-        [.. CurrentSampleEntities().Where(e => e.QualifiedName != "Catalogue.PriceChange")];
+        [.. SampleEntitiesAt0003().Where(e => e.QualifiedName != "Catalogue.PriceChange")];
 
     /// <summary>The sample's entities as of its first migration <c>0001_create_catalogue</c>: Product without the
     /// <c>premium</c> field that add-extension-sdk added (script 0002) and no <c>PriceChange</c> (script 0003). The alter
@@ -142,7 +147,7 @@ public class AlterPlanTests
     public void Committed_add_price_change_scripts_and_snapshot_are_what_the_generator_writes()
     {
         using var ws = MigratedWorkspace("0001_*.sql", "0002_*.sql");
-        var current = CurrentSampleEntities();
+        var current = SampleEntitiesAt0003();
         var plan = PlanBoth(ws, ModelSnapshot.From(SampleEntitiesAt0002()), current, "add_price_change");
         Assert.Equal(["sqlite", "postgresql"], plan.Scripts.Select(s => s.Dialect));
         var goldens = new Dictionary<string, string>
@@ -159,6 +164,31 @@ public class AlterPlanTests
             Assert.StartsWith(Generated + "create Catalogue.PriceChange\n\nCREATE TABLE \"catalogue_price_change\" (\n", s.Script.Content);
             Assert.Contains("\"product_id\" ", s.Script.Content);
             Assert.Contains(" NOT NULL REFERENCES \"catalogue_product\" (\"id\"),\n", s.Script.Content);
+        }
+        Assert.Empty(plan.Review);
+        Assert.Empty(plan.Warnings);
+        // The committed snapshot now also holds the customers entities (script 0004): the 0003 state is its prefix.
+        var at0003 = ModelSnapshot.From(current).ToJson();
+        var committed = File.ReadAllText(Path.Combine(Sample, "migrations", ModelSnapshot.FileName));
+        Assert.StartsWith(at0003[..at0003.LastIndexOf("\n    }\n  ]", StringComparison.Ordinal)], committed);
+    }
+
+    /// <summary>add-children-and-value-objects D12: the sample's committed 0004 scripts and snapshot are exactly what
+    /// `karu migrations add samples/backoffice add_customers` generates from the 0003 state: two new tables, no alter.</summary>
+    [Fact]
+    public void Committed_add_customers_scripts_and_snapshot_are_what_the_generator_writes()
+    {
+        using var ws = MigratedWorkspace("0001_*.sql", "0002_*.sql", "0003_*.sql");
+        var current = CurrentSampleEntities();
+        var plan = PlanBoth(ws, ModelSnapshot.From(SampleEntitiesAt0003()), current, "add_customers");
+        Assert.Equal(["sqlite", "postgresql"], plan.Scripts.Select(s => s.Dialect));
+        foreach (var s in plan.Scripts)
+        {
+            Assert.Equal("0004_add_customers.sql", s.Script.FileName);
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Sample, "migrations", s.Dialect, "0004_add_customers.sql")),
+                Encoding.UTF8.GetBytes(s.Script.Content));
+            Assert.StartsWith(Generated + "create Customers.Customer, Customers.CustomerAddress\n\nCREATE TABLE \"customers_customer\" (\n", s.Script.Content);
+            Assert.DoesNotContain("ALTER TABLE", s.Script.Content);
         }
         Assert.Empty(plan.Review);
         Assert.Empty(plan.Warnings);

@@ -14,7 +14,10 @@ ASP.NET Core host. Endpoints:
   whose entity has an approval definition, for every reader of that page. The start route stays the first feature
   item. `karu ui samples/backoffice --user manager.dev` prints the same body as the runtime for that user apart from
   `modelCommit` (page and group last, `ProductDetail` with `approvals`); `--user warehouse.dev` has only the block, and
-  `karu ui samples/backoffice catalogue` prints the feature's detail blocks without the platform page and group.
+  `karu ui samples/backoffice catalogue` prints the feature's detail blocks without the platform page and group;
+  `karu ui samples/backoffice customers` prints `CustomerList`, `CustomerCreate` and `CustomerDetail` (value fields and
+  the `addresses` collection, no page for the child entity). A Manager's navigation is `Catalogue`, `Customers`,
+  `Approvals`; `warehouse.dev` and `finance.dev` cannot read customers and see no `Customers` group.
 - `GET|POST /api/data/{feature}/{Entity}`: list (`page`, `size`, `sort`, `dir`) and create. A reference is listed as
   `{ "id", "display" }` and posted as the referenced record's integer id. A state field (one with a state machine) is
   not in a create or update body (422 `readOnly`, "<Label> changes only through commands."); a new record starts at
@@ -153,6 +156,45 @@ handler changes nothing: the product stays Draft and the comment is kept in the 
 (`karu_approval_audit`). There is no resubmit: an ordinary edit of a rejected Draft product does not start a new run.
 A stuck run (approver gone, role revoked, or deployed under another model commit, which makes decisions 409
 `modelChanged`) is cancelled by soft-deleting the product as `admin.dev`; neither completion command runs.
+
+### Customers: children and value objects (change add-children-and-value-objects)
+
+The sample's `customers` feature (no UI file) is an aggregate: `Customer` has a value field `billing` (the `Address`
+value object, stored as `billing_*` columns) and a child collection `addresses` of `CustomerAddress` rows, each with
+its own `address`. The children travel inside the customer's body: `POST` and `PUT` take the whole `addresses` array
+(items without `id` are inserted, items with `id` updated, omitted ones soft-deleted, a `PUT` without the key leaves
+them alone), and a read returns them ordered by id before `_readOnly` and `_actions`. List rows carry no collection.
+`BlockCustomer` (Manager) moves a customer to Blocked and sets `blockReason`; while Blocked, `readonlyWhen` makes the
+collection read-only: the record carries `"_readOnly":["addresses"]` and a `PUT` with a changed `addresses` array is
+409 `notAvailable`, while an unchanged array or no key saves. Deleting needs Admin and soft-deletes the customer and
+its live addresses with one `deleted_at`. Start the runtime on a temp copy as in
+[Hand verification](#hand-verification) (`karu migrate` applies 0001 to 0004), then:
+
+```bash
+J='content-type: application/json'
+curl -si -c $T/jar -X POST localhost:5180/api/session -H "$J" -d '{"user":"manager.dev"}'
+curl -si -b $T/jar -X POST localhost:5180/api/data/customers/Customer -H "$J" \
+  -d '{"number":"C-1001","name":"Acme","email":"acme@example.test","billing":{"line1":"1 Main St","city":"Berlin","postalCode":"10115","country":"DE"},"addresses":[{"label":"Home","address":{"line1":"2 Side St","city":"Hamburg","postalCode":"20095","country":"DE"},"preferred":true},{"label":"Office","address":{"line1":"3 Dock Rd","city":"Bremen","postalCode":"28195","country":"DE"}}]}'
+curl -si -b $T/jar localhost:5180/api/data/customers/Customer/1
+curl -si -b $T/jar -X POST localhost:5180/api/command/customers/BlockCustomer/1 -H "$J" -d '{"reason":"Fraud check"}'
+curl -si -b $T/jar -X PUT localhost:5180/api/data/customers/Customer/1 -H "$J" \
+  -d '{"number":"C-1001","name":"Acme","email":"acme@example.test","billing":{"line1":"1 Main St","city":"Berlin","postalCode":"10115","country":"DE"},"addresses":[]}'
+curl -si -b $T/jar localhost:5180/api/data/customers/Customer
+curl -si -b $T/jar -X DELETE localhost:5180/api/data/customers/Customer/1
+curl -si -c $T/jar2 -X POST localhost:5180/api/session -H "$J" -d '{"user":"admin.dev"}'
+curl -si -b $T/jar2 -X DELETE localhost:5180/api/data/customers/Customer/1
+curl -si -b $T/jar2 localhost:5180/api/data/customers/Customer/1
+```
+
+Expected: the create is 201 with `"billing":{"line1":"1 Main St","line2":null,"city":"Berlin",...}`, `"status":"Active"`,
+`"segment":"Consumer"` and two `addresses` with ids 1 and 2; the read is the same body with `"_actions":["update","BlockCustomer"]`;
+the block is 200 with `"status":"Blocked"`, `"blockReason":"Fraud check"`, `"_readOnly":["addresses"]` and
+`"_actions":["update","UnblockCustomer"]`; the `PUT` removing the addresses is 409
+`{"errors":[{"field":"addresses","code":"notAvailable","message":"Addresses of Customer Acme cannot be changed now."}]}`;
+the list holds the customer without `addresses`; the Manager's delete is 403 `forbidden` (Delete is `[Admin]`); the Admin's
+delete is 204 and the read after it 404. In the browser the customer form shows the billing address as one group of
+fields and the addresses as a grid (cards on a phone); after Block the grid turns read-only and the other fields stay
+editable (`npx playwright test e2e/smoke.spec.ts -g customer`).
 
 ### Records by id and list pages
 
@@ -550,8 +592,8 @@ export PATH=$HOME/.dotnet:$PATH
 podman exec karu-postgres createdb -U karu karu_backoffice
 export KARU_POSTGRES_CONNECTION="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu_backoffice"
 T=$(mktemp -d) && cp -r samples/backoffice $T/backoffice && rm -rf $T/backoffice/data
-dotnet run --project src/Karu.Cli -- migrate $T/backoffice --datasource postgres   # applied 0001_create_catalogue.sql
-dotnet run --project src/Karu.Runtime -- --model $T/backoffice --datasource postgres --urls http://localhost:5180   # separate terminal
+dotnet run --project src/Karu.Cli -- migrate $T/backoffice --datasource postgres   # applied 0001_create_catalogue.sql ... 0004_add_customers.sql
+dotnet run --project src/Karu.Runtime -- --model $T/backoffice --datasource postgres --environment Development --urls http://localhost:5180   # separate terminal
 ```
 
 The startup log ends with `data source postgres, dialect postgresql`. Then run the same curl list as in

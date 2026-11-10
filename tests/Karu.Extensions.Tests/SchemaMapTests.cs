@@ -38,11 +38,15 @@ public sealed class SchemaMapTests
     [InlineData(FieldType.DateTime, FieldKind.DateTime)]
     [InlineData(FieldType.Enum, FieldKind.Enum)]
     [InlineData(FieldType.Ref, FieldKind.Ref)]
+    [InlineData(FieldType.Value, FieldKind.Value)]
     public void FieldKindsMapOneToOne(FieldType type, FieldKind kind) => Assert.Equal(kind, SchemaMap.Kind(type));
 
     [Fact]
-    public void EveryFieldTypeHasAKind() =>
-        Assert.Equal(Enum.GetNames<FieldType>(), Enum.GetValues<FieldType>().Select(t => SchemaMap.Kind(t).ToString()));
+    public void EveryFieldTypeHasAKind()
+    {
+        var types = Enum.GetValues<FieldType>();
+        Assert.Equal(types.Select(t => t.ToString()), types.Select(t => SchemaMap.Kind(t).ToString()));
+    }
 
     [Fact]
     public void ContractOutputMapping()

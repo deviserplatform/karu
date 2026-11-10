@@ -1,0 +1,3 @@
+navigation:
+  - label: Customers
+    items: [Customer, CustomerAddress, { page: CustomerAddressList }, { page: CustomerAddressCreate }]

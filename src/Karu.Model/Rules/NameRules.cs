@@ -42,7 +42,8 @@ static partial class NameRules
     }
 
     /// <param name="reference">The field declares <c>ref</c>, so its column is <see cref="Naming.ReferenceColumn"/>.</param>
-    public static void CheckField(YScalar key, Dictionary<string, string> columns, List<Diagnostic> diags, bool reference = false)
+    /// <param name="value">The field is a value field: it has no column of its own (see <see cref="CheckPartColumns"/>).</param>
+    public static void CheckField(YScalar key, Dictionary<string, string> columns, List<Diagnostic> diags, bool reference = false, bool value = false)
     {
         if (key.Value == "id")
         {
@@ -62,11 +63,46 @@ static partial class NameRules
                 $"field names are camelCase, e.g. {Suggest(key.Value, pascal: false)}; '{key.Value}' is not"));
             return;
         }
+        if (value) return;
         var column = reference ? Naming.SnakeCase(key.Value) + "_id" : Naming.SnakeCase(key.Value);
         if (columns.TryGetValue(column, out var other))
             diags.Add(Diagnostic.Error(key, Codes.StorageCollision,
                 $"field '{key.Value}' maps to column '{column}', which field '{other}' already uses; rename one of them"));
         else columns[column] = key.Value;
+    }
+
+    /// <summary>KARU504: the flattened columns of a value field (<c>billing_city</c>) against the columns of the entity so
+    /// far, naming <c>billing.city</c> and the field that already uses the column. A valid field name is expected.</summary>
+    public static void CheckPartColumns(YScalar key, YMap valueFields, Dictionary<string, string> columns, List<Diagnostic> diags)
+    {
+        if (!CamelRx().IsMatch(key.Value)) return;
+        foreach (var (partKey, _) in valueFields.Entries)
+        {
+            var column = Naming.SnakeCase(key.Value) + "_" + Naming.SnakeCase(partKey.Value);
+            var shown = $"{key.Value}.{partKey.Value}";
+            if (columns.TryGetValue(column, out var other))
+                diags.Add(Diagnostic.Error(key, Codes.StorageCollision,
+                    $"field '{shown}' maps to column '{column}', which field '{other}' already uses; rename one of them"));
+            else columns[column] = shown;
+        }
+    }
+
+    /// <summary>Checks a value object name: PascalCase (KARU305), and not the name of an entity, query or command of its
+    /// feature (KARU505, reported at the value object; a command named like a value object is reported at the command by
+    /// <see cref="CheckCommand"/>).</summary>
+    public static void CheckValueObject(YScalar key, FeatureSymbols feature, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(key.Value))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"value object name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
+            return;
+        }
+        var kind = feature.Entities.ContainsKey(key.Value) ? $"an entity (declared at line {feature.Entities[key.Value].Key.Line})"
+            : feature.Queries.ContainsKey(key.Value) ? $"a query (declared at line {feature.Queries[key.Value].Line})" : null;
+        if (kind != null)
+            diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+                $"'{key.Value}' is already {kind} in this feature; entities, queries, commands and value objects of a feature need unique names, so rename the value object"));
     }
 
     public static void CheckQuery(YScalar key, List<Diagnostic> diags)
@@ -86,7 +122,8 @@ static partial class NameRules
                 $"page name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
             return false;
         }
-        var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query" : null;
+        var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query"
+            : feature.ValueObjects.ContainsKey(key.Value) ? "a value object" : null;
         if (kind == null)
         {
             if ((feature.App?["events"] as YMap)?.KeyOf(key.Value) != null)
@@ -122,7 +159,8 @@ static partial class NameRules
                 $"command name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
             return false;
         }
-        var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query" : null;
+        var kind = feature.Entities.ContainsKey(key.Value) ? "an entity" : feature.Queries.ContainsKey(key.Value) ? "a query"
+            : feature.ValueObjects.ContainsKey(key.Value) ? "a value object" : null;
         if (kind == null) return true;
         diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
             $"'{key.Value}' is already {kind} in this feature; entities, queries, pages and commands of a feature need unique names, so rename the command"));
@@ -142,6 +180,7 @@ static partial class NameRules
         }
         var kind = feature.Entities.ContainsKey(key.Value) ? "an entity"
             : feature.Queries.ContainsKey(key.Value) ? "a query"
+            : feature.ValueObjects.ContainsKey(key.Value) ? "a value object"
             : (feature.App?["commands"] as YMap)?.KeyOf(key.Value) != null ? "a command" : null;
         if (kind == null) return true;
         diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
@@ -164,6 +203,7 @@ static partial class NameRules
         var name = key.Value;
         var kind = feature.Entities.ContainsKey(name) ? "an entity"
             : feature.Queries.ContainsKey(name) ? "a query"
+            : feature.ValueObjects.ContainsKey(name) ? "a value object"
             : (feature.App?["commands"] as YMap)?.KeyOf(name) != null ? "a command"
             : (feature.App?["contracts"] as YMap)?.KeyOf(name) != null ? "a contract"
             : new[] { "List", "Detail", "Create" }.Any(suffix => name.Length > suffix.Length

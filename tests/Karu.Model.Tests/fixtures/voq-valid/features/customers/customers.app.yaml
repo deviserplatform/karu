@@ -1,0 +1,67 @@
+valueObjects:
+  Address:
+    fields:
+      line1:      { type: string, required: true, max: 120 }
+      line2:      { type: string, max: 120 }
+      city:       { type: string, required: true, max: 80 }
+      postalCode: { type: string, required: true, max: 20 }
+      country:    { type: string, required: true, min: 2, max: 2 }
+
+entities:
+  Customer:
+    aggregate: true
+    fields:
+      number:      { type: string, required: true, unique: true, max: 20 }
+      name:        { type: string, required: true, max: 200 }
+      email:       { type: string, required: true, unique: true, max: 200 }
+      segment:     { type: enum, values: [Consumer, Business], default: Consumer }
+      billing:     { value: Address, required: true }
+      shipping:    { value: Address }
+      status:      { type: enum, required: true, values: [Active, Blocked], default: Active }
+      blockReason: { type: string, max: 200 }
+    children:
+      addresses: { entity: CustomerAddress, readonlyWhen: { status: Blocked } }
+
+  CustomerAddress:
+    fields:
+      label:     { type: string, required: true, max: 40 }
+      address:   { value: Address, required: true }
+      preferred: { type: bool }
+
+  Order:
+    fields:
+      reference: { type: string, required: true, max: 20 }
+      customer:  { ref: Customer, required: true }
+
+stateMachines:
+  Customer.status:
+    Active:  [Blocked]
+    Blocked: [Active]
+
+commands:
+  BlockCustomer:
+    on: Customer
+    transition: { from: Active, to: Blocked }
+    input: { reason: { type: string, required: true, max: 200 } }
+    sets:  { blockReason: $input.reason }
+  UnblockCustomer:
+    on: Customer
+    transition: { from: Blocked, to: Active }
+
+permissions:
+  Customer:        { read: [Sales, Support, Manager], create: [Sales, Support, Manager], update: [Sales, Support, Manager], delete: [Admin] }
+  Order:           { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  BlockCustomer:   [Manager]
+  UnblockCustomer: [Manager]
+
+queries:
+  CustomersByCity:
+    from: Customer
+    select: [name, billing.city, shipping.city, billing.country]
+    where: { billing.country: DE }
+    orderBy: [billing.city, { field: shipping.city, dir: desc }]
+  OrdersByCity:
+    from: Order
+    select: [reference, customer.name, customer.billing.city]
+    where: { field: customer.shipping.country, op: isNull }
+    orderBy: [customer.billing.city]

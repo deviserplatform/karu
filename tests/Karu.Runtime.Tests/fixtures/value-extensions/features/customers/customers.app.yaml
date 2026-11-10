@@ -1,0 +1,57 @@
+# Test fixture (add-children-and-value-objects group 8): value fields reach extensions as nested objects. A rule refuses
+# billing country XX, a calculation labels the billing address, MoveBilling sets the whole billing value (a move without a
+# city is a part error at billing.city), and LogMove / LogBadMove are subscribers whose MoveLog create carries a value
+# field (LogBadMove writes an invalid country). Migrations are generated into a temp copy at test setup and are not
+# committed.
+valueObjects:
+  Address:
+    fields:
+      line1:   { type: string, required: true, max: 120 }
+      city:    { type: string, required: true, max: 80 }
+      country: { type: string, required: true, min: 2, max: 2 }
+
+entities:
+  Customer:
+    fields:
+      number:  { type: string, required: true, unique: true, max: 20 }
+      name:    { type: string, required: true, max: 200 }
+      billing: { value: Address, required: true }
+      label:   { type: string, computed: BillingLabel }
+    rules: [NoShippingToXx]
+  MoveLog:
+    fields:
+      customer: { ref: Customer, required: true }
+      place:    { value: Address }
+
+contracts:
+  NoShippingToXx: { kind: rule, input: Customer }
+  BillingLabel:   { kind: calculation, input: Customer, output: string }
+  MoveBilling:    { kind: commandHandler, input: Customer }
+  LogMove:        { kind: eventHandler, event: CustomerMoved }
+  LogBadMove:     { kind: eventHandler, event: CustomerMovedBadly }
+
+commands:
+  MoveCustomer:
+    on: Customer
+    input:
+      line1:   { type: string, max: 120 }
+      city:    { type: string, max: 80 }
+      country: { type: string, min: 2, max: 2 }
+    handler: MoveBilling
+    emits: CustomerMoved
+  MoveCustomerBadly:
+    on: Customer
+    input:
+      line1:   { type: string, max: 120 }
+      city:    { type: string, max: 80 }
+      country: { type: string, min: 2, max: 2 }
+    handler: MoveBilling
+    emits: CustomerMovedBadly
+
+events:
+  CustomerMoved:     { fields: { number: string, city: string } }
+  CustomerMovedBadly: { fields: { number: string } }
+
+subscribers:
+  - { on: CustomerMoved, handler: LogMove }
+  - { on: CustomerMovedBadly, handler: LogBadMove }

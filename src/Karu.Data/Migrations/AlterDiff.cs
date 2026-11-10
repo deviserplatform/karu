@@ -33,9 +33,40 @@ public static class AlterDiff
         var q = entity.QualifiedName;
         var table = entity.Table;
 
-        var oldFields = old.Columns.Where(c => !IsPlatform(c.Name)).Select(c => OldField(c, oldSnapshot)).ToList();
+        var oldOwner = old.Columns.FirstOrDefault(c => c.Owner);
+        var newOwner = entity.OwnerField;
+        if (oldOwner is null && newOwner is not null)
+            return new(null, [], [], [$"{entity.QualifiedName}: an existing entity cannot become a child"]);
+        if (oldOwner is not null && (newOwner is null || oldOwner.References != newOwner.Target?.Table))
+            return new(null, [], [], [$"{entity.QualifiedName}: a child entity cannot leave or change its collection"]);
+        var oldFields = old.Columns.Where(c => !IsPlatform(c.Name, c.Owner)).Select(c => OldField(c, oldSnapshot)).ToList();
         var oldByName = oldFields.ToDictionary(f => f.Name);
-        var newFields = entity.DeclaredFields.Where(f => f.HasColumn).ToList();
+        var hints = new Dictionary<FieldDef, List<string>>(ReferenceEqualityComparer.Instance);
+        var newFields = new List<FieldDef>();
+        foreach (var f in entity.DeclaredFields)
+        {
+            if (f.ValueObject is not null)
+            {
+                foreach (var part in f.Parts)
+                {
+                    var candidates = new List<string>();
+                    if (f.RenamedFrom is { } oldField && part.RenamedFrom is { } oldPart) candidates.Add($"{oldField}.{oldPart}");
+                    if (f.RenamedFrom is { } of) candidates.Add($"{of}.{part.Name}");
+                    if (part.RenamedFrom is { } op) candidates.Add($"{f.Name}.{op}");
+                    var clone = new FieldDef(f.StorageName(part), part.Type, part.Column, part.Label, required: part.Required,
+                        min: part.Min, max: part.Max, enumValues: part.EnumValues, enumLabels: part.EnumLabels,
+                        precision: part.Precision, scale: part.Scale, readOnly: part.ReadOnly, defaultValue: part.Default,
+                        renamedFrom: candidates.FirstOrDefault());
+                    hints[clone] = candidates;
+                    newFields.Add(clone);
+                }
+            }
+            else if (f.HasColumn)
+            {
+                hints[f] = f.RenamedFrom is { } from ? [from] : [];
+                newFields.Add(f);
+            }
+        }
         var newNames = newFields.Select(f => f.Name).ToHashSet();
 
         // D5 step 1: match by name, then by an applicable renamedFrom hint.
@@ -45,10 +76,14 @@ public static class AlterDiff
             if (oldByName.TryGetValue(f.Name, out var o)) { match[f] = o; matchedOld.Add(o.Name); }
         foreach (var f in newFields)
         {
-            if (match.ContainsKey(f) || f.RenamedFrom is not { } from) continue;
-            if (newNames.Contains(from) || matchedOld.Contains(from) || !oldByName.TryGetValue(from, out var o)) continue;
-            match[f] = o;
-            matchedOld.Add(from);
+            if (match.ContainsKey(f)) continue;
+            foreach (var from in hints[f])
+            {
+                if (newNames.Contains(from) || matchedOld.Contains(from) || !oldByName.TryGetValue(from, out var o)) continue;
+                match[f] = o;
+                matchedOld.Add(from);
+                break;
+            }
         }
 
         // D5 step 2: column changes in new field order, then drops in old order.
@@ -83,6 +118,7 @@ public static class AlterDiff
         var wanted = SchemaOperation.Indexes(entity);
         var wantedNames = wanted.Select(IndexName).ToHashSet();
         var existing = oldIndexes.ToHashSet();
+        if (oldOwner is not null) existing.Add(new CreateIndex(table, newOwner!.Column).IndexName);
         foreach (var f in newFields)
         {
             if (!match.TryGetValue(f, out var o)) continue;
@@ -181,7 +217,9 @@ public static class AlterDiff
         var target = isRef && column.References is { } refTable
             ? new ReferenceTarget(snapshot.Tables.FirstOrDefault(t => t.Table == refTable)?.Entity ?? refTable, refTable)
             : null;
-        return new FieldDef(column.Name, type, isRef ? Naming.ReferenceColumn(column.Name) : Naming.Column(column.Name),
+        var storage = isRef ? Naming.ReferenceColumn(column.Name)
+            : string.Join("_", column.Name.Split('.').Select(Naming.Column));
+        return new FieldDef(column.Name, type, storage,
             new Label(column.Name, column.Name), column.Required, column.Unique,
             precision: column.Precision, scale: column.Scale, target: target);
     }
@@ -193,7 +231,7 @@ public static class AlterDiff
         throw new FormatException($"Unknown snapshot field type '{name}'");
     }
 
-    private static bool IsPlatform(string name) => name == FieldDef.PlatformId.Name || name == FieldDef.PlatformDeletedAt.Name;
+    private static bool IsPlatform(string name, bool owner) => owner || name == FieldDef.PlatformId.Name || name == FieldDef.PlatformDeletedAt.Name;
 
     private static bool TypeDiffers(FieldDef o, FieldDef n) =>
         o.Type != n.Type

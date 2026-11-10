@@ -7,6 +7,10 @@ public sealed record FeatureDef(string Name, string Qualifier, IReadOnlyList<Ent
     public FeatureDef(string name, string qualifier, IReadOnlyList<EntityDef> entities, IReadOnlyList<QueryDef> queries)
         : this(name, qualifier, entities) => Queries = queries;
 
+    /// <summary>Value objects in declaration order.</summary>
+    public IReadOnlyList<ValueObjectDef> ValueObjects { get => _valueObjects; init => _valueObjects = Array.AsReadOnly(value.ToArray()); }
+    private readonly IReadOnlyList<ValueObjectDef> _valueObjects = Array.AsReadOnly(Array.Empty<ValueObjectDef>());
+
     /// <summary>Named queries in declaration order.</summary>
     public IReadOnlyList<QueryDef> Queries { get; init; } = [];
 

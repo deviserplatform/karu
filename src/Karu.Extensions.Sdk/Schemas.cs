@@ -1,8 +1,9 @@
 namespace Karu.Extensions.Sdk;
 
 /// <summary>The type of a field as an extension sees it. It mirrors the model's field types, but is the SDK's own
-/// enum, so extension authors never depend on platform internals (design D1, D5).</summary>
-public enum FieldKind { Id, String, Int, Decimal, Bool, Date, DateTime, Enum, Ref }
+/// enum, so extension authors never depend on platform internals (design D1, D5). <see cref="Value"/> is a value
+/// field: a nested object of scalar parts (add-children-and-value-objects D9).</summary>
+public enum FieldKind { Id, String, Int, Decimal, Bool, Date, DateTime, Enum, Ref, Value }
 
 /// <summary>The kind of a contract: a calculation returns a value, a rule a <see cref="RuleResult"/>, a command handler
 /// a <see cref="HandlerResult"/>, an event handler a <see cref="SubscriberResult"/> and an approver resolver a list of
@@ -15,11 +16,44 @@ public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, Appr
 /// <param name="Name">The field name as declared in YAML (e.g. <c>price</c>).</param>
 /// <param name="Kind">The field's type.</param>
 /// <param name="IsComputed">True for a field computed by a calculation. Calculations cannot read such fields.</param>
-public sealed record FieldSchema(string Name, FieldKind Kind, bool IsComputed = false)
+/// <param name="ValueObject">A value field only (<see cref="FieldKind.Value"/>, required there): the qualified value
+/// object, e.g. <c>Customers.Address</c>.</param>
+/// <param name="Parts">A value field only (required there): its parts in declaration order, each a scalar field (not
+/// id, ref or value, not computed) named as the value object's field (<c>city</c>, not <c>billing.city</c>).</param>
+public sealed record FieldSchema(string Name, FieldKind Kind, bool IsComputed = false, string? ValueObject = null,
+    IReadOnlyList<FieldSchema>? Parts = null)
 {
     public string Name { get; } = string.IsNullOrEmpty(Name)
         ? throw new ArgumentException("A field schema needs a name.", nameof(Name))
         : Name;
+
+    public IReadOnlyList<FieldSchema>? Parts { get; } = CheckParts(Name, Kind, IsComputed, ValueObject, Parts);
+
+    static IReadOnlyList<FieldSchema>? CheckParts(string name, FieldKind kind, bool computed, string? valueObject, IReadOnlyList<FieldSchema>? parts)
+    {
+        if (kind != FieldKind.Value)
+        {
+            if (valueObject is not null || parts is not null)
+                throw new ArgumentException($"Field '{name}' is {WireFormat.TypeName(kind)}; only a value field has a value object and parts.", nameof(parts));
+            return null;
+        }
+        if (string.IsNullOrEmpty(valueObject)) throw new ArgumentException($"Value field '{name}' needs its value object.", nameof(valueObject));
+        if (computed) throw new ArgumentException($"Value field '{name}' cannot be computed.", nameof(computed));
+        if (parts is null || parts.Count == 0) throw new ArgumentException($"Value field '{name}' needs its parts.", nameof(parts));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            ArgumentNullException.ThrowIfNull(part, nameof(parts));
+            if (part.Kind is FieldKind.Id or FieldKind.Ref or FieldKind.Value || part.IsComputed)
+                throw new ArgumentException($"Value field '{name}': part '{part.Name}' must be a scalar field (string, int, decimal, bool, date, datetime or enum).", nameof(parts));
+            if (!seen.Add(part.Name))
+                throw new ArgumentException($"Value field '{name}' lists part '{part.Name}' twice.", nameof(parts));
+        }
+        return parts.ToArray();
+    }
+
+    /// <summary>The part with that exact (ordinal) name of a value field, or null.</summary>
+    public FieldSchema? Part(string name) => Parts?.FirstOrDefault(p => p.Name == name);
 }
 
 /// <summary>An entity as an extension sees it: its qualified name and its fields in declaration order.</summary>
@@ -62,6 +96,15 @@ public sealed class EntitySchema
 
     public bool HasField(string name) => _byName.ContainsKey(name);
 
+    /// <summary>True for a field name, or for <c>field.part</c> naming a part of a value field (the path of a rule or
+    /// handler error, e.g. <c>billing.city</c>).</summary>
+    public bool HasFieldPath(string path)
+    {
+        if (_byName.ContainsKey(path)) return true;
+        var dot = path.IndexOf('.');
+        return dot > 0 && _byName.GetValueOrDefault(path[..dot])?.Part(path[(dot + 1)..]) is not null;
+    }
+
     public override string ToString() => QualifiedName;
 }
 
@@ -90,7 +133,7 @@ public sealed record ContractSchema
         {
             case ContractKind.Calculation:
                 if (output is null) throw new ArgumentException($"Calculation '{qualifiedName}' needs an output type.", nameof(output));
-                if (output is FieldKind.Id or FieldKind.Enum or FieldKind.Ref)
+                if (output is FieldKind.Id or FieldKind.Enum or FieldKind.Ref or FieldKind.Value)
                     throw new ArgumentException($"Calculation '{qualifiedName}' cannot return {output}.", nameof(output));
                 NoHandlerParts(qualifiedName, "Calculation", commands, targets);
                 break;
@@ -253,7 +296,7 @@ static class EventSchemas
         {
             if (f.IsComputed)
                 throw new ArgumentException($"Event '{schema.QualifiedName}': field '{f.Name}' cannot be computed.", paramName);
-            if (f.Kind is FieldKind.Id or FieldKind.Enum or FieldKind.Ref)
+            if (f.Kind is FieldKind.Id or FieldKind.Enum or FieldKind.Ref or FieldKind.Value)
                 throw new ArgumentException(
                     $"Event '{schema.QualifiedName}': field '{f.Name}' is {WireFormat.TypeName(f.Kind)}; event fields are string, int, decimal, bool, date or datetime.",
                     paramName);

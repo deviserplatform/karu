@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Karu.Data.Records;
 using Karu.Extensions;
 using Karu.Extensions.Sdk;
@@ -109,23 +110,41 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
     }
 
     /// <summary>The effect values of a write as a data-API body: each JSON value read with its field's kind
-    /// (<see cref="WireFormat.ReadEffect"/>, a reference as its id), then written as <see cref="BodyJson"/>.</summary>
+    /// (<see cref="WireFormat.ReadEffect(FieldKind, JsonElement)"/>, a reference as its id), then written as
+    /// <see cref="BodyJson"/>. A value field is the whole nested object of its parts, each part read with its own kind
+    /// (an unknown part is an extension failure); the pipeline then validates it with the field rules (errors at
+    /// <c>billing.city</c>) and expands it into its part columns.</summary>
     private static JsonElement Body(string subscriber, string owner, IReadOnlyList<KeyValuePair<string, JsonElement>> values, Func<string, FieldDef?> field)
     {
-        var typed = new List<KeyValuePair<string, object?>>(values.Count);
+        var body = new JsonObject();
         foreach (var (name, json) in values)
         {
             var f = field(name) ?? throw Failed(subscriber, $"the subscriber wrote '{name}', which '{owner}' does not have.");
             try
             {
-                typed.Add(new(name, WireFormat.ReadEffect(SchemaMap.Kind(f.Type), json)));
+                body[name] = f.Type == FieldType.Value ? ValueNode(subscriber, owner, f, json) : BodyJson.ToNode(WireFormat.ReadEffect(SchemaMap.Kind(f.Type), json));
             }
             catch (WireFormatException e)
             {
                 throw Failed(subscriber, $"the subscriber's value for '{owner}.{name}' cannot be read: {e.Message}");
             }
         }
-        return BodyJson.ToElement(typed);
+        return JsonSerializer.SerializeToElement(body);
+    }
+
+    private static JsonNode? ValueNode(string subscriber, string owner, FieldDef field, JsonElement json)
+    {
+        if (json.ValueKind == JsonValueKind.Null) return null;
+        if (json.ValueKind != JsonValueKind.Object)
+            throw new WireFormatException($"a value field takes an object of {field.ValueObject} parts, not {json.ValueKind}");
+        var node = new JsonObject();
+        foreach (var p in json.EnumerateObject())
+        {
+            var part = field.Part(p.Name)
+                ?? throw Failed(subscriber, $"the subscriber wrote part '{p.Name}' of '{owner}.{field.Name}', which {field.ValueObject} does not have.");
+            node[p.Name] = BodyJson.ToNode(WireFormat.ReadEffect(SchemaMap.Kind(part.Type), p.Value));
+        }
+        return node;
     }
 
     private static string Messages(WriteOutcome outcome) => string.Join(" ", outcome.Errors.Select(e => e.Message));

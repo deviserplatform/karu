@@ -79,3 +79,4 @@ Chosen option: "Always soft delete with a platform `deletedAt` field".
   * A restore command (Admin only), or recovery by SQL only.
   * A purge or anonymise operation for personal data (Customer), and keeping erased values out of the audit trail.
   * Pilot-model README question 14 tracks these.
+* Amended 2026-11-10: the root-to-children cascade is built (change add-children-and-value-objects). Deleting a root soft-deletes it and its live children with one `deleted_at` in one transaction; children removed earlier keep their own stamp; a child's reference to its owner does not count as "referenced", while another live record's reference to a child still refuses the delete (409 `referenced`).

@@ -1,0 +1,5 @@
+devIdentity:
+  users:
+    - { name: sales.dev,   roles: [Sales] }
+    - { name: manager.dev, roles: [Manager, Sales] }
+    - { name: admin.dev,   roles: [Admin, Manager] }

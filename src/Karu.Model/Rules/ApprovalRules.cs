@@ -20,6 +20,7 @@ static class ApprovalRules
                 if (node is not YMap approval || approval["on"] is not YScalar on) continue;
                 var ctx = $"approval '{key.Value}'";
                 var entity = OwnEntity(f, on, ctx, diags);
+                if (entity != null) AggregateRules.Misuse(entity, on, on.Value, diags);
                 if (entity != null) CheckTrigger(f, entity, on, approval, ctx, diags);
                 var names = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var step in (approval["steps"] as YSeq)?.Items.OfType<YMap>() ?? [])

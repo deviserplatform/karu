@@ -14,6 +14,7 @@ public class SampleMigrationTests
     private const string Script = "0001_create_catalogue.sql";
     private const string AddPremium = "0002_add_premium.sql";
     private const string AddPriceChange = "0003_add_price_change.sql";
+    private const string AddCustomers = "0004_add_customers.sql";
 
     private static string SampleDir => Path.Combine(TestSupport.RepoRoot(), "samples", "backoffice", "migrations", PostgreSqlProvider.DialectName);
 
@@ -24,7 +25,7 @@ public class SampleMigrationTests
     [Fact]
     public void Sample_postgresql_script_equals_the_golden_byte_for_byte()
     {
-        Assert.Equal([Script, AddPremium, AddPriceChange], Directory.GetFiles(SampleDir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal([Script, AddPremium, AddPriceChange, AddCustomers], Directory.GetFiles(SampleDir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Assert.Equal(File.ReadAllBytes(GoldenPath), File.ReadAllBytes(Path.Combine(SampleDir, Script)));
         Assert.Equal(File.ReadAllBytes(Path.Combine(GoldenDir, AddPriceChange)), File.ReadAllBytes(Path.Combine(SampleDir, AddPriceChange)));
     }
@@ -75,18 +76,21 @@ public class SampleMigrationTests
         var runner = new MigrationRunner(schema.Provider);
         var r = runner.Migrate(SampleDir);
         Assert.True(r.Succeeded, r.Failure?.Message);
-        Assert.Equal([Script, AddPremium, AddPriceChange], r.Applied);
+        Assert.Equal([Script, AddPremium, AddPriceChange, AddCustomers], r.Applied);
 
         using var c = schema.Open();
-        Assert.Equal(4L, c.ExecuteScalar<long>(
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('catalogue_brand', 'catalogue_category', 'catalogue_product', 'catalogue_price_change')"));
+        Assert.Equal(6L, c.ExecuteScalar<long>(
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('catalogue_brand', 'catalogue_category', 'catalogue_product', 'catalogue_price_change', 'customers_customer', 'customers_customer_address')"));
         Assert.Equal(("boolean", "YES"), c.QuerySingle<(string, string)>(
             "SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'catalogue_product' AND column_name = 'premium'"));
         var rows = c.Query<AppliedMigration>(schema.Provider.Journal.SelectApplied).ToList();
-        Assert.Equal([Script, AddPremium, AddPriceChange], rows.Select(x => x.Name));
+        Assert.Equal([Script, AddPremium, AddPriceChange, AddCustomers], rows.Select(x => x.Name));
         Assert.Equal(Checksum.OfFile(Path.Combine(SampleDir, Script)), rows[0].Checksum);
         Assert.Equal(Checksum.OfFile(Path.Combine(SampleDir, AddPremium)), rows[1].Checksum);
         Assert.Equal(Checksum.OfFile(Path.Combine(SampleDir, AddPriceChange)), rows[2].Checksum);
+        Assert.Equal(Checksum.OfFile(Path.Combine(SampleDir, AddCustomers)), rows[3].Checksum);
+        Assert.Equal("text", c.ExecuteScalar<string>(
+            "SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'customers_customer' AND column_name = 'billing_postal_code'"));
         Assert.Empty(runner.Migrate(SampleDir).Applied);
     }
 }

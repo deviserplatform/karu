@@ -1,0 +1,78 @@
+# Runtime test fixture (add-children-and-value-objects group 5): Supplier with contacts, for the cases that need
+# contracts: a child rule, an explicit update command that emits an event, and an approval hook. The feature has no
+# value field, so its contracts run (see the customers feature). Migrations are generated into a temp copy at test setup
+# and are not committed.
+entities:
+  Supplier:
+    aggregate: true
+    fields:
+      name:   { type: string, required: true, max: 100 }
+      status: { type: enum, required: true, values: [Draft, Active], default: Draft }
+      note:   { type: string, max: 2000 }
+    children:
+      contacts: SupplierContact
+
+  SupplierContact:
+    fields:
+      label:  { type: string, required: true, unique: true, max: 40 }
+      email:  { type: string, max: 100 }
+      rank:   { type: int, min: 0, max: 9 }
+      region: { ref: Region }
+    rules: [ContactLabelNotXX]
+
+  Region:
+    fields:
+      name: { type: string, required: true, max: 60 }
+
+  ChangeLog:
+    fields:
+      text: { type: string, required: true, max: 200 }
+
+stateMachines:
+  Supplier.status:
+    Draft:  [Active]
+    Active: [Draft]
+
+contracts:
+  ContactLabelNotXX:    { kind: rule, input: SupplierContact }
+  RecordSupplierChange: { kind: eventHandler, event: SupplierChanged }
+
+events:
+  SupplierChanged: { fields: { name: string } }
+
+subscribers:
+  - { on: SupplierChanged, handler: RecordSupplierChange }
+
+commands:
+  UpdateSupplier: { on: Supplier, kind: update, emits: SupplierChanged }
+  CompleteSupplier:
+    on: Supplier
+    transition: { from: Draft, to: Active }
+    input: { reason: { type: string, max: 2000 } }
+    sets: { note: $input.reason }
+  ReenterSupplier:
+    on: Supplier
+    transition: { from: Active, to: Draft }
+  RejectSupplier:
+    on: Supplier
+    input: { reason: { type: string, max: 2000 } }
+    sets: { note: $input.reason }
+
+approvals:
+  ReviewSupplier:
+    on: Supplier
+    trigger: { enters: Draft }
+    steps:
+      - name: Review
+        approvers: { role: Manager }
+        rule: any
+    onApproved: { command: CompleteSupplier, input: { reason: $comment } }
+    onRejected: { command: RejectSupplier, input: { reason: $comment } }
+
+permissions:
+  Supplier:         { read: [Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Region:           { read: [Manager], create: [Manager] }
+  ChangeLog:        { read: [Manager], create: [Manager] }
+  ReenterSupplier:  [Manager]
+  CompleteSupplier: [System]
+  RejectSupplier:   [System]

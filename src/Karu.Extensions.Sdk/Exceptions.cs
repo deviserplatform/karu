@@ -8,8 +8,13 @@ public sealed class UnknownFieldException : KeyNotFoundException
     public UnknownFieldException(string entity, string field, IEnumerable<string> knownFields)
         : this(entity, field, knownFields.ToArray()) { }
 
-    UnknownFieldException(string entity, string field, string[] known)
-        : base(Format(entity, field, known, out var suggestion))
+    /// <summary>The same message for another owner: <paramref name="ownerKind"/> is the word before the quoted name, e.g.
+    /// <c>Value object 'Customers.Address' has no field 'town'. Did you mean 'city'? Known fields: line1, city.</c></summary>
+    public UnknownFieldException(string owner, string field, IEnumerable<string> knownFields, string ownerKind)
+        : this(owner, field, knownFields.ToArray(), ownerKind) { }
+
+    UnknownFieldException(string entity, string field, string[] known, string ownerKind = "Entity")
+        : base(Format(ownerKind, entity, field, known, out var suggestion))
     {
         Entity = entity;
         Field = field;
@@ -26,11 +31,11 @@ public sealed class UnknownFieldException : KeyNotFoundException
     /// <summary>The entity's fields in declaration order.</summary>
     public IReadOnlyList<string> KnownFields { get; }
 
-    static string Format(string entity, string field, string[] known, out string? suggestion)
+    static string Format(string ownerKind, string entity, string field, string[] known, out string? suggestion)
     {
         suggestion = Suggest(field, known);
         var hint = suggestion is null ? "" : $" Did you mean '{suggestion}'?";
-        return $"Entity '{entity}' has no field '{field}'.{hint} Known fields: {string.Join(", ", known)}.";
+        return $"{ownerKind} '{entity}' has no field '{field}'.{hint} Known fields: {string.Join(", ", known)}.";
     }
 
     /// <summary>The known name closest to <paramref name="name"/> (ignoring case) within edit distance 2; the first in

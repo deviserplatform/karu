@@ -497,6 +497,7 @@ a small aggregate and one value object (candidates: a `Customer` with an `Addres
 **Relies on:** ADR-0022, ADR-0023; pilot-model Q3. **Models touched:** application model, UI defaults. **Out of scope:** `requiredWhen`
 (3.8), orders/returns features.
 **Gate:** a parent with children saves and soft-deletes with its children; a value object round-trips on SQLite and PostgreSQL.
+**Status:** built (change add-children-and-value-objects, 2026-11-10): the sample's `customers` feature (`Customer` with `Address` and `addresses`), migration 0004, Block/Unblock with `readonlyWhen`, and smoke tests on the real runtime.
 
 **A. Start and propose**
 

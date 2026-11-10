@@ -55,12 +55,14 @@ static class AccessRules
         }
         var feature = Naming.PascalCase(folder);
         var permissions = app["permissions"] as YMap;
+        var children = AggregateRules.Collect(feature, app);
 
         foreach (var (key, value) in permissions?.Entries ?? [])
         {
             var name = key.Value;
             if (entities.Contains(name))
             {
+                AggregateRules.Misuse(children, name, key, name, diags);
                 if (value is YSeq)
                 {
                     diags.Add(Diagnostic.Error(key, Codes.PermissionTarget,

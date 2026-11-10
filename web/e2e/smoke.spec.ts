@@ -62,10 +62,10 @@ test('sign in as manager.dev; the start page shows Products and navigation', asy
   // page stays Products, then its three views in lifecycle order, then brands and categories.
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   await expect(page.getByTestId('page-title')).toHaveText('Products');
-  await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue', 'Approvals']);
-  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'My approvals'])
+  await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue', 'Customers', 'Approvals']);
+  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Customers', 'My approvals'])
     await expect(navLink(page, name)).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'My approvals']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Customers', 'My approvals']);
   await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
   await page.getByTestId('nav').getByRole('link', { name: 'Brands' }).click();
   await expect(page).toHaveURL(/\/catalogue\/brand$/);
@@ -346,7 +346,7 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
   await page.goto('/');
   await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
   await expect(page.getByTestId('action-create')).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'My approvals']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Customers', 'My approvals']);
 
   await page.getByTestId('user-menu').click();
   const reloaded = page.waitForEvent('load');
@@ -520,6 +520,188 @@ test('reject in the record Approvals list: stays Draft, Rejected with the commen
   await expect(page.getByTestId('record-approvals').getByTestId('decision-buttons')).toHaveCount(0);
   await expect(navLink(page, 'My approvals')).toHaveCount(0);
   await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue']);
+});
+
+// ---- add-children-and-value-objects group 12: the sample's customers feature against the real runtime ----------------
+// The shared smoke database keeps every customer of earlier runs, and number and email are both unique, so each call
+// makes both unique (number: at most 20 characters).
+let customerSeq = 0;
+const customerKey = (ti: Ti) => `C${ti.project.name[0]}${Date.now().toString(36)}${(customerSeq++).toString(36)}`;
+const emailOf = (key: string) => `${key.toLowerCase()}@example.test`;
+const childRows = (page: Page) => page.getByTestId(/^child-(row|card)$/);
+const billing = { line1: '1 Main St', line2: 'Flat 2', city: 'Berlin', postalCode: '10115', country: 'DE' };
+
+type Addr = { label: string; city: string };
+const addressOf = (city: string) => ({ line1: '2 Side St', line2: null, city, postalCode: '20095', country: 'DE' });
+
+/** Creates a customer through the data API as the signed-in user; returns its id. */
+async function seedCustomer(request: APIRequestContext, key: string, addresses: Addr[]) {
+  const res = await request.post('/api/data/customers/Customer', {
+    data: { number: key, name: `Customer ${key}`, email: emailOf(key), billing, addresses: addresses.map((a) => ({ label: a.label, address: addressOf(a.city) })) },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  return ((await res.json()) as { id: number }).id;
+}
+
+/** Fills the address row `n` of the grid (label and the address parts). */
+async function fillAddressRow(page: Page, n: number, a: Addr) {
+  await page.getByTestId('field-label').nth(n).fill(a.label);
+  await page.getByTestId('field-address.line1').nth(n).fill('2 Side St');
+  await page.getByTestId('field-address.city').nth(n).fill(a.city);
+  await page.getByTestId('field-address.postalCode').nth(n).fill('20095');
+  await page.getByTestId('field-address.country').nth(n).fill('DE');
+}
+
+// web-renderer "Customer with addresses end to end"
+test('Customer with addresses end to end: create with billing and two addresses, reopen, edit rows, delete as admin', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const key = customerKey(ti);
+  await page.goto('/');
+  await navLink(page, 'Customers').click();
+  await expect(page).toHaveURL(/\/customers\/customer$/);
+  await expect(page.getByTestId('page-title')).toHaveText('Customers');
+  await page.getByTestId('action-create').click();
+  await expect(page).toHaveURL(/\/customers\/customer\/new$/);
+  await expect(page.getByTestId('value-billing').locator('legend')).toHaveText('Billing');
+  await expect(page.getByTestId('child-grid-addresses').locator('h2')).toHaveText('Addresses');
+  await expect(childRows(page)).toHaveCount(0);
+  // the state field has no control on create, the enum default is preselected
+  await expect(page.getByTestId('field-status')).toHaveCount(0);
+
+  await page.getByTestId('field-number').fill(key);
+  await page.getByTestId('field-name').fill(`Customer ${key}`);
+  await page.getByTestId('field-email').fill(emailOf(key));
+  for (const [part, value] of Object.entries(billing)) await page.getByTestId(`field-billing.${part}`).fill(value);
+  await page.getByTestId('child-add-addresses').click();
+  await page.getByTestId('child-add-addresses').click();
+  await expect(childRows(page)).toHaveCount(2);
+  await fillAddressRow(page, 0, { label: 'Home', city: 'Hamburg' });
+  await fillAddressRow(page, 1, { label: 'Office', city: 'Bremen' });
+  await page.getByTestId('save').click();
+  await expect(page).toHaveURL(/\/customers\/customer$/);
+
+  // The default customer list has no filter bar and the shared database keeps older customers: find the new one
+  // through the API (newest first) instead of paging, and check the list shows no value or collection column.
+  await expect(page.getByTestId('page-title')).toHaveText('Customers');
+  await expect(page.getByText('Billing', { exact: true })).toHaveCount(0);
+  const listed = await (await request.get('/api/data/customers/Customer?sort=id&dir=desc&size=50')).json();
+  const created = listed.items.find((c: { number: string }) => c.number === key);
+  expect(created, `customer ${key} in the list`).toBeTruthy();
+  expect(created.status).toBe('Active');
+  expect(created).not.toHaveProperty('addresses');
+  const id = created.id as number;
+  await page.goto(`/customers/customer/${id}`);
+
+  // reopened: the value fields and both rows round-trip
+  await expect(page.getByTestId('field-number')).toHaveValue(key);
+  for (const [part, value] of Object.entries(billing)) await expect(page.getByTestId(`field-billing.${part}`)).toHaveValue(value);
+  await expect(page.getByTestId('field-segment')).toHaveValue('Consumer');
+  await expect(page.getByTestId('field-status')).toBeDisabled();
+  await expect(page.getByTestId('field-status')).toHaveValue('Active');
+  await expect(childRows(page)).toHaveCount(2);
+  await expect(page.getByTestId('field-label').nth(0)).toHaveValue('Home');
+  await expect(page.getByTestId('field-address.city').nth(1)).toHaveValue('Bremen');
+  await expect(page.getByTestId('child-add-addresses')).toBeVisible();
+
+  // edit: change billing, rename the first row, remove the second, add a third
+  await page.getByTestId('field-billing.city').fill('Munich');
+  await page.getByTestId('field-label').nth(0).fill('Home 2');
+  await page.getByTestId('child-remove').nth(1).click();
+  await page.getByTestId('child-add-addresses').click();
+  await expect(childRows(page)).toHaveCount(2);
+  await fillAddressRow(page, 1, { label: 'Depot', city: 'Essen' });
+  await page.getByTestId('save').click();
+  await expect(page.getByTestId('saved')).toHaveText('Saved');
+  await page.reload();
+  await expect(page.getByTestId('field-billing.city')).toHaveValue('Munich');
+  await expect(childRows(page)).toHaveCount(2);
+  await expect(page.getByTestId('field-label').nth(0)).toHaveValue('Home 2');
+  await expect(page.getByTestId('field-label').nth(1)).toHaveValue('Depot');
+  await expect(page.getByTestId('field-address.city').nth(1)).toHaveValue('Essen');
+
+  const read = await (await request.get(`/api/data/customers/Customer/${id}`)).json();
+  expect(read.addresses.map((a: { label: string }) => a.label)).toEqual(['Home 2', 'Depot']);
+  expect(read.billing.city).toBe('Munich');
+
+  // a server rule on a part: country has exactly two letters, shown under the part in the row
+  await page.getByTestId('field-address.country').nth(1).fill('DEU');
+  await page.getByTestId('save').click();
+  await expect(childRows(page).nth(1).getByTestId('error-address.country')).toBeVisible();
+  await expect(childRows(page).nth(0).getByTestId('error-address.country')).toHaveCount(0);
+
+  // delete is for admin.dev only: manager.dev has no delete action, admin.dev's soft delete takes the addresses with it
+  expect((await request.delete(`/api/data/customers/Customer/${id}`)).status()).toBe(403);
+  await signIn(page, 'admin.dev');
+  expect((await request.delete(`/api/data/customers/Customer/${id}`)).status()).toBe(204);
+  expect((await request.get(`/api/data/customers/Customer/${id}`)).status()).toBe(404);
+});
+
+// web-renderer "Blocked customer end to end"
+test('Blocked customer end to end: Block, the address grid turns read-only, other fields still save, Unblock reopens it', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const key = customerKey(ti);
+  const id = await seedCustomer(request, key, [{ label: 'Home', city: 'Hamburg' }, { label: 'Office', city: 'Bremen' }]);
+  await page.goto(`/customers/customer/${id}`);
+  await expect(childRows(page)).toHaveCount(2);
+  await expect(page.getByTestId('child-add-addresses')).toBeVisible();
+  await expect(page.getByTestId('field-label').first()).toBeEnabled();
+  await expect(current(page)).toHaveAttribute('data-value', 'Active');
+  await expect(header(page).getByTestId('record-action-UnblockCustomer')).toHaveCount(0);
+
+  // BlockCustomer asks for its reason in the input dialog
+  await header(page).getByTestId('record-action-BlockCustomer').click();
+  const dialog = page.getByTestId('input-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId('input-submit').click();
+  await expect(dialog.getByTestId('error-reason')).toBeVisible();
+  await dialog.getByTestId('field-reason').fill('Fraud check');
+  await dialog.getByTestId('input-submit').click();
+  await expect(dialog).toHaveCount(0);
+
+  // the same page now shows Blocked and the child grid read-only, with the rows still there
+  await expect(current(page)).toHaveAttribute('data-value', 'Blocked');
+  await expect(page.getByTestId('field-blockReason')).toHaveValue('Fraud check');
+  await expect(childRows(page)).toHaveCount(2);
+  await expect(page.getByTestId('child-add-addresses')).toHaveCount(0);
+  await expect(page.getByTestId('child-remove')).toHaveCount(0);
+  for (const f of ['field-label', 'field-address.line1', 'field-address.city', 'field-address.country']) {
+    await expect(page.getByTestId(f).first()).toBeDisabled();
+    await expect(page.getByTestId(f).last()).toBeDisabled();
+  }
+  await expect(page.getByTestId('field-name')).toBeEnabled();
+  await expect(header(page).getByTestId('record-action-BlockCustomer')).toHaveCount(0);
+
+  // other fields still save; the rows are untouched, also after a reload (the flag comes from the server)
+  await page.getByTestId('field-name').fill(`Blocked ${key}`);
+  await page.getByTestId('save').click();
+  await expect(page.getByTestId('saved')).toHaveText('Saved');
+  await page.reload();
+  await expect(page.getByTestId('field-name')).toHaveValue(`Blocked ${key}`);
+  await expect(childRows(page)).toHaveCount(2);
+  await expect(page.getByTestId('child-add-addresses')).toHaveCount(0);
+  await expect(page.getByTestId('field-label').first()).toBeDisabled();
+  const read = await (await request.get(`/api/data/customers/Customer/${id}`)).json();
+  expect(read._readOnly).toEqual(['addresses']);
+  expect(read.addresses.map((a: { label: string }) => a.label)).toEqual(['Home', 'Office']);
+
+  // the server refuses a changed collection even when the client sends it
+  const refused = await request.put(`/api/data/customers/Customer/${id}`, {
+    data: { number: key, name: `Blocked ${key}`, email: emailOf(key), billing, addresses: [{ label: 'Sneaky', address: addressOf('Essen') }] },
+  });
+  expect(refused.status()).toBe(409);
+
+  // Unblock: the grid is editable again on the same page
+  await header(page).getByTestId('record-action-UnblockCustomer').click();
+  await expect(current(page)).toHaveAttribute('data-value', 'Active');
+  await expect(page.getByTestId('child-add-addresses')).toBeVisible();
+  await expect(page.getByTestId('field-label').first()).toBeEnabled();
+  await page.getByTestId('child-add-addresses').click();
+  await expect(childRows(page)).toHaveCount(3);
+  await fillAddressRow(page, 2, { label: 'Depot', city: 'Essen' });
+  await page.getByTestId('save').click();
+  await expect(page.getByTestId('saved')).toHaveText('Saved');
+  await page.reload();
+  await expect(childRows(page)).toHaveCount(3);
 });
 
 test('phone layout has no horizontal scroll', async ({ page }, ti) => {
