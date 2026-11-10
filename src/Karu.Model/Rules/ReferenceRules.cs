@@ -17,13 +17,37 @@ sealed class EntitySymbol(FeatureSymbols feature, YScalar key, YMap? body)
 /// <summary>The named elements of one feature (ADR-0015: entities and queries share one name space).</summary>
 sealed class FeatureSymbols(string folder, YMap? app)
 {
+    Dictionary<string, ValueObjectSymbol>? _valueObjects;
+    Dictionary<string, ChildInfo>? _children;
     public string Folder { get; } = folder;
     public string Qualifier { get; } = Naming.PascalCase(folder);
     public YMap? App { get; } = app;
     public Dictionary<string, EntitySymbol> Entities { get; } = new();
     public Dictionary<string, YScalar> Queries { get; } = new();
+    /// <summary>The value objects of the feature as declared (a duplicate key is KARU501; the first wins).</summary>
+    public Dictionary<string, ValueObjectSymbol> ValueObjects => _valueObjects ??= ReadValueObjects();
+    /// <summary>The child entities of the feature by entity name, with their root and collection.</summary>
+    public Dictionary<string, ChildInfo> Children => _children ??= AggregateRules.Collect(Qualifier, App);
     /// <summary>The application file could not be read: unresolved names into it would only be noise.</summary>
     public bool Incomplete => App == null;
+
+    Dictionary<string, ValueObjectSymbol> ReadValueObjects()
+    {
+        var all = new Dictionary<string, ValueObjectSymbol>();
+        foreach (var (key, body) in (App?["valueObjects"] as YMap)?.Entries ?? [])
+            all.TryAdd(key.Value, new ValueObjectSymbol(this, key, (body as YMap)?["fields"] as YMap));
+        return all;
+    }
+}
+
+/// <summary>A value object as declared in YAML: its key and its <c>fields</c> map (null when malformed).</summary>
+sealed class ValueObjectSymbol(FeatureSymbols feature, YScalar key, YMap? fields)
+{
+    public FeatureSymbols Feature { get; } = feature;
+    public YScalar Key { get; } = key;
+    public YMap? Fields { get; } = fields;
+    public string Name => Key.Value;
+    public string QualifiedName => $"{Feature.Qualifier}.{Name}";
 }
 
 sealed class SymbolTable
@@ -42,8 +66,17 @@ static class ReferenceRules
         foreach (var f in table.Features)
             foreach (var entity in f.Entities.Values)
                 foreach (var (fieldKey, fieldNode) in entity.Fields?.Entries ?? [])
-                    if (fieldNode is YMap field && field["ref"] is YScalar r)
-                        Resolve(table, f, r, $"field '{fieldKey.Value}' of entity '{entity.Name}'", diags);
+                {
+                    if (fieldNode is not YMap field) continue;
+                    if (field["ref"] is YScalar r)
+                    {
+                        var target = Resolve(table, f, r, $"field '{fieldKey.Value}' of entity '{entity.Name}'", diags);
+                        if (target != null) AggregateRules.Misuse(target, r, r.Value, diags);
+                    }
+                    else if (field["value"] is YScalar v && field["type"] == null)
+                        ValueObjectRules.Resolve(table, f, v, diags);
+                }
+        AggregateRules.Check(table, diags);
         QueryRules.Check(table, diags);
     }
 

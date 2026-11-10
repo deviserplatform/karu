@@ -9,7 +9,7 @@ namespace Karu.Extensions;
 public static class SchemaMap
 {
     /// <summary>The SDK kind of a model field type (one to one: id, string, int, decimal, bool, date, datetime, enum,
-    /// ref).</summary>
+    /// ref, value: a value field, a nested object of its parts).</summary>
     public static FieldKind Kind(FieldType type) => type switch
     {
         FieldType.Id => FieldKind.Id,
@@ -21,17 +21,25 @@ public static class SchemaMap
         FieldType.DateTime => FieldKind.DateTime,
         FieldType.Enum => FieldKind.Enum,
         FieldType.Ref => FieldKind.Ref,
+        FieldType.Value => FieldKind.Value,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
+    /// <summary>One field as an extension sees it; a value field carries its value object and its parts (named as the value
+    /// object's fields).</summary>
+    public static FieldSchema Field(FieldDef f) => f.Type == FieldType.Value
+        ? new FieldSchema(f.Name, FieldKind.Value, f.IsComputed, f.ValueObject, f.Parts.Select(p => new FieldSchema(p.Name, Kind(p.Type))).ToArray())
+        : new FieldSchema(f.Name, Kind(f.Type), f.IsComputed);
+
     /// <summary>Every field of the entity in <see cref="EntityDef.Fields"/> order (the platform id first, computed
-    /// fields flagged), without the platform <c>deletedAt</c>.</summary>
+    /// fields flagged, a value field with its parts), without the platform <c>deletedAt</c> and, for a child entity,
+    /// without its owner field: a child's contracts see the child, not its root.</summary>
     public static EntitySchema Entity(EntityDef entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
         return new EntitySchema(entity.QualifiedName, entity.Fields
-            .Where(f => !ReferenceEquals(f, entity.DeletedAt))
-            .Select(f => new FieldSchema(f.Name, Kind(f.Type), f.IsComputed)));
+            .Where(f => !ReferenceEquals(f, entity.DeletedAt) && !ReferenceEquals(f, entity.OwnerField))
+            .Select(Field));
     }
 
     /// <summary>

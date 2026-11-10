@@ -24,6 +24,9 @@ public sealed class CliTests : IDisposable
         // Never copy generated state from the pilot: tests start from a model without migrations.
         foreach (var d in new[] { "migrations", "data" })
             if (Directory.Exists(Path.Combine(Model, d))) Directory.Delete(Path.Combine(Model, d), true);
+        // The copy is the sample as of its third migration: the customers feature (script 0004) is added back by the
+        // tests that check the generator reproduces the committed 0004.
+        SampleCustomers.Remove(Model);
         DeclareSqliteOnly();
         Environment.SetEnvironmentVariable("KARU_DATASOURCE", null);
     }
@@ -185,6 +188,27 @@ public sealed class CliTests : IDisposable
         Assert.Equal(3, pages["ProductList"]!["views"]!.AsArray().Count);
     }
 
+    // ui-metadata "Customers in the CLI" (add-children-and-value-objects D12)
+    [Fact]
+    public void Ui_on_the_sample_customers_prints_three_pages_and_the_addresses_collection_without_a_child_page()
+    {
+        var r = Run("ui", PilotPath(), "customers");
+        Assert.True(r.Code == 0, r.Err);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(r.Out)!;
+        var pages = json["pages"]!.AsArray().ToDictionary(p => (string)p!["name"]!);
+        Assert.Equal(["CustomerList", "CustomerCreate", "CustomerDetail"], pages.Keys);
+        var children = pages["CustomerDetail"]!["children"]!.AsArray();
+        var addresses = Assert.Single(children)!;
+        Assert.Equal(("addresses", "customers/CustomerAddress", "customers.Customer.addresses"),
+            ((string)addresses["name"]!, (string)addresses["entity"]!, (string)addresses["label"]!["key"]!));
+        Assert.Equal(["label", "address", "preferred"], addresses["fields"]!.AsArray().Select(f => (string)f!["field"]!));
+        Assert.Equal("value", (string?)addresses["fields"]![1]!["type"]);
+        Assert.Null(pages["CustomerList"]!["children"]);
+        // A value field is a form field, never a list column.
+        Assert.DoesNotContain("billing", pages["CustomerList"]!["columns"]!.AsArray().Select(c => (string)c!["field"]!));
+        Assert.Equal("value", (string?)pages["CustomerCreate"]!["fields"]!.AsArray().Single(f => (string)f!["field"]! == "billing")!["type"]);
+    }
+
     // ui-metadata "Unknown user" on the sample
     [Fact]
     public void Ui_on_the_sample_with_an_unknown_user_exits_2_listing_the_dev_users()
@@ -271,6 +295,14 @@ public sealed class CliTests : IDisposable
         Assert.Equal([Rel(Path.Combine(Sql, "0003_add_price_change.sql")), Rel(Snapshot)], Lines(priceChange.Out));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "sqlite", "0003_add_price_change.sql")),
             File.ReadAllText(Path.Combine(Sql, "0003_add_price_change.sql")));
+        // add-children-and-value-objects D12: with the customers feature back, `add_customers` writes the committed 0004
+        // script and the committed snapshot (two new tables, no alter).
+        SampleCustomers.Restore(Model, PilotPath());
+        var customers = Run("migrations", "add", Model, "add_customers");
+        Assert.Equal(0, customers.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0004_add_customers.sql")), Rel(Snapshot)], Lines(customers.Out));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(committed, "sqlite", "0004_add_customers.sql")),
+            File.ReadAllBytes(Path.Combine(Sql, "0004_add_customers.sql")));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")),
             File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json")));
     }
@@ -492,6 +524,14 @@ public sealed class CliTests : IDisposable
         foreach (var script in new[] { "0002_add_premium.sql", "0003_add_price_change.sql" })
             Assert.Equal(File.ReadAllBytes(Path.Combine(committed, dialect, script)),
                 File.ReadAllBytes(Path.Combine(Model, "migrations", dialect, script)));
+        SampleCustomers.Restore(Model, PilotPath());
+        var customers = Run("migrations", "add", Model, "add_customers");
+        Assert.Equal(0, customers.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0004_add_customers.sql")), Rel(Path.Combine(PgSql, "0004_add_customers.sql")), Rel(Snapshot)],
+            Lines(customers.Out));
+        foreach (var dialect in new[] { "sqlite", "postgresql" })
+            Assert.Equal(File.ReadAllBytes(Path.Combine(committed, dialect, "0004_add_customers.sql")),
+                File.ReadAllBytes(Path.Combine(Model, "migrations", dialect, "0004_add_customers.sql")));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")), File.ReadAllText(Snapshot));
     }
 

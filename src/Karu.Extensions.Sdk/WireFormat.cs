@@ -20,6 +20,8 @@ public sealed record RecordRef(long Id, string Display)
 /// <item>dates are <c>yyyy-MM-dd</c>; datetimes are UTC <c>yyyy-MM-dd'T'HH:mm:ss.fff'Z'</c>; enums and strings are
 /// JSON strings; references are <c>{ "id": 3, "display": "Lumina" }</c>; null is JSON null.</item>
 /// </list>
+/// A value field is a nested JSON object of its parts (each in its format) or null; it needs its
+/// <see cref="FieldSchema"/> (the overloads taking one), because the parts come from the schema.
 /// CLR types: id <see cref="long"/>, string and enum <see cref="string"/>, int <see cref="int"/>, decimal
 /// <see cref="decimal"/>, bool <see cref="bool"/>, date <see cref="DateOnly"/>, datetime <see cref="System.DateTime"/>
 /// (UTC), ref <see cref="RecordRef"/>.
@@ -47,6 +49,7 @@ public static class WireFormat
         FieldKind.Date => typeof(DateOnly),
         FieldKind.DateTime => typeof(System.DateTime),
         FieldKind.Ref => typeof(RecordRef),
+        FieldKind.Value => typeof(ValueRecord),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -60,6 +63,7 @@ public static class WireFormat
     {
         converted = null;
         if (value is null) return true;
+        if (kind == FieldKind.Value) return false;
         converted = (kind, value) switch
         {
             (FieldKind.Id, long l) => l,
@@ -89,6 +93,7 @@ public static class WireFormat
     public static void Write(Utf8JsonWriter writer, FieldKind kind, object? value)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        if (kind == FieldKind.Value && value is not null) throw new WireFormatException("a value field is written with its field schema");
         if (!TryConvert(kind, value, out var v))
             throw new WireFormatException($"{Grammar.A(TypeName(kind))} value cannot be written from {Grammar.A(value!.GetType().Name)}");
         switch (v)
@@ -118,6 +123,8 @@ public static class WireFormat
         var name = TypeName(kind);
         switch (kind)
         {
+            case FieldKind.Value:
+                throw new WireFormatException("a value field is read with its field schema");
             case FieldKind.Id:
                 return json.ValueKind == JsonValueKind.Number && json.TryGetInt64(out var l) ? l : throw Bad(name, "a JSON integer", json);
             case FieldKind.Int:
@@ -143,6 +150,66 @@ public static class WireFormat
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
         }
+    }
+
+    /// <summary>As <see cref="TryConvert(FieldKind, object?, out object?)"/> for a field, which also accepts a value field:
+    /// a <see cref="ValueRecord"/> of the same value object, or a dictionary of part values (a dictionary with an unknown
+    /// part throws <see cref="UnknownFieldException"/>, one with a mistyped part <see cref="FieldTypeException"/>).</summary>
+    public static bool TryConvert(FieldSchema field, object? value, out object? converted)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        if (field.Kind != FieldKind.Value) return TryConvert(field.Kind, value, out converted);
+        converted = value switch
+        {
+            null => null,
+            ValueRecord r => r.ValueObject == field.ValueObject ? r : null,
+            IReadOnlyDictionary<string, object?> d => ValueRecord.Create(field, d),
+            _ => null,
+        };
+        return value is null || converted is not null;
+    }
+
+    /// <summary>As <see cref="Write(Utf8JsonWriter, FieldKind, object?)"/> for a field, a value field as its nested object.</summary>
+    public static void Write(Utf8JsonWriter writer, FieldSchema field, object? value)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(field);
+        if (field.Kind != FieldKind.Value) { Write(writer, field.Kind, value); return; }
+        if (!TryConvert(field, value, out var v))
+            throw new WireFormatException($"a value of '{field.ValueObject}' cannot be written from {Grammar.A(value!.GetType().Name)}");
+        if (v is ValueRecord record) record.WriteTo(writer);
+        else writer.WriteNullValue();
+    }
+
+    /// <summary>As <see cref="Read(FieldKind, JsonElement)"/> for a field, a value field as a <see cref="ValueRecord"/>
+    /// (null for JSON null).</summary>
+    public static object? Read(FieldSchema field, JsonElement json)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        if (field.Kind != FieldKind.Value) return Read(field.Kind, json);
+        return json.ValueKind == JsonValueKind.Null ? null : ValueRecord.FromJson(field, json);
+    }
+
+    /// <summary>As <see cref="TryEffectJson(FieldKind, object?, out JsonElement)"/> for a field; a value field's effect is
+    /// its whole nested object (or null).</summary>
+    public static bool TryEffectJson(FieldSchema field, object? value, out JsonElement json)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        if (field.Kind != FieldKind.Value) return TryEffectJson(field.Kind, value, out json);
+        json = default;
+        if (!TryConvert(field, value, out _)) return false;
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, WriterOptions)) Write(writer, field, value);
+        using var doc = JsonDocument.Parse(buffer.ToArray());
+        json = doc.RootElement.Clone();
+        return true;
+    }
+
+    /// <summary>As <see cref="ReadEffect(FieldKind, JsonElement)"/> for a field (a value field as <see cref="Read(FieldSchema, JsonElement)"/>).</summary>
+    public static object? ReadEffect(FieldSchema field, JsonElement json)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return field.Kind == FieldKind.Value ? Read(field, json) : ReadEffect(field.Kind, json);
     }
 
     /// <summary>Converts the value of an effect (a handler's change, a create value or a run input) to the kind's CLR

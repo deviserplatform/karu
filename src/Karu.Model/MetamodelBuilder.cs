@@ -147,6 +147,21 @@ public static partial class MetamodelBuilder
 
         // Qualifier (Catalogue) → folder (catalogue), to compute reference targets without object cycles.
         var folders = loaded.Features.ToDictionary(f => Naming.PascalCase(f.Folder), f => f.Folder);
+
+        // Value objects first: entity fields of any feature may hold them (Customers.Address).
+        var valueObjects = new Dictionary<string, ValueObjectDef>();
+        var featureValueObjects = new Dictionary<string, List<ValueObjectDef>>();
+        foreach (var f in loaded.Features)
+        {
+            var list = featureValueObjects[f.Folder] = [];
+            foreach (var (key, node) in ((f.App!.Root as YMap)?["valueObjects"] as YMap)?.Entries ?? [])
+            {
+                var vo = BuildValueObject(f.Folder, key.Value, (YMap)node, folders);
+                list.Add(vo);
+                valueObjects[vo.QualifiedName] = vo;
+            }
+        }
+
         var built = new List<(LoadedFeature Feature, List<EntityDef> Entities)>();
         foreach (var f in loaded.Features)
         {
@@ -155,9 +170,11 @@ public static partial class MetamodelBuilder
             {
                 var machines = StateMachinesByEntity(root);
                 var permissions = root["permissions"] as YMap;
+                var owners = OwnersByChild(f.Folder, map);
                 foreach (var (key, node) in map.Entries)
                     entities.Add(BuildEntity(f.Folder, key.Value, (YMap)node, folders,
-                        machines.GetValueOrDefault(key.Value) ?? [], permissions?[key.Value] as YMap));
+                        machines.GetValueOrDefault(key.Value) ?? [], permissions?[key.Value] as YMap, valueObjects,
+                        owners.TryGetValue(key.Value, out var owner) ? owner : null));
             }
             built.Add((f, entities));
         }
@@ -169,12 +186,28 @@ public static partial class MetamodelBuilder
             var (f, entities) = built[i];
             if ((f.App!.Root as YMap)?["entities"] is not YMap map) continue;
             for (var j = 0; j < entities.Count; j++)
+            {
                 if ((map[entities[j].Name] as YMap)?["readonlyWhen"] is { } w)
                 {
                     var entity = entities[j] with { ReadonlyWhen = Condition(entities[j], w, $"entity '{entities[j].Name}' readonlyWhen", byName) };
                     entities[j] = entity;
                     byName[entity.QualifiedName] = entity;
                 }
+                // A collection's readonlyWhen is a condition on its root.
+                if (((map[entities[j].Name] as YMap)?["children"] as YMap) is { } kids
+                    && entities[j].Children.Any(c => (kids[c.Name] as YMap)?["readonlyWhen"] != null))
+                {
+                    var root = entities[j];
+                    var entity = root with
+                    {
+                        Children = root.Children.Select(c => (kids[c.Name] as YMap)?["readonlyWhen"] is { } cw
+                            ? c with { ReadonlyWhen = Condition(root, cw, $"collection '{c.Name}' of entity '{root.Name}' readonlyWhen", byName) }
+                            : c).ToArray(),
+                    };
+                    entities[j] = entity;
+                    byName[entity.QualifiedName] = entity;
+                }
+            }
         }
 
         var features = new List<FeatureDef>();
@@ -205,6 +238,7 @@ public static partial class MetamodelBuilder
             }
             features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries)
             {
+                ValueObjects = featureValueObjects[f.Folder],
                 Commands = commands, Contracts = contracts, Events = events, Subscribers = subscribers,
                 Approvals = f.App!.Root is YMap approvalRoot
                     ? BuildApprovals(f.Folder, approvalRoot, byName, contracts) : [],
@@ -220,15 +254,68 @@ public static partial class MetamodelBuilder
         return model;
     }
 
+    // ---- value objects and aggregates (validated by ValueObjectRules and AggregateRules) ----
+
+    /// <summary>A value object with its scalar parts in declaration order; part labels use the key
+    /// <c>&lt;feature&gt;.&lt;ValueObject&gt;.&lt;part&gt;</c>.</summary>
+    static ValueObjectDef BuildValueObject(string feature, string name, YMap node, IReadOnlyDictionary<string, string> folders)
+    {
+        var parts = new List<FieldDef>();
+        foreach (var (key, f) in ((YMap)node["fields"]!).Entries)
+        {
+            var part = (YMap)f;
+            if (part["ref"] != null || part["value"] != null || part["computed"] != null || part["unique"] != null)
+                throw new InvalidOperationException($"Unvalidated field '{key.Value}' of value object '{name}': not a scalar part");
+            parts.Add(BuildField(feature, name, key.Value, part, folders));
+        }
+        return new ValueObjectDef(feature, name, parts);
+    }
+
+    /// <summary>The root and collection of every child entity declared in <paramref name="entities"/>'
+    /// <c>children</c>, keyed by the child's entity name. Children are entities of the root's own feature.</summary>
+    static Dictionary<string, (OwnerDef Owner, string RootName)> OwnersByChild(string feature, YMap entities)
+    {
+        var owners = new Dictionary<string, (OwnerDef, string)>();
+        foreach (var (root, node) in entities.Entries)
+            foreach (var (collection, child) in ((node as YMap)?["children"] as YMap)?.Entries ?? [])
+            {
+                var name = ChildEntityName(child);
+                var ownFeature = !name.Contains('.') || name[..name.IndexOf('.')] == Naming.PascalCase(feature);
+                if (!ownFeature || entities[ChildLocal(name)] == null)
+                    throw new InvalidOperationException($"Unvalidated child '{name}' of '{root.Value}.{collection.Value}': not an entity of feature {feature}");
+                if (!owners.TryAdd(ChildLocal(name), (new OwnerDef(Qualify(feature, root.Value), collection.Value), root.Value)))
+                    throw new InvalidOperationException($"Unvalidated child '{name}': it is in two collections");
+            }
+        return owners;
+    }
+
+    /// <summary>The child entity of a collection: <c>addresses: CustomerAddress</c> or <c>{ entity: CustomerAddress }</c>.</summary>
+    static string ChildEntityName(YNode child) => child is YMap m ? Text(m["entity"]) : Text(child);
+
+    static string ChildLocal(string name) => name.Contains('.') ? name[(name.IndexOf('.') + 1)..] : name;
+
     static EntityDef BuildEntity(string feature, string entity, YMap node, IReadOnlyDictionary<string, string> folders,
-        IReadOnlyList<StateMachineDef> machines, YMap? permissions)
+        IReadOnlyList<StateMachineDef> machines, YMap? permissions, IReadOnlyDictionary<string, ValueObjectDef> valueObjects,
+        (OwnerDef Owner, string RootName)? owner)
     {
         var fields = (YMap)node["fields"]!;
         var stateFields = machines.Select(m => m.Field).ToHashSet();
         var defs = new List<FieldDef>();
         foreach (var (key, f) in fields.Entries)
-            defs.Add(BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value)));
-        return new EntityDef(feature, entity, defs)
+            defs.Add(f is YMap fm && fm["value"] is YScalar v
+                ? BuildValueField(feature, entity, key.Value, fm, v, valueObjects)
+                : BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value)));
+        var children = ((node["children"] as YMap)?.Entries ?? [])
+            .Select(c => new ChildCollectionDef(c.Key.Value, Qualify(feature, ChildLocal(ChildEntityName(c.Value))),
+                Label.ForField(feature, entity, c.Key.Value)))
+            .ToArray();
+        FieldDef? ownerField = null;
+        if (owner is { } o)
+        {
+            var rootName = o.RootName;
+            ownerField = FieldDef.ForOwner(feature, entity, rootName, new ReferenceTarget(o.Owner.Root, Naming.Table(feature, rootName)));
+        }
+        return new EntityDef(feature, entity, defs, Bool(node["aggregate"]), children, owner?.Owner, ownerField)
         {
             RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
@@ -236,6 +323,19 @@ public static partial class MetamodelBuilder
             Permissions = permissions == null ? EntityPermissions.None : new EntityPermissions(
                 Roles(permissions["read"]), Roles(permissions["create"]), Roles(permissions["update"]), Roles(permissions["delete"])),
         };
+    }
+
+    /// <summary>A value field (<c>billing: { value: Address, required: true }</c>) with its parts.</summary>
+    static FieldDef BuildValueField(string feature, string entity, string name, YMap f, YScalar value,
+        IReadOnlyDictionary<string, ValueObjectDef> valueObjects)
+    {
+        if (f["type"] != null || f["ref"] != null || f["unique"] != null || f["computed"] != null || f["stored"] != null)
+            throw new InvalidOperationException($"Unvalidated value field '{name}' of '{entity}': type, ref, unique or computed");
+        var qualified = Qualify(feature, value.Value);
+        var vo = valueObjects.GetValueOrDefault(qualified)
+            ?? throw new InvalidOperationException($"Unvalidated value object '{qualified}' of field '{name}' of '{entity}'");
+        return FieldDef.ForValue(name, Label.ForField(feature, entity, name), vo, required: Bool(f["required"]),
+            renamedFrom: OptionalText(f["renamedFrom"]));
     }
 
     static FieldDef BuildField(string feature, string entity, string name, YMap f, IReadOnlyDictionary<string, string> folders,
@@ -526,13 +626,20 @@ public static partial class MetamodelBuilder
         return new QueryDef(name, feature, from, select, where, orderBy);
     }
 
-    /// <summary>Follows a validated path (brand.name) through reference targets to its last field.</summary>
+    /// <summary>Follows a validated path (brand.name) through reference targets to its last field; a value field is
+    /// followed by exactly one part (billing.city, customer.billing.city).</summary>
     static Rules.Terminal Terminal(EntityDef entity, string path, IReadOnlyDictionary<string, EntityDef> entities)
     {
         var segs = path.Split('.');
         for (var i = 0; ; i++)
         {
             var field = entity.Field(segs[i]) ?? throw new InvalidOperationException($"Unvalidated path '{path}'");
+            if (field.Type == FieldType.Value)
+            {
+                var part = i == segs.Length - 2 ? field.Part(segs[i + 1]) : null;
+                return part != null ? new Rules.Terminal(part.Type, part.EnumValues)
+                    : throw new InvalidOperationException($"Unvalidated path '{path}': a value field is followed by one part");
+            }
             if (i == segs.Length - 1) return new Rules.Terminal(field.Type, field.EnumValues);
             entity = entities[field.Target?.QualifiedName ?? throw new InvalidOperationException($"Unvalidated path '{path}'")];
         }

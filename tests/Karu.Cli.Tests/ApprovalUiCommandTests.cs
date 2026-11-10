@@ -62,7 +62,7 @@ public sealed class ApprovalUiCommandTests
     {
         var json = Ui("--user", "manager.dev");
         AssertMyApprovals(json);
-        Assert.Equal(["Catalogue", "Approvals"], Groups(json));
+        Assert.Equal(["Catalogue", "Customers", "Approvals"], Groups(json));
         AssertProductDetailBlock(json);
     }
 

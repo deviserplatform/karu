@@ -12,7 +12,8 @@ namespace Karu.Runtime.Tests;
 /// add-alter-migrations task 8.3 (schema-migrations "Startup check after alter migrations" and the runtime part of
 /// "Hint removed after the rename"): a temp copy of samples/backoffice is migrated with its committed
 /// <c>0001_create_catalogue.sql</c>, <c>0002_add_premium.sql</c> (add-extension-sdk) and <c>0003_add_price_change.sql</c>
-/// (add-handlers-and-events), given rows, then edited (ean added, warrantyMonths renamed to warrantyPeriod with
+/// (add-handlers-and-events), taken back to that state (the customers feature of add-children-and-value-objects D12 and its
+/// 0004 scripts are removed from the copy, so the alter script stays 0004_alter_product.sql), given rows, then edited (ean added, warrantyMonths renamed to warrantyPeriod with
 /// <c>renamedFrom</c>, name unique) and taken through `karu migrations add` and `karu migrate`. Only the copy changes.
 /// </summary>
 public class AlterMigrationStartupTests
@@ -124,7 +125,7 @@ public class AlterMigrationStartupTests
     [Fact]
     public async Task Alter_migration_startup_on_sqlite()
     {
-        var model = TestSupport.CopyBackoffice();
+        var model = TestSupport.CopyBackofficeAt0003();
         try
         {
             TestSupport.Migrate(model);
@@ -174,7 +175,7 @@ public class AlterMigrationStartupTests
     [PostgresFact]
     public async Task Serving_after_an_alter_migration_on_postgresql()
     {
-        var model = TestSupport.CopyBackoffice();
+        var model = TestSupport.CopyBackofficeAt0003();
         using var schema = new PgSchema();
         try
         {

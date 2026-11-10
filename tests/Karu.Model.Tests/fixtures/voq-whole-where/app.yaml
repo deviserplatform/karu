@@ -1,0 +1,4 @@
+schemaVersion: 1
+name: customers
+features: [customers]
+roles: [Sales, Support, Manager, Admin]

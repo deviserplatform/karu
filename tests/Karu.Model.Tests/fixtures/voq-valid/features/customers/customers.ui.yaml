@@ -1,0 +1,10 @@
+pages:
+  CustomersByCityList:
+    template: list
+    grid:
+      query: CustomersByCity
+      columns: [name, billing.city, shipping.city]
+      userFilters: [billing.city, shipping.city, billing.country]
+    views:
+      German: { where: { billing.country: DE } }
+      NoShipping: { where: { field: shipping.city, op: isNull } }

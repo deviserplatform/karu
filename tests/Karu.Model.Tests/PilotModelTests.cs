@@ -28,9 +28,11 @@ public class PilotModelTests
             [new DataSourceDef("default", "sqlite", "data/backoffice.db"), new DataSourceDef("postgres", "postgresql", null, "KARU_POSTGRES_CONNECTION")],
             app.DataSources);
 
-        Assert.Equal(["Catalogue.Product", "Catalogue.Brand", "Catalogue.Category", "Catalogue.PriceChange"], app.Entities.Select(e => e.QualifiedName));
+        Assert.Equal(["Catalogue.Product", "Catalogue.Brand", "Catalogue.Category", "Catalogue.PriceChange",
+            "Customers.Customer", "Customers.CustomerAddress"], app.Entities.Select(e => e.QualifiedName));
         var product = app.Entities.First();
         Assert.Equal("Catalogue.Product", product.QualifiedName);
+        Assert.Equal(["catalogue", "customers"], app.Features.Select(f => f.Name));
         Assert.Equal("catalogue_product", product.Table);
         Assert.Equal(["id", "deletedAt", "sku", "name", "brand", "category", "price", "warrantyMonths", "status", "premium"], product.Fields.Select(f => f.Name));
         Assert.Equal(["sku", "name", "brand", "category", "price", "warrantyMonths", "status", "premium"], product.DeclaredFields.Select(f => f.Name));
@@ -58,6 +60,33 @@ public class PilotModelTests
         Assert.Equal("catalogue.Product.status.Draft", status.EnumLabels[0].Key);
     }
 
+    // aggregates / value-objects "Sample customers group" (add-children-and-value-objects D12)
+    [Fact]
+    public void Pilot_customers_feature_is_a_verbatim_d12_aggregate()
+    {
+        var build = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(build.Diagnostics);
+        var app = build.Model!;
+        var feature = app.Features.Single(f => f.Name == "customers");
+        Assert.Equal(["Address"], feature.ValueObjects.Select(v => v.Name));
+        Assert.Equal(["line1", "line2", "city", "postalCode", "country"], feature.ValueObjects[0].Fields.Select(f => f.Name));
+        Assert.Empty(feature.Contracts);
+
+        var customer = app.Entities.Single(e => e.QualifiedName == "Customers.Customer");
+        Assert.True(customer.IsAggregate);
+        var addresses = Assert.Single(customer.Children);
+        Assert.Equal(("addresses", "Customers.CustomerAddress", new CondCompare("status", CondOp.Eq, "Blocked")),
+            (addresses.Name, addresses.Entity, addresses.ReadonlyWhen));
+        Assert.Equal(FieldType.Value, customer.Field("billing")!.Type);
+        Assert.Equal(["BlockCustomer", "UnblockCustomer"], feature.Commands.Select(c => c.Name));
+        Assert.Equal(["Admin"], customer.Permissions.Delete);
+
+        var address = app.Entities.Single(e => e.QualifiedName == "Customers.CustomerAddress");
+        Assert.True(address.IsChild);
+        Assert.Equal(new OwnerDef("Customers.Customer", "addresses"), address.Owner);
+        Assert.Equal(["label", "address", "preferred"], address.DeclaredFields.Select(f => f.Name));
+    }
+
     // metamodel "Pilot contracts built" (add-extension-sdk D14, add-handlers-and-events D10)
     [Fact]
     public void Pilot_contracts_are_built()
@@ -65,7 +94,7 @@ public class PilotModelTests
         var build = MetamodelBuilder.Build(Pilot);
         Assert.Empty(build.Diagnostics);
         var app = build.Model!;
-        var feature = Assert.Single(app.Features);
+        var feature = app.Features.Single(f => f.Name == "catalogue");
         Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty", "Catalogue.ApplyPriceChange", "Catalogue.RecordPriceChange",
             "Catalogue.RecordRejection"], feature.Contracts.Select(c => c.QualifiedName));
         Assert.Equal([ContractKind.Calculation, ContractKind.Rule, ContractKind.CommandHandler, ContractKind.EventHandler, ContractKind.CommandHandler],
@@ -123,7 +152,7 @@ public class PilotModelTests
         Assert.Equal("Draft", status.Default);
         Assert.Equal(new CondCompare("status", CondOp.Eq, "Discontinued"), product.ReadonlyWhen);
 
-        var feature = Assert.Single(app.Features);
+        var feature = app.Features.Single(f => f.Name == "catalogue");
         Assert.Equal(["PublishProduct", "RejectPublication", "DiscontinueProduct", "RepriceProduct"], feature.Commands.Select(c => c.Name));
         var publish = feature.Commands[0];
         Assert.Equal((CommandKind.Custom, "Catalogue.Product", "status", "Active"),
@@ -236,7 +265,7 @@ public class PilotModelTests
     public void Pilot_queries()
     {
         var app = MetamodelBuilder.Build(Pilot).Model!;
-        var feature = Assert.Single(app.Features);
+        var feature = app.Features.Single(f => f.Name == "catalogue");
         Assert.Equal("catalogue", feature.Name);
         Assert.Equal(["AllProducts", "ActiveProducts"], feature.Queries.Select(q => q.Name));
         Assert.All(feature.Queries, q => Assert.Equal("Catalogue.Product", q.From));

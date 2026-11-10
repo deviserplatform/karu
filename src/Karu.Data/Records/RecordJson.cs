@@ -14,8 +14,13 @@ public static class RecordJson
     public static Dictionary<string, object?> ToJson(EntityDef entity, IReadOnlyDictionary<string, object?> record)
     {
         var result = new Dictionary<string, object?>();
-        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name))
+        // A child's owner field is platform: it is never part of the record JSON (aggregates D3).
+        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name && f != entity.OwnerField))
             result[f.Name] = record.TryGetValue(f.Name, out var v) ? Format(f, v) : null;
+        // A root read one by one carries each collection as an array of child records, ordered by id (D5).
+        foreach (var collection in entity.Children)
+            if (record.TryGetValue(collection.Name, out var items) && items is ChildRecords children)
+                result[collection.Name] = children.Items.Select(i => ToJson(children.Entity, i)).ToList();
         return result;
     }
 
@@ -24,6 +29,15 @@ public static class RecordJson
     {
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var (path, value) in row) result[path] = Format(row.Fields[path], value);
+        return result;
+    }
+
+    private static object FormatValue(FieldDef field, object value)
+    {
+        if (value is not IReadOnlyDictionary<string, object?> parts)
+            throw new InvalidOperationException($"Value field '{field.Name}' must be a part dictionary.");
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var part in field.Parts) result[part.Name] = Format(part, parts.GetValueOrDefault(part.Name));
         return result;
     }
 
@@ -42,6 +56,7 @@ public static class RecordJson
             FieldType.Date => ((DateOnly)value).ToString("yyyy-MM-dd", Inv),
             FieldType.DateTime => ((DateTime)value).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", Inv),
             FieldType.Ref => ToJson((RefValue)value),
+            FieldType.Value => FormatValue(field, value),
             _ => (string)value,
         };
     }

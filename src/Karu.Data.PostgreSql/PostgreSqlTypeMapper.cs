@@ -17,6 +17,8 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
         FieldType.String or FieldType.Enum => Constrain(field, "text COLLATE \"C\""),
         FieldType.Date => Constrain(field, "date"),
         FieldType.DateTime => Constrain(field, "timestamptz"),
+        // Only parts reach storage (add-children-and-value-objects design D3).
+        FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
         _ => throw new NotSupportedException(field.Type.ToString()),
     };
 

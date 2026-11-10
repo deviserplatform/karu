@@ -7,7 +7,7 @@ export interface Label {
   key: string;
   text: string;
 }
-export type FieldType = 'string' | 'int' | 'decimal' | 'enum' | 'date' | 'datetime' | 'bool' | 'ref';
+export type FieldType = 'string' | 'int' | 'decimal' | 'enum' | 'date' | 'datetime' | 'bool' | 'ref' | 'value';
 /** User filter operators (ui-metadata: ops by type, `isNull` only for optional fields). */
 export type FilterOp = 'contains' | 'startsWith' | 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'isNull';
 export interface FieldMeta {
@@ -27,6 +27,8 @@ export interface FieldMeta {
   lookup?: string;
   /** Filters only: the operators offered for this field. */
   ops?: FilterOp[];
+  /** Value-object form/detail fields: ordered part fields. */
+  fields?: FieldMeta[];
   /**
    * Detail pages: a field the user cannot edit (state fields, design D10). Its control is disabled and the update
    * body leaves it out.
@@ -80,6 +82,7 @@ export interface StateFieldMeta {
 export interface RecordBase {
   id: number;
   _actions?: string[];
+  _readOnly?: string[];
 }
 /** One step of an approval definition, with its label (`<feature>.approvals.<Approval>.steps.<Step>`). */
 export interface ApprovalStepMeta {
@@ -124,6 +127,12 @@ export interface ViewMeta {
   label: Label;
   where: ViewWhere;
 }
+export interface ChildCollectionMeta {
+  name: string;
+  label: Label;
+  entity: string;
+  fields: FieldMeta[];
+}
 export interface PageMeta {
   name: string;
   template: string;
@@ -148,6 +157,7 @@ export interface PageMeta {
   /** Query list pages that declare views: the views in declaration order; absent when the page has none. */
   views?: ViewMeta[];
   // form and detail
+  children?: ChildCollectionMeta[];
   fields?: FieldMeta[];
   /** Fields grouped in order; absent means one untitled section with `fields`. */
   sections?: SectionMeta[];

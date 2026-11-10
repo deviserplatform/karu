@@ -161,7 +161,14 @@ static class EventRules
             var prefix = $"event '{text}' field '{field}'";
             string? problem;
             if (inputs?[field] is YMap input)
-                problem = Fill(input, type, $"input '{field}' of '{command}'", prefix);
+                problem = input.KeyOf("value") != null ? null   // KARU316 at the input (CommandRules)
+                    : Fill(input, type, $"input '{field}' of '{command}'", prefix);
+            else if (entity.Fields?[field] is YMap { } valueField && valueField.KeyOf("value") != null)
+            {
+                diags.Add(Diagnostic.Error(fieldKey, Codes.ValueFieldMisuse,
+                    $"'{field}' is a value field; events take scalar fields only"));
+                continue;
+            }
             else if (entity.Fields?[field] is YMap declared)
             {
                 var source = $"'{entity.Name}.{field}'";

@@ -4,6 +4,7 @@ import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { FieldError, MetadataService, PageMeta, RecordBase, isReadOnlyRecord } from '../core/metadata';
+import { ChildGrid, addChildControls, childArray, childPayload, isCollectionReadOnly, loadChildRows, splitCollectionErrors } from './child-grid';
 import { FieldsForm, FormFields, applyServerErrors, buildForm, formValue, sectionsOf, setEditable, updatePayload } from './form-fields';
 import { ActionOutcome, RecordActions } from './record-actions';
 import { RecordApprovals } from './record-approvals';
@@ -21,7 +22,7 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
  */
 @Component({
   selector: 'karu-detail-template',
-  imports: [ReactiveFormsModule, RouterLink, FormFields, StateProgress, RecordActions, RecordApprovals],
+  imports: [ReactiveFormsModule, RouterLink, FormFields, ChildGrid, StateProgress, RecordActions, RecordApprovals],
   template: `
     @let p = page();
     @let fg = form();
@@ -72,6 +73,9 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
           }
           <form [formGroup]="fg" (ngSubmit)="save()" novalidate class="mt-4 flex flex-col gap-4">
             <karu-form-fields [sections]="sections()" [form]="fg" [submitted]="submitted()" />
+            @for (c of children(); track c.name) {
+              <karu-child-grid [collection]="c" [array]="arrayOf(c.name)" [record]="record()" [submitted]="submitted()" [errors]="collectionErrors()[c.name] ?? []" />
+            }
 
             <div class="flex flex-wrap gap-2" data-testid="form-actions">
               @if (!readOnly()) {
@@ -118,6 +122,10 @@ export class DetailTemplate {
     return p.fields?.find((f) => f.field === p.stateField?.field)?.label.text ?? '';
   });
   protected sections = computed(() => sectionsOf(this.page()));
+  protected children = computed(() => this.page().children ?? []);
+  /** Server messages at a collection itself (a 409 at `addresses`), shown above its grid. */
+  protected collectionErrors = signal<Record<string, string[]>>({});
+  protected arrayOf = (name: string) => childArray(this.form(), name);
   protected listRoute = computed(() => {
     const p = this.page();
     const list = (p.listPage ? this.md.page(p.listPage) : undefined) ?? this.md.meta()?.pages.find((x) => x.template === 'list' && x.entity === p.entity);
@@ -155,8 +163,10 @@ export class DetailTemplate {
 
   private build() {
     const fg = buildForm(this.page().fields ?? []);
+    addChildControls(fg, this.page().children ?? []);
     fg.valueChanges.subscribe(() => {
       this.formErrors.set([]);
+      this.collectionErrors.set({});
       this.saved.set(false);
     });
     return fg;
@@ -197,7 +207,9 @@ export class DetailTemplate {
     this.record.set(r);
     fg.reset(formValue(fields, r));
     setEditable(fg, fields, !isReadOnlyRecord(r));
+    loadChildRows(fg, this.children(), r);
     this.formErrors.set([]);
+    this.collectionErrors.set({});
   }
 
   protected save() {
@@ -211,7 +223,10 @@ export class DetailTemplate {
       return;
     }
     this.saving.set(true);
-    this.http.put<Rec>(this.url(this.id()), updatePayload(this.page().fields ?? [], fg)).subscribe({
+    this.http.put<Rec>(this.url(this.id()), {
+      ...updatePayload(this.page().fields ?? [], fg),
+      ...childPayload(this.children(), fg, (n) => isCollectionReadOnly(n, this.record())),
+    }).subscribe({
       next: (r) => {
         this.saving.set(false);
         this.show(r);
@@ -221,7 +236,11 @@ export class DetailTemplate {
       error: (e: HttpErrorResponse) => {
         this.saving.set(false);
         if (e.status === 404) this.state.set('notFound');
-        else this.formErrors.set(applyServerErrors(fg, e.error?.errors ?? [{ field: null, message: e.message }]));
+        else {
+          const { byCollection, rest } = splitCollectionErrors(this.children(), e.error?.errors ?? [{ field: null, message: e.message }]);
+          this.collectionErrors.set(byCollection);
+          this.formErrors.set(applyServerErrors(fg, rest));
+        }
       },
     });
   }

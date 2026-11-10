@@ -6,7 +6,8 @@ using Karu.Metamodel;
 namespace Karu.Data.Migrations;
 
 /// <param name="References">Target table of a reference column; null otherwise.</param>
-public sealed record SnapshotColumn(string Name, string FieldType, bool Required, bool Unique, int Precision, int Scale, string? References = null);
+/// <param name="Owner">True only for an aggregate child's owner reference column.</param>
+public sealed record SnapshotColumn(string Name, string FieldType, bool Required, bool Unique, int Precision, int Scale, string? References = null, bool Owner = false);
 
 /// <summary>The snapshot file has a format version this build cannot read (design D6).</summary>
 public sealed class SnapshotFormatException(int version) : FormatException(Text(version))
@@ -39,11 +40,14 @@ public sealed record ModelSnapshot(IReadOnlyList<SnapshotTable> Tables)
     public static ModelSnapshot From(IEnumerable<EntityDef> entities) =>
         new([.. entities.Select(e => new SnapshotTable(
             e.QualifiedName, e.Table,
-            [.. e.Columns.Select(f => new SnapshotColumn(
-                f.Name, TypeName(f.Type), f.Required, f.Unique,
-                f.Type == FieldType.Decimal ? f.Precision : 0,
-                f.Type == FieldType.Decimal ? f.Scale : 0,
-                f.Target?.Table))]) { Source = e })]);
+            [.. e.Fields.SelectMany(f => f.ValueObject is not null
+                ? f.Parts.Select(part => (Field: part, Name: f.StorageName(part), Owner: false))
+                : f.HasColumn ? [(Field: f, Name: f.Name, Owner: f.IsPlatform && e.OwnerField == f)] : [])
+                .Select(x => new SnapshotColumn(
+                    x.Name, TypeName(x.Field.Type), x.Field.Required, x.Field.Unique,
+                    x.Field.Type == FieldType.Decimal ? x.Field.Precision : 0,
+                    x.Field.Type == FieldType.Decimal ? x.Field.Scale : 0,
+                    x.Field.Target?.Table, x.Owner))]) { Source = e })]);
 
     private static string TypeName(FieldType t) => char.ToLowerInvariant(t.ToString()[0]) + t.ToString()[1..];
 
@@ -69,8 +73,9 @@ public sealed record ModelSnapshot(IReadOnlyList<SnapshotTable> Tables)
                   .Append(", \"unique\": ").Append(c.Unique ? "true" : "false")
                   .Append(", \"precision\": ").Append(c.Precision.ToString(CultureInfo.InvariantCulture))
                   .Append(", \"scale\": ").Append(c.Scale.ToString(CultureInfo.InvariantCulture))
-                  .Append(", \"references\": ").Append(c.References is null ? "null" : Str(c.References))
-                  .Append(" }");
+                  .Append(", \"references\": ").Append(c.References is null ? "null" : Str(c.References));
+                if (c.Owner) sb.Append(", \"owner\": true");
+                sb.Append(" }");
             }
             sb.Append(t.Columns.Count == 0 ? "]\n" : "\n      ]\n").Append("    }");
         }
@@ -92,7 +97,7 @@ public sealed record ModelSnapshot(IReadOnlyList<SnapshotTable> Tables)
                 c.GetProperty("name").GetString()!, c.GetProperty("fieldType").GetString()!,
                 c.GetProperty("required").GetBoolean(), c.GetProperty("unique").GetBoolean(),
                 c.GetProperty("precision").GetInt32(), c.GetProperty("scale").GetInt32(),
-                c.GetProperty("references").GetString()))]))]);
+                c.GetProperty("references").GetString(), c.TryGetProperty("owner", out var owner) && owner.GetBoolean()))]))]);
     }
 
     /// <summary>Reads the snapshot file; a missing file is the empty schema.</summary>

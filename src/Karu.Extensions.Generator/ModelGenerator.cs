@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -32,10 +33,15 @@ public sealed class ModelGenerator : IIncrementalGenerator
         var output = new Generation();
         var ordered = files.OrderBy(f => f.Qualifier, StringComparer.Ordinal).ThenBy(f => f.Input.Path, StringComparer.Ordinal).ToArray();
         var invalid = Resolution.Validate(ordered, output.Diagnostics, ct);
+        // A value object used by any optional value field has nullable parts: such a field may hold a partial value.
+        var optionalUse = new HashSet<string>(ordered.SelectMany(f => f.Entities.SelectMany(e => e.Fields)
+            .Where(field => field.Type == "value" && !field.Required).Select(field => Projection.Qualified(f, field.ValueObject!))), StringComparer.Ordinal);
         foreach (var feature in ordered)
         {
             ct.ThrowIfCancellationRequested();
             if (invalid.Contains(feature)) continue;
+            foreach (var valueObject in feature.ValueObjects)
+                output.Sources.Add(feature.Qualifier + "." + valueObject.Name + "Value.g.cs", Emission.ValueObject(feature, valueObject, optionalUse.Contains(feature.Qualifier + "." + valueObject.Name)));
             foreach (var entity in feature.Entities)
                 output.Sources.Add(feature.Qualifier + "." + entity.Name + ".g.cs", Emission.Entity(feature, entity));
             foreach (var contract in feature.Contracts.Where(c => c.Kind == "calculation" || c.Kind == "rule"))

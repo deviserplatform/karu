@@ -1,0 +1,2 @@
+error features/customers/customers.app.yaml:32:3 KARU318
+error features/customers/customers.app.yaml:33:12 KARU806

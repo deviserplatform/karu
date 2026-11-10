@@ -1,0 +1,387 @@
+using System.Data.Common;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dapper;
+using Karu.Data.Dialect;
+using Karu.Data.Query;
+using Karu.Metamodel;
+
+namespace Karu.Data.Records;
+
+/// <summary>The live children of one collection of a root, as read: a member of a root <see cref="Record"/> under the
+/// collection's name. <see cref="Entity"/> is the child entity, which <see cref="RecordJson"/> needs to format the items.</summary>
+public sealed record ChildRecords(EntityDef Entity, IReadOnlyList<Record> Items);
+
+/// <summary>A root's request body split into the root's own fields and the collections it carries.</summary>
+internal sealed record AggregateSubmission(JsonElement RootBody, IReadOnlyDictionary<string, JsonElement> Collections)
+{
+    public static AggregateSubmission Plain(JsonElement body) => new(body, new Dictionary<string, JsonElement>());
+}
+
+/// <summary>One validated item of a submitted collection.</summary>
+internal sealed class ChildItem(int index, long? id, Dictionary<string, object?> values)
+{
+    /// <summary>Position in the submitted array.</summary>
+    public int Index { get; } = index;
+
+    /// <summary>The id of the live child this item updates; null for an item that creates one.</summary>
+    public long? Id { get; } = id;
+
+    /// <summary>The validated values by field name (a value field as a <see cref="ValueRecord"/> or null).</summary>
+    public Dictionary<string, object?> Values { get; } = values;
+
+    /// <summary>The write values in storage form (value fields expanded to parts, stored calculations added); set by
+    /// <see cref="AggregateWriter.Check"/>.</summary>
+    public Dictionary<string, object?> Stored { get; set; } = [];
+}
+
+/// <summary>What a submitted collection asks for: the validated items, and for an update the live children it omits.</summary>
+internal sealed class CollectionPlan(ChildCollectionDef collection, EntityDef child)
+{
+    public ChildCollectionDef Collection { get; } = collection;
+    public EntityDef Child { get; } = child;
+    public List<ChildItem> Items { get; } = [];
+
+    /// <summary>The ids of the live children of the stored root, in id order (empty on create).</summary>
+    public List<long> ExistingIds { get; } = [];
+
+    /// <summary>The live children the submitted array leaves out; they are soft-deleted.</summary>
+    public List<long> Removed { get; } = [];
+}
+
+/// <summary>The collections a root write carries; <see cref="Empty"/> when it carries none (nothing to do).</summary>
+internal sealed class AggregatePlan
+{
+    public static AggregatePlan Empty { get; } = new();
+    public List<CollectionPlan> Collections { get; } = [];
+}
+
+/// <summary>
+/// Child collections inside the root's save (add-children-and-value-objects D5, D6), used by
+/// <see cref="SavePipeline.Create"/> and <see cref="SavePipeline.Update"/>:
+/// <list type="number">
+/// <item><see cref="Split"/> separates the collection arrays from the root's own fields;</item>
+/// <item><see cref="Validate"/> checks every item (field rules, references, ids) and collects errors at
+/// <c>addresses[1].address.city</c> style paths;</item>
+/// <item><see cref="Check"/> runs each child's stored calculations and rules (a child's contracts get the child record,
+/// without the owner);</item>
+/// <item><see cref="Write"/> writes after the root: soft-delete of omitted children, updates, then inserts in array order.</item>
+/// </list>
+/// A write error returns to the core, which returns Invalid so the root's wrapper rolls everything back.
+/// </summary>
+internal sealed class AggregateWriter(SavePipeline pipeline)
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private const string IdKey = "id";
+
+    private AppModel Model => pipeline.Model;
+    private IDialectProvider Dialect => pipeline.Dialect;
+
+    /// <summary>Moves the collection keys of <paramref name="body"/> out of the root's own body, so the root's field
+    /// rules do not call them unknown fields. A body that is not an object, or a root without collections, is returned as is.</summary>
+    public AggregateSubmission Split(EntityDef root, JsonElement body)
+    {
+        if (root.Children.Count == 0 || body.ValueKind != JsonValueKind.Object) return AggregateSubmission.Plain(body);
+        var collections = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var own = new JsonObject();
+        foreach (var property in body.EnumerateObject())
+        {
+            if (root.Child(property.Name) is not null) collections[property.Name] = property.Value;
+            else own[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+        }
+        return collections.Count == 0 ? AggregateSubmission.Plain(body) : new(JsonSerializer.SerializeToElement(own), collections);
+    }
+
+    /// <summary>
+    /// Checks every submitted collection and adds its field errors (code <c>type</c>, <c>readOnly</c>, <c>notFound</c>,
+    /// <c>duplicateChild</c>, <c>reference</c> and the field rule codes) to <paramref name="errors"/>, in collection
+    /// order, items in array order, each item's fields in field order. <paramref name="rootId"/> is the stored root of an
+    /// update (its live children are loaded; an item <c>id</c> must be one of them) and null on create (an item
+    /// <c>id</c> is <c>readOnly</c>).
+    /// </summary>
+    public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, long? rootId, List<FieldError> errors)
+    {
+        if (submission.Collections.Count == 0) return AggregatePlan.Empty;
+        var plan = new AggregatePlan();
+        foreach (var collection in root.Children)
+        {
+            if (!submission.Collections.TryGetValue(collection.Name, out var json)) continue;
+            var child = ChildOf(collection);
+            pipeline.Calculations.Require(child);
+            var cp = new CollectionPlan(collection, child);
+            plan.Collections.Add(cp);
+            if (json.ValueKind != JsonValueKind.Array)
+            {
+                errors.Add(new(collection.Name, "type", $"{collection.Label.Text} must be a list of records."));
+                continue;
+            }
+
+            if (rootId is { } owner) cp.ExistingIds.AddRange(LiveIds(scope, child, owner));
+            var existing = cp.ExistingIds.ToHashSet();
+            var seen = new HashSet<long>();
+            var fields = child.Fields.Where(f => f != child.OwnerField).ToList();
+            var index = 0;
+            foreach (var item in json.EnumerateArray())
+            {
+                var path = $"{collection.Name}[{index}]";
+                var itemErrors = new List<FieldError>();
+                long? itemId = null;
+                var body = item;
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    errors.Add(new(path, "type", $"Each item of {collection.Label.Text} must be an object of {child.Label.Text} fields."));
+                    index++;
+                    continue;
+                }
+                if (rootId is not null && item.TryGetProperty(IdKey, out var idJson) && idJson.ValueKind != JsonValueKind.Null)
+                {
+                    body = Without(item, IdKey);
+                    if (idJson.ValueKind != JsonValueKind.Number || !idJson.TryGetInt64(out var parsed) || parsed <= 0)
+                        itemErrors.Add(new(IdKey, "type", "Id must be the id of a record (a whole number)."));
+                    else if (!existing.Contains(parsed))
+                        itemErrors.Add(new(IdKey, "notFound",
+                            $"{child.Label.Text} {parsed.ToString(Inv)} is not one of this {root.Label.Text}'s {collection.Label.Text}."));
+                    else if (!seen.Add(parsed))
+                        itemErrors.Add(new(IdKey, "duplicateChild", $"{child.Label.Text} {parsed.ToString(Inv)} is listed twice."));
+                    else itemId = parsed;
+                }
+                else if (rootId is not null && item.TryGetProperty(IdKey, out _)) body = Without(item, IdKey);
+
+                var validation = FieldRules.ValidateFields(fields, body, child.Label.Text);
+                if (itemId is null) validation = SavePipeline.WithDefaults(child, body, validation);
+                var fieldErrors = validation.Errors.ToList();
+                CheckReferences(scope, child, validation, fieldErrors);
+                itemErrors.AddRange(SavePipeline.InFieldOrder(fields, fieldErrors));
+                if (itemErrors.Count > 0)
+                    errors.AddRange(itemErrors.Select(e => e with { Field = e.Field is { } f ? $"{path}.{f}" : path }));
+                else cp.Items.Add(new ChildItem(index, itemId, validation.Values.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal)));
+                index++;
+            }
+            cp.Removed.AddRange(cp.ExistingIds.Where(i => !seen.Contains(i)));
+        }
+        return plan;
+    }
+
+    /// <summary>
+    /// Each valid item's storage values, its stored calculations, then the rules of its entity, on the child record
+    /// without the owner. Returns the <c>rule</c> errors at <c>addresses[1]</c> (no field) or <c>addresses[1].field</c>,
+    /// collections in declaration order, items in array order.
+    /// </summary>
+    public List<FieldError> Check(SaveScope scope, AggregatePlan plan)
+    {
+        var errors = new List<FieldError>();
+        foreach (var cp in plan.Collections)
+        foreach (var item in cp.Items)
+        {
+            var child = cp.Child;
+            item.Stored = pipeline.Expand(child, item.Values);
+            if (!RecordCalculations.HasStored(child) && child.Rules.Count == 0) continue;
+
+            var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [child.Id.Name] = item.Id };
+            foreach (var (name, value) in item.Values) proposed[name] = value;
+            foreach (var field in child.Fields.Where(f => f.Type == FieldType.Ref && f != child.OwnerField))
+                if (proposed.TryGetValue(field.Name, out var value) && value is long refId)
+                {
+                    var target = Target(field);
+                    proposed[field.Name] = new RefValue(refId, pipeline.Reader.Display(scope.Connection, scope.Transaction, target, refId));
+                }
+
+            var calculated = pipeline.Calculations.Stored(child, proposed);
+            foreach (var (name, value) in calculated)
+            {
+                proposed[name] = value;
+                item.Stored[name] = Dialect.Values.ToDb(child.Field(name)!, value);
+            }
+            if (child.Rules.Count == 0) continue;
+            var path = $"{cp.Collection.Name}[{item.Index}]";
+            foreach (var e in pipeline.Rules.Check(child.Rules, pipeline.Calculations.ForRules(child, proposed, calculated)))
+                errors.Add(e with { Field = e.Field is { } f ? $"{path}.{f}" : path });
+        }
+        return errors;
+    }
+
+    /// <summary>
+    /// Writes the collections of a saved root <paramref name="rootId"/>: per collection the soft-delete of omitted
+    /// children (one <c>deleted_at</c> for the save), the updates, then the inserts in array order with the owner id.
+    /// Returns null, or the <c>unique</c> error at <c>addresses[1].field</c> (the caller must return at once, as the
+    /// transaction may be aborted).
+    /// </summary>
+    public IReadOnlyList<FieldError>? Write(SaveScope scope, AggregatePlan plan, long rootId)
+    {
+        if (plan.Collections.Count == 0) return null;
+        var (connection, tx) = (scope.Connection, scope.Transaction);
+        var now = DateTime.UtcNow;
+        var deletedAt = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        foreach (var cp in plan.Collections)
+        {
+            var child = cp.Child;
+            foreach (var removed in cp.Removed)
+            {
+                var delete = Dialect.Writes.SoftDelete(child, removed, Dialect.Values.ToDb(child.DeletedAt, deletedAt)!);
+                connection.Execute(delete.Sql, RecordReader.Params(delete), tx);
+            }
+            foreach (var item in cp.Items.Where(i => i.Id is not null))
+            {
+                if (item.Stored.Count == 0) continue;
+                var update = Dialect.Writes.Update(child, item.Id!.Value, item.Stored);
+                if (TryWrite(child, () => connection.Execute(update.Sql, RecordReader.Params(update), tx), out _, out var field))
+                    continue;
+                return [Unique(cp, item, field!)];
+            }
+            foreach (var item in cp.Items.Where(i => i.Id is null))
+            {
+                var values = new Dictionary<string, object?>(item.Stored, StringComparer.Ordinal)
+                {
+                    [child.OwnerField!.Name] = Dialect.Values.ToDb(child.OwnerField, rootId),
+                };
+                var insert = Dialect.Writes.Insert(child, values);
+                if (TryWrite(child, () => connection.ExecuteScalar(insert.Sql, RecordReader.Params(insert), tx), out _, out var field))
+                    continue;
+                return [Unique(cp, item, field!)];
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The collection <c>readonlyWhen</c> check of an update (D5): for the first collection (declaration order) whose
+    /// condition holds on the stored root <paramref name="rootId"/> and whose submitted array differs from the stored live
+    /// children, a <c>notAvailable</c> error at the collection; otherwise null. "Differs" means a removed child, an item
+    /// without id, an item whose writable field values differ from the stored child's (compared in storage form), or an
+    /// item or collection error already collected for it (the array cannot be unchanged). A collection absent from the
+    /// body is not in the plan and never refused.
+    /// </summary>
+    public FieldError? ReadOnlyRefusal(SaveScope scope, EntityDef root, long rootId, AggregatePlan plan,
+        IReadOnlyList<FieldError> errors)
+    {
+        foreach (var cp in plan.Collections)
+        {
+            if (cp.Collection.ReadonlyWhen is not { } condition) continue;
+            var name = cp.Collection.Name;
+            var differs = cp.Removed.Count > 0
+                || errors.Any(e => e.Field is { } f && (f == name || f.StartsWith(name + "[", StringComparison.Ordinal)))
+                || cp.Items.Any(i => i.Id is null)
+                || ItemsChanged(scope, cp, rootId);
+            if (!differs || !pipeline.Matches(scope.Connection, scope.Transaction, root, rootId, condition)) continue;
+            var display = pipeline.Reader.Display(scope.Connection, scope.Transaction, root, rootId);
+            return new FieldError(name, "notAvailable", $"{cp.Collection.Label.Text} of {root.Label.Text} {display} cannot be changed now.");
+        }
+        return null;
+    }
+
+    private bool ItemsChanged(SaveScope scope, CollectionPlan cp, long rootId)
+    {
+        var stored = Read(scope.Connection, scope.Transaction, cp.Collection, rootId)
+            .ToDictionary(r => Convert.ToInt64(r[cp.Child.Id.Name], Inv));
+        var writable = cp.Child.Fields.Where(f => !f.IsPlatform && !f.IsComputed && !f.ReadOnly).ToList();
+        foreach (var item in cp.Items)
+        {
+            if (!stored.TryGetValue(item.Id!.Value, out var record)) return true;
+            var was = new Dictionary<string, object?>(StringComparer.Ordinal);
+            var now = new Dictionary<string, object?>(StringComparer.Ordinal);
+            foreach (var field in writable)
+            {
+                was[field.Name] = record.TryGetValue(field.Name, out var v) ? (v is RefValue r ? r.Id : v) : null;
+                now[field.Name] = item.Values.TryGetValue(field.Name, out var w) ? w : null;
+            }
+            var (a, b) = (pipeline.Expand(cp.Child, was), pipeline.Expand(cp.Child, now));
+            if (a.Count != b.Count || a.Any(kv => !b.TryGetValue(kv.Key, out var other) || !Equals(kv.Value, other))) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The cascade of a root delete (D5): every live child of every collection of <paramref name="root"/> gets
+    /// <paramref name="deletedAt"/>, the root's own value, after the root row; children already deleted are untouched.</summary>
+    public void Cascade(SaveScope scope, EntityDef root, long rootId, DateTime deletedAt)
+    {
+        foreach (var collection in root.Children)
+        {
+            var child = ChildOf(collection);
+            foreach (var id in LiveIds(scope, child, rootId))
+            {
+                var delete = Dialect.Writes.SoftDelete(child, id, Dialect.Values.ToDb(child.DeletedAt, deletedAt)!);
+                scope.Connection.Execute(delete.Sql, RecordReader.Params(delete), scope.Transaction);
+            }
+        }
+    }
+
+    /// <summary>The live children of the root <paramref name="rootId"/> in collection <paramref name="collection"/>,
+    /// ordered by id, read in <paramref name="tx"/> when given; each record is as <see cref="RecordReader.Read"/> returns it
+    /// but without the owner key. Nothing is calculated here.</summary>
+    public List<Record> Read(DbConnection connection, DbTransaction? tx, ChildCollectionDef collection, long rootId)
+    {
+        var child = ChildOf(collection);
+        var records = new List<Record>();
+        foreach (var id in LiveIds(connection, tx, child, rootId))
+        {
+            var record = pipeline.Reader.Read(connection, tx, child, id);
+            if (record is null) continue;
+            record.Remove(child.OwnerField!.Name);
+            records.Add(record);
+        }
+        return records;
+    }
+
+    /// <summary>The child entity of <paramref name="collection"/>.</summary>
+    public EntityDef ChildOf(ChildCollectionDef collection) =>
+        Model.FindEntity(collection.Entity)
+        ?? throw new InvalidOperationException($"Unknown child entity '{collection.Entity}'.");
+
+    private List<long> LiveIds(SaveScope scope, EntityDef child, long ownerId) =>
+        LiveIds(scope.Connection, scope.Transaction, child, ownerId);
+
+    private List<long> LiveIds(DbConnection connection, DbTransaction? tx, EntityDef child, long ownerId)
+    {
+        var compiled = Dialect.QueryCompiler.Compile(ChildQueries.LiveIds(child, ownerId));
+        return RecordReader.Query(connection, compiled.Data, tx)
+            .Select(row => Convert.ToInt64(row[compiled.Select[0].OutputName], Inv)).ToList();
+    }
+
+    private void CheckReferences(SaveScope scope, EntityDef child, ValidationResult validation, List<FieldError> errors)
+    {
+        foreach (var field in child.Fields.Where(f => f.Type == FieldType.Ref && f != child.OwnerField))
+        {
+            if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long id) continue;
+            var target = Target(field);
+            var count = Dialect.QueryCompiler.Compile(QueryResolver.Exists(target, id)).Count;
+            if (Convert.ToInt64(scope.Connection.ExecuteScalar(count.Sql, RecordReader.Params(count), scope.Transaction), Inv) == 0)
+                errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {id.ToString(Inv)} does not exist."));
+        }
+    }
+
+    private EntityDef Target(FieldDef reference) =>
+        Model.FindEntity(reference.Target!.QualifiedName)
+        ?? throw new InvalidOperationException($"Unknown entity '{reference.Target.QualifiedName}'.");
+
+    /// <summary>Runs one write statement; a unique violation gives the violating field name and false.</summary>
+    private bool TryWrite<T>(EntityDef child, Func<T> statement, out T result, out string? field)
+    {
+        try
+        {
+            result = statement();
+            field = null;
+            return true;
+        }
+        catch (DbException ex) when (Dialect.Errors.TryMapUnique(ex, child) is { } name)
+        {
+            result = default!;
+            field = name;
+            return false;
+        }
+    }
+
+    private static FieldError Unique(CollectionPlan cp, ChildItem item, string field)
+    {
+        var label = cp.Child.Field(field)?.Label.Text ?? field;
+        return new FieldError($"{cp.Collection.Name}[{item.Index}].{field}", "unique", $"{label} is already used.");
+    }
+
+    private static JsonElement Without(JsonElement item, string name)
+    {
+        var copy = new JsonObject();
+        foreach (var property in item.EnumerateObject())
+            if (property.Name != name) copy[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+        return JsonSerializer.SerializeToElement(copy);
+    }
+}

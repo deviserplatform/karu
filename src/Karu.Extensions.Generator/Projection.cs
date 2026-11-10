@@ -27,10 +27,11 @@ internal sealed class ModelInput : IEquatable<ModelInput>
 internal sealed class Feature : IEquatable<Feature>
 {
     internal Feature(ModelInput input, string qualifier, IEnumerable<Entity> entities, IEnumerable<Contract> contracts,
-        IEnumerable<Command> commands, IEnumerable<Event> events, IEnumerable<Diagnostic> diagnostics)
+        IEnumerable<Command> commands, IEnumerable<Event> events, IEnumerable<Diagnostic> diagnostics, IEnumerable<ValueObject>? valueObjects = null)
     {
         Input = input; Qualifier = qualifier; Entities = entities.ToImmutableArray(); Contracts = contracts.ToImmutableArray(); Commands = commands.ToImmutableArray(); Events = events.ToImmutableArray();
         Diagnostics = diagnostics.ToImmutableArray();
+        ValueObjects = (valueObjects ?? Array.Empty<ValueObject>()).ToImmutableArray();
     }
     internal ModelInput Input { get; }
     internal string Qualifier { get; }
@@ -39,6 +40,7 @@ internal sealed class Feature : IEquatable<Feature>
     internal ImmutableArray<Command> Commands { get; }
     internal ImmutableArray<Event> Events { get; }
     internal ImmutableArray<Diagnostic> Diagnostics { get; }
+    internal ImmutableArray<ValueObject> ValueObjects { get; }
     public bool Equals(Feature? other) => other != null && Input.Equals(other.Input);
     public override bool Equals(object? other) => Equals(other as Feature);
     public override int GetHashCode() => Input.GetHashCode();
@@ -54,14 +56,25 @@ internal sealed class Entity
 
 internal sealed class Field
 {
-    internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference)
-    { Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; }
+    internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference, string? valueObject = null)
+    { Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; ValueObject = valueObject; }
     internal string Name { get; }
     internal string Type { get; }
     internal bool Required { get; }
     internal ModelYamlNode Node { get; }
     internal ImmutableArray<string> Values { get; }
     internal string? Reference { get; }
+    /// <summary>A value field (<c>type</c> "value"): the value object as written, qualified or not.</summary>
+    internal string? ValueObject { get; }
+}
+
+/// <summary>A feature's <c>valueObjects:</c> entry: its parts are scalar or enum fields.</summary>
+internal sealed class ValueObject
+{
+    internal ValueObject(string name, ModelYamlNode node, IEnumerable<Field> fields) { Name = name; Node = node; Fields = fields.ToImmutableArray(); }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+    internal ImmutableArray<Field> Fields { get; }
 }
 
 internal sealed class Generation
@@ -113,8 +126,9 @@ internal static class Projection
         internal List<Contract> Contracts { get; } = new List<Contract>();
         internal List<Command> Commands { get; } = new List<Command>();
         internal List<Event> Events { get; } = new List<Event>();
+        internal List<ValueObject> ValueObjects { get; } = new List<ValueObject>();
         internal List<Diagnostic> Diagnostics { get; } = new List<Diagnostic>();
-        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics);
+        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics, ValueObjects);
     }
     static readonly Regex Words = new Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[-_ ]+");
     internal static string Qualifier(string name) => string.Concat(Words.Split(name).Where(w => w.Length > 0)
@@ -143,6 +157,14 @@ internal static class Projection
         if (!Map(feature, parsed.Root, feature.Qualifier)) return feature.Build();
         if (!ValidIdentifier(feature.Qualifier))
             feature.Diagnostics.Add(Errors.Shape(input, parsed.Root, feature.Qualifier, "feature name is not a C# identifier"));
+        var valueObjects = Find(parsed.Root, "valueObjects");
+        if (valueObjects != null && Map(feature, valueObjects, feature.Qualifier + ".valueObjects")) foreach (var entry in valueObjects.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Name(feature, entry.Key, feature.Qualifier) || !Map(feature, entry.Value, feature.Qualifier + "." + entry.Key.Value)) continue;
+            var parts = ReadFields(feature, entry.Key.Value + "Value", feature.Qualifier + "." + entry.Key.Value, Find(entry.Value, "fields"), false, ct, valueObjectPart: true);
+            feature.ValueObjects.Add(new ValueObject(entry.Key.Value, entry.Key, parts));
+        }
         var entities = Find(parsed.Root, "entities");
         if (entities != null && Map(feature, entities, feature.Qualifier + ".entities")) foreach (var entry in entities.Entries)
         {
@@ -219,7 +241,7 @@ internal static class Projection
         return feature.Build();
     }
 
-    static List<Field> ReadFields(Builder feature, string owner, string qualified, ModelYamlNode? fields, bool commandInput, CancellationToken ct)
+    static List<Field> ReadFields(Builder feature, string owner, string qualified, ModelYamlNode? fields, bool commandInput, CancellationToken ct, bool valueObjectPart = false)
     {
         var result = new List<Field>();
         if (fields == null || !Map(feature, fields, qualified + ".fields")) return result;
@@ -230,6 +252,28 @@ internal static class Projection
             if (!Name(feature, pair.Key, name) || !Map(feature, pair.Value, name)) continue;
             var reference = Find(pair.Value, "ref");
             var typeNode = Find(pair.Value, "type");
+            var valueNode = Find(pair.Value, "value");
+            if (valueNode != null && reference == null && typeNode == null)
+            {
+                // A value field: the value object it holds, nested in the record (add-children-and-value-objects D9).
+                var valueRequired = Find(pair.Value, "required");
+                if (commandInput || valueObjectPart || valueNode.Kind != ModelYamlNodeKind.Scalar || valueNode.Value.Length == 0)
+                {
+                    feature.Diagnostics.Add(Errors.Shape(feature.Input, valueNode, name, valueObjectPart ? "value object fields must be scalar or enum"
+                        : commandInput ? "command input fields cannot be value fields" : "value must name a value object"));
+                    continue;
+                }
+                if (valueRequired != null && valueRequired.ScalarKind != ModelYamlScalarKind.Boolean)
+                    feature.Diagnostics.Add(Errors.Shape(feature.Input, valueRequired, name, "required must be a boolean"));
+                result.Add(new Field(pair.Key.Value, "value", valueRequired != null && bool.TryParse(valueRequired.Value, out var valueFlag) && valueFlag, pair.Key,
+                    Array.Empty<string>(), null, valueNode.Value));
+                continue;
+            }
+            if (valueObjectPart && reference != null)
+            {
+                feature.Diagnostics.Add(Errors.Shape(feature.Input, reference, name, "value object fields must be scalar or enum"));
+                continue;
+            }
             var type = reference != null ? "ref" : typeNode?.Value ?? "";
             if ((reference != null && (typeNode != null || reference.Kind != ModelYamlNodeKind.Scalar || reference.Value.Length == 0))
                 || (reference == null && (typeNode == null || typeNode.Kind != ModelYamlNodeKind.Scalar || (Emission.ScalarType(type) == null && type != "enum") || type == "ref")))

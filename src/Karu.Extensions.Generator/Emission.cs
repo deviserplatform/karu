@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
@@ -67,10 +68,12 @@ internal static class Emission
         foreach (var field in fields)
         {
             var enumName = "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(owner + Projection.Property(field.Name));
-            var type = field.Type == "enum" ? enumName : ScalarType(field.Type);
+            var type = field.Type == "enum" ? enumName : field.Type == "value" ? ValueType(feature, field) : ScalarType(field.Type);
             var key = Projection.Literal(field.Name);
             string value;
             if (field.Type == "ref") value = "Record.Ref(" + key + ")";
+            else if (field.Type == "value")
+                value = "Record.GetValueObject(" + key + ") is { } value ? " + type + ".From(value) : null";
             else if (field.Type == "enum")
                 value = "Record.Get<global::System.String?>(" + key + ") is global::System.String value ? value switch { "
                     + string.Join(" ", field.Values.Select(v => Projection.Literal(v) + " => (" + enumName + "?)" + enumName + "." + Projection.Identifier(v) + ","))
@@ -81,6 +84,71 @@ internal static class Emission
             sb.Append("    public ").Append(type).Append(field.Required ? "" : "?").Append(' ')
                 .Append(Projection.Identifier(Projection.Property(field.Name))).Append(" => ").Append(value).AppendLine(";");
         }
+    }
+
+    /// <summary>The generated record type of a value field: <c>global::Karu.Generated.&lt;Feature&gt;.&lt;ValueObject&gt;Value</c>.</summary>
+    static string ValueType(Feature feature, Field field)
+    {
+        var qualified = Projection.Qualified(feature, field.ValueObject!).Split('.');
+        return "global::Karu.Generated." + Projection.Identifier(qualified[0]) + "." + Projection.Identifier(qualified[1] + "Value");
+    }
+
+    /// <summary>One <c>public sealed record &lt;ValueObject&gt;Value(...)</c> per value object, in its feature's namespace:
+    /// one positional property per part (nullable unless the part is required, and always nullable when
+    /// <paramref name="optionalUse"/>: an optional value field may hold a partial value), the part-name constants, a
+    /// <c>From(ValueRecord)</c> over the SDK record and <c>ToParts()</c> for handler changes and subscriber writes.</summary>
+    internal static string ValueObject(Feature feature, ValueObject valueObject, bool optionalUse)
+    {
+        var name = Projection.Identifier(valueObject.Name + "Value");
+        var qualified = feature.Qualifier + "." + valueObject.Name;
+        var owner = valueObject.Name + "Value";
+        string TypeOf(Field part) => part.Type == "enum"
+            ? "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(owner + Projection.Property(part.Name))
+            : ScalarType(part.Type)!;
+        bool Strict(Field part) => part.Required && !optionalUse;
+        string Prop(Field part) => Projection.Identifier(Projection.Property(part.Name));
+
+        var sb = Header(feature);
+        sb.Append("public sealed record ").Append(name).AppendLine("(")
+            .Append(string.Join(",\n", valueObject.Fields.Select(p => "    " + TypeOf(p) + (Strict(p) ? "" : "?") + " " + Prop(p)))).AppendLine(")")
+            .AppendLine("{")
+            .Append("    public const string ValueObjectName = ").Append(Projection.Literal(qualified)).AppendLine(";")
+            .AppendLine("    public static class Fields")
+            .AppendLine("    {");
+        foreach (var part in valueObject.Fields)
+            sb.Append("        public const string ").Append(Prop(part)).Append(" = ").Append(Projection.Literal(part.Name)).AppendLine(";");
+        sb.AppendLine("    }")
+            .Append("    public static ").Append(name).AppendLine(" From(global::Karu.Extensions.Sdk.ValueRecord value)")
+            .AppendLine("    {")
+            .AppendLine("        global::System.ArgumentNullException.ThrowIfNull(value);")
+            .Append("        if (value.ValueObject != ValueObjectName) throw new global::System.ArgumentException(")
+            .Append(Projection.Literal("Expected value object '" + qualified + "', got '")).AppendLine(" + value.ValueObject + \"'.\", nameof(value));")
+            .Append("        return new ").Append(name).AppendLine("(");
+        var args = new List<string>();
+        foreach (var part in valueObject.Fields)
+        {
+            var enumName = TypeOf(part);
+            var key = Projection.Literal(part.Name);
+            string read;
+            if (part.Type == "enum")
+                read = "value.Get<global::System.String?>(" + key + ") is global::System.String text ? text switch { "
+                    + string.Join(" ", part.Values.Select(v => Projection.Literal(v) + " => (" + enumName + "?)" + enumName + "." + Projection.Identifier(v) + ","))
+                    + " _ => throw new global::System.ArgumentException(" + Projection.Literal(qualified + "." + part.Name + " has an unknown enum value: ") + " + text) } : null";
+            else read = "value.Get<" + TypeOf(part) + "?>(" + key + ")";
+            if (Strict(part))
+                read = "(" + read + ") ?? throw new global::System.InvalidOperationException(" + Projection.Literal(qualified + "." + part.Name + " is required but null") + ")";
+            args.Add("            " + read);
+        }
+        sb.Append(string.Join(",\n", args)).AppendLine(");").AppendLine("    }")
+            .AppendLine("    public global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::System.Object?> ToParts() =>")
+            .AppendLine("        new global::System.Collections.Generic.Dictionary<global::System.String, global::System.Object?>")
+            .AppendLine("        {");
+        foreach (var part in valueObject.Fields)
+            sb.Append("            [").Append(Projection.Literal(part.Name)).Append("] = ").Append(Prop(part))
+                .Append(part.Type == "enum" ? (Strict(part) ? ".ToString()" : "?.ToString()") : "").AppendLine(",");
+        sb.AppendLine("        };").AppendLine("}");
+        Enums(sb, owner, valueObject.Fields);
+        return sb.ToString().Replace("\r\n", "\n");
     }
 
     internal static void Enums(StringBuilder sb, string owner, ImmutableArray<Field> fields)

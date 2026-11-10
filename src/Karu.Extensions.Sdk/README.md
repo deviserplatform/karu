@@ -157,6 +157,7 @@ Every kind may declare `reads: [<Entity>, ...]`, which is a declaration only: no
 | `Get<T>(field)` | a typed read; T as in the table below, or its nullable form |
 | `IsNull(field)` | true when the value is null |
 | `Ref(field)` | a reference as `RecordRef(long Id, string Display)`, or null |
+| `GetValueObject(field)` | a value field as a read-only `ValueRecord`, or null when it has no value |
 
 Field types map to CLR types as follows (D5):
 
@@ -171,6 +172,7 @@ Field types map to CLR types as follows (D5):
 | datetime | `DateTime` (UTC) | `"yyyy-MM-dd'T'HH:mm:ss.fff'Z'"` |
 | enum | `string` (the value name) | JSON string |
 | ref | `RecordRef` via `Ref(field)` | `{ "id": 3, "display": "Lumina" }` |
+| value | `ValueRecord` via `GetValueObject(field)` | nested object of its parts, see below |
 
 Null is JSON null. A null read as a type that cannot be null fails; read it as the nullable type instead.
 
@@ -185,6 +187,65 @@ Errors are specific:
 
 An exception thrown by extension code is caught by the invoker and becomes an extension failure: the save is rolled
 back and the client gets a 500 `extensionFailed` (the details go to the log only).
+
+### Value fields
+
+A value field (`billing: { value: Address }`) reaches extensions as a nested object of its parts in the JSON wire
+record, or as `null` (an optional value field with no value; it is never an empty object):
+
+```json
+{ "id": 7, "name": "Ada", "billing": { "line1": "Main 1", "city": "Berlin", "country": "DE" }, "shipping": null }
+```
+
+Part values use the formats of the table above. A rule, calculation or handler reads them through the untyped record:
+
+```csharp
+var billing = record.GetValueObject("billing");          // ValueRecord?, null when the field has no value
+string? country = billing?.Get<string>("country");       // typed reads and IsNull(part) as on EntityRecord
+```
+
+`ValueRecord` has `Get<T>(part)`, `IsNull(part)`, `ValueObject` (the qualified value object, e.g. `Customers.Address`),
+`Parts`, `ToDictionary()` and `ToJson()`. Reading a part the value object does not have fails like a misspelt field,
+naming the value object: `Value object 'Customers.Address' has no field 'town'. Did you mean 'city'? Known fields:
+line1, city, country.` A wrong type or a null read as a value type gives the same `FieldTypeException` messages as for
+a field (`Customers.Address.floor is null; read it as Int32? instead.`). `Get<string>("billing")` on a value field
+fails and names `GetValueObject`.
+
+- **Errors:** a rule or handler error may name the field (`billing`) or one of its parts (`billing.country`); a part
+  the value object lacks is an extension failure.
+- **Handler changes and subscriber writes** give a value field as a whole nested object: a `ValueRecord`, a
+  `Dictionary<string, object?>` of part values, or `null`. A part left out is null. The engine validates the whole object
+  with the field rules (errors at `billing.city`, an unknown part is `unknownField`) and writes every part column; a
+  change that fails is an extension failure naming the part, e.g. `the handler set 'billing' to {...}: billing.city:
+  City is required.`, and a subscriber write that fails validation refuses the event like any refused write.
+- **Child entities:** a rule or calculation of a child entity (`CustomerAddress` in `Customer.addresses`) receives the
+  child record without its owner field. The root's contracts receive the root's fields only, without its collections.
+- **Typed API:** with the generator, every value object becomes `public sealed record <ValueObject>Value(...)` in the
+  feature's namespace (`Karu.Generated.Customers.AddressValue`), one property per part, `Fields` constants for the part
+  names, `From(ValueRecord)` and `ToParts()` (a dictionary for `HandlerResult.Set` and `SubscriberResult.Create`). A
+  value property of an entity view is nullable unless the field is `required`. A part is non-nullable only when it is
+  `required` in the value object **and** the value object is used by required value fields only; as soon as one
+  optional value field uses it, all its parts are nullable, because an optional value field may hold a partial value.
+
+```csharp
+public sealed class NoShippingToXx : NoShippingToXxRule
+{
+    public override RuleResult Check(Customer input) =>
+        input.Billing.Country == "XX"
+            ? RuleResult.Fail(Customer.Fields.Billing + "." + AddressValue.Fields.Country, "We do not ship to XX.")
+            : RuleResult.Ok;
+}
+
+public sealed class MoveBilling : MoveBillingCommandHandler
+{
+    public override HandlerResult Handle(Customer record, MoveCustomerInput input) =>
+        HandlerResult.Ok.Set(Customer.Fields.Billing, (record.Billing with { City = input.City }).ToParts());
+}
+```
+
+`ExtensionTestHost` takes a nested dictionary for a value field (`new() { ["billing"] = new Dictionary<string, object?>
+{ ["city"] = "Berlin", ... } }`) and returns handler changes and subscriber writes with a `ValueRecord`.
+
 
 ## Approver resolvers
 

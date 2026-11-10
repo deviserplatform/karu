@@ -109,6 +109,7 @@ static class CommandRules
                     (s != null ? $"; did you mean '{s}.{fieldName}'?" : f.Entities.Count > 0 ? $". Entities: {string.Join(", ", f.Entities.Keys)}" : "")));
                 continue;
             }
+            AggregateRules.Misuse(entity, key, entity.Name, diags);
             if (entity.Fields?.KeyOf(fieldName) == null)
             {
                 var names = entity.Fields?.Entries.Select(e => e.Key.Value).ToList() ?? [];
@@ -119,7 +120,8 @@ static class CommandRules
                 continue;
             }
             if (entity.Fields[fieldName] is not YMap field) continue;
-            var type = field["ref"] != null ? "a reference" : field["type"] is YScalar t ? $"of type {t.Value}" : null;
+            var type = field["ref"] != null ? "a reference" : field.KeyOf("value") != null ? "a value field"
+                : field["type"] is YScalar t ? $"of type {t.Value}" : null;
             if (type == null) continue;   // KARU308 already
             if (type != "of type enum")
             {
@@ -171,6 +173,7 @@ static class CommandRules
             var name = key.Value;
             var ctx = $"command '{name}'";
             var entity = c["on"] is YScalar on ? ReferenceRules.Resolve(table, f, on, ctx, diags) : null;
+            if (entity != null) AggregateRules.Misuse(entity, (YScalar)c["on"]!, ((YScalar)c["on"]!).Value, diags);
             var kind = (c["kind"] as YScalar)?.Value;
             var transitionKey = c.KeyOf("transition");
 
@@ -210,10 +213,17 @@ static class CommandRules
                 foreach (var k in new[] { "computed", "stored" })
                     if (input.KeyOf(k) is { } at)
                         diags.Add(Diagnostic.Error(at, Codes.ComputedShape, $"'{k}' applies to entity fields only, not to command inputs"));
-                FieldRules.Check(inputKey, input, limits, diags);
                 RenameRules.CheckInput(inputKey, input, diags);
-                if (input["ref"] is YScalar r)
-                    ReferenceRules.Resolve(table, f, r, $"input '{inputKey.Value}' of {ctx}", diags);
+                if (input.KeyOf("value") != null)
+                {
+                    diags.Add(Diagnostic.Error(inputKey, Codes.ValueFieldMisuse,
+                        $"'{inputKey.Value}' is a value field; command inputs take scalar fields only"));
+                    continue;
+                }
+                FieldRules.Check(inputKey, input, limits, diags);
+                if (input["ref"] is YScalar r
+                    && ReferenceRules.Resolve(table, f, r, $"input '{inputKey.Value}' of {ctx}", diags) is { } inputTarget)
+                    AggregateRules.Misuse(inputTarget, r, r.Value, diags);
             }
 
             if (entity == null) { complete = false; continue; }
@@ -302,6 +312,11 @@ static class CommandRules
             {
                 diags.Add(Diagnostic.Error(targetKey, Codes.SetsTarget,
                     $"sets target '{target}' is computed; computed fields are calculated, not set"));
+                continue;
+            }
+            if ((entity.Fields[target] as YMap)?.KeyOf("value") != null)
+            {
+                diags.Add(Diagnostic.Error(targetKey, Codes.ValueFieldMisuse, $"'{target}' is a value field; cannot be set by sets"));
                 continue;
             }
             if (machines.Any(m => m.Field == target))
@@ -408,7 +423,7 @@ static class CommandRules
 
     /// <summary>An ADR-0002 condition on <paramref name="entity"/>'s field paths, checked like a query's where
     /// (KARU320–322); <c>{ param: ... }</c> is KARU323, with a message saying that conditions take no parameters.</summary>
-    static void CheckCondition(SymbolTable table, EntitySymbol entity, YNode node, string ctx, List<Diagnostic> diags)
+    internal static void CheckCondition(SymbolTable table, EntitySymbol entity, YNode node, string ctx, List<Diagnostic> diags)
     {
         var found = new List<Diagnostic>();
         QueryRules.ReadCondition(node, p => QueryRules.ResolvePath(table, entity, p, ctx, found), ctx, found);

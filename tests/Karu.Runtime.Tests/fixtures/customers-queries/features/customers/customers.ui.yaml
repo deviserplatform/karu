@@ -1,0 +1,31 @@
+pages:
+  CustomerList:
+    template: list
+    grid:
+      query: CustomersByCity
+      columns: [name, billing.city, shipping.city, billing.country]
+      userFilters: [billing.city, shipping.city, billing.country]
+    views:
+      German:     { where: { billing.country: DE } }
+      NoShipping: { where: { field: shipping.city, op: isNull } }
+      Swiss:      { where: { field: billing.country, op: in, value: [CH, AT] } }
+  ShippingList:
+    template: list
+    grid:
+      query: CustomersByShippingCity
+      columns: [name, shipping.city]
+      userFilters: [shipping.city]
+  ShippingDescList:
+    template: list
+    grid:
+      query: CustomersByShippingCityDesc
+      columns: [name, shipping.city]
+  OrderList:
+    template: list
+    grid:
+      query: OrdersByCity
+      columns: [reference, customer.name, customer.billing.city]
+      userFilters: [customer.billing.city, customer.shipping.city]
+navigation:
+  - label: Customers
+    items: [CustomerList, ShippingList, OrderList]

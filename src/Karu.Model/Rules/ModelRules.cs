@@ -21,13 +21,17 @@ public static class ModelRules
             .OrderBy(l => l.MaxDecimalPrecision).ToList();
         foreach (var f in model.Features) NameRules.CheckFeatureFolder(f.Item, diags);
         var tables = new Dictionary<string, string>();
-        foreach (var f in model.Features)
-            if (f.App?.Root is YMap root)
-            {
-                if (root["entities"] is YMap entities) CheckFeature(f.Folder, entities, limits, tables, diags);
-                if (root["queries"] is YMap queries)
-                    foreach (var (key, _) in queries.Entries) NameRules.CheckQuery(key, diags);
-            }
+        var symbols = CommandRules.Symbols(model);
+        for (var i = 0; i < model.Features.Count; i++)
+        {
+            var f = model.Features[i];
+            if (f.App?.Root is not YMap root) continue;
+            var symbol = symbols.Features[i];
+            if (root["valueObjects"] is YMap valueObjects) ValueObjectRules.Check(symbol, valueObjects, limits, diags);
+            if (root["entities"] is YMap entities) CheckFeature(f.Folder, entities, symbols, symbol, limits, tables, diags);
+            if (root["queries"] is YMap queries)
+                foreach (var (key, _) in queries.Entries) NameRules.CheckQuery(key, diags);
+        }
         ReferenceRules.Check(model, diags);
         ContractRules.Check(model, diags);
         CommandRules.Check(model, limits, diags);
@@ -39,16 +43,23 @@ public static class ModelRules
         UiRules.Check(model, diags);
     }
 
-    static void CheckFeature(string feature, YMap entities, IReadOnlyList<DialectLimits> limits, Dictionary<string, string> tables, List<Diagnostic> diags)
+    static void CheckFeature(string feature, YMap entities, SymbolTable symbols, FeatureSymbols symbol, IReadOnlyList<DialectLimits> limits,
+        Dictionary<string, string> tables, List<Diagnostic> diags)
     {
         foreach (var (entityKey, entityNode) in entities.Entries)
         {
             NameRules.CheckEntity(feature, entityKey, tables, diags);
             if (entityNode is not YMap entity || entity["fields"] is not YMap fields) continue;
             var columns = new Dictionary<string, string>();
+            // A child's owner column (customer_id) is taken unless a field has the owner's own name (reported by AggregateRules).
+            if (symbol.Children.TryGetValue(entityKey.Value, out var owner) && fields.KeyOf(AggregateRules.OwnerField(owner.Root)) == null)
+                columns[Naming.SnakeCase(AggregateRules.OwnerField(owner.Root)) + "_id"] = AggregateRules.OwnerField(owner.Root);
             foreach (var (fieldKey, fieldNode) in fields.Entries)
             {
-                NameRules.CheckField(fieldKey, columns, diags, reference: fieldNode is YMap m && m["ref"] != null);
+                var valueField = fieldNode is YMap v && v.KeyOf("value") != null && v.KeyOf("type") == null && v.KeyOf("ref") == null;
+                NameRules.CheckField(fieldKey, columns, diags, reference: fieldNode is YMap m && m["ref"] != null, value: valueField);
+                if (valueField && ValueObjectRules.OfField(symbols, symbol, fieldNode)?.Fields is { } parts)
+                    NameRules.CheckPartColumns(fieldKey, parts, columns, diags);
                 if (fieldNode is YMap field) FieldRules.Check(fieldKey, field, limits, diags);
             }
             RenameRules.Check(entityKey, fields, diags);

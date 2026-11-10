@@ -75,13 +75,13 @@ infra/                            datasources, identity, connectors, jobs
 
 | Area | Keywords | Built in |
 | --- | --- | --- |
-| References, children | `ref`, `children`, paths such as `brand.name` | `ref` and paths built (add-references-and-queries); `children` not yet |
-| Value objects | `valueObjects`, `value:` | not yet |
+| References, children | `ref`, `children`, paths such as `brand.name` | `ref` and paths built (add-references-and-queries); `aggregate: true` and `children` (child collections inside the root's body, nested grids on the detail and create pages, `readonlyWhen` on a collection, soft-delete cascade) built (add-children-and-value-objects, 2026-11-10; the sample's `Customer` with `addresses`) |
+| Value objects | `valueObjects`, `value:` | built (add-children-and-value-objects, 2026-11-10): flattened `<field>_<part>` columns, part-level rules and errors (`billing.city`), one fieldset in the renderer; the sample's `Address` |
 | Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
 | Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules` built (add-extension-sdk); `handler`, `emits`, `events` and `subscribers` built (add-handlers-and-events; subscribers run in the command's transaction, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)) |
 | Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` not yet |
 | Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), and `reads` as a declaration; `ports`, `uses` and the kinds `rowFilter` and `approverResolver` not yet |
-| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-01; the migration generator renames the column); `stored`, `requiredWhen`, `readonlyWhen` on fields and child collections, `pattern`, `audit` not yet |
+| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-01; the migration generator renames the column); `readonlyWhen` on child collections built (add-children-and-value-objects); `stored`, `requiredWhen`, `readonlyWhen` on fields, `pattern`, `audit` not yet |
 | Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules` on the explicit create and update forms built (add-extension-sdk; not on delete yet); `handler` and `emits` on the explicit create, update and delete forms built (add-handlers-and-events) |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | `approvals` (`trigger`, `steps` with role or resolver approvers, `rule`, `when`, `onApproved`, `onRejected`), permission `[System]` and token `$comment` built (add-approvals-engine; decisions over the API); the My approvals page, the record Approvals list and the decision dialog built (add-approvals-ui); `escalate` not yet |
@@ -116,6 +116,9 @@ tension, found while writing these files.
    (`transition: { from, to }`). The state machine is only the list of allowed moves.
 3. **Value objects:** `value: Address` stored as flattened columns (`billing_line1`, ...). Alternatives: a JSON
    column or a separate table. Flattened keeps queries and migrations plain SQL.
+   **Settled and built (change add-children-and-value-objects, 2026-11-10):** flattened columns, as proposed. The
+   sample's `Address` is used by `Customer.billing` and `CustomerAddress.address`; a part is read, validated and
+   reported as `billing.city`; a value field is never a default list column.
 4. **D2 cannot compare two fields or do arithmetic.** "Low stock" means `onHand - reserved <= reorderLevel`.
    This draft stores calculated values (`stored: true`) and filters on a stored bool (`lowStock`). That
    needs a rule for when stored values are recalculated (on save of the aggregate?) and how stale values are
@@ -230,7 +233,7 @@ tension, found while writing these files.
 
 1. **References and queries (done, archived 30 October 2026):** `ref`, lookups, `queries` with `select/where/orderBy`, Brand/Category/Product.
 2. **UI overrides (done):** `*.ui.yaml` pages, detail template, navigation (change add-ui-overrides). Children grids
-   are still to come.
+   followed with step 7 (change add-children-and-value-objects).
 3. **Commands and state machines (done, archived 1 November 2026):** `commands`, `stateMachines`, `permissions`, dev
    identity, default buttons by state and role, `actions` hints (change add-commands-and-state-machines).
 4. **Views (done, change add-views):** `views` on list pages and navigation entries that use them.
@@ -239,7 +242,8 @@ tension, found while writing these files.
    same-transaction subscribers (Q8, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)).
 6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
    (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.
-7. **Value objects, `requiredWhen`, audit, row filter** (Q3, Q7).
+7. **Children and value objects (done, change add-children-and-value-objects, 2026-11-10; Q3), then `requiredWhen`, audit,
+   row filter** (Q7, still to come).
 8. **Jobs, connectors, OIDC, escalation, notifications** (Q19, Q21). Ports first (ADR-0026), then the in-app channel (ADR-0027).
 9. **Scenario tests** runner.
 

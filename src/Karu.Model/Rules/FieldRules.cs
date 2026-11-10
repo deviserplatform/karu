@@ -28,17 +28,30 @@ static class FieldRules
     {
         var typeKey = field.KeyOf("type");
         var refKey = field.KeyOf("ref");
-        if (typeKey == null && refKey == null)
+        var valueKey = field.KeyOf("value");
+        var declarations = (typeKey != null ? 1 : 0) + (refKey != null ? 1 : 0) + (valueKey != null ? 1 : 0);
+        if (declarations != 1)
         {
-            diags.Add(Diagnostic.Error(nameKey, Codes.TypeOrRef,
-                $"a field declares either 'type' or 'ref'; add one to '{nameKey.Value}', e.g. type: string or ref: Brand"));
+            diags.Add(Diagnostic.Error(typeKey ?? refKey ?? valueKey ?? nameKey, Codes.TypeOrRef,
+                $"field '{nameKey.Value}' needs exactly one of type, ref or value"));
+            // A reference that also names a type still gets the reference checks below.
+            if (declarations != 2 || refKey == null || valueKey != null) return;
+        }
+        if (valueKey != null)
+        {
+            foreach (var k in new[] { "unique", "computed", "stored" })
+                if (field.KeyOf(k) is { } key)
+                    diags.Add(Diagnostic.Error(key, Codes.ValueFieldMisuse, k == "unique"
+                        ? $"'{nameKey.Value}' is a value field; cannot be unique"
+                        : $"'{nameKey.Value}' is a value field; '{k}' applies to scalar fields only"));
+            foreach (var k in new[] { "min", "max", "values", "precision", "scale", "default" })
+                if (field.KeyOf(k) is { } key)
+                    diags.Add(Diagnostic.Error(key, Codes.ValueFieldMisuse,
+                        $"'{nameKey.Value}' is a value field; only required and renamedFrom apply, and '{k}' belongs on the parts of the value object"));
             return;
         }
         if (refKey != null)
         {
-            if (typeKey != null)
-                diags.Add(Diagnostic.Error(typeKey, Codes.TypeOrRef,
-                    $"a field declares either 'type' or 'ref', not both; remove 'type' from the reference field '{nameKey.Value}'"));
             foreach (var k in TypedOnly)
                 if (field.KeyOf(k) is { } key)
                     diags.Add(Diagnostic.Error(key, Codes.NotForReference,

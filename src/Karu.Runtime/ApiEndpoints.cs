@@ -22,6 +22,9 @@ public static class ApiEndpoints
     /// <summary>The key of the per-record actions, always the last key of a record or row (design D8).</summary>
     public const string ActionsKey = "_actions";
 
+    /// <summary>Lists the collections whose <c>readonlyWhen</c> holds; present only then, before <c>_actions</c>.</summary>
+    public const string ReadOnlyKey = "_readOnly";
+
     /// <summary>The root id key of records and query rows.</summary>
     private const string IdKey = "id";
 
@@ -53,6 +56,7 @@ public static class ApiEndpoints
         app.MapGet("/api/data/{feature}/{entity}", (string feature, string entity, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            if (ChildRoute(model, def) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
             var q = context.Request.Query;
@@ -71,6 +75,7 @@ public static class ApiEndpoints
         app.MapPost("/api/data/{feature}/{entity}", async (string feature, string entity, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            if (ChildRoute(model, def) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Create, caller) is { } forbidden) return forbidden;
             var (body, malformed) = await ReadBody(context.Request);
@@ -86,6 +91,7 @@ public static class ApiEndpoints
         app.MapGet("/api/data/{feature}/{entity}/{id}", (string feature, string entity, string id, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            if (ChildRoute(model, def) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key || records.Get(def, key) is not { } record) return RecordNotFound(feature, entity, id);
@@ -95,6 +101,7 @@ public static class ApiEndpoints
         app.MapPut("/api/data/{feature}/{entity}/{id}", async (string feature, string entity, string id, HttpContext context, RecordService records, RecordActions actions) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            if (ChildRoute(model, def) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Update, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key) return RecordNotFound(feature, entity, id);
@@ -113,6 +120,7 @@ public static class ApiEndpoints
         app.MapDelete("/api/data/{feature}/{entity}/{id}", (string feature, string entity, string id, HttpContext context, RecordService records) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            if (ChildRoute(model, def) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Delete, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key) return RecordNotFound(feature, entity, id);
@@ -132,6 +140,7 @@ public static class ApiEndpoints
             // A kind command replaces a standard action (PUT or DELETE on /api/data); it does not run here.
             if (model.FindCommand(feature, command) is not { Kind: CommandKind.Custom } def || model.FindEntity(def.Entity) is not { } entity)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown command '{feature}/{command}'.")]);
+            if (ChildRoute(model, entity) is { } child) return child;
             var caller = context.GetCaller(model);
             // Keep the System boundary before id/body parsing, storage and extension dispatch, even in no-role mode.
             if (!Access.Allows(model, def, caller)) return Forbidden(def.Label.Text, entity);
@@ -156,6 +165,7 @@ public static class ApiEndpoints
         {
             if (model.FindQuery(feature, query) is not { } def || model.FindEntity(def.From) is not { } source)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown query '{feature}/{query}'.")]);
+            if (ChildRoute(model, source) is { } child) return child;
             if (Refused(model, source, StandardAction.Read, context.GetCaller(model)) is { } forbidden) return forbidden;
             var q = context.Request.Query;
             var result = records.Query(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")));
@@ -174,6 +184,7 @@ public static class ApiEndpoints
             if (ui.For(feature).FindPage(page) is not { Grid: { } grid } pageDef || FindQuery(model, grid.Query) is not { } def
                 || model.FindEntity(def.From) is not { } source)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown list page '{feature}/{page}'.")]);
+            if (ChildRoute(model, source) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, source, StandardAction.Read, caller) is { } forbidden) return forbidden;
             var q = context.Request.Query;
@@ -202,6 +213,7 @@ public static class ApiEndpoints
         app.MapGet("/api/lookup/{feature}/{entity}", (string feature, string entity, HttpContext context, RecordService records) =>
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
+            if (ChildRoute(model, def) is { } child) return child;
             if (Refused(model, def, StandardAction.Read, context.GetCaller(model)) is { } forbidden) return forbidden;
             var result = records.Lookup(def, Q(context.Request.Query, "q"), Q(context.Request.Query, "size"));
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
@@ -236,7 +248,9 @@ public static class ApiEndpoints
     private static Dictionary<string, object?> RecordWithActions(EntityDef entity, Record record, RecordActions actions, Caller caller)
     {
         var id = IdOf(record);
-        return WithActions(RecordJson.ToJson(entity, record), actions.For(entity, [id], caller)[id]);
+        var json = RecordJson.ToJson(entity, record);
+        if (actions.ReadOnlyCollections(entity, id) is { Count: > 0 } readOnly) json[ReadOnlyKey] = readOnly;
+        return WithActions(json, actions.For(entity, [id], caller)[id]);
     }
 
     /// <summary>Adds <c>_actions</c> as the last key (a dictionary keeps insertion order when nothing is removed).</summary>
@@ -306,6 +320,17 @@ public static class ApiEndpoints
 
     internal static EntityDef? Find(AppModel model, string feature, string entity) =>
         model.Features.FirstOrDefault(f => f.Name == feature)?.Entities.FirstOrDefault(e => e.Name == entity);
+
+    /// <summary>Aggregates D5: a child entity has no data, list, lookup or command routes of its own; it is read and
+    /// written through its root. The 404 names the child and its root, before any permission check.</summary>
+    internal static IResult? ChildRoute(AppModel model, EntityDef entity)
+    {
+        if (entity.Owner is not { } owner) return null;
+        var root = model.FindEntity(owner.Root);
+        var rootName = root is null ? owner.Root : $"{root.Feature}/{root.Name}";
+        return Errors(StatusCodes.Status404NotFound,
+            [new FieldError(null, "notFound", $"{entity.Feature}/{entity.Name} is read through {rootName}.")]);
+    }
 
     internal static IResult NotFound(string feature, string entity) =>
         Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown entity '{feature}/{entity}'.")]);

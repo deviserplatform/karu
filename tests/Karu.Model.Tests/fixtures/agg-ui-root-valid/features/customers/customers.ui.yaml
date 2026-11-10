@@ -1,0 +1,10 @@
+pages:
+  CustomerDetail:
+    template: detail
+    form:
+      entity: Customer
+      sections:
+        - { title: Identity, fields: [number, name, email] }
+navigation:
+  - label: Customers
+    items: [Customer, { page: CustomerCreate }]

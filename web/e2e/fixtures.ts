@@ -68,6 +68,10 @@ export interface MetadataOptions {
   views?: boolean;
   /** true: navigation items `Draft products`, `Active products`, `Discontinued products` after `Products` (D11). */
   viewNav?: boolean;
+  /** Enables mock Customer pages with billing value-object fields and an `addresses` child collection. */
+  customers?: boolean;
+  /** With `customers`: false leaves `children` off the Customer pages (a runtime without child metadata). Default true. */
+  customerChildren?: boolean;
   /** The envelope's `startRoute`; default `catalogue/product`. */
   startRoute?: string;
 }
@@ -237,6 +241,36 @@ export const APPROVALS_NAV_GROUP = {
   label: L('karu.navigation.approvals', 'Approvals'), items: [{ label: L('karu.pages.MyApprovals', 'My approvals'), page: 'karu.MyApprovals' }],
 };
 
+const customerChildren = () => [{
+  name: 'addresses', label: L('customers.Customer.addresses', 'Addresses'), entity: 'customers/CustomerAddress', fields: [
+    { field: 'label', label: L('customers.CustomerAddress.label', 'Label'), type: 'string', required: true },
+    { field: 'address', label: L('customers.CustomerAddress.address', 'Address'), type: 'value', fields: [
+      { field: 'line1', label: L('customers.Address.line1', 'Line1'), type: 'string' },
+      { field: 'city', label: L('customers.Address.city', 'City'), type: 'string' },
+      { field: 'country', label: L('customers.Address.country', 'Country'), type: 'string' },
+    ] },
+    { field: 'formatted', label: L('customers.CustomerAddress.formatted', 'Formatted'), type: 'string', readOnly: true },
+  ],
+}];
+
+const customerFields = () => [
+  { field: 'name', label: L('customers.Customer.name', 'Name'), type: 'string', required: true, maxLength: 200 },
+  { field: 'billing', label: L('customers.Customer.billing', 'Billing'), type: 'value', required: true, fields: [
+    { field: 'line1', label: L('customers.Address.line1', 'Line1'), type: 'string', required: true, maxLength: 120 },
+    { field: 'line2', label: L('customers.Address.line2', 'Line2'), type: 'string', maxLength: 120 },
+    { field: 'city', label: L('customers.Address.city', 'City'), type: 'string', required: true, maxLength: 80 },
+    { field: 'postalCode', label: L('customers.Address.postalCode', 'Postal code'), type: 'string', required: true, maxLength: 20 },
+    { field: 'country', label: L('customers.Address.country', 'Country'), type: 'string', required: true, minLength: 2, maxLength: 2 },
+  ] },
+  { field: 'shipping', label: L('customers.Customer.shipping', 'Shipping'), type: 'value', fields: [
+    { field: 'line1', label: L('customers.Address.line1', 'Line1'), type: 'string' },
+    { field: 'city', label: L('customers.Address.city', 'City'), type: 'string' },
+    { field: 'kind', label: L('customers.Address.kind', 'Kind'), type: 'enum', values: [
+      { value: 'Home', label: L('customers.Address.kind.Home', 'Home') }, { value: 'Office', label: L('customers.Address.kind.Office', 'Office') },
+    ] },
+  ] },
+];
+
 export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
   app: { name: 'backoffice', label: L('app.label', 'Backoffice') },
   modelCommit,
@@ -249,6 +283,7 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       ...(o.brands ? [{ label: L('catalogue.pages.BrandList', 'Brands'), page: 'BrandList' }] : []),
     ],
   }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : []),
+  ...(o.customers ? [{ label: L('customers.label', 'Customers'), items: [{ label: L('customers.pages.CustomerList', 'Customers'), page: 'CustomerList' }] }] : []),
   ...(o.approvals ? [APPROVALS_NAV_GROUP] : [])],
   pages: [
     o.queryList || o.views ? queryProductList(o) : {
@@ -281,6 +316,11 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       ...(o.lifecycle ? { recordActions: hide(PRODUCT_RECORD_ACTIONS, o.hiddenActions), stateField: PRODUCT_STATE_FIELD } : {}),
       ...(o.approvals ? { approvals: productApprovalsBlock(o.approvalDefinitions) } : {}),
     },
+    ...(o.customers ? [
+      { name: 'CustomerList', template: 'list', route: 'customers/customer', title: L('customers.pages.CustomerList', 'Customers'), isDefault: true, entity: 'customers/Customer', dataEndpoint: '/api/data/customers/Customer', defaultSort: { field: 'id', dir: 'asc' }, columns: [{ field: 'name', label: L('customers.Customer.name', 'Name'), type: 'string', sortable: true }], actions: [{ name: 'create', label: L('customers.actions.create', 'New customer'), page: 'CustomerCreate' }], detailPage: 'CustomerDetail' },
+      { name: 'CustomerCreate', template: 'form', route: 'customers/customer/new', title: L('customers.pages.CustomerCreate', 'New customer'), isDefault: true, entity: 'customers/Customer', dataEndpoint: '/api/data/customers/Customer', fields: customerFields(), ...(o.customerChildren === false ? {} : { children: customerChildren() }) },
+      { name: 'CustomerDetail', template: 'detail', route: 'customers/customer/:id', title: L('customers.pages.CustomerDetail', 'Customer'), isDefault: false, entity: 'customers/Customer', dataEndpoint: '/api/data/customers/Customer', listPage: 'CustomerList', fields: customerFields(), ...(o.customerChildren === false ? {} : { children: customerChildren() }) },
+    ] : []),
     ...(o.brands ? [brandList(o)] : []),
     ...(o.orders ? [orderList(o)] : []),
     {
@@ -329,6 +369,8 @@ export interface Mock {
   deletes: string[];
   /** One-shot canned answers, keyed `<METHOD> <path>` (see `reply`); checked before the mock's own logic. */
   replies: Map<string, Reply>;
+  /** The customers served by /api/data/customers/Customer (`customers` option); tests may edit them before navigating. */
+  customers: Record<string, unknown>[];
 }
 
 /** A canned HTTP answer for `reply`. */
@@ -366,6 +408,10 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
   const mock: Mock = {
     products: [...products], brands: [...BRANDS], categories: [...CATEGORIES], listRequests: [], lookupRequests: [], posts: [], reads: [], puts: [],
     orders: [...(opts.orderRecords ?? [])], commands: [], deletes: [], replies: new Map(),
+    customers: [{ id: 4, name: 'Acme', billing: { line1: '1 Main', line2: null, city: 'Berlin', postalCode: '10115', country: 'DE' }, addresses: [
+      { id: 10, label: 'Home', address: { line1: '2 Side St', city: 'Bonn', country: 'DE' }, formatted: '2 Side St, Bonn, DE' },
+      { id: 11, label: 'Office', address: { line1: '3 Park Ave', city: 'Köln', country: 'DE' }, formatted: '3 Park Ave, Köln, DE' },
+    ], _actions: ['update'] }],
   };
   // A runtime without sessions by default (404 = access checks off); mockSession, registered later, takes precedence.
   await page.route('**/api/session', (r) => r.fulfill({ status: 404, json: { errors: [{ field: null, code: 'notFound', message: 'Not found.' }] } }));
@@ -373,6 +419,35 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
     opts.metadataStatus && opts.metadataStatus !== 200
       ? r.fulfill({ status: opts.metadataStatus, json: { errors: [{ field: null, code: 'error', message: 'boom' }] } })
       : r.fulfill({ json: metadata(opts.commit, opts) }));
+  if (opts.customers) {
+    const customers = mock.customers;
+    let nextAddress = 100;
+    const withIds = (items: Record<string, unknown>[]) => items.map((a) => ({ formatted: [(a['address'] as Record<string, unknown> | null)?.['line1'], (a['address'] as Record<string, unknown> | null)?.['city']].filter(Boolean).join(', '), ...a, id: a['id'] ?? nextAddress++ }));
+    await page.route('**/api/data/customers/Customer**', async (r) => {
+      const req = r.request(), url = new URL(req.url());
+      const match = url.pathname.match(/\/(\d+)$/);
+      if (req.method() === 'GET' && match) return r.fulfill({ json: customers.find(x => x.id === Number(match[1])) ?? {} });
+      if (req.method() === 'GET') return r.fulfill({ json: { items: customers, total: customers.length, page: 1, size: 20 } });
+      const body = req.postDataJSON() as Record<string, unknown>;
+      const canned = cannedReply(mock, req.method(), url.pathname);
+      if (req.method() === 'POST') {
+        mock.posts.push(body);
+        if (canned) return fulfill(r, canned);
+        if ((body['billing'] as Record<string, unknown> | undefined)?.['country'] === 'XX') return r.fulfill({ status: 422, json: { errors: [{ field: 'billing.country', message: 'Country is invalid.' }] } });
+        const created = { ...body, id: 5, addresses: withIds((body['addresses'] as Record<string, unknown>[] | undefined) ?? []), _actions: ['update'] };
+        customers.push(created);
+        return r.fulfill({ status: 201, json: created });
+      }
+      mock.puts.push({ id: match?.[1] ?? '', body });
+      if (canned) return fulfill(r, canned);
+      if (body['billing'] && (body['billing'] as Record<string, unknown>)['country'] === 'XX') return r.fulfill({ status: 422, json: { errors: [{ field: 'billing.country', message: 'Country is invalid.' }] } });
+      const target = customers.find(x => x.id === Number(match?.[1])) ?? customers[0];
+      const { addresses, ...rest } = body;
+      Object.assign(target, rest);
+      if (Array.isArray(addresses)) target['addresses'] = withIds(addresses as Record<string, unknown>[]);
+      return r.fulfill({ json: target });
+    });
+  }
   await page.route('**/api/data/catalogue/Product**', async (r) => {
     const req = r.request();
     const url = new URL(req.url());

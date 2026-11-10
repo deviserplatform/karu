@@ -47,6 +47,10 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
     public RecordReader Reader { get; } = new(dialect, model);
 
+    /// <summary>Child collections inside the root's save (add-children-and-value-objects D5, D6).</summary>
+    internal AggregateWriter Aggregates => _aggregates ??= new AggregateWriter(this);
+    private AggregateWriter? _aggregates;
+
     /// <summary>D7 step 6: the event dispatcher (D8), with the same model and invoker.</summary>
     public EventDispatcher Events { get; } = new(model, extensions);
 
@@ -64,15 +68,18 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var rules = RecordRules.ForCreate(model, entity);
         var command = Access.ExplicitCommand(model, entity, CommandKind.Create);
         Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
-        var validation = WithDefaults(entity, body, FieldRules.Validate(entity, body));
+        var submission = Aggregates.Split(entity, body);
+        var validation = WithDefaults(entity, submission.RootBody, FieldRules.Validate(entity, submission.RootBody));
         var errors = validation.Errors.ToList();
         var (connection, tx) = (scope.Connection, scope.Transaction);
 
-        // Step 1: reference checks join the other field errors (design D4).
+        // Step 1: reference checks join the other field errors (design D4); so do the items of the collections.
         CheckReferences(connection, tx, entity, validation, errors);
-        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors));
+        var plan = Aggregates.Validate(scope, entity, submission, null, errors);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
 
         var stored = Stored(entity, validation);
+        var childErrors = Aggregates.Check(scope, plan); // the children's calculations and rules, after the root's field checks
         Dictionary<string, object?>? proposed = null;
         if (NeedsProposed(entity, rules, command))
         {
@@ -81,6 +88,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             var calculated = StoredCalculations(entity, proposed, stored);
 
             var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
             // Step 4: the explicit create command's handler, with an empty input.
@@ -90,11 +98,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
             }
         }
+        else if (childErrors.Count > 0) return Invalid(childErrors);
 
         // Step 5: the write.
         var insert = dialect.Writes.Insert(entity, stored);
         if (!TryWrite(entity, () => Convert.ToInt64(connection.ExecuteScalar(insert.Sql, Params(insert), tx), Inv), out var newId, out var unique))
             return Invalid([unique!]);
+        // The children follow the root in the same transaction (D5); a unique violation there ends the core.
+        if (Aggregates.Write(scope, plan, newId) is { } childWriteErrors) return Invalid(childWriteErrors);
 
         // Step 6 (group 8): the explicit create command's events, from the record as written (with its new id).
         if (proposed is not null) proposed[entity.Id.Name] = newId;
@@ -115,7 +126,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var rules = RecordRules.ForUpdate(model, entity);
         var command = Access.ExplicitCommand(model, entity, CommandKind.Update);
         Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
-        var validation = FieldRules.Validate(entity, body);
+        var submission = Aggregates.Split(entity, body);
+        var validation = FieldRules.Validate(entity, submission.RootBody);
         var errors = validation.Errors.ToList();
         var (connection, tx) = (scope.Connection, scope.Transaction);
 
@@ -125,9 +137,16 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [StandardNotAvailable("Update", entity, id)]);
 
         CheckReferences(connection, tx, entity, validation, errors);
-        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors));
+        // The submitted collections against the stored live children (ids, references, field rules). A collection whose
+        // readonlyWhen holds on the stored root refuses a changed array (409), before the child rules run; the entity-level
+        // readonlyWhen above has already refused the whole update.
+        var plan = Aggregates.Validate(scope, entity, submission, id, errors);
+        if (Aggregates.ReadOnlyRefusal(scope, entity, id, plan, errors) is { } readOnly)
+            return WriteOutcome.Failed(WriteStatus.NotAvailable, [readOnly]);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
 
         var stored = Stored(entity, validation);
+        var childErrors = Aggregates.Check(scope, plan); // the children's calculations and rules, after the field checks
         Dictionary<string, object?>? proposed = null;
         if (NeedsProposed(entity, rules, command))
         {
@@ -136,6 +155,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             var calculated = StoredCalculations(entity, proposed, stored);
 
             var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
             // Step 4: the explicit update command's handler, with an empty input.
@@ -145,6 +165,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
             }
         }
+        else if (childErrors.Count > 0) return Invalid(childErrors);
 
         // Step 5: the write.
         var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
@@ -152,6 +173,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
             return Invalid([unique!]);
         if (rows == 0) return NotFound();
+        // The submitted collections follow the root in the same transaction (D5); a unique violation there ends the core.
+        if (Aggregates.Write(scope, plan, id) is { } childWriteErrors) return Invalid(childWriteErrors);
 
         // Step 6 (group 8): the explicit update command's events.
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command?.QualifiedName);
@@ -182,7 +205,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         foreach (var referencing in model.Entities)
         {
             long count = 0;
-            foreach (var field in referencing.Fields.Where(f => f.Type == FieldType.Ref && f.Target!.QualifiedName == entity.QualifiedName))
+            // A child's owner field points at its root; the root's own children cascade, so they never refuse the delete.
+            foreach (var field in referencing.Fields.Where(f => f.Type == FieldType.Ref && f.Target!.QualifiedName == entity.QualifiedName
+                && !(referencing.OwnerField is { } owner && f.Name == owner.Name)))
             {
                 var sql = dialect.QueryCompiler.Compile(QueryResolver.ReferencedBy(referencing, field, id)).Count;
                 count += Convert.ToInt64(connection.ExecuteScalar(sql.Sql, Params(sql), tx), Inv);
@@ -213,6 +238,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
         var delete = dialect.Writes.SoftDelete(entity, id, dialect.Values.ToDb(entity.DeletedAt, deletedAt)!);
         if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
+        // The live children follow with the same deleted_at, in the same transaction (add-children-and-value-objects D5).
+        Aggregates.Cascade(scope, entity, id, deletedAt);
 
         // Step 6 (group 8): the explicit delete command's events, from the record before the delete.
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command?.QualifiedName);
@@ -402,10 +429,16 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             if (entity.IsStateField(field))
                 throw HandlerFailed(handler, $"the handler changed '{name}', a state field; state fields change only through transition.");
 
-            var check = FieldRules.ValidateFields([Writable(field)], JsonSerializer.SerializeToElement(new JsonObject { [name] = JsonNode.Parse(json.GetRawText()) }),
+            // A value field is one whole nested object, checked by the value-field rules (part errors at billing.city).
+            var writable = field.Type == FieldType.Value
+                ? new FieldDef(field.Name, field.Type, field.Column, field.Label, required: field.Required, valueObject: field.ValueObject,
+                    parts: field.Parts.Select(Writable).ToList())
+                : Writable(field);
+            var check = FieldRules.ValidateFields([writable], JsonSerializer.SerializeToElement(new JsonObject { [name] = JsonNode.Parse(json.GetRawText()) }),
                 entity.Label.Text);
             if (!check.IsValid)
-                throw HandlerFailed(handler, $"the handler set '{name}' to {Shown(json)}: {string.Join(" ", check.Errors.Select(e => e.Message))}");
+                throw HandlerFailed(handler, $"the handler set '{name}' to {Shown(json)}: " +
+                    string.Join(" ", check.Errors.Select(e => field.Type == FieldType.Value ? $"{e.Field}: {e.Message}" : e.Message)));
             var value = check.Values[name];
             if (field.Type == FieldType.Ref && value is long refId && !Exists(connection, tx, Target(field), refId))
                 throw HandlerFailed(handler, $"the handler set '{name}' to {Text(refId)}: {Target(field).Label.Text} {Text(refId)} does not exist.");
@@ -418,7 +451,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             proposed[field.Name] = field.Type == FieldType.Ref && value is long refId
                 ? new RefValue(refId, Reader.Display(connection, tx, Target(field), refId))
                 : value;
-            write![field.Name] = dialect.Values.ToDb(field, value);
+            // Expand writes a value field as its part columns (billing.city), a null one as all NULL.
+            foreach (var (column, stored) in Expand(entity, new Dictionary<string, object?> { [field.Name] = value })) write![column] = stored;
         }
         var recalculated = StoredCalculations(entity, proposed, write!);
 
@@ -527,7 +561,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// Create rule for defaults (design D6): each field with a <c>default</c> that <paramref name="body"/> leaves out
     /// takes the default, and its <c>required</c> error is dropped. Without such fields the validation is returned as is.
     /// </summary>
-    private static ValidationResult WithDefaults(EntityDef entity, JsonElement body, ValidationResult validation)
+    internal static ValidationResult WithDefaults(EntityDef entity, JsonElement body, ValidationResult validation)
     {
         var defaulted = entity.Fields
             .Where(f => f.Default is not null && !(body.ValueKind == JsonValueKind.Object && body.TryGetProperty(f.Name, out _)))
@@ -554,7 +588,26 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     }
 
     private Dictionary<string, object?> Stored(EntityDef entity, ValidationResult validation) =>
-        validation.Values.ToDictionary(kv => kv.Key, kv => dialect.Values.ToDb(entity.Field(kv.Key)!, kv.Value));
+        Expand(entity, validation.Values);
+
+    /// <summary>
+    /// The write values in storage form: a scalar field stays under its name, a value field becomes one entry per part
+    /// keyed by its storage name (<c>billing.city</c>, which the write builders map to <c>billing_city</c>); a null
+    /// value field writes every part as NULL. A whole value-field key never reaches a builder.
+    /// </summary>
+    internal Dictionary<string, object?> Expand(EntityDef entity, IReadOnlyDictionary<string, object?> values)
+    {
+        var stored = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (name, value) in values)
+        {
+            var field = entity.Field(name)!;
+            if (field.Type != FieldType.Value) { stored[name] = dialect.Values.ToDb(field, value); continue; }
+            var parts = value as IReadOnlyDictionary<string, object?>;
+            foreach (var part in field.Parts)
+                stored[field.StorageName(part)] = dialect.Values.ToDb(part, parts is not null && parts.TryGetValue(part.Name, out var v) ? v : null);
+        }
+        return stored;
+    }
 
     /// <summary>
     /// D8 step 2, create: the validated values plus defaults, id null, every reference resolved to a
@@ -627,7 +680,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     }
 
     /// <summary>True when the live record <paramref name="id"/> satisfies <paramref name="condition"/> (QueryResolver.Matching).</summary>
-    private bool Matches(DbConnection connection, DbTransaction tx, EntityDef entity, long id, ConditionDef condition)
+    internal bool Matches(DbConnection connection, DbTransaction tx, EntityDef entity, long id, ConditionDef condition)
     {
         var count = dialect.QueryCompiler.Compile(QueryResolver.Matching(model, entity, [id], condition, dialect.Values)).Count;
         return Convert.ToInt64(connection.ExecuteScalar(count.Sql, Params(count), tx), Inv) > 0;
@@ -668,11 +721,16 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     private static WriteOutcome Invalid(IReadOnlyList<FieldError> errors) => WriteOutcome.Failed(WriteStatus.Invalid, errors);
 
     /// <summary>Errors sorted by field order (stable); errors on no field or an unknown key go last.</summary>
-    private static List<FieldError> InFieldOrder(IReadOnlyList<FieldDef> fields, List<FieldError> errors)
+    /// <summary>The errors of a collection (<c>addresses</c>, <c>addresses[1].label</c>) rank after every field, in
+    /// <paramref name="collections"/> order.</summary>
+    internal static List<FieldError> InFieldOrder(IReadOnlyList<FieldDef> fields, List<FieldError> errors,
+        IReadOnlyList<ChildCollectionDef>? collections = null)
     {
         var rank = fields.Select((f, i) => (f.Name, i)).ToDictionary(x => x.Name, x => x.i, StringComparer.Ordinal);
+        if (collections is not null)
+            for (var c = 0; c < collections.Count; c++) rank.TryAdd(collections[c].Name, fields.Count + c);
         return errors.Select((e, i) => (e, i))
-            .OrderBy(x => x.e.Field is { } f && rank.TryGetValue(f, out var r) ? r : int.MaxValue)
+            .OrderBy(x => x.e.Field is { } f && rank.TryGetValue(f.Split('.', '[')[0], out var r) ? r : int.MaxValue)
             .ThenBy(x => x.i)
             .Select(x => x.e).ToList();
     }

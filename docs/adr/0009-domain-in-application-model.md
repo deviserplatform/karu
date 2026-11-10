@@ -46,4 +46,5 @@ Chosen option: "Inside the application model". The metamodel still keeps domain 
 ## More Information
 
 * Source: design plan decision D9, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
+* Amended 2026-11-10: the application model now also declares aggregates (`aggregate`, `children`, owner and `readonlyWhen` on a collection) and value objects (`valueObjects`, `value:`) in the same feature files (change add-children-and-value-objects); the sample's `customers` feature is the example.
 * Amended 2026-10-29 with the Phase 0 spike findings: [spikes/yaml-validator/FINDINGS.md](../../spikes/yaml-validator/FINDINGS.md) (enforced as rule KARU402; queries and events are blocked too because an entity reference resolves only to entities).

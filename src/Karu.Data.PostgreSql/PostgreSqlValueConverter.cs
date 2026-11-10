@@ -26,6 +26,8 @@ public sealed class PostgreSqlValueConverter : IValueConverter
                 FieldType.Enum => ToEnum(field, value),
                 FieldType.Date => ToDate(value),
                 FieldType.DateTime => new DateTimeOffset(ToDateTimeUtc(value), TimeSpan.Zero),
+                // Only parts reach storage (add-children-and-value-objects design D3).
+                FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
                 _ => throw new NotSupportedException(field.Type.ToString()),
             };
         }
@@ -60,6 +62,8 @@ public sealed class PostgreSqlValueConverter : IValueConverter
                     DateTimeOffset dto => dto.UtcDateTime,
                     _ => throw Unexpected(stored),
                 },
+                // Only parts reach storage (add-children-and-value-objects design D3).
+                FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
                 _ => throw new NotSupportedException(field.Type.ToString()),
             };
         }

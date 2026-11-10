@@ -4,7 +4,13 @@ public sealed record EntityDef
 {
     /// <param name="feature">Feature folder name, e.g. catalogue.</param>
     /// <param name="declaredFields">Fields in declaration order; the platform id and deletedAt are added in front.</param>
-    public EntityDef(string feature, string name, IEnumerable<FieldDef> declaredFields)
+    /// <param name="isAggregate">True for an aggregate root (<c>aggregate: true</c>); needed for <paramref name="children"/>.</param>
+    /// <param name="children">The root's child collections in declaration order.</param>
+    /// <param name="owner">For a child entity: its root and collection; needs <paramref name="ownerField"/>.</param>
+    /// <param name="ownerField">For a child entity: the owner field from <see cref="FieldDef.ForOwner"/>, placed after
+    /// deletedAt.</param>
+    public EntityDef(string feature, string name, IEnumerable<FieldDef> declaredFields, bool isAggregate = false,
+        IEnumerable<ChildCollectionDef>? children = null, OwnerDef? owner = null, FieldDef? ownerField = null)
     {
         // Defence in depth: identifiers that reach SQL come only from here, and must be boring.
         Table = Naming.Table(feature, name);
@@ -12,15 +18,28 @@ public sealed record EntityDef
         if (declared.Any(f => f.Name == "id")) throw new ArgumentException($"Entity {name} declares the reserved field 'id'");
         if (declared.Any(f => f.Name == FieldDef.PlatformDeletedAt.Name))
             throw new ArgumentException($"Entity {name} declares the reserved field 'deletedAt'");
+        if ((owner == null) != (ownerField == null))
+            throw new ArgumentException($"Entity {name}: a child entity needs both its owner and its owner field");
+        if (ownerField != null && (ownerField.Type != FieldType.Ref || !ownerField.Required || !ownerField.ReadOnly || !ownerField.IsPlatform
+                || ownerField.Target!.QualifiedName != owner!.Root))
+            throw new ArgumentException($"Entity {name}: the owner field must be a required, read-only platform reference to {owner?.Root}");
+        if (ownerField != null && declared.Any(f => f.Name == ownerField.Name))
+            throw new ArgumentException($"Entity {name} declares '{ownerField.Name}', which is its owner field");
         Feature = feature;
         Name = name;
         QualifiedName = $"{Naming.PascalCase(feature)}.{name}";
         Label = Label.ForEntity(feature, name);
         DeclaredFields = declared;
-        Fields = [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, .. declared];
+        Fields = ownerField == null ? [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, .. declared]
+            : [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, ownerField, .. declared];
+        IsAggregate = isAggregate;
+        Owner = owner;
+        OwnerField = ownerField;
+        if (owner != null && isAggregate) throw new ArgumentException($"Child entity {name} cannot be an aggregate root");
+        Children = (children ?? []).ToArray();
         Id = Fields[0];
         DeletedAt = Fields[1];
-        Columns = Fields.Where(f => f.HasColumn).ToArray();
+        Columns = Fields.SelectMany(f => f.Type == FieldType.Value ? f.Parts : f.HasColumn ? [f] : Array.Empty<FieldDef>()).ToArray();
         DisplayField = declared.FirstOrDefault(f => f is { Name: "name", Type: FieldType.String, HasColumn: true })
             ?? declared.FirstOrDefault(f => f is { Type: FieldType.String, HasColumn: true })
             ?? Id;
@@ -31,23 +50,63 @@ public sealed record EntityDef
     public string QualifiedName { get; }
     public string Table { get; }
     public Label Label { get; }
-    /// <summary>Platform fields first: <c>[id, deletedAt, ...declared]</c> (design D1).</summary>
+    /// <summary>Platform fields first: <c>[id, deletedAt, ...declared]</c> (design D1); a child entity has its owner field
+    /// after deletedAt: <c>[id, deletedAt, customer, ...declared]</c>.</summary>
     public IReadOnlyList<FieldDef> Fields { get; }
     /// <summary>The declared fields in declaration order, without the platform fields.</summary>
     public IReadOnlyList<FieldDef> DeclaredFields { get; }
     public FieldDef Id { get; }
     /// <summary>The platform soft-delete field (column <c>deleted_at</c>).</summary>
     public FieldDef DeletedAt { get; }
+    /// <summary>True for an aggregate root (<c>aggregate: true</c>).</summary>
+    public bool IsAggregate { get; }
+    /// <summary>The root's child collections in declaration order; empty for other entities. Settable with <c>with</c>
+    /// (the builder adds each collection's readonlyWhen once every entity exists).</summary>
+    public IReadOnlyList<ChildCollectionDef> Children
+    {
+        get => _children;
+        init
+        {
+            var list = value.ToArray();
+            if (list.Length > 0 && !IsAggregate) throw new ArgumentException($"Entity {Name} declares children and needs isAggregate");
+            if (list.Select(c => c.Name).Distinct().Count() != list.Length)
+                throw new ArgumentException($"Entity {Name} declares a collection twice");
+            _children = Array.AsReadOnly(list);
+        }
+    }
+    readonly IReadOnlyList<ChildCollectionDef> _children = [];
+    /// <summary>For a child entity: the root and collection that own it; null otherwise.</summary>
+    public OwnerDef? Owner { get; }
+    /// <summary>True when the entity is the child of an aggregate root's collection.</summary>
+    public bool IsChild => Owner != null;
+    /// <summary>For a child entity: the platform owner field (<c>customer</c>, column <c>customer_id</c>); null
+    /// otherwise.</summary>
+    public FieldDef? OwnerField { get; }
 
-    /// <summary>The fields that have a database column (<see cref="FieldDef.HasColumn"/>), in <see cref="Fields"/> order:
-    /// every field except computed fields that are not stored.</summary>
+    /// <summary>A child collection by name, or null.</summary>
+    public ChildCollectionDef? Child(string name) => Children.FirstOrDefault(c => c.Name == name);
+
+    /// <summary>The storage columns in <see cref="Fields"/> order: every field with a column
+    /// (<see cref="FieldDef.HasColumn"/>, so not computed fields that are not stored), with each value field replaced in
+    /// place by its <see cref="FieldDef.Parts"/>.</summary>
     public IReadOnlyList<FieldDef> Columns { get; }
 
     /// <summary>The field whose value is a record's display text: the declared string field <c>name</c>, else the
     /// first declared string field, else <see cref="Id"/>. Fields without a column are skipped.</summary>
     public FieldDef DisplayField { get; }
 
-    public FieldDef? Field(string name) => Fields.FirstOrDefault(f => f.Name == name);
+    /// <summary>A field by name, or a value field's part by its storage name (<c>billing.line1</c>, see
+    /// <see cref="FieldDef.StorageName"/>), so storage writes keyed by column names reach part columns; null when
+    /// neither exists.</summary>
+    public FieldDef? Field(string name)
+    {
+        var field = Fields.FirstOrDefault(f => f.Name == name);
+        if (field != null) return field;
+        var dot = name.IndexOf('.');
+        if (dot < 0) return null;
+        var owner = Fields.FirstOrDefault(f => f.Name == name[..dot]);
+        return owner is { Type: FieldType.Value } ? owner.Part(name[(dot + 1)..]) : null;
+    }
 
     /// <summary>The entity's state machines in declaration order; empty when it has none. Each machine's field must be a
     /// declared enum field of this entity (the builder also makes it read-only and gives it a default).</summary>

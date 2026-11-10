@@ -35,8 +35,8 @@ public sealed class EntityRecord
     public long? Id => Schema.IdField is { } f ? (long?)_values[_index[f.Name]] : null;
 
     /// <summary>Reads a field as <typeparamref name="T"/>: string (string and enum fields), int, decimal, bool,
-    /// <see cref="DateOnly"/>, <see cref="DateTime"/> (UTC), long (the id) or <see cref="RecordRef"/>, or their nullable
-    /// forms. A null read as a value type that cannot be null throws <see cref="FieldTypeException"/>.</summary>
+    /// <see cref="DateOnly"/>, <see cref="DateTime"/> (UTC), long (the id), <see cref="RecordRef"/> or <see cref="ValueRecord"/>, or
+    /// their nullable forms. A null read as a value type that cannot be null throws <see cref="FieldTypeException"/>.</summary>
     public T Get<T>(string field)
     {
         var (schema, value) = Read(field);
@@ -45,9 +45,12 @@ public sealed class EntityRecord
         var expected = WireFormat.ClrType(schema.Kind);
         if (underlying != expected)
         {
-            var how = schema.Kind == FieldKind.Ref
-                ? $"read it with Ref(\"{field}\")"
-                : $"read it as {expected.Name}";
+            var how = schema.Kind switch
+            {
+                FieldKind.Ref => $"read it with Ref(\"{field}\")",
+                FieldKind.Value => $"read it with GetValueObject(\"{field}\")",
+                _ => $"read it as {expected.Name}",
+            };
             throw new FieldTypeException(Entity, field,
                 $"{Entity}.{field} is {WireFormat.TypeName(schema.Kind)}; {how}, not as {TypeName(requested)}.");
         }
@@ -71,6 +74,17 @@ public sealed class EntityRecord
             throw new FieldTypeException(Entity, field,
                 $"{Entity}.{field} is {WireFormat.TypeName(schema.Kind)}; Ref() reads ref fields only, read it as {WireFormat.ClrType(schema.Kind).Name}.");
         return (RecordRef?)value;
+    }
+
+    /// <summary>Reads a value field as its parts; null when the field has no value. A field that is not a value field
+    /// throws <see cref="FieldTypeException"/>.</summary>
+    public ValueRecord? GetValueObject(string field)
+    {
+        var (schema, value) = Read(field);
+        if (schema.Kind != FieldKind.Value)
+            throw new FieldTypeException(Entity, field,
+                $"{Entity}.{field} is {WireFormat.TypeName(schema.Kind)}; GetValueObject() reads value fields only, read it as {WireFormat.ClrType(schema.Kind).Name}.");
+        return (ValueRecord?)value;
     }
 
     (FieldSchema Schema, object? Value) Read(string field)
@@ -108,7 +122,7 @@ public sealed class EntityRecord
             }
             try
             {
-                record._values[i] = WireFormat.Read(field.Kind, p.Value);
+                record._values[i] = WireFormat.Read(field, p.Value);
             }
             catch (WireFormatException e)
             {
@@ -136,7 +150,7 @@ public sealed class EntityRecord
                 if (value is not null) throw ComputedInInput(schema, field);
                 continue;
             }
-            if (!WireFormat.TryConvert(field.Kind, value, out var converted))
+            if (!WireFormat.TryConvert(field, value, out var converted))
                 throw new FieldTypeException(schema.QualifiedName, name,
                     $"{schema.QualifiedName}.{name} is {WireFormat.TypeName(field.Kind)}; {Grammar.A(value!.GetType().Name)} value cannot be stored in it.");
             record._values[i] = converted;
@@ -164,7 +178,7 @@ public sealed class EntityRecord
             var field = Schema.Fields[i];
             if (ForCalculation && field.IsComputed) continue;
             writer.WritePropertyName(field.Name);
-            WireFormat.Write(writer, field.Kind, _values[i]);
+            WireFormat.Write(writer, field, _values[i]);
         }
         writer.WriteEndObject();
     }

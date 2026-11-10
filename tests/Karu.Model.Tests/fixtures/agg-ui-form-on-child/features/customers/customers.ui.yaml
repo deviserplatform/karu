@@ -1,0 +1,7 @@
+pages:
+  AddressDetail:
+    template: detail
+    form:
+      entity: CustomerAddress
+      sections:
+        - { title: Address, fields: [label] }

@@ -13,7 +13,8 @@ namespace Karu.Extensions;
 /// commands), an event with <see cref="EventRecord.FromJson"/> (the contract's event);</item>
 /// <item>a calculation's value is written with <see cref="WireFormat.Write"/> for the contract's output kind;</item>
 /// <item>a handler's changes and a subscriber's writes are checked against their schemas and written as effect values
-/// (<see cref="WireFormat.TryEffectJson"/>, references as ids), write names qualified;</item>
+/// (<see cref="WireFormat.TryEffectJson(FieldSchema, object?, out JsonElement)"/>, references as ids, a value field as its
+/// whole nested object), write names qualified;</item>
 /// <item>an error on a field the input entity lacks, a bad change or write, any exception, and an unknown contract
 /// become <see cref="InvocationResult.Failure"/>.</item>
 /// </list>
@@ -87,7 +88,7 @@ public sealed class InProcessInvoker : IExtensionInvoker
         if (result is null)
             return InvocationResult.ForFailure(schema.QualifiedName, schema.Kind, Failed(schema.QualifiedName, "the rule returned no result."));
         foreach (var error in result.Errors)
-            if (error.Field is { } field && !schema.Input.HasField(field))
+            if (error.Field is { } field && !schema.Input.HasFieldPath(field))
                 return InvocationResult.ForFailure(schema.QualifiedName, schema.Kind, Failed(schema.QualifiedName,
                     $"the rule reported an error on '{field}', which '{schema.Input.QualifiedName}' does not have."));
         return InvocationResult.ForOutcome(schema.QualifiedName, result.Errors);
@@ -104,7 +105,7 @@ public sealed class InProcessInvoker : IExtensionInvoker
         if (result is null) return Failure(schema, "the handler returned no result.");
         var entity = schema.Input;
         foreach (var error in result.Errors)
-            if (error.Field is { } field && !entity.HasField(field))
+            if (error.Field is { } field && !entity.HasFieldPath(field))
                 return Failure(schema, $"the handler reported an error on '{field}', which '{entity.QualifiedName}' does not have.");
         if (!result.Valid) return InvocationResult.ForHandler(schema.QualifiedName, result.Errors, []);
         var changes = new List<KeyValuePair<string, JsonElement>>(result.Changes.Count);
@@ -115,8 +116,8 @@ public sealed class InProcessInvoker : IExtensionInvoker
                 return Failure(schema, $"the handler changed '{name}', which '{entity.QualifiedName}' does not have.");
             if (field.Kind == FieldKind.Id) return Failure(schema, $"the handler changed '{name}', the record id.");
             if (field.IsComputed) return Failure(schema, $"the handler changed '{name}', which is computed.");
-            if (!WireFormat.TryEffectJson(field.Kind, value, out var json))
-                return Failure(schema, $"the handler set '{name}' to {A(value!.GetType().Name)}, but '{name}' is {WireFormat.TypeName(field.Kind)}.");
+            if (!WireFormat.TryEffectJson(field, value, out var json))
+                return Failure(schema, $"the handler set '{name}' to {A(value!.GetType().Name)}, but '{name}' is {Is(field)}.");
             changes.Add(new(name, json));
         }
         return InvocationResult.ForHandler(schema.QualifiedName, [], changes);
@@ -173,12 +174,18 @@ public sealed class InProcessInvoker : IExtensionInvoker
         foreach (var (name, value) in given)
         {
             var field = schema.Find(name) ?? throw new UnknownFieldException(schema.QualifiedName, name, schema.Fields.Select(f => f.Name));
-            if (!WireFormat.TryEffectJson(field.Kind, value, out var json))
-                return $"the subscriber set '{name}' of '{schema.QualifiedName}' to {A(value!.GetType().Name)}, but '{name}' is {WireFormat.TypeName(field.Kind)}.";
+            if (!WireFormat.TryEffectJson(field, value, out var json))
+                return $"the subscriber set '{name}' of '{schema.QualifiedName}' to {A(value!.GetType().Name)}, but '{name}' is {Is(field)}.";
             values.Add(new(name, json));
         }
         return null;
     }
+
+    /// <summary>What a field is, for a misfit message: its type, or for a value field the value object whose ValueRecord
+    /// or dictionary of parts (or null) it takes.</summary>
+    static string Is(FieldSchema field) => field.Kind == FieldKind.Value
+        ? $"a value field of {field.ValueObject}; give a ValueRecord or a dictionary of its parts, or null"
+        : WireFormat.TypeName(field.Kind);
 
     static string OtherFeature(SubscriberTargets targets, string name) =>
         $"a subscriber writes in its own feature '{targets.Feature}' only; it wrote '{name}'.";

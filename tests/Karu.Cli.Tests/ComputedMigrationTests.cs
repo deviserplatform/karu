@@ -3,7 +3,7 @@ using Karu.Cli;
 namespace Karu.Cli.Tests;
 
 /// <summary>add-extension-sdk 5.2 (computed-fields \"Storage of computed fields\"): <c>karu migrations add</c> on a temp
-/// copy of the sample put back to its committed 0001 state (no premium, rule, contracts, extensions, 0002 or 0003 scripts,
+/// copy of the sample put back to its committed 0001 state (no premium, rule, contracts, extensions, customers feature, 0002, 0003 or 0004 scripts,
 /// and none of the price changes of add-handlers-and-events), both dialects. The copy adds the contract and the field; <c>migrations add</c> loads no extensions (D11), so the copy
 /// needs no extension project.</summary>
 [Collection(CliCollection.Name)]
@@ -25,6 +25,7 @@ public sealed class ComputedMigrationTests : IDisposable
     {
         CopyDir(PilotPath(), Model);
         if (Directory.Exists(Path.Combine(Model, "data"))) Directory.Delete(Path.Combine(Model, "data"), true);
+        SampleCustomers.Remove(Model); // the copy is the sample as of 0003: no customers feature, no 0004 scripts
         RewindTo0001();
         Environment.SetEnvironmentVariable("KARU_DATASOURCE", null);
     }

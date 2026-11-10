@@ -22,6 +22,12 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
     /// (design D4). Without roles every caller is allowed everything.</summary>
     public bool AccessChecks => Roles.Count > 0;
 
+    /// <summary>Every value object, feature by feature, each feature's in declaration order.</summary>
+    public IEnumerable<ValueObjectDef> ValueObjects => Features.SelectMany(f => f.ValueObjects);
+
+    /// <summary>A value object by qualified name (e.g. Customers.Address), or null.</summary>
+    public ValueObjectDef? FindValueObject(string qualifiedName) => ValueObjects.FirstOrDefault(v => v.QualifiedName == qualifiedName);
+
     public IEnumerable<EntityDef> Entities => Features.SelectMany(f => f.Entities);
 
     /// <summary>Every command, feature by feature, each feature's in declaration order.</summary>

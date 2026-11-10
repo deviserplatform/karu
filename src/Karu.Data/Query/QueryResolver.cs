@@ -182,7 +182,7 @@ public static class QueryResolver
 
         var scope = new Scope(find, entity);
         var select = EntityColumns(scope, entity);
-        var sort = new List<ResolvedSort> { new(SortKey(scope, scope.Field(sortField!.Name)), descending) };
+        var sort = new List<ResolvedSort> { new(SortKey(scope, scope.Field(sortName)), descending) };
         AddIdTieBreak(scope, sort);
         return new QueryResolution(Build(scope, select, Live(entity, null), sort, size, (page - 1) * size), page, size, []);
     }
@@ -198,8 +198,16 @@ public static class QueryResolver
     private static List<ResolvedField> EntityColumns(Scope scope, EntityDef entity)
     {
         var select = new List<ResolvedField>();
-        foreach (var f in entity.Columns.Where(f => f.Name != entity.DeletedAt.Name))
-            AddWithDisplay(scope, select, scope.Field(f.Name));
+        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name))
+        {
+            if (f.Type == FieldType.Value)
+            {
+                foreach (var part in f.Parts)
+                    select.Add(new ResolvedField(f.StorageName(part), RootAlias, part.Column, part, ""));
+                continue;
+            }
+            if (f.HasColumn) AddWithDisplay(scope, select, scope.Field(f.Name));
+        }
         return select;
     }
 
@@ -330,6 +338,15 @@ public static class QueryResolver
                 var fd = segments[i] == entity.DeletedAt.Name ? null : entity.Field(segments[i]);
                 if (fd is null)
                     throw new InvalidOperationException($"{entity.Name} has no field '{segments[i]}' (path '{path}').");
+                if (fd.Type == FieldType.Value)
+                {
+                    // A value field is reached by exactly one part: billing.city -> column billing_city, alias "billing.city".
+                    var part = i == segments.Length - 2 ? fd.Part(segments[i + 1]) : null;
+                    if (part is null)
+                        throw new InvalidOperationException(
+                            $"'{segments[i]}' on {entity.Name} is a value field and is reached by exactly one of its parts (path '{path}').");
+                    return new ResolvedField(path, alias, part.Column, part, "");
+                }
                 if (!fd.HasColumn)
                     throw new InvalidOperationException(
                         $"'{segments[i]}' on {entity.Name} is calculated on read and has no column (path '{path}').");

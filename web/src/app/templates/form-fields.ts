@@ -1,5 +1,6 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectorRef, Component, effect, inject, input } from '@angular/core';
-import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
+import { AbstractControl, FormArray, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { compareDecimal, isDecimal } from '../core/decimal';
 import { FieldError, FieldMeta, Label, PageMeta } from '../core/metadata';
 import { LookupControl, RefValue } from './lookup';
@@ -42,12 +43,14 @@ export function validatorsFor(f: FieldMeta): ValidatorFn[] {
 }
 
 /** The empty value of a control by type. */
-const emptyValue = (f: FieldMeta) => (f.type === 'bool' ? false : f.type === 'int' || f.type === 'ref' ? null : '');
+const emptyValue = (f: FieldMeta) => (f.type === 'value' ? null : f.type === 'bool' ? false : f.type === 'int' || f.type === 'ref' ? null : '');
 
 /** One control per field, with its browser rules. A `readOnly` field's control starts (and stays) disabled. */
 export function buildForm(fields: FieldMeta[]): FieldsForm {
   const controls: Record<string, AbstractControl> = {};
-  for (const f of fields) controls[f.field] = new FormControl({ value: emptyValue(f), disabled: !!f.readOnly }, validatorsFor(f));
+  for (const f of fields) controls[f.field] = f.type === 'value'
+    ? buildForm(f.fields ?? [])
+    : new FormControl({ value: emptyValue(f), disabled: !!f.readOnly }, validatorsFor(f));
   return new FormGroup(controls);
 }
 
@@ -59,6 +62,10 @@ export function setEditable(fg: FieldsForm, fields: FieldMeta[], editable: boole
   for (const f of fields) {
     const c = fg.controls[f.field];
     if (!c) continue;
+    if (f.type === 'value' && c instanceof FormGroup) {
+      setEditable(c as FieldsForm, f.fields ?? [], editable && !f.readOnly);
+      continue;
+    }
     if (editable && !f.readOnly) c.enable({ emitEvent: false });
     else c.disable({ emitEvent: false });
   }
@@ -109,6 +116,24 @@ export function fieldMessage(f: FieldMeta, e: ValidationErrors | null): string {
   return `${label} is invalid.`;
 }
 
+/** Resolve dotted value-object paths and indexed child paths to their nested control. */
+export function resolveControl(fg: FieldsForm, path: string): AbstractControl | undefined {
+  const parts = path.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+  let current: AbstractControl = fg;
+  for (const part of parts) {
+    if (current instanceof FormGroup) {
+      const next = current.controls[part];
+      if (!next) return undefined;
+      current = next;
+    } else if (current instanceof FormArray && /^\d+$/.test(part)) {
+      const next = current.at(Number(part));
+      if (!next) return undefined;
+      current = next;
+    } else return undefined;
+  }
+  return current;
+}
+
 /**
  * Server errors [{field, message}] -> the field's control (cleared as soon as the user edits it).
  * Returns the messages that belong to no control, for the top of the form.
@@ -116,7 +141,7 @@ export function fieldMessage(f: FieldMeta, e: ValidationErrors | null): string {
 export function applyServerErrors(fg: FieldsForm, errors: FieldError[]): string[] {
   const top: string[] = [];
   for (const e of errors) {
-    const c = e.field ? fg.controls[e.field] : undefined;
+    const c = e.field ? resolveControl(fg, e.field) : undefined;
     if (c) {
       c.setErrors({ ...(c.errors ?? {}), server: e.message });
       c.markAsTouched();
@@ -143,7 +168,13 @@ export function createPayload(fields: FieldMeta[], fg: FieldsForm): Record<strin
   const out: Record<string, unknown> = {};
   for (const f of fields) {
     if (f.readOnly) continue;
-    const v = fg.controls[f.field].value;
+    const control = fg.controls[f.field];
+    if (f.type === 'value') {
+      const nested = createPayload(f.fields ?? [], control as FieldsForm);
+      out[f.field] = Object.keys(nested).length ? nested : null;
+      continue;
+    }
+    const v = control.value;
     if (!isEmpty(v)) out[f.field] = outValue(f, v);
   }
   return out;
@@ -157,7 +188,13 @@ export function updatePayload(fields: FieldMeta[], fg: FieldsForm): Record<strin
   const out: Record<string, unknown> = {};
   for (const f of fields) {
     if (f.readOnly) continue;
-    const v = fg.controls[f.field].value;
+    const control = fg.controls[f.field];
+    if (f.type === 'value') {
+      const nested = updatePayload(f.fields ?? [], control as FieldsForm);
+      out[f.field] = Object.values(nested).every(isEmpty) ? null : nested;
+      continue;
+    }
+    const v = control.value;
     out[f.field] = isEmpty(v) ? null : outValue(f, v);
   }
   return out;
@@ -168,7 +205,8 @@ export function formValue(fields: FieldMeta[], rec: Record<string, unknown>): Re
   const out: Record<string, unknown> = {};
   for (const f of fields) {
     const v = rec[f.field];
-    if (v === null || v === undefined) out[f.field] = emptyValue(f);
+    if (f.type === 'value') out[f.field] = formValue(f.fields ?? [], (v && typeof v === 'object' ? v : {}) as Record<string, unknown>);
+    else if (v === null || v === undefined) out[f.field] = emptyValue(f);
     else if (f.type === 'ref') {
       const r = v as Partial<RefValue>;
       out[f.field] = typeof v === 'object' ? { id: r.id, display: r.display ?? String(r.id) } : { id: v, display: String(v) };
@@ -184,10 +222,59 @@ const INPUT_CLASS =
 /** The field controls of a form or detail page, one block per section, in section order. */
 @Component({
   selector: 'karu-form-fields',
-  imports: [ReactiveFormsModule, LookupControl],
+  imports: [ReactiveFormsModule, LookupControl, NgTemplateOutlet],
   host: { class: 'flex flex-col gap-4' },
   template: `
     @let fg = form();
+    <!-- One control with its label and error; key is the field name, or <field>.<part> for a value-object part. -->
+    <ng-template #control let-f let-c="c" let-key="key">
+      @let bad = c.invalid && (c.touched || submitted());
+      <div class="flex flex-col gap-1">
+        @if (f.type === 'bool') {
+          <label class="flex items-center gap-2 pt-6">
+            <input type="checkbox" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" class="size-4 accent-primary-600 disabled:cursor-not-allowed" />
+            <span class="text-sm font-medium">{{ f.label.text }}</span>
+          </label>
+        } @else {
+          <label [for]="idPrefix() + 'f-' + key" class="text-sm font-medium">
+            {{ f.label.text }}
+            @if (f.required) {
+              <span class="text-danger" aria-hidden="true">*</span>
+            }
+          </label>
+          @switch (f.type) {
+            @case ('enum') {
+              <select [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass">
+                @if (!f.required) {
+                  <option value=""></option>
+                }
+                @for (o of f.values ?? []; track o.value) {
+                  <option [value]="o.value">{{ o.label.text }}</option>
+                }
+              </select>
+            }
+            @case ('date') {
+              <input type="date" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass" />
+            }
+            @case ('int') {
+              <input type="number" step="1" inputmode="numeric" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass + ' tabular-nums'" />
+            }
+            @case ('decimal') {
+              <input type="text" inputmode="decimal" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass + ' text-right tabular-nums'" />
+            }
+            @case ('ref') {
+              <karu-lookup [field]="f" [control]="c" [inputId]="idPrefix() + 'f-' + key" [invalid]="bad" [inputClass]="inputClass" />
+            }
+            @default {
+              <input type="text" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass" />
+            }
+          }
+        }
+        @if (bad) {
+          <p class="text-xs text-danger" [attr.data-testid]="'error-' + key" role="alert">{{ message(f, c.errors) }}</p>
+        }
+      </div>
+    </ng-template>
     @for (s of sections(); track $index) {
       <section data-testid="section" class="rounded-card border border-line bg-surface p-4">
         @if (s.title) {
@@ -195,53 +282,19 @@ const INPUT_CLASS =
         }
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           @for (f of s.fields; track f.field) {
-            @let c = $any(fg.controls[f.field]);
-            @let bad = c.invalid && (c.touched || submitted());
-            <div class="flex flex-col gap-1">
-              @if (f.type === 'bool') {
-                <label class="flex items-center gap-2 pt-6">
-                  <input type="checkbox" [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" class="size-4 accent-primary-600 disabled:cursor-not-allowed" />
-                  <span class="text-sm font-medium">{{ f.label.text }}</span>
-                </label>
-              } @else {
-                <label [for]="'f-' + f.field" class="text-sm font-medium">
-                  {{ f.label.text }}
-                  @if (f.required) {
-                    <span class="text-danger" aria-hidden="true">*</span>
+            @if (f.type === 'value') {
+              @let vg = $any(fg.controls[f.field]);
+              <fieldset [attr.data-testid]="'value-' + f.field" class="rounded-card border border-line p-3 md:col-span-2">
+                <legend class="px-1 text-sm font-semibold">{{ f.label.text }}</legend>
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  @for (part of f.fields ?? []; track part.field) {
+                    <ng-container *ngTemplateOutlet="control; context: { $implicit: part, c: vg.controls[part.field], key: f.field + '.' + part.field }" />
                   }
-                </label>
-                @switch (f.type) {
-                  @case ('enum') {
-                    <select [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" [attr.aria-invalid]="bad" [class]="inputClass">
-                      @if (!f.required) {
-                        <option value=""></option>
-                      }
-                      @for (o of f.values ?? []; track o.value) {
-                        <option [value]="o.value">{{ o.label.text }}</option>
-                      }
-                    </select>
-                  }
-                  @case ('date') {
-                    <input type="date" [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" [attr.aria-invalid]="bad" [class]="inputClass" />
-                  }
-                  @case ('int') {
-                    <input type="number" step="1" inputmode="numeric" [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" [attr.aria-invalid]="bad" [class]="inputClass + ' tabular-nums'" />
-                  }
-                  @case ('decimal') {
-                    <input type="text" inputmode="decimal" [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" [attr.aria-invalid]="bad" [class]="inputClass + ' text-right tabular-nums'" />
-                  }
-                  @case ('ref') {
-                    <karu-lookup [field]="f" [control]="c" [inputId]="'f-' + f.field" [invalid]="bad" [inputClass]="inputClass" />
-                  }
-                  @default {
-                    <input type="text" [id]="'f-' + f.field" [formControl]="c" [attr.data-testid]="'field-' + f.field" [attr.aria-invalid]="bad" [class]="inputClass" />
-                  }
-                }
-              }
-              @if (bad) {
-                <p class="text-xs text-danger" [attr.data-testid]="'error-' + f.field" role="alert">{{ message(f, c.errors) }}</p>
-              }
-            </div>
+                </div>
+              </fieldset>
+            } @else {
+              <ng-container *ngTemplateOutlet="control; context: { $implicit: f, c: fg.controls[f.field], key: f.field }" />
+            }
           }
         </div>
       </section>
@@ -253,6 +306,8 @@ export class FormFields {
   readonly form = input.required<FieldsForm>();
   /** Shows every invalid field after a save attempt, touched or not. */
   readonly submitted = input(false);
+  /** Prefix of the control ids, so repeated forms (child rows) keep unique ids and label associations. */
+  readonly idPrefix = input('');
 
   protected readonly inputClass = INPUT_CLASS;
   protected message = fieldMessage;

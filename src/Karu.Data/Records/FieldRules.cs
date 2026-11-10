@@ -152,9 +152,44 @@ public static class FieldRules
                 return j.ValueKind == JsonValueKind.Number && j.TryGetInt64(out var id)
                     ? id
                     : Type(f, "the id of a record (a whole number)", errors);
+            case FieldType.Value:
+                return CheckValue(f, j, errors);
             default:
                 throw new NotSupportedException(f.Type.ToString());
         }
+    }
+
+    private static object? CheckValue(FieldDef field, JsonElement json, List<FieldError> errors)
+    {
+        var label = field.Label.Text;
+        var voName = field.ValueObject?.Split('.').Last();
+        if (json.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add(new(field.Name, "type", $"{label} must be an object of {voName} fields."));
+            return null;
+        }
+        var sent = json.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+        foreach (var key in sent.Keys)
+            if (field.Part(key) is null)
+                errors.Add(new($"{field.Name}.{key}", "unknownField", $"{voName} has no field '{key}'."));
+        var values = new List<KeyValuePair<string, object?>>();
+        foreach (var part in field.Parts)
+        {
+            var before = errors.Count;
+            var present = sent.TryGetValue(part.Name, out var value);
+            if (!present || value.ValueKind == JsonValueKind.Null || IsBlankString(part, value))
+            {
+                if (part.Required) errors.Add(new($"{field.Name}.{part.Name}", "required", $"{part.Label.Text} is required."));
+                else values.Add(new(part.Name, null));
+                continue;
+            }
+            var typed = Check(part, value, errors);
+            if (errors.Count == before) values.Add(new(part.Name, typed));
+            else
+                for (var i = before; i < errors.Count; i++)
+                    if (errors[i].Field == part.Name) errors[i] = errors[i] with { Field = $"{field.Name}.{part.Name}" };
+        }
+        return values.All(v => v.Value is null) ? null : new ValueRecord(values);
     }
 
     private static void CheckRange(FieldDef f, decimal v, List<FieldError> errors)

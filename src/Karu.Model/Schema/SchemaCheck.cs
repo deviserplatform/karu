@@ -135,10 +135,19 @@ public sealed class SchemaCheck
             case ValidationErrorKind.ArrayExpected: return TypeError(e, file, "a list, e.g. [A, B]");
             case ValidationErrorKind.ObjectExpected: return TypeError(e, file, "a block of keys");
             case ValidationErrorKind.NoTypeValidates:
-                // A UI navigation item is the only node typed [string, object]; the scalar message below does not fit it.
-                return (e.Schema?.ActualSchema.Type ?? JsonObjectType.None) == (JsonObjectType.String | JsonObjectType.Object)
-                    ? TypeError(e, file, "a page or entity name, or { page: <Page>, view: <View> }")
-                    : TypeError(e, file, "text, a number or true/false (not empty; use op: isNull for 'no value')");
+                // A UI navigation item and a child collection are the nodes typed [string, object]; the scalar message
+                // below does not fit them.
+                if ((e.Schema?.ActualSchema.Type ?? JsonObjectType.None) != (JsonObjectType.String | JsonObjectType.Object))
+                    return TypeError(e, file, "text, a number or true/false (not empty; use op: isNull for 'no value')");
+                if (Key(e.Token?.Parent?.Parent) == "children")
+                {
+                    // Describe already names the collection ("collection 'addresses' of entity 'Customer'").
+                    var collection = Describe(e.Token).TrimStart();
+                    if (collection.StartsWith("in ", StringComparison.Ordinal)) collection = collection[3..];
+                    return Diag(null, file, e.Token, Codes.WrongType,
+                        $"{collection} must be a child entity name, or {{ entity: <Entity>, readonlyWhen: <condition> }}, but is {Show(e.Token)}");
+                }
+                return TypeError(e, file, "a page or entity name, or { page: <Page>, view: <View> }");
             case ValidationErrorKind.NotInEnumeration:
             {
                 var allowed = e.Schema?.Enumeration.Select(x => x?.ToString() ?? "null").ToList() ?? new();
@@ -238,7 +247,7 @@ public sealed class SchemaCheck
     static readonly Dictionary<string, string> Containers = new()
     {
         ["entities"] = "entity", ["fields"] = "field", ["queries"] = "query",
-        ["contracts"] = "contract",
+        ["contracts"] = "contract", ["children"] = "collection", ["valueObjects"] = "value object",
         // UI files
         ["pages"] = "page", ["sections"] = "section", ["navigation"] = "navigation group", ["items"] = "item",
         ["actions"] = "action hint",

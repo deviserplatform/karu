@@ -1,0 +1,28 @@
+# Runtime test fixture: value fields on a customer without children (add-children-and-value-objects group 4).
+# Migrations are generated into a temp copy at test setup and are not committed. Each value object is used once per
+# entity and no part name repeats, so every flattened column is unique.
+valueObjects:
+  Address:
+    fields:
+      line1:      { type: string, required: true, max: 120 }
+      line2:      { type: string, max: 120 }
+      city:       { type: string, required: true, max: 80 }
+      postalCode: { type: string, required: true, max: 20 }
+      country:    { type: string, required: true, min: 2, max: 2 }
+  Delivery:
+    fields:
+      contact: { type: string, max: 60 }
+      window:  { type: enum, values: [Morning, Afternoon] }
+      fee:     { type: decimal, precision: 8, scale: 2, min: 0 }
+      since:   { type: date }
+
+entities:
+  Customer:
+    fields:
+      number:   { type: string, required: true, unique: true, max: 20 }
+      name:     { type: string, required: true, max: 200 }
+      billing:  { value: Address, required: true }
+      shipping: { value: Delivery }
+
+permissions:
+  Customer: { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Manager] }

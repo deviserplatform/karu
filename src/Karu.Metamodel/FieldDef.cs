@@ -14,13 +14,18 @@ public sealed record FieldDef
     /// <param name="computed">The qualified calculation contract that computes the field (e.g. Catalogue.IsPremium), or
     /// null for a field that is not computed.</param>
     /// <param name="stored">True when the computed value is kept in a column; needs <paramref name="computed"/>.</param>
+    /// <param name="valueObject">Value fields only: the qualified value object, e.g. Customers.Address.</param>
+    /// <param name="parts">Value fields only: the expanded part fields, columns prefixed with <paramref name="column"/>
+    /// (build them with <see cref="ForValue"/>).</param>
+    /// <param name="platform">True for a child entity's owner field (see <see cref="ForOwner"/>).</param>
     public FieldDef(
         string name, FieldType type, string column, Label label,
         bool required = false, bool unique = false, decimal? min = null, decimal? max = null,
         IReadOnlyList<string>? enumValues = null, IReadOnlyList<Label>? enumLabels = null,
         int precision = DefaultPrecision, int scale = DefaultScale, bool readOnly = false,
         ReferenceTarget? target = null, string? defaultValue = null, string? renamedFrom = null,
-        string? computed = null, bool stored = false)
+        string? computed = null, bool stored = false, string? valueObject = null,
+        IReadOnlyList<FieldDef>? parts = null, bool platform = false)
     {
         Naming.EnsureStorageName(column, "column");
         if (type == FieldType.Ref && target == null)
@@ -36,6 +41,20 @@ public sealed record FieldDef
             throw new ArgumentException($"Field '{name}' is computed and cannot be required", nameof(required));
         if (computed != null && !computed.Contains('.'))
             throw new ArgumentException($"Field '{name}': the computing contract must be qualified, e.g. Catalogue.IsPremium", nameof(computed));
+        if (type == FieldType.Value)
+        {
+            if (valueObject == null || !valueObject.Contains('.') || parts == null || parts.Count == 0)
+                throw new ArgumentException($"Value field '{name}' needs a qualified value object and its parts, e.g. FieldDef.ForValue");
+            if (unique || computed != null || target != null)
+                throw new ArgumentException($"Value field '{name}' cannot be unique, computed or a reference");
+            foreach (var p in parts)
+                if (p.Type is FieldType.Ref or FieldType.Value or FieldType.Id || p.IsComputed || !p.Column.StartsWith(column + "_", StringComparison.Ordinal))
+                    throw new ArgumentException($"Value field '{name}': part '{p.Name}' must be a scalar field with a column '{column}_...'");
+        }
+        else if (valueObject != null || parts != null)
+            throw new ArgumentException($"Field '{name}' of type {type} cannot have value-object parts");
+        if (platform && type != FieldType.Ref)
+            throw new ArgumentException($"Field '{name}': only an owner reference can be a declared platform field", nameof(platform));
         Name = name;
         Type = type;
         Column = column;
@@ -54,6 +73,9 @@ public sealed record FieldDef
         RenamedFrom = renamedFrom;
         Computed = computed;
         Stored = stored;
+        ValueObject = valueObject;
+        Parts = Array.AsReadOnly((parts ?? []).ToArray());
+        _platform = platform;
     }
 
     public string Name { get; }
@@ -82,10 +104,49 @@ public sealed record FieldDef
     public string? Computed { get; }
     /// <summary>True for a computed field whose value is kept in a column and recalculated on every save.</summary>
     public bool Stored { get; }
+    /// <summary>The qualified value object of a <see cref="FieldType.Value"/> field (e.g. Customers.Address); null
+    /// otherwise.</summary>
+    public string? ValueObject { get; }
+    /// <summary>A value field's parts in the value object's order: scalar fields named as the part, with column
+    /// <c>&lt;field column&gt;_&lt;part column&gt;</c> (billing_line1) and <see cref="Required"/> = field required and
+    /// part required. Empty for other fields.</summary>
+    public IReadOnlyList<FieldDef> Parts { get; }
+    readonly bool _platform;
     /// <summary>True when <see cref="Computed"/> is set.</summary>
     public bool IsComputed => Computed != null;
-    /// <summary>True when the field has a database column: every field except a computed field that is not stored.</summary>
-    public bool HasColumn => !IsComputed || Stored;
+    /// <summary>True when the field has a database column: every field except a computed field that is not stored and a
+    /// value field, whose parts have the columns.</summary>
+    public bool HasColumn => Type != FieldType.Value && (!IsComputed || Stored);
+
+    /// <summary>The part of a value field by name, or null.</summary>
+    public FieldDef? Part(string name) => Parts.FirstOrDefault(p => p.Name == name);
+
+    /// <summary>The snapshot and path name of one of this value field's parts: <c>billing.line1</c>.</summary>
+    public string StorageName(FieldDef part) => Type == FieldType.Value && Parts.Contains(part)
+        ? $"{Name}.{part.Name}" : throw new ArgumentException($"'{part.Name}' is not a part of value field '{Name}'", nameof(part));
+
+    /// <summary>A value field holding <paramref name="valueObject"/>: column <c>snake(name)</c> (no column of its own)
+    /// and one part per value-object field, column-prefixed, required only when both are required.</summary>
+    public static FieldDef ForValue(string name, Label label, ValueObjectDef valueObject, bool required = false,
+        bool readOnly = false, string? renamedFrom = null)
+    {
+        var column = Naming.Column(name);
+        var parts = valueObject.Fields.Select(p => new FieldDef(p.Name, p.Type, $"{column}_{p.Column}", p.Label,
+            required: required && p.Required, min: p.Min, max: p.Max, enumValues: p.EnumValues, enumLabels: p.EnumLabels,
+            precision: p.Precision, scale: p.Scale, readOnly: readOnly || p.ReadOnly, defaultValue: p.Default,
+            renamedFrom: p.RenamedFrom)).ToArray();
+        return new FieldDef(name, FieldType.Value, column, label, required: required, readOnly: readOnly,
+            renamedFrom: renamedFrom, valueObject: valueObject.QualifiedName, parts: parts);
+    }
+
+    /// <summary>A child entity's owner field: a required, read-only platform reference named after the root in camel
+    /// case (Customer → customer, column customer_id).</summary>
+    public static FieldDef ForOwner(string feature, string child, string rootName, ReferenceTarget root)
+    {
+        var name = char.ToLowerInvariant(rootName[0]) + rootName[1..];
+        return new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), Label.ForField(feature, child, name),
+            required: true, readOnly: true, target: root, platform: true);
+    }
 
     /// <summary>Platform-provided id: 64-bit integer generated by the database, read-only.</summary>
     public static FieldDef PlatformId { get; } =
@@ -96,6 +157,6 @@ public sealed record FieldDef
     public static FieldDef PlatformDeletedAt { get; } =
         new("deletedAt", FieldType.DateTime, "deleted_at", new Label("deletedAt", "Deleted at"), readOnly: true);
 
-    /// <summary>True for the platform fields <c>id</c> and <c>deletedAt</c>.</summary>
-    public bool IsPlatform => Name == PlatformId.Name || Name == PlatformDeletedAt.Name;
+    /// <summary>True for the platform fields <c>id</c> and <c>deletedAt</c>, and for a child entity's owner field.</summary>
+    public bool IsPlatform => _platform || Name == PlatformId.Name || Name == PlatformDeletedAt.Name;
 }

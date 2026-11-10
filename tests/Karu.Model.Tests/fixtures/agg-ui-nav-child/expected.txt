@@ -1,0 +1,3 @@
+error features/customers/customers.ui.yaml:3:23 KARU410
+error features/customers/customers.ui.yaml:3:48 KARU410
+error features/customers/customers.ui.yaml:3:79 KARU410

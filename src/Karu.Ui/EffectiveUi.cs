@@ -82,7 +82,7 @@ public static class EffectiveUi
         {
             var fui = ui.For(feature.Name);
             var computedNames = new HashSet<string>();
-            foreach (var entity in feature.Entities)
+            foreach (var entity in feature.Entities.Where(e => !e.IsChild))
             {
                 foreach (var page in EntityPages(model, ui, fui, entity, caller))
                 {
@@ -94,6 +94,7 @@ public static class EffectiveUi
             }
             foreach (var def in fui.Pages.Where(p => !computedNames.Contains(p.Name)))
             {
+                if (def.Form != null && model.FindEntity(def.Form.Entity)?.IsChild == true) continue;
                 var route = $"{feature.Name}/{Naming.KebabCase(def.Name)}";
                 var title = new UiLabel($"{feature.Name}.pages.{def.Name}", Naming.LabelText(def.Name));
                 var placed = Declared(model, ui, def, route, title, caller);
@@ -155,7 +156,7 @@ public static class EffectiveUi
             DataEndpoint = endpoint,
             DefaultSort = new UiSort("id", "asc"),
             Actions = CreateActions(model, entity, caller),
-            Columns = shown.Select(f => Map(model, f, column: true)).ToList(),
+            Columns = shown.Where(f => f.Type != FieldType.Value).Select(f => Map(model, f, column: true)).ToList(),
             DetailPage = detailName,
             RecordActions = RecordActions(model, ui, entity, caller),
         };
@@ -170,6 +171,7 @@ public static class EffectiveUi
             DataEndpoint = endpoint,
             Fields = FormFields(model, entity, createSections),
             Sections = createSections,
+            Children = Children(model, entity),
         };
         var detail = DetailPage(model, ui, entity, detailName, $"{route}/:id",
             new UiLabel($"{feature}.pages.{detailName}", entity.Label.Text), isDefault: true, fields, sections, caller);
@@ -213,7 +215,21 @@ public static class EffectiveUi
         RecordActions = RecordActions(model, ui, entity, caller),
         StateField = StateField(entity),
         Approvals = ApprovalsUi.ForEntity(model, entity, caller),
+        Children = Children(model, entity),
     };
+
+    private static List<UiChildCollection>? Children(AppModel model, EntityDef entity)
+    {
+        if (entity.Children.Count == 0) return null;
+        return entity.Children.Select(collection =>
+        {
+            var child = model.FindEntity(collection.Entity)
+                ?? throw new ArgumentException($"Child collection {collection.Name} names entity {collection.Entity}, which is not in the model");
+            var fields = child.Fields.Where(f => !f.IsPlatform).Select(f => Map(model, f, column: false)).ToList();
+            fields = fields.Select(f => child.Field(f.Field) is { IsComputed: true } ? f with { ReadOnly = true } : f).ToList();
+            return new UiChildCollection(collection.Name, ToUi(collection.Label), $"{child.Feature}/{child.Name}", fields);
+        }).ToList();
+    }
 
     /// <summary>The field of the entity's first state machine with its values and labels in declaration order.</summary>
     private static UiStateField? StateField(EntityDef entity)
@@ -397,7 +413,7 @@ public static class EffectiveUi
             }
             yield break;
         }
-        var defaults = Items(feature.Entities.Select(e => (Find(feature.Name, $"{e.Name}List"), (string?)null)));
+        var defaults = Items(feature.Entities.Where(e => !e.IsChild).Select(e => (Find(feature.Name, $"{e.Name}List"), (string?)null)));
         if (defaults.Count > 0)
             yield return new UiNavGroup(new UiLabel($"{feature.Name}.label", feature.Qualifier), defaults);
     }
@@ -417,7 +433,16 @@ public static class EffectiveUi
                 ?? throw new ArgumentException($"Path {path} does not resolve from {source.QualifiedName}");
             result.Add(field);
             if (i < segments.Length - 1)
+            {
+                if (field.Type == FieldType.Value && i == segments.Length - 2)
+                {
+                    field = field.Part(segments[i + 1])
+                        ?? throw new ArgumentException($"Path {path} does not resolve from {source.QualifiedName}");
+                    result.Add(field);
+                    break;
+                }
                 entity = field.Target is { } t ? model.FindEntity(t.QualifiedName) : null;
+            }
         }
         return result;
     }
@@ -442,7 +467,7 @@ public static class EffectiveUi
     {
         var fields = Resolve(model, source, path);
         var last = fields[^1];
-        return Base(last) with
+        return Base(last, model) with
         {
             Field = path,
             Label = PathLabel(source, path, fields),
@@ -451,7 +476,7 @@ public static class EffectiveUi
         };
     }
 
-    private static UiField Base(FieldDef f)
+    private static UiField Base(FieldDef f, AppModel? model = null)
     {
         var type = f.Type switch
         {
@@ -463,6 +488,8 @@ public static class EffectiveUi
             FieldType.DateTime => "datetime",
             FieldType.Enum => "enum",
             FieldType.Ref => "ref",
+            // Value fields carry their parts as form fields (add-children-and-value-objects group 9).
+            FieldType.Value => "value",
             _ => throw new ArgumentException($"Field {f.Name} has type {f.Type}, which has no UI type"),
         };
         var values = f.Type == FieldType.Enum
@@ -475,12 +502,15 @@ public static class EffectiveUi
             Type = type,
             Scale = f.Type == FieldType.Decimal ? f.Scale : null,
             Values = values,
+            Fields = f.Type == FieldType.Value
+                ? f.Parts.Select(p => Map(model!, p, column: false)).ToList()
+                : null,
         };
     }
 
     private static UiField Map(AppModel model, FieldDef f, bool column)
     {
-        var field = Base(f);
+        var field = Base(f, model);
         // A column is sortable unless it has no database column (a computed field that is not stored, design D10).
         if (column) return field with { Sortable = f.HasColumn ? true : null };
 
