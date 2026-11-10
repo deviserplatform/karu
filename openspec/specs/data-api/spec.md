@@ -105,8 +105,9 @@ Every 400, 401, 403, 404, 409 and 422 response SHALL have the body `{ errors: [{
 
 ### Requirement: Read one record
 `GET /api/data/{feature}/{Entity}/{id}` SHALL return 200 with the live record of that id, in the shape of a list
-item. When the id is not a positive whole number, or no live record has it (never created or soft-deleted), the
-response MUST be 404 with an error naming the entity and the id.
+item, plus, for an aggregate root, each child collection as an array of its live children. When the id is not a
+positive whole number, or no live record has it (never created or soft-deleted), the response MUST be 404 with an
+error naming the entity and the id.
 
 #### Scenario: Read a product
 - **GIVEN** product `TV-55-OLED` with id 7 and brand `Lumina` with id 3
@@ -121,6 +122,11 @@ response MUST be 404 with an error naming the entity and the id.
 #### Scenario: Id that is not a number
 - **WHEN** a client sends `GET /api/data/catalogue/Product/abc`
 - **THEN** the response is 404 in the error shape
+
+#### Scenario: Read a root with its children
+- **GIVEN** customer 4 with addresses `Home` and `Office`
+- **WHEN** a client sends `GET /api/data/customers/Customer/4`
+- **THEN** the response is 200 with the customer's fields and `addresses` holding both addresses in id order
 
 ### Requirement: Update one record
 `PUT /api/data/{feature}/{Entity}/{id}` with a JSON object SHALL replace every declared field of that live record
