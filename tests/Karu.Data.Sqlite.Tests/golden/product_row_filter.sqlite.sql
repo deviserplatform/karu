@@ -1,0 +1,59 @@
+=== entity list, status ne Draft ===
+-- data
+SELECT "t0"."id" AS "c0", "t0"."sku" AS "c1", "t0"."name" AS "c2", "t0"."brand_id" AS "c3", "j_brand"."name" AS "c4", "t0"."category_id" AS "c5", "j_category"."name" AS "c6", "t0"."price" AS "c7", "t0"."status" AS "c8" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id"
+LEFT JOIN "catalogue_category" AS "j_category" ON "t0"."category_id" = "j_category"."id" WHERE "t0"."deleted_at" IS NULL AND "t0"."status" <> @p0 ORDER BY "t0"."name", "t0"."id" LIMIT @p1
+  -- params: @p0=Draft, @p1=20
+
+-- count
+SELECT COUNT(*) AS "count" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id"
+LEFT JOIN "catalogue_category" AS "j_category" ON "t0"."category_id" = "j_category"."id" WHERE "t0"."deleted_at" IS NULL AND "t0"."status" <> @p0
+  -- params: @p0=Draft
+
+=== named query with view and user filter ===
+-- data
+SELECT "t0"."id" AS "c0", "t0"."sku" AS "c1", "t0"."name" AS "c2", "j_brand"."name" AS "c3", "j_category"."name" AS "c4", "t0"."price" AS "c5", "t0"."status" AS "c6" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id"
+LEFT JOIN "catalogue_category" AS "j_category" ON "t0"."category_id" = "j_category"."id" WHERE "t0"."deleted_at" IS NULL AND ("t0"."status" = @p0 AND "t0"."status" IN (@p1, @p2) AND "t0"."sku" like @p3 ESCAPE '\') AND "t0"."status" <> @p4 ORDER BY "t0"."name", "t0"."id" LIMIT @p5
+  -- params: @p0=Active, @p1=Draft, @p2=Active, @p3=tv%, @p4=Draft, @p5=20
+
+-- count
+SELECT COUNT(*) AS "count" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id"
+LEFT JOIN "catalogue_category" AS "j_category" ON "t0"."category_id" = "j_category"."id" WHERE "t0"."deleted_at" IS NULL AND ("t0"."status" = @p0 AND "t0"."status" IN (@p1, @p2) AND "t0"."sku" like @p3 ESCAPE '\') AND "t0"."status" <> @p4
+  -- params: @p0=Active, @p1=Draft, @p2=Active, @p3=tv%, @p4=Draft
+
+=== lookup ===
+-- data
+SELECT "t0"."id" AS "c0", "t0"."name" AS "c1" FROM "catalogue_product" AS "t0" WHERE "t0"."deleted_at" IS NULL AND "t0"."name" like @p0 ESCAPE '\' AND "t0"."status" <> @p1 ORDER BY "t0"."name", "t0"."id" LIMIT @p2
+  -- params: @p0=%tv%, @p1=Draft, @p2=20
+
+-- count
+SELECT COUNT(*) AS "count" FROM "catalogue_product" AS "t0" WHERE "t0"."deleted_at" IS NULL AND "t0"."name" like @p0 ESCAPE '\' AND "t0"."status" <> @p1
+  -- params: @p0=%tv%, @p1=Draft
+
+=== by id ===
+-- data
+SELECT "t0"."id" AS "c0", "t0"."sku" AS "c1", "t0"."name" AS "c2", "t0"."brand_id" AS "c3", "j_brand"."name" AS "c4", "t0"."category_id" AS "c5", "j_category"."name" AS "c6", "t0"."price" AS "c7", "t0"."status" AS "c8" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id"
+LEFT JOIN "catalogue_category" AS "j_category" ON "t0"."category_id" = "j_category"."id" WHERE "t0"."deleted_at" IS NULL AND "t0"."id" = @p0 AND "t0"."status" <> @p1 LIMIT @p2
+  -- params: @p0=7, @p1=Draft, @p2=1
+
+-- count
+SELECT COUNT(*) AS "count" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id"
+LEFT JOIN "catalogue_category" AS "j_category" ON "t0"."category_id" = "j_category"."id" WHERE "t0"."deleted_at" IS NULL AND "t0"."id" = @p0 AND "t0"."status" <> @p1
+  -- params: @p0=7, @p1=Draft
+
+=== lookup, reference path in the filter ===
+-- data
+SELECT "t0"."id" AS "c0", "t0"."name" AS "c1" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id" WHERE "t0"."deleted_at" IS NULL AND ("t0"."status" <> @p0 AND "j_brand"."name" like @p1 ESCAPE '\') ORDER BY "t0"."name", "t0"."id" LIMIT @p2
+  -- params: @p0=Draft, @p1=Lu%, @p2=5
+
+-- count
+SELECT COUNT(*) AS "count" FROM "catalogue_product" AS "t0" 
+LEFT JOIN "catalogue_brand" AS "j_brand" ON "t0"."brand_id" = "j_brand"."id" WHERE "t0"."deleted_at" IS NULL AND ("t0"."status" <> @p0 AND "j_brand"."name" like @p1 ESCAPE '\')
+  -- params: @p0=Draft, @p1=Lu%
+

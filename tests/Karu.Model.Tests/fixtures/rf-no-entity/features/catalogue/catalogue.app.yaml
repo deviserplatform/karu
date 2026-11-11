@@ -1,0 +1,8 @@
+entities:
+  Product:
+    fields:
+      name:   { type: string, required: true, max: 200 }
+      status: { type: enum, values: [Draft, Active, Discontinued], default: Draft }
+    rowFilter: ProductsForRole
+contracts:
+  ProductsForRole: { kind: rowFilter }

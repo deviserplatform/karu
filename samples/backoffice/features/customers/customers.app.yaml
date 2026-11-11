@@ -15,6 +15,7 @@ entities:
       name:        { type: string, required: true, max: 200 }
       email:       { type: string, required: true, unique: true, max: 200 }
       segment:     { type: enum, values: [Consumer, Business], default: Consumer }
+      taxNumber:   { type: string, max: 30, requiredWhen: { segment: Business } }
       billing:     { value: Address, required: true }
       status:      { type: enum, required: true, values: [Active, Blocked], default: Active }
       blockReason: { type: string, max: 200 }

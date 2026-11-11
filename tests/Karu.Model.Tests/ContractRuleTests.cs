@@ -109,3 +109,56 @@ public class ContractRuleTests
         Assert.NotNull(ExtFixture.Build("ext-unused-contract").FindContract("Catalogue.IsPremium"));
     }
 }
+
+/// <summary>Task 4.2, contract side: the shape of a rowFilter contract (KARU901) and the unused warning (KARU908), design D4.</summary>
+public class RowFilterContractRuleTests
+{
+    const string App = ExtFixture.App;
+
+    [Fact]
+    public void Filter_with_an_input_is_KARU901_at_input() =>
+        Diag.Exact("rf-with-input", new Want(App, 8, 56, Codes.ContractShape, "A row filter declares entity only; remove 'input'."));
+
+    [Fact]
+    public void Filter_with_output_and_event_is_KARU901_at_each_key() =>
+        Diag.Exact("rf-with-output-and-event",
+            new Want(App, 8, 56, Codes.ContractShape, "A row filter declares entity only; remove 'output'."),
+            new Want(App, 8, 70, Codes.ContractShape, "A row filter declares entity only; remove 'event'."));
+
+    [Fact]
+    public void Filter_without_entity_is_KARU901_at_the_contract() =>
+        Diag.Exact("rf-no-entity", new Want(App, 8, 3, Codes.ContractShape, "A row filter needs entity."));
+
+    [Fact]
+    public void Entity_of_another_feature_is_KARU901_at_the_entity() =>
+        Diag.Exact("rf-other-feature", new Want(App, 15, 47, Codes.ContractShape, "A row filter's entity is an entity of its own feature."));
+
+    [Fact]
+    public void Unknown_entity_is_KARU901_with_did_you_mean_and_no_KARU909() =>
+        Diag.Exact("rf-unknown-entity", new Want(App, 8, 47, Codes.ContractShape,
+            "A row filter's entity is an entity of its own feature; 'Prodct' is not one (did you mean 'Product'?)."));
+
+    [Fact]
+    public void Unused_row_filter_warns_but_is_buildable()
+    {
+        Diag.Exact("rf-unused", new Want(App, 8, 3, Codes.UnusedContract, "Row filter ProductsForRole is not named by any entity's rowFilter.", Severity.Warning));
+        var model = ExtFixture.Build("rf-unused");
+        Assert.Null(model.FindEntity("Catalogue.Product")!.RowFilter);
+        Assert.Equal(ContractKind.RowFilter, model.FindContract("Catalogue.ProductsForRole")!.Kind);
+    }
+
+    [Fact]
+    public void An_entitys_rowFilter_counts_as_a_use_even_when_it_names_the_wrong_kind()
+    {
+        // The rule is named by the filter, so KARU908 would only repeat KARU909.
+        Assert.DoesNotContain(ModelLoader.Load(ExtFixture.Dir("rf-wrong-kind")).Diagnostics, d => d.Code == Codes.UnusedContract);
+    }
+
+    [Fact]
+    public void Qualified_entity_of_the_own_feature_is_valid()
+    {
+        var model = ExtFixture.Build("rf-valid-qualified-entity");
+        Assert.Equal("Catalogue.Product", model.FindContract("Catalogue.ProductsForRole")!.FilteredEntity);
+        Assert.Equal("Catalogue.ProductsForRole", model.FindEntity("Catalogue.Product")!.RowFilter);
+    }
+}

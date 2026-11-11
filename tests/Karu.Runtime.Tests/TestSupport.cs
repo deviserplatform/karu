@@ -87,7 +87,7 @@ internal static class TestSupport
     }
 
     /// <summary>A copy of samples/backoffice as of its third migration: without the customers feature that
-    /// add-children-and-value-objects D12 added (its folder, the <c>app.yaml</c> entry, the 0004 scripts and the
+    /// add-children-and-value-objects D12 added (its folder, the <c>app.yaml</c> entry, the 0004 and 0005 scripts and the
     /// snapshot entries), so tests that generate further migrations from a copy keep their numbering and goldens.</summary>
     public static string CopyBackofficeAt0003()
     {
@@ -98,7 +98,8 @@ internal static class TestSupport
         File.WriteAllText(app, yaml.Replace("features: [catalogue, customers]", "features: [catalogue]"));
         Directory.Delete(Path.Combine(target, "features", "customers"), true);
         var migrations = Path.Combine(target, "migrations");
-        foreach (var f in Directory.GetFiles(migrations, "0004_*.sql", SearchOption.AllDirectories)) File.Delete(f);
+        foreach (var f in Directory.GetFiles(migrations, "0004_*.sql", SearchOption.AllDirectories)
+                     .Concat(Directory.GetFiles(migrations, "0005_*.sql", SearchOption.AllDirectories))) File.Delete(f);
         var snapshotFile = Path.Combine(migrations, "model-snapshot.json");
         var snapshot = File.ReadAllText(snapshotFile);
         var from = snapshot.IndexOf(",\n    {\n      \"entity\": \"Customers.Customer\"", StringComparison.Ordinal);

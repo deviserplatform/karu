@@ -1,0 +1,75 @@
+# Runtime test fixture (add-conditions-audit-row-filter group 8): requiredWhen and field readonlyWhen.
+# Customer: taxNumber is required for Business customers, billing (a value field) too. Product: price and origin (a
+# value field) are read-only while the product is Active; RepriceProduct still writes the price. Order: shipTo is
+# required once the order left Draft (SubmitOrder, ClearShipTo with a sets that empties it, DropShipTo whose handler
+# empties it, and the explicit UpdateOrder whose handler empties it). Migrations are generated into a temp copy at
+# test setup and are not committed.
+valueObjects:
+  Address:
+    fields:
+      city:    { type: string, required: true, max: 80 }
+      country: { type: string, required: true, min: 2, max: 2 }
+
+entities:
+  Customer:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      segment:   { type: enum, values: [Consumer, Business], default: Consumer }
+      taxNumber: { type: string, max: 30, requiredWhen: { segment: Business } }
+      billing:   { value: Address, requiredWhen: { segment: Business } }
+      vatId:     { type: string, max: 30, requiredWhen: { billing.country: DE } }
+    rules: [VatIdFormat]
+
+  Product:
+    fields:
+      sku:    { type: string, required: true, unique: true, max: 32 }
+      name:   { type: string, required: true, max: 200 }
+      status: { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
+      price:  { type: decimal, required: true, min: 0, precision: 12, scale: 2, readonlyWhen: { status: Active } }
+      origin: { value: Address, readonlyWhen: { status: Active } }
+      note:   { type: string, max: 200 }
+
+  Order:
+    fields:
+      number: { type: string, required: true, unique: true, max: 20 }
+      status: { type: enum, required: true, values: [Draft, Submitted], default: Draft }
+      shipTo: { type: string, max: 200, requiredWhen: { field: status, op: ne, value: Draft } }
+      note:   { type: string, max: 200 }
+
+stateMachines:
+  Product.status:
+    Draft: [Active]
+  Order.status:
+    Draft: [Submitted]
+
+contracts:
+  VatIdFormat:    { kind: rule, input: Customer }
+  ApplyPriceChange: { kind: commandHandler, input: Product }
+  ClearsShipTo:   { kind: commandHandler, input: Order }
+  WipesShipTo:    { kind: commandHandler, input: Order }
+
+commands:
+  RepriceProduct:
+    on: Product
+    availableWhen: { status: Active }
+    input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
+    handler: ApplyPriceChange
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  SubmitOrder:
+    on: Order
+    transition: { from: Draft, to: Submitted }
+  ClearShipTo:
+    on: Order
+    availableWhen: { status: Submitted }
+    input: { shipTo: { type: string, max: 200 } }
+    sets: { shipTo: $input.shipTo }
+  DropShipTo:
+    on: Order
+    availableWhen: { status: Submitted }
+    handler: ClearsShipTo
+  UpdateOrder:
+    on: Order
+    kind: update
+    handler: WipesShipTo

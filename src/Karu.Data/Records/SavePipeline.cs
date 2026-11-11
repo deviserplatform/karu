@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dapper;
 using Karu.Data.Approvals;
+using Karu.Data.Audit;
 using Karu.Data.Dialect;
 using Karu.Data.Events;
 using Karu.Data.Platform;
@@ -32,6 +33,20 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     public AppModel Model => model;
 
     internal ApprovalAuditWriter? ApprovalAudit { get; set; }
+
+    /// <summary>The audit trail of every write (add-conditions-audit-row-filter D11); null disables it (standalone
+    /// services without the runtime platform context, D1.10). Set by <see cref="ApprovalRuntimeContext"/>.</summary>
+    internal AuditTrailWriter? Audit { get; set; }
+
+    internal WriteAudit Audits => _audits ??= new WriteAudit(this);
+    private WriteAudit? _audits;
+
+    /// <summary>The pipeline clock truncated to milliseconds, UTC (the time of an audit entry).</summary>
+    internal DateTime Now()
+    {
+        var ticks = _time.GetUtcNow().UtcDateTime.Ticks;
+        return new DateTime(ticks - ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+    }
     internal ApprovalStateHooks? ApprovalHooks { get; set; }
     internal PlatformUserStore? ApprovalUsers { get; set; }
     internal IApproverDirectory? ApproverDirectory { get; set; }
@@ -87,7 +102,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             proposed = ProposedForCreate(connection, tx, entity, validation);
             var calculated = StoredCalculations(entity, proposed, stored);
 
-            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            // requiredWhen (add-conditions-audit-row-filter D5): after the stored calculations, before the rules.
+            var ruleErrors = RequiredWhenErrors(entity, proposed);
+            ruleErrors.AddRange(CheckRules(entity, rules, proposed, calculated));
             ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
@@ -105,13 +122,16 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (!TryWrite(entity, () => Convert.ToInt64(connection.ExecuteScalar(insert.Sql, Params(insert), tx), Inv), out var newId, out var unique))
             return Invalid([unique!]);
         // The children follow the root in the same transaction (D5); a unique violation there ends the core.
-        if (Aggregates.Write(scope, plan, newId) is { } childWriteErrors) return Invalid(childWriteErrors);
+        var childAudit = Audits.On(scope) ? new List<ChildAudit>() : null;
+        if (Aggregates.Write(scope, plan, newId, childAudit) is { } childWriteErrors) return Invalid(childWriteErrors);
 
-        // Step 6 (group 8): the explicit create command's events, from the record as written (with its new id).
+        // Step 6 (group 8): the audit entries (D11), then the explicit create command's events, from the record as written
+        // (with its new id).
         if (proposed is not null) proposed[entity.Id.Name] = newId;
+        var entryId = Audits.Record(scope, entity, newId, AuditActions.Created, command?.QualifiedName, () => Audits.ForCreate(entity, stored), childAudit);
         ApprovalHooks?.After(scope, entity, newId, null, command?.QualifiedName);
         AuditWrite(scope, "RecordCreated", entity, newId, command?.QualifiedName);
-        var eventErrors = FireEvents(scope, command, entity, newId, NoInput, proposed);
+        var eventErrors = FireEvents(scope.WithCause(entryId), command, entity, newId, NoInput, proposed);
         if (eventErrors.Count > 0) return Invalid(eventErrors);
         return WriteOutcome.Ok(newId);
     }
@@ -127,14 +147,19 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var command = Access.ExplicitCommand(model, entity, CommandKind.Update);
         Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
         var submission = Aggregates.Split(entity, body);
-        var validation = FieldRules.Validate(entity, submission.RootBody);
-        var errors = validation.Errors.ToList();
         var (connection, tx) = (scope.Connection, scope.Transaction);
 
-        // Step 1: live, availability (readonlyWhen and the explicit update availableWhen), references.
+        // Step 1: live, availability (readonlyWhen and the explicit update availableWhen), the read-only fields
+        // (field readonlyWhen, design D6), field validation, references.
         if (!Exists(connection, tx, entity, id)) return NotFound();
         if (ActionConditions.Update(model, entity) is { } condition && !Matches(connection, tx, entity, id, condition))
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [StandardNotAvailable("Update", entity, id)]);
+
+        var kept = ReadOnlyFields(connection, tx, entity, id);
+        if (kept.Count > 0 && FieldReadOnlyRefusal(connection, tx, entity, id, kept, submission.RootBody) is { } fieldRefusal)
+            return WriteOutcome.Failed(WriteStatus.NotAvailable, [fieldRefusal]);
+        var validation = FieldRules.Validate(entity, submission.RootBody, kept.Count == 0 ? null : kept.Select(f => f.Name).ToHashSet(StringComparer.Ordinal));
+        var errors = validation.Errors.ToList();
 
         CheckReferences(connection, tx, entity, validation, errors);
         // The submitted collections against the stored live children (ids, references, field rules). A collection whose
@@ -154,7 +179,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             proposed = ProposedForUpdate(connection, tx, entity, id, validation);
             var calculated = StoredCalculations(entity, proposed, stored);
 
-            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            var ruleErrors = RequiredWhenErrors(entity, proposed);
+            ruleErrors.AddRange(CheckRules(entity, rules, proposed, calculated));
             ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
@@ -169,17 +195,27 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         // Step 5: the write.
         var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
-        var update = dialect.Writes.Update(entity, id, stored);
-        if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
-            return Invalid([unique!]);
-        if (rows == 0) return NotFound();
+        // The stored row before the write, for the audit changes (one extra by-id read, only when audit is on).
+        var auditBefore = stored.Count > 0 && Audits.On(scope) ? Reader.Read(connection, tx, entity, id) : null;
+        // Every writable field kept at its stored value (field readonlyWhen) leaves nothing to UPDATE; the record was
+        // found live in this transaction.
+        if (stored.Count > 0)
+        {
+            var update = dialect.Writes.Update(entity, id, stored);
+            if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
+                return Invalid([unique!]);
+            if (rows == 0) return NotFound();
+        }
         // The submitted collections follow the root in the same transaction (D5); a unique violation there ends the core.
-        if (Aggregates.Write(scope, plan, id) is { } childWriteErrors) return Invalid(childWriteErrors);
+        var childAudit = Audits.On(scope) ? new List<ChildAudit>() : null;
+        if (Aggregates.Write(scope, plan, id, childAudit) is { } childWriteErrors) return Invalid(childWriteErrors);
 
-        // Step 6 (group 8): the explicit update command's events.
+        // Step 6 (group 8): the audit entries (D11; an UPDATE skipped because every writable field was kept has no root
+        // changes), then the explicit update command's events.
+        var entryId = Audits.Record(scope, entity, id, AuditActions.Updated, command?.QualifiedName, () => Audits.ForChange(entity, auditBefore, stored), childAudit);
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command?.QualifiedName);
         AuditWrite(scope, "RecordUpdated", entity, id, command?.QualifiedName);
-        var eventErrors = FireEvents(scope, command, entity, id, NoInput, proposed);
+        var eventErrors = FireEvents(scope.WithCause(entryId), command, entity, id, NoInput, proposed);
         if (eventErrors.Count > 0) return Invalid(eventErrors);
         return WriteOutcome.Ok(id);
     }
@@ -239,12 +275,15 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var delete = dialect.Writes.SoftDelete(entity, id, dialect.Values.ToDb(entity.DeletedAt, deletedAt)!);
         if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
         // The live children follow with the same deleted_at, in the same transaction (add-children-and-value-objects D5).
-        Aggregates.Cascade(scope, entity, id, deletedAt);
+        var cascaded = Aggregates.Cascade(scope, entity, id, deletedAt);
 
-        // Step 6 (group 8): the explicit delete command's events, from the record before the delete.
+        // Step 6 (group 8): the audit entries (D11: the root's, then each cascaded child's), then the explicit delete
+        // command's events, from the record before the delete.
+        var entryId = Audits.Record(scope, entity, id, AuditActions.Deleted, command?.QualifiedName, () => [],
+            Audits.On(scope) ? cascaded.Select(c => new ChildAudit(c.Entity, c.Id, AuditActions.Deleted, [])).ToList() : null);
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command?.QualifiedName);
         AuditWrite(scope, "RecordDeleted", entity, id, command?.QualifiedName);
-        var eventErrors = FireEvents(scope, command, entity, id, NoInput, before);
+        var eventErrors = FireEvents(scope.WithCause(entryId), command, entity, id, NoInput, before);
         if (eventErrors.Count > 0) return Invalid(eventErrors);
         return WriteOutcome.Ok(id);
     }
@@ -308,7 +347,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             proposed = ProposedForCommand(connection, tx, entity, id, values);
             var calculated = StoredCalculations(entity, proposed, stored);
 
-            var ruleErrors = CheckRules(entity, rules, proposed, calculated);
+            var ruleErrors = RequiredWhenErrors(entity, proposed);
+            ruleErrors.AddRange(CheckRules(entity, rules, proposed, calculated));
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
             // Step 4: the command's handler, with the validated input values.
@@ -321,7 +361,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         // 5. Guarded write. A command with only a handler that changed nothing (and no stored calculation) has
         // nothing to write; the record was found live in this transaction.
-        if (stored.Count == 0) return WithEvents(scope, command, entity, id, validation.Values, proposed);
+        if (stored.Count == 0)
+            return WithEvents(scope, command, entity, id, validation.Values, proposed,
+                Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => [], null));
         UpdateGuard? guard = null;
         if (command.Transition is { } tr)
         {
@@ -329,6 +371,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             guard = new UpdateGuard(tr.Field, tr.From.Select(v => dialect.Values.ToDb(stateField, v)).ToList());
         }
         var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
+        var auditBefore = Audits.On(scope) ? Reader.Read(connection, tx, entity, id) : null;
         var update = dialect.Writes.Update(entity, id, stored, guard);
         BeforeWrite?.Invoke(connection, tx);
         if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
@@ -341,16 +384,17 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
         }
 
+        var entryId = Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => Audits.ForChange(entity, auditBefore, stored), null);
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command.QualifiedName);
-        return WithEvents(scope, command, entity, id, validation.Values, proposed);
+        return WithEvents(scope, command, entity, id, validation.Values, proposed, entryId);
     }
 
     /// <summary>Step 6 and 7 of a command run: its events (group 8), then Ok.</summary>
     private static WriteOutcome WithEvents(SaveScope scope, CommandDef command, EntityDef entity, long id,
-        IReadOnlyDictionary<string, object?> input, IReadOnlyDictionary<string, object?>? written)
+        IReadOnlyDictionary<string, object?> input, IReadOnlyDictionary<string, object?>? written, long? auditEntry)
     {
         scope.Pipeline.AuditWrite(scope, "CommandExecuted", entity, id, command.QualifiedName);
-        var eventErrors = FireEvents(scope, command, entity, id, input, written);
+        var eventErrors = FireEvents(scope.WithCause(auditEntry), command, entity, id, input, written);
         return eventErrors.Count > 0 ? Invalid(eventErrors) : WriteOutcome.Ok(id);
     }
 
@@ -379,7 +423,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// the fast path writes the validated values directly, as before handlers existed.
     /// </summary>
     private static bool NeedsProposed(EntityDef entity, IReadOnlyList<string> rules, CommandDef? command) =>
-        RecordCalculations.HasStored(entity) || rules.Count > 0 || command is { Handler: not null } || command is { Emits.Count: > 0 };
+        RecordCalculations.HasStored(entity) || entity.Fields.Any(f => f.RequiredWhen is not null) || rules.Count > 0 || command is { Handler: not null } || command is { Emits.Count: > 0 };
 
     /// <summary>
     /// D7 step 4, the handler of <paramref name="command"/> (a custom command, or the explicit create, update or delete
@@ -456,8 +500,11 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         }
         var recalculated = StoredCalculations(entity, proposed, write!);
 
-        // d. The entity's rules hold for every stored record; the command's rules guarded the request only.
-        return CheckRules(entity, entity.Rules, proposed, recalculated);
+        // d. requiredWhen on the changed record (D5), then the entity's rules, which hold for every stored record; the
+        // command's rules guarded the request only.
+        var afterErrors = RequiredWhenErrors(entity, proposed);
+        afterErrors.AddRange(CheckRules(entity, entity.Rules, proposed, recalculated));
+        return afterErrors;
     }
 
     /// <summary>The input values with each reference input resolved to a <see cref="RefValue"/> (display text read in
@@ -671,6 +718,81 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     private void AddStored(EntityDef entity, Dictionary<string, object?> write, IReadOnlyDictionary<string, object?> calculated)
     {
         foreach (var (name, value) in calculated) write[name] = dialect.Values.ToDb(entity.Field(name)!, value);
+    }
+
+    /// <summary>
+    /// D5: for each field with <c>requiredWhen</c>, in field order, a <c>required</c> error when the condition holds on
+    /// <paramref name="proposed"/> (the record as it would be stored) and the field is empty there. Value parts are asked
+    /// as <c>billing.city</c>, a reference as its id. Empty (no query, no allocation of note) for an entity without the keyword.
+    /// </summary>
+    internal static List<FieldError> RequiredWhenErrors(EntityDef entity, IReadOnlyDictionary<string, object?> proposed)
+    {
+        var errors = new List<FieldError>();
+        foreach (var field in entity.Fields)
+        {
+            if (field.RequiredWhen is not { } condition) continue;
+            if (proposed.TryGetValue(field.Name, out var value) && value is not null) continue;
+            if (ConditionEvaluator.Holds(condition, path => ConditionValue(entity, proposed, path)))
+                errors.Add(new FieldError(field.Name, "required", $"{field.Label.Text} is required."));
+        }
+        return errors;
+    }
+
+    /// <summary>A path of a requiredWhen condition on a proposed record as the evaluator wants it: null when empty,
+    /// int as long, a reference as its id, a value part by <c>field.part</c>.</summary>
+    private static object? ConditionValue(EntityDef entity, IReadOnlyDictionary<string, object?> proposed, string path)
+    {
+        object? value;
+        var dot = path.IndexOf('.');
+        if (dot < 0) proposed.TryGetValue(path, out value);
+        else
+        {
+            proposed.TryGetValue(path[..dot], out var whole);
+            value = whole is IReadOnlyDictionary<string, object?> parts && parts.TryGetValue(path[(dot + 1)..], out var part) ? part : null;
+        }
+        return value switch
+        {
+            RefValue r => r.Id,
+            int i => (long)i,
+            _ => value,
+        };
+    }
+
+    /// <summary>D6: the fields of <paramref name="entity"/> whose <c>readonlyWhen</c> holds on the stored record
+    /// <paramref name="id"/> now, in field order (one query per condition); empty without querying when no field has one.</summary>
+    internal List<FieldDef> ReadOnlyFields(DbConnection connection, DbTransaction tx, EntityDef entity, long id) =>
+        entity.Fields.Where(f => f.ReadonlyWhen is { } c && Matches(connection, tx, entity, id, c)).ToList();
+
+    /// <summary>
+    /// D6: the <c>notAvailable</c> error of the first field of <paramref name="kept"/> that <paramref name="body"/> sends
+    /// with a value different from the stored one (storage form, value fields part by part; a value that fails the
+    /// field rules counts as different). A field left out of the body, or sent as stored, is not refused.
+    /// </summary>
+    private FieldError? FieldReadOnlyRefusal(DbConnection connection, DbTransaction tx, EntityDef entity, long id,
+        IReadOnlyList<FieldDef> kept, JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object) return null;
+        Record? stored = null;
+        foreach (var field in kept)
+        {
+            if (!body.TryGetProperty(field.Name, out var sent)) continue;
+            var check = FieldRules.ValidateFields([field], JsonSerializer.SerializeToElement(new JsonObject { [field.Name] = JsonNode.Parse(sent.GetRawText()) }),
+                entity.Label.Text);
+            var differs = !check.IsValid;
+            if (!differs)
+            {
+                stored ??= Reader.Read(connection, tx, entity, id)
+                    ?? throw new InvalidOperationException($"{entity.Name} {id} is not live inside its own save transaction.");
+                var was = new Dictionary<string, object?> { [field.Name] = stored.TryGetValue(field.Name, out var v) ? (v is RefValue r ? r.Id : v) : null };
+                var now = new Dictionary<string, object?> { [field.Name] = check.Values.TryGetValue(field.Name, out var w) ? w : null };
+                var (a, b) = (Expand(entity, was), Expand(entity, now));
+                differs = a.Count != b.Count || a.Any(kv => !b.TryGetValue(kv.Key, out var other) || !Equals(kv.Value, other));
+            }
+            if (!differs) continue;
+            var display = Reader.Display(connection, tx, entity, id);
+            return new FieldError(field.Name, "notAvailable", $"{field.Label.Text} of {entity.Label.Text} {display} cannot be changed now.");
+        }
+        return null;
     }
 
     private bool Exists(DbConnection connection, DbTransaction tx, EntityDef entity, long id)

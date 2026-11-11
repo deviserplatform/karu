@@ -15,13 +15,12 @@ public sealed class SqlitePlatformSql : IPlatformSql
 
 public sealed class SqlitePlatformMigrationProvider(IConnectionFactory connections) : IPlatformMigrationProvider
 {
-    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", ReadScript())];
+    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", Resource("Karu.Data.Sqlite.migrations.sqlite.0001_approvals.sql")), new(2, "0002_audit.sql", Resource("Karu.Data.Sqlite.migrations.sqlite.0002_audit.sql"))];
     public string CreateJournal => "CREATE TABLE IF NOT EXISTS karu_platform_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f','now')));";
     public string ReadJournal => "SELECT version,name,checksum FROM karu_platform_migrations ORDER BY version;";
     public string InsertJournal => "INSERT INTO karu_platform_migrations(version,name,checksum) VALUES(@version,@name,@checksum);";
     public DbConnection OpenConnection() => connections.Open();
     public DbTransaction BeginInitialization(DbConnection connection) => ((SqliteConnection)connection).BeginTransaction(deferred: false);
-    private static string ReadScript() => Resource("Karu.Data.Sqlite.migrations.sqlite.0001_approvals.sql");
     private static string Resource(string name)
     {
         using var stream = typeof(SqlitePlatformMigrationProvider).Assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing embedded platform migration '{name}'.");

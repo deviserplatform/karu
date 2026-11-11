@@ -84,6 +84,13 @@ public static class Codes
     /// <c>on</c>, permission entry, state machine, or with its own <c>readonlyWhen</c>; children are reached through
     /// their root.</summary>
     public const string ChildEntityMisuse = "KARU318";
+    /// <summary>A field condition used where it does not apply: <c>requiredWhen</c> on a command input, on a field that
+    /// is already <c>required</c>, on a computed field or on a child entity's field; <c>readonlyWhen</c> on a command
+    /// input, on a state field or on a computed field (the keyword is named as written).</summary>
+    public const string FieldConditionMisuse = "KARU319";
+    /// <summary>A <c>requiredWhen</c> path that is not one of the entity's own fields or value parts (it goes through a
+    /// reference), so the browser could not evaluate it on the form.</summary>
+    public const string RequiredWhenPath = "KARU324";
 
     // 4xx UI file references (checked only when the feature's application and UI files have no errors)
     /// <summary>A grid query, form entity or navigation item names nothing, or an element of the wrong kind (e.g. an
@@ -225,6 +232,10 @@ public static class Codes
     /// names, a command handler no command's <c>handler</c> names, an event handler no subscriber names, or an approver
     /// resolver no approval step names.</summary>
     public const string UnusedContract = "KARU908";
+    /// <summary>An entity's <c>rowFilter</c> that names no rowFilter contract of its feature for that entity: a name
+    /// that is no contract (with a suggestion), a contract of another kind, a row filter for another entity, or
+    /// <c>rowFilter</c> on a child entity.</summary>
+    public const string RowFilterTarget = "KARU909";
     /// <summary>A folder or file under extensions/ that is not an extension project folder (warning).</summary>
     public const string ExtensionFolder = "KARU911";
     /// <summary>An extension project with no bin/Debug or bin/Release net10.0 build output.</summary>

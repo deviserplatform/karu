@@ -29,7 +29,7 @@ public sealed class SampleMigrationTests
             var o = new StringWriter(); var e = new StringWriter();
             var code = Karu.Cli.Program.Run(["migrate", model, "--datasource", "postgres"], o, e);
             Assert.True(code == 0, e.ToString());
-            Assert.Equal("applied 0001_create_catalogue.sql\napplied 0002_add_premium.sql\napplied 0003_add_price_change.sql\napplied 0004_add_customers.sql", o.ToString().Trim().ReplaceLineEndings("\n"));
+            Assert.Equal("applied 0001_create_catalogue.sql\napplied 0002_add_premium.sql\napplied 0003_add_price_change.sql\napplied 0004_add_customers.sql\napplied 0005_add_tax_number.sql", o.ToString().Trim().ReplaceLineEndings("\n"));
             Assert.False(File.Exists(TestSupport.DatabaseOf(model)));
         }
 
@@ -63,7 +63,7 @@ public sealed class SampleMigrationTests
             Assert.Equal(1, doc.RootElement.GetProperty("total").GetInt32());
             Assert.Equal("Lumina", doc.RootElement.GetProperty("items")[0].GetProperty("display").GetString());
 
-            // The database migrated 0001 to 0004 serves the customers tables too (add-children-and-value-objects D12).
+            // The database migrated 0001 to 0005 serves the customers tables too (add-children-and-value-objects D12).
             using var customers = await client.GetAsync("/api/data/customers/Customer");
             Assert.Equal(HttpStatusCode.OK, customers.StatusCode);
             using var customerDoc = JsonDocument.Parse(await customers.Content.ReadAsStringAsync());

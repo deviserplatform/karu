@@ -19,6 +19,7 @@ public sealed class ApprovalRuntimeContext(PlatformUserStore users, IApproverDir
     internal SaveScope Scope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline)
     {
         pipeline.ApprovalAudit ??= new ApprovalAuditWriter(pipeline.Dialect);
+        pipeline.Audit ??= new Karu.Data.Audit.AuditTrailWriter(pipeline.Dialect);
         pipeline.ApprovalHooks ??= new ApprovalStateHooks(new ApprovalRepository(pipeline.Dialect), pipeline.ApprovalAudit);
         pipeline.ApprovalUsers = Users;
         pipeline.ApproverDirectory = Directory;

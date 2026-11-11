@@ -42,7 +42,7 @@ that is not stored. A reference column MUST have type `ref` and show the referen
 
 #### Scenario: Customer list without value fields
 - **WHEN** metadata is requested for the sample
-- **THEN** `CustomerList` has columns number, name, email, segment, status and blockReason, and no column `billing`
+- **THEN** `CustomerList` has columns number, name, email, segment, taxNumber, status and blockReason, and no column `billing`
 
 ### Requirement: Form page content
 A form page SHALL contain every field except `id`, `deletedAt`, state fields and computed fields, with its type, label,
@@ -394,3 +394,20 @@ The detail page and, with create permission, the create page of a root SHALL car
 #### Scenario: Customers in the CLI
 - **WHEN** `karu ui samples/backoffice customers` runs
 - **THEN** its pages are `CustomerList`, `CustomerCreate` and `CustomerDetail`, and `CustomerDetail` has the collection `addresses`
+
+### Requirement: requiredWhen in form metadata
+A form or detail field whose entity field declares `requiredWhen` SHALL carry `requiredWhen` in the explicit condition
+form (`{ field, op, value }`, `{ all }`, `{ any }`, `{ not }`, values as in view metadata) and no `required`. Fields
+without it MUST be unchanged, and field `readonlyWhen` adds nothing to metadata: the record's `_readOnly` carries it.
+
+#### Scenario: Customer tax number
+- **WHEN** metadata is requested for the sample
+- **THEN** in `CustomerCreate` and `CustomerDetail` field `taxNumber` has `maxLength: 30` and `requiredWhen: { "field": "segment", "op": "eq", "value": "Business" }`, and no `required`
+
+#### Scenario: Product price unchanged
+- **WHEN** metadata is requested for the sample
+- **THEN** `ProductDetail` field `price` has the same keys as before this change
+
+#### Scenario: Effective UI command
+- **WHEN** `karu ui samples/backoffice customers` runs
+- **THEN** its JSON shows the same `requiredWhen` on `taxNumber`

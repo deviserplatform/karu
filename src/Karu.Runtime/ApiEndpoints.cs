@@ -60,7 +60,7 @@ public static class ApiEndpoints
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
             var q = context.Request.Query;
-            var result = records.List(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")));
+            var result = records.List(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")), caller);
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
             var allowed = actions.For(def, result.Items.Select(IdOf).ToList(), caller);
             return Results.Json(new
@@ -94,7 +94,7 @@ public static class ApiEndpoints
             if (ChildRoute(model, def) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
-            if (ParseId(id) is not { } key || records.Get(def, key) is not { } record) return RecordNotFound(feature, entity, id);
+            if (ParseId(id) is not { } key || records.Get(def, key, caller) is not { } record) return RecordNotFound(feature, entity, id);
             return Results.Json(RecordWithActions(def, record, actions, caller));
         });
 
@@ -166,9 +166,10 @@ public static class ApiEndpoints
             if (model.FindQuery(feature, query) is not { } def || model.FindEntity(def.From) is not { } source)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown query '{feature}/{query}'.")]);
             if (ChildRoute(model, source) is { } child) return child;
-            if (Refused(model, source, StandardAction.Read, context.GetCaller(model)) is { } forbidden) return forbidden;
+            var caller = context.GetCaller(model);
+            if (Refused(model, source, StandardAction.Read, caller) is { } forbidden) return forbidden;
             var q = context.Request.Query;
-            var result = records.Query(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")));
+            var result = records.Query(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")), caller);
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
             return Results.Json(new
             {
@@ -197,7 +198,7 @@ public static class ApiEndpoints
                 AllowedFilters = grid.UserFilters,
                 View = view?.Where,
             };
-            var result = records.Query(def, listRequest);
+            var result = records.Query(def, listRequest, caller);
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
             // Every row carries the root id; the actions are those of the query's source entity.
             var allowed = actions.For(source, result.Items.Select(IdOf).ToList(), caller);
@@ -214,8 +215,9 @@ public static class ApiEndpoints
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
             if (ChildRoute(model, def) is { } child) return child;
-            if (Refused(model, def, StandardAction.Read, context.GetCaller(model)) is { } forbidden) return forbidden;
-            var result = records.Lookup(def, Q(context.Request.Query, "q"), Q(context.Request.Query, "size"));
+            var caller = context.GetCaller(model);
+            if (Refused(model, def, StandardAction.Read, caller) is { } forbidden) return forbidden;
+            var result = records.Lookup(def, Q(context.Request.Query, "q"), Q(context.Request.Query, "size"), caller);
             if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
             return Results.Json(new
             {
@@ -249,7 +251,7 @@ public static class ApiEndpoints
     {
         var id = IdOf(record);
         var json = RecordJson.ToJson(entity, record);
-        if (actions.ReadOnlyCollections(entity, id) is { Count: > 0 } readOnly) json[ReadOnlyKey] = readOnly;
+        if (actions.ReadOnlyNames(entity, id) is { Count: > 0 } readOnly) json[ReadOnlyKey] = readOnly;
         return WithActions(json, actions.For(entity, [id], caller)[id]);
     }
 

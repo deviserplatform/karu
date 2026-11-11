@@ -3,7 +3,7 @@ import { Component, DestroyRef, computed, effect, inject, input, signal, untrack
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { FieldError, MetadataService, PageMeta, RecordBase, isReadOnlyRecord } from '../core/metadata';
+import { FieldError, FieldMeta, MetadataService, PageMeta, RecordBase, isReadOnlyRecord } from '../core/metadata';
 import { ChildGrid, addChildControls, childArray, childPayload, isCollectionReadOnly, loadChildRows, splitCollectionErrors } from './child-grid';
 import { FieldsForm, FormFields, applyServerErrors, buildForm, formValue, sectionsOf, setEditable, updatePayload } from './form-fields';
 import { ActionOutcome, RecordActions } from './record-actions';
@@ -172,6 +172,16 @@ export class DetailTemplate {
     return fg;
   }
 
+  /**
+   * The page's fields with the ones the record lists in `_readOnly` marked `readOnly` (disabled control, left out of the
+   * PUT body); `_readOnly` also names read-only collections, which are no field. A record without it changes nothing.
+   */
+  private fieldsOf(r: Rec | null): FieldMeta[] {
+    const fields = this.page().fields ?? [];
+    const names = r?._readOnly;
+    return names?.length ? fields.map((f) => (names.includes(f.field) && !f.readOnly ? { ...f, readOnly: true } : f)) : fields;
+  }
+
   private url = (id: string) => `${this.page().dataEndpoint}/${encodeURIComponent(id)}`;
 
   private load(id: string) {
@@ -203,7 +213,7 @@ export class DetailTemplate {
    */
   protected show(r: Rec) {
     const fg = this.form();
-    const fields = this.page().fields ?? [];
+    const fields = this.fieldsOf(r);
     this.record.set(r);
     fg.reset(formValue(fields, r));
     setEditable(fg, fields, !isReadOnlyRecord(r));
@@ -224,7 +234,7 @@ export class DetailTemplate {
     }
     this.saving.set(true);
     this.http.put<Rec>(this.url(this.id()), {
-      ...updatePayload(this.page().fields ?? [], fg),
+      ...updatePayload(this.fieldsOf(this.record()), fg),
       ...childPayload(this.children(), fg, (n) => isCollectionReadOnly(n, this.record())),
     }).subscribe({
       next: (r) => {

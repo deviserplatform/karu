@@ -20,6 +20,7 @@
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\mismatch\extensions\Mismatch.Extensions\Mismatch.Extensions.csproj" />
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\handlers\extensions\Handlers.Extensions\Handlers.Extensions.csproj" />
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\values\extensions\Values.Extensions\Values.Extensions.csproj" />
+    <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\rowfilters\extensions\RowFilters.Extensions\RowFilters.Extensions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

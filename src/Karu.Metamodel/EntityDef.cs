@@ -126,6 +126,17 @@ public sealed record EntityDef
     /// <summary>While this condition is true for a record, the record cannot be updated; null when absent.</summary>
     public ConditionDef? ReadonlyWhen { get; init; }
 
+    /// <summary>The qualified name of the row filter contract that narrows which records a caller sees (e.g.
+    /// Catalogue.ProductsForRole); null when absent.</summary>
+    public string? RowFilter
+    {
+        get => _rowFilter;
+        init => _rowFilter = value != null && !value.Contains('.')
+            ? throw new ArgumentException($"Entity {Name}: the row filter must be a qualified contract name, e.g. Catalogue.ProductsForRole")
+            : value;
+    }
+    readonly string? _rowFilter;
+
     /// <summary>The entity's read, create, update and delete role lists; <see cref="EntityPermissions.None"/> when
     /// the feature has no entry for it.</summary>
     public EntityPermissions Permissions { get; init; } = EntityPermissions.None;

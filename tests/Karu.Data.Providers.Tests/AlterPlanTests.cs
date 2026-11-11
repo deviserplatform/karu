@@ -30,10 +30,16 @@ public class AlterPlanTests
         return [.. build.Model!.Entities];
     }
 
+    /// <summary>The sample's entities as of its fourth migration <c>0004_add_customers</c>: Customer without the
+    /// <c>taxNumber</c> field that add-conditions-audit-row-filter added (script 0005).</summary>
+    private static IReadOnlyList<EntityDef> SampleEntitiesAt0004() =>
+        [.. CurrentSampleEntities().Select(e => e.QualifiedName == "Customers.Customer"
+            ? new EntityDef(e.Feature, e.Name, [.. e.DeclaredFields.Where(f => f.Name != "taxNumber")]) : e)];
+
     /// <summary>The sample's entities as of its third migration <c>0003_add_price_change</c>: without the customers
     /// feature that add-children-and-value-objects added (script 0004).</summary>
     private static IReadOnlyList<EntityDef> SampleEntitiesAt0003() =>
-        [.. CurrentSampleEntities().Where(e => e.Feature != "customers")];
+        [.. SampleEntitiesAt0004().Where(e => e.Feature != "customers")];
 
     /// <summary>The sample's entities as of its second migration <c>0002_add_premium</c>: without the
     /// <c>PriceChange</c> entity that add-handlers-and-events added (script 0003).</summary>
@@ -179,7 +185,7 @@ public class AlterPlanTests
     public void Committed_add_customers_scripts_and_snapshot_are_what_the_generator_writes()
     {
         using var ws = MigratedWorkspace("0001_*.sql", "0002_*.sql", "0003_*.sql");
-        var current = CurrentSampleEntities();
+        var current = SampleEntitiesAt0004();
         var plan = PlanBoth(ws, ModelSnapshot.From(SampleEntitiesAt0003()), current, "add_customers");
         Assert.Equal(["sqlite", "postgresql"], plan.Scripts.Select(s => s.Dialect));
         foreach (var s in plan.Scripts)
@@ -190,6 +196,33 @@ public class AlterPlanTests
             Assert.StartsWith(Generated + "create Customers.Customer, Customers.CustomerAddress\n\nCREATE TABLE \"customers_customer\" (\n", s.Script.Content);
             Assert.DoesNotContain("ALTER TABLE", s.Script.Content);
         }
+        Assert.Empty(plan.Review);
+        Assert.Empty(plan.Warnings);
+        // The committed snapshot also holds the 0005 column: the 0004 state differs from it by that one line only.
+        var committed = File.ReadAllText(Path.Combine(Sample, "migrations", ModelSnapshot.FileName));
+        Assert.Equal(committed.Replace(TaxNumberSnapshotLine, ""), ModelSnapshot.From(current).ToJson());
+    }
+
+    private const string TaxNumberSnapshotLine =
+        "        { \"name\": \"taxNumber\", \"fieldType\": \"string\", \"required\": false, \"unique\": false, \"precision\": 0, \"scale\": 0, \"references\": null },\n";
+
+    /// <summary>add-conditions-audit-row-filter D14: the sample's committed 0005 scripts and snapshot are exactly what
+    /// `karu migrations add samples/backoffice add_tax_number` generates from the 0004 state: one nullable column.</summary>
+    [Fact]
+    public void Committed_add_tax_number_scripts_and_snapshot_are_what_the_generator_writes()
+    {
+        using var ws = MigratedWorkspace("0001_*.sql", "0002_*.sql", "0003_*.sql", "0004_*.sql");
+        var current = CurrentSampleEntities();
+        var plan = PlanBoth(ws, ModelSnapshot.From(SampleEntitiesAt0004()), current, "add_tax_number");
+        Assert.Equal(["sqlite", "postgresql"], plan.Scripts.Select(s => s.Dialect));
+        foreach (var s in plan.Scripts)
+        {
+            Assert.Equal("0005_add_tax_number.sql", s.Script.FileName);
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Sample, "migrations", s.Dialect, "0005_add_tax_number.sql")),
+                Encoding.UTF8.GetBytes(s.Script.Content));
+            Assert.StartsWith(Generated + "alter Customers.Customer\n\n-- Customers.Customer: add taxNumber\n", s.Script.Content);
+        }
+        Assert.Contains("ALTER TABLE \"customers_customer\" ADD COLUMN \"tax_number\" text COLLATE \"C\";", plan.Scripts[1].Script.Content);
         Assert.Empty(plan.Review);
         Assert.Empty(plan.Warnings);
         Assert.Equal(File.ReadAllText(Path.Combine(Sample, "migrations", ModelSnapshot.FileName)), ModelSnapshot.From(current).ToJson());

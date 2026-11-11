@@ -9,7 +9,7 @@ runtime serves a request.
 
 ### Requirement: Contract declaration
 A feature MAY declare `contracts`, keyed by PascalCase name; each SHALL declare `kind`: `calculation`, `rule`,
-`commandHandler`, `eventHandler` (see command-handlers, event-subscribers) or `approverResolver`. Calculations, rules
+`commandHandler`, `eventHandler`, `approverResolver` or `rowFilter` (which declares `entity`). Calculations, rules
 and approver resolvers declare `input`, a same-feature entity; approver resolvers declare no `event`. Only a
 calculation declares `output`, and it MUST (string, int, decimal, bool, date or datetime). Names MUST be unique
 within the feature. Violations use KARU901.
@@ -37,7 +37,7 @@ within the feature. Violations use KARU901.
 #### Scenario: Unknown kind
 - **GIVEN** a contract with `kind: handler`
 - **WHEN** the model is loaded
-- **THEN** loading fails with a schema error at `handler` listing `calculation`, `rule`, `commandHandler`, `eventHandler` and `approverResolver`
+- **THEN** loading fails with a schema error at `handler` listing `calculation`, `rule`, `commandHandler`, `eventHandler`, `approverResolver` and `rowFilter`
 
 #### Scenario: Contract named like an entity
 - **GIVEN** an entity `Product` and a contract `Product` in the same feature

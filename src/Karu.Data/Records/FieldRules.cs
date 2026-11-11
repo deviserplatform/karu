@@ -23,9 +23,11 @@ public static class FieldRules
     /// entity (<see cref="ValidateFields"/> with the entity's fields and label). A state field in the body gets
     /// <c>readOnly</c> with the message <c>"&lt;Label&gt; changes only through commands."</c> (design D6); a computed field
     /// in the body gets <c>readOnly</c> with <c>"&lt;Label&gt; is calculated and cannot be set."</c> (add-extension-sdk D9).</summary>
-    public static ValidationResult Validate(EntityDef entity, JsonElement body)
+    /// <param name="keep">Field names the save keeps at their stored value (a field whose <c>readonlyWhen</c> holds, design
+    /// D6): skipped entirely, so neither <c>required</c> nor a value is produced for them. Null keeps nothing.</param>
+    public static ValidationResult Validate(EntityDef entity, JsonElement body, IReadOnlySet<string>? keep = null)
     {
-        var result = ValidateFields(entity.Fields, body, entity.Label.Text);
+        var result = ValidateFields(entity.Fields, body, entity.Label.Text, keep);
         if (entity.StateMachines.Count == 0 || !result.Errors.Any(e => e.Code == "readOnly")) return result;
         var errors = result.Errors.Select(e =>
             e is { Code: "readOnly", Field: { } name } && entity.Field(name) is { } f && entity.IsStateField(f)
@@ -39,7 +41,8 @@ public static class FieldRules
     /// <paramref name="fields"/> (for example a command's input fields) with the same rules and codes. A key that names
     /// none of the fields gets <c>unknownField</c> with the message <c>"&lt;ownerLabel&gt; has no field '&lt;key&gt;'."</c>.
     /// </summary>
-    public static ValidationResult ValidateFields(IReadOnlyList<FieldDef> fields, JsonElement body, string ownerLabel)
+    public static ValidationResult ValidateFields(IReadOnlyList<FieldDef> fields, JsonElement body, string ownerLabel,
+        IReadOnlySet<string>? keep = null)
     {
         var errors = new List<FieldError>();
         var values = new Dictionary<string, object?>();
@@ -55,6 +58,7 @@ public static class FieldRules
 
         foreach (var field in fields)
         {
+            if (keep is not null && keep.Contains(field.Name)) continue;
             var present = sent.TryGetValue(field.Name, out var json);
             if (field.ReadOnly)
             {

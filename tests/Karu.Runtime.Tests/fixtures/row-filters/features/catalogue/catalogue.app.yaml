@@ -1,0 +1,62 @@
+# Runtime test fixture (add-conditions-audit-row-filter group 10): row filters on the API.
+# Product: Manager sees everything, everyone else no Draft product and no product whose sku starts with HID
+# (ProductsForRole). Clerk may update, delete and run PublishProduct, Sales may only read.
+# Brand: no row filter (its list stays unchanged). Note: a filter that throws for every caller. Ticket: a filter that
+# names a field the entity does not have. Migrations are generated into a temp copy at test setup.
+entities:
+  Product:
+    fields:
+      sku:    { type: string, required: true, unique: true, max: 32 }
+      name:   { type: string, required: true, max: 200 }
+      status: { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
+    rowFilter: ProductsForRole
+
+  Brand:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+
+  Note:
+    fields:
+      text: { type: string, required: true, max: 200 }
+    rowFilter: ThrowingFilter
+
+  Ticket:
+    fields:
+      title: { type: string, required: true, max: 200 }
+    rowFilter: UnknownFieldFilter
+
+stateMachines:
+  Product.status:
+    Draft:  [Active]
+    Active: [Discontinued]
+
+contracts:
+  ProductsForRole:   { kind: rowFilter, entity: Product }
+  ThrowingFilter:    { kind: rowFilter, entity: Note }
+  UnknownFieldFilter: { kind: rowFilter, entity: Ticket }
+
+commands:
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  DiscontinueProduct:
+    on: Product
+    transition: { from: Active, to: Discontinued }
+
+queries:
+  AllProducts:
+    from: Product
+    select: [sku, name, status]
+    orderBy: [sku]
+  AllNotes:
+    from: Note
+    select: [text]
+    orderBy: [text]
+
+permissions:
+  Product:            { read: [Sales, Clerk, Manager], create: [Clerk, Manager], update: [Clerk, Manager], delete: [Clerk, Manager] }
+  Brand:              { read: [Sales, Clerk, Manager], create: [Manager] }
+  Note:               { read: [Sales, Clerk, Manager], create: [Manager] }
+  Ticket:             { read: [Sales, Clerk, Manager], create: [Manager] }
+  PublishProduct:     [Clerk, Manager]
+  DiscontinueProduct: [Clerk, Manager]

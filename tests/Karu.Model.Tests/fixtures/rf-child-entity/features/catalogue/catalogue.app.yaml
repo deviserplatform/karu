@@ -1,0 +1,15 @@
+entities:
+  Customer:
+    aggregate: true
+    fields:
+      name: { type: string, required: true, max: 200 }
+    children:
+      addresses: CustomerAddress
+
+  CustomerAddress:
+    fields:
+      label: { type: string, max: 40 }
+    rowFilter: AddressFilter
+
+contracts:
+  AddressFilter: { kind: rowFilter, entity: CustomerAddress }

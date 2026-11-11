@@ -57,6 +57,11 @@
               "required": ["entity"],
               "additionalProperties": false
             }
+          },
+          "rowFilter": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*$",
+            "description": "The rowFilter contract of this feature that narrows which records a caller sees."
           }
         },
         "required": ["fields"],
@@ -512,6 +517,14 @@
         "type": "string",
         "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
         "description": "A value object instead of a type: Address, or Feature.Address for another feature. Stored as one column per part."
+      },
+      "requiredWhen": {
+        "$ref": "#/definitions/condition",
+        "description": "The field is required while this condition holds for the record being saved (the entity's own fields only). Not for command inputs."
+      },
+      "readonlyWhen": {
+        "$ref": "#/definitions/condition",
+        "description": "While this condition is true for the stored record, this field cannot be changed. Not for command inputs."
       }
     },
     "additionalProperties": false
@@ -548,12 +561,12 @@
     },
     "contract": {
       "type": "object",
-      "description": "A calculation, rule, command handler or event handler implemented in a C# extension.",
+      "description": "A calculation, rule, command handler, event handler, approver resolver or row filter implemented in a C# extension.",
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["calculation", "rule", "commandHandler", "eventHandler", "approverResolver"],
-          "description": "calculation returns a value of output; rule checks a record; commandHandler changes the record a command saves; eventHandler reacts to event."
+          "enum": ["calculation", "rule", "commandHandler", "eventHandler", "approverResolver", "rowFilter"],
+          "description": "calculation returns a value of output; rule checks a record; commandHandler changes the record a command saves; eventHandler reacts to event; approverResolver names the approvers of a step; rowFilter narrows which records of entity a caller sees."
         },
         "input": {
           "type": "string",
@@ -575,6 +588,11 @@
           "type": "string",
           "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
           "description": "Event handlers only: the event the contract receives: Name, or Feature.Name."
+        },
+        "entity": {
+          "type": "string",
+          "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+          "description": "Row filters only: the entity whose reads the contract narrows."
         }
       },
       "required": ["kind"],

@@ -11,11 +11,11 @@ internal sealed class SaveScope
 {
     public SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline,
         string? modelCommit = null, PlatformUser? initiatingActor = null)
-        : this(connection, transaction, caller, pipeline, 0, [], null, null, modelCommit, initiatingActor, new ApprovalChainState()) { }
+        : this(connection, transaction, caller, pipeline, 0, [], null, null, modelCommit, initiatingActor, new ApprovalChainState(), null) { }
 
     private SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline,
         int depth, IReadOnlyList<string> events, string? subscriber, TrustedExecution? platformOrigin,
-        string? modelCommit, PlatformUser? initiatingActor, ApprovalChainState approvalChain)
+        string? modelCommit, PlatformUser? initiatingActor, ApprovalChainState approvalChain, long? causeEntryId)
     {
         Connection = connection;
         Transaction = transaction;
@@ -28,6 +28,7 @@ internal sealed class SaveScope
         ModelCommit = modelCommit;
         InitiatingActor = initiatingActor;
         ApprovalChain = approvalChain;
+        CauseEntryId = causeEntryId;
     }
 
     public DbConnection Connection { get; }
@@ -42,19 +43,28 @@ internal sealed class SaveScope
     public string? ModelCommit { get; }
     public PlatformUser? InitiatingActor { get; }
     public ApprovalChainState ApprovalChain { get; }
+    /// <summary>The audit entry of the write that caused this scope's writes (a subscriber's, via the emitting core's
+    /// entry); null for a request's own writes. Carried into nested scopes (add-conditions-audit-row-filter D11).</summary>
+    public long? CauseEntryId { get; }
     internal TrustedExecution? PlatformOrigin { get; }
     internal sealed record TrustedExecution(string? InitiatingSubject, string? ModelCommit, long? AuditCorrelation);
 
     public SaveScope Nested(string? @event = null, string? subscriber = null) =>
         new(Connection, Transaction, Caller, Pipeline, Depth + 1, @event is null ? Events : [.. Events, @event],
-            subscriber ?? Subscriber, PlatformOrigin, ModelCommit, InitiatingActor, ApprovalChain);
+            subscriber ?? Subscriber, PlatformOrigin, ModelCommit, InitiatingActor, ApprovalChain, CauseEntryId);
 
     /// <summary>Only platform code can select this origin. It bypasses authorization only, not business checks.
     /// It never increments event depth, changes the actor, opens a connection or commits.</summary>
     internal SaveScope AsTrustedPlatform(long? requestId = null) =>
         new(Connection, Transaction, Caller, Pipeline, Depth, Events, Subscriber,
             new TrustedExecution(InitiatingActor?.Subject, ModelCommit, requestId ?? PlatformOrigin?.AuditCorrelation),
-            ModelCommit, InitiatingActor, ApprovalChain);
+            ModelCommit, InitiatingActor, ApprovalChain, CauseEntryId);
+
+    /// <summary>The same scope whose nested scopes name <paramref name="entryId"/> as their cause; this scope itself
+    /// when it is null. Used by the cores to fire events after their audit entry.</summary>
+    internal SaveScope WithCause(long? entryId) =>
+        entryId is null ? this : new(Connection, Transaction, Caller, Pipeline, Depth, Events, Subscriber, PlatformOrigin,
+            ModelCommit, InitiatingActor, ApprovalChain, entryId);
 }
 
 /// <summary>Total approval activations/completions in a root transaction, shared by every nested scope.

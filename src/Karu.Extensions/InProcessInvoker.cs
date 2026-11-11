@@ -10,7 +10,9 @@ namespace Karu.Extensions;
 /// <list type="bullet">
 /// <item>the input is parsed strictly before any extension code runs: a record with <see cref="EntityRecord.FromJson"/>
 /// (flagged for calculations), a handler input with <see cref="HandlerInput.FromJson"/> (for one of the contract's
-/// commands), an event with <see cref="EventRecord.FromJson"/> (the contract's event);</item>
+/// commands), an event with <see cref="EventRecord.FromJson"/> (the contract's event), a row filter's context with
+/// <see cref="RowFilterInput.FromJson"/> (its contract and entity); a row filter's condition is written in the explicit
+/// form (<see cref="Condition.ToJson"/>), null meaning no restriction;</item>
 /// <item>a calculation's value is written with <see cref="WireFormat.Write"/> for the contract's output kind;</item>
 /// <item>a handler's changes and a subscriber's writes are checked against their schemas and written as effect values
 /// (<see cref="WireFormat.TryEffectJson(FieldSchema, object?, out JsonElement)"/>, references as ids, a value field as its
@@ -60,6 +62,7 @@ public sealed class InProcessInvoker : IExtensionInvoker
                 ContractKind.EventHandler => Dispatch(schema, (IEventSubscriber)bound.Implementation, input),
                 ContractKind.ApproverResolver => InvocationResult.ForApprovers(contract,
                     ((IApproverResolver)bound.Implementation).Resolve(EntityRecord.FromJson(schema.Input, input))),
+                ContractKind.RowFilter => Filter(schema, (IRowFilter)bound.Implementation, input),
                 _ => throw new ArgumentOutOfRangeException(nameof(contract), schema.Kind, null),
             };
         }
@@ -121,6 +124,19 @@ public sealed class InProcessInvoker : IExtensionInvoker
             changes.Add(new(name, json));
         }
         return InvocationResult.ForHandler(schema.QualifiedName, [], changes);
+    }
+
+    static InvocationResult Filter(ContractSchema schema, IRowFilter filter, JsonElement input)
+    {
+        var call = RowFilterInput.FromJson(input);
+        if (call.Contract != schema.QualifiedName)
+            throw new WireFormatException($"a row filter input is for contract '{call.Contract}', not '{schema.QualifiedName}'");
+        if (call.Entity != schema.Input.QualifiedName)
+            throw new WireFormatException($"a row filter input is for entity '{call.Entity}', but '{schema.QualifiedName}' filters '{schema.Input.QualifiedName}'");
+        var condition = filter.Filter(call.ToContext());
+        if (condition is null) return InvocationResult.ForRowFilter(schema.QualifiedName, null);
+        using var doc = JsonDocument.Parse(condition.ToJson());
+        return InvocationResult.ForRowFilter(schema.QualifiedName, doc.RootElement);
     }
 
     static InvocationResult Dispatch(ContractSchema schema, IEventSubscriber subscriber, JsonElement input)

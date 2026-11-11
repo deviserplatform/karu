@@ -168,7 +168,7 @@ them alone), and a read returns them ordered by id before `_readOnly` and `_acti
 collection read-only: the record carries `"_readOnly":["addresses"]` and a `PUT` with a changed `addresses` array is
 409 `notAvailable`, while an unchanged array or no key saves. Deleting needs Admin and soft-deletes the customer and
 its live addresses with one `deleted_at`. Start the runtime on a temp copy as in
-[Hand verification](#hand-verification) (`karu migrate` applies 0001 to 0004), then:
+[Hand verification](#hand-verification) (`karu migrate` applies 0001 to 0005), then:
 
 ```bash
 J='content-type: application/json'
@@ -187,7 +187,7 @@ curl -si -b $T/jar2 localhost:5180/api/data/customers/Customer/1
 ```
 
 Expected: the create is 201 with `"billing":{"line1":"1 Main St","line2":null,"city":"Berlin",...}`, `"status":"Active"`,
-`"segment":"Consumer"` and two `addresses` with ids 1 and 2; the read is the same body with `"_actions":["update","BlockCustomer"]`;
+`"segment":"Consumer"`, `"taxNumber":null` and two `addresses` with ids 1 and 2; the read is the same body with `"_actions":["update","BlockCustomer"]`;
 the block is 200 with `"status":"Blocked"`, `"blockReason":"Fraud check"`, `"_readOnly":["addresses"]` and
 `"_actions":["update","UnblockCustomer"]`; the `PUT` removing the addresses is 409
 `{"errors":[{"field":"addresses","code":"notAvailable","message":"Addresses of Customer Acme cannot be changed now."}]}`;
@@ -195,6 +195,15 @@ the list holds the customer without `addresses`; the Manager's delete is 403 `fo
 delete is 204 and the read after it 404. In the browser the customer form shows the billing address as one group of
 fields and the addresses as a grid (cards on a phone); after Block the grid turns read-only and the other fields stay
 editable (`npx playwright test e2e/smoke.spec.ts -g customer`).
+
+Field conditions on the sample (change add-conditions-audit-row-filter): `Customer.taxNumber` is `requiredWhen: { segment: Business }`.
+With the same session and body, add `"segment":"Business"` to the create: it is 422
+`{"errors":[{"field":"taxNumber","code":"required","message":"Tax number is required."}]}` and nothing is stored; with
+`"taxNumber":"DE123456789"` it is 201 and the body carries `"taxNumber":"DE123456789"`. `Product.price` is
+`readonlyWhen: { status: Active }`: a `PUT` of a Draft product with a new price is 200, and the same `PUT` of an Active
+product is 409 `notAvailable` at `price` ("Price of Product ... cannot be changed now."), while `RepriceProduct` still
+changes the price. The sample's row filter `ProductsForRole` hides Draft products from everyone but a Manager: a Sales user
+(`sales.dev`) gets 404 for a Draft product by id and an empty `/api/data/catalogue/Product` list, `manager.dev` sees it.
 
 ### Records by id and list pages
 
@@ -537,6 +546,30 @@ Expected: the draft view is 200 with `TV-65-OLED` then `SB-200` (the query's ord
 DiscontinuedProducts.`; two views are 400 `viewRepeated` `Give at most one view; this request names 2.`; `BrandList` is
 400 `unknownView` `List page 'catalogue/BrandList' declares no views.`; finance.dev is 403 `forbidden`
 `Your roles do not allow read on Product.`, not 400. Every response carries `X-Karu-Model-Commit`.
+
+### Row filters (change add-conditions-audit-row-filter)
+
+An entity may declare `rowFilter: <Contract>` for a `{ kind: rowFilter, entity: <Entity> }` contract. The C# class receives
+the entity, the caller's user name and roles and returns a condition (or none for no restriction). The engine ANDs that
+condition into every read of the entity for that caller; no request parameter can widen it.
+
+- **Reads** (filtered): `GET /api/data/{feature}/{entity}` and `.../{id}` (a hidden record is 404 with the body of a
+  missing one), `GET /api/list/{feature}/{page}` (the `view` and user filters narrow further, never wider),
+  `GET /api/query/{feature}/{query}` (filter of the query's source entity) and `GET /api/lookup/{feature}/{entity}`.
+  `total` counts the same records. Reference display joins and the `_actions` / `_readOnly` hints are not filtered.
+- **Order**: permission check (403), then visibility (404), then the rest of the request. In SQL the filter is the last
+  top-level `AND` after `deletedAt IS NULL` and the query's `where`; reference paths in it add their joins.
+- **Writes**: `PUT`, `DELETE` and `POST /api/command/...` on a record the caller's filter hides answer 404 as for a missing
+  record, after the permission check, before anything is written (no row, no audit entry). `POST /api/data/...` is not
+  filtered, and neither is the read-back of a create or update (the caller just wrote the record).
+- **Not filtered**: approval decisions and completions, subscriber writes, reference checks, uniqueness, referenced-by and
+  availability checks, and the services' overloads without a caller (`RecordService.List/Get/Query/Lookup(...)` without
+  `Caller`), which are for platform code and tests.
+- **Failures**: a filter that throws, returns a condition naming an unknown or computed-not-stored field, an operator or
+  value that does not fit the field, or a model with a filter but no extension invoker, fails the request with
+  `500 extensionFailed` naming the contract. Nothing is returned unfiltered. The filter runs once per request, never
+  cached. With access checks off (no `roles`) the caller is unrestricted: the filter still runs, with no user and no roles.
+- **Providers**: SQLite and PostgreSQL return the same records, totals and 404s.
 
 ### Extensions (change add-extension-sdk)
 

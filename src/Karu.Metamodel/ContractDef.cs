@@ -1,8 +1,9 @@
 namespace Karu.Metamodel;
 
 /// <summary>What a contract is: a calculation returns a value, a rule checks a record, a command handler changes the
-/// record its command saves, and an event handler reacts to an event.</summary>
-public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, ApproverResolver }
+/// record its command saves, an event handler reacts to an event, and a row filter narrows which records of an entity a
+/// caller sees.</summary>
+public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, ApproverResolver, RowFilter }
 
 /// <summary>A contract of a feature: a calculation, rule, command handler or event handler that a C# extension
 /// implements (add-extension-sdk design D3, add-handlers-and-events design D2).</summary>
@@ -11,7 +12,7 @@ public sealed record ContractDef
     /// <param name="name">Contract name, e.g. IsPremium.</param>
     /// <param name="feature">Folder name of the declaring feature, e.g. catalogue.</param>
     /// <param name="input">Qualified name of the input entity, e.g. Catalogue.Product; the empty string for an event
-    /// handler, which receives its event instead.</param>
+    /// handler, which receives its event instead. For a row filter: the filtered entity (YAML <c>entity</c>).</param>
     /// <param name="output">The calculation's value type (string, int, decimal, bool, date or datetime); null for the
     /// other kinds.</param>
     /// <param name="reads">Qualified names of the entities the implementation depends on, in declaration order
@@ -40,6 +41,10 @@ public sealed record ContractDef
             case ContractKind.ApproverResolver:
                 if (output != null) throw new ArgumentException($"Contract {name} is an approver resolver and has no output", nameof(output));
                 RequireInputWithoutEvent(name, "an approver resolver", input, @event);
+                break;
+            case ContractKind.RowFilter:
+                if (output != null) throw new ArgumentException($"Contract {name} is a row filter and has no output", nameof(output));
+                RequireInputWithoutEvent(name, "a row filter", input, @event);
                 break;
             case ContractKind.EventHandler:
                 if (output != null)
@@ -80,8 +85,18 @@ public sealed record ContractDef
     /// <summary>Qualified name of the input entity, e.g. Catalogue.Product; the empty string for an event handler
     /// (see <see cref="HasInput"/>).</summary>
     public string Input { get; }
-    /// <summary>False only for an event handler, which receives its event instead of a record.</summary>
-    public bool HasInput => Kind != ContractKind.EventHandler;
+    /// <summary>True for a calculation, rule, command handler and approver resolver, which receive a record. False for an
+    /// event handler (it receives its event) and for a row filter (it receives no record; see
+    /// <see cref="FilteredEntity"/>).</summary>
+    public bool HasInput => Kind switch
+    {
+        ContractKind.Calculation or ContractKind.Rule or ContractKind.CommandHandler or ContractKind.ApproverResolver => true,
+        ContractKind.EventHandler or ContractKind.RowFilter => false,
+        _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, null),
+    };
+    /// <summary>For a row filter: the qualified entity whose reads it narrows (<see cref="Input"/>); null for the other
+    /// kinds.</summary>
+    public string? FilteredEntity => Kind == ContractKind.RowFilter ? Input : null;
     /// <summary>An event handler's event, qualified (e.g. Catalogue.ProductRepriced); null for the other kinds.</summary>
     public string? Event { get; }
     /// <summary>The value type of a calculation; null for the other kinds.</summary>

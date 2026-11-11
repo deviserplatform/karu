@@ -1,8 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectorRef, Component, effect, inject, input } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, effect, inject, input } from '@angular/core';
 import { AbstractControl, FormArray, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
+import { holds } from '../core/conditions';
 import { compareDecimal, isDecimal } from '../core/decimal';
-import { FieldError, FieldMeta, Label, PageMeta } from '../core/metadata';
+import { FieldError, FieldMeta, FieldType, Label, PageMeta } from '../core/metadata';
 import { LookupControl, RefValue } from './lookup';
 
 /** The controls of a form or detail page, keyed by field name. */
@@ -47,11 +48,88 @@ const emptyValue = (f: FieldMeta) => (f.type === 'value' ? null : f.type === 'bo
 
 /** One control per field, with its browser rules. A `readOnly` field's control starts (and stays) disabled. */
 export function buildForm(fields: FieldMeta[]): FieldsForm {
+  const fg = buildGroup(fields);
+  watchRequiredWhen(fg, fields);
+  return fg;
+}
+
+function buildGroup(fields: FieldMeta[]): FieldsForm {
   const controls: Record<string, AbstractControl> = {};
   for (const f of fields) controls[f.field] = f.type === 'value'
-    ? buildForm(f.fields ?? [])
+    ? buildGroup(f.fields ?? [])
     : new FormControl({ value: emptyValue(f), disabled: !!f.readOnly }, validatorsFor(f));
   return new FormGroup(controls);
+}
+
+/** Field types by path (`billing.city` for a value part), as conditions name them. */
+export function typeIndex(fields: FieldMeta[]): (path: string) => FieldType {
+  const types = new Map<string, FieldType>();
+  const add = (list: FieldMeta[], prefix: string) => {
+    for (const f of list) {
+      types.set(prefix + f.field, f.type);
+      if (f.type === 'value') add(f.fields ?? [], prefix + f.field + '.');
+    }
+  };
+  add(fields, '');
+  return (path) => {
+    const t = types.get(path);
+    if (!t) throw new Error(`Condition names unknown field '${path}'.`);
+    return t;
+  };
+}
+
+/** The form's values as conditions read them: empty is null, a reference is its id. Disabled controls count. */
+export function valueReader(fg: FieldsForm): (path: string) => unknown {
+  return (path) => {
+    const v = resolveControl(fg, path)?.value;
+    return v === null || v === undefined || v === '' ? null : typeof v === 'object' && 'id' in v ? ((v as RefValue).id ?? null) : v;
+  };
+}
+
+/** True while the field's `requiredWhen` holds on the form's current values. An unreadable condition does not hold. */
+export function isRequiredNow(f: FieldMeta, fg: FieldsForm, typeOf: (path: string) => FieldType): boolean {
+  if (!f.requiredWhen) return false;
+  try {
+    return holds(f.requiredWhen, valueReader(fg), typeOf);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A field with `requiredWhen` is invalid (`required`) while its condition holds and the control is empty. The control
+ * is validated again whenever the condition's result changes, so a change of the controlling field is enough. A bool
+ * is never empty.
+ */
+function watchRequiredWhen(fg: FieldsForm, fields: FieldMeta[]): void {
+  const typeOf = typeIndex(fields);
+  const watched: { f: FieldMeta; c: AbstractControl; last: boolean }[] = [];
+  const collect = (list: FieldMeta[], group: FieldsForm) => {
+    for (const f of list) {
+      const c = group.controls[f.field];
+      if (!c) continue;
+      if (f.type === 'value' && c instanceof FormGroup) collect(f.fields ?? [], c as FieldsForm);
+      else if (f.requiredWhen) watched.push({ f, c, last: false });
+    }
+  };
+  collect(fields, fg);
+  if (!watched.length) return;
+  for (const w of watched) {
+    const { f, c } = w;
+    c.addValidators((ctl) => {
+      const v = ctl.value;
+      return f.type !== 'bool' && (v === null || v === undefined || v === '') && isRequiredNow(f, fg, typeOf) ? { required: true } : null;
+    });
+    c.updateValueAndValidity({ emitEvent: false });
+  }
+  fg.valueChanges.subscribe(() => {
+    for (const w of watched) {
+      const now = isRequiredNow(w.f, fg, typeOf);
+      if (now === w.last) continue;
+      w.last = now;
+      w.c.updateValueAndValidity({ emitEvent: false });
+    }
+  });
 }
 
 /**
@@ -238,7 +316,7 @@ const INPUT_CLASS =
         } @else {
           <label [for]="idPrefix() + 'f-' + key" class="text-sm font-medium">
             {{ f.label.text }}
-            @if (f.required) {
+            @if (f.required || requiredNow(f)) {
               <span class="text-danger" aria-hidden="true">*</span>
             }
           </label>
@@ -311,6 +389,9 @@ export class FormFields {
 
   protected readonly inputClass = INPUT_CLASS;
   protected message = fieldMessage;
+  private readonly typeOf = computed(() => typeIndex(this.sections().flatMap((s) => s.fields)));
+  /** The marker of a field whose `requiredWhen` holds on the current form values. */
+  protected requiredNow = (f: FieldMeta) => isRequiredNow(f, this.form(), this.typeOf());
 
   constructor() {
     // Control state is not a template signal: a server error set from the parent's HTTP callback must still

@@ -85,6 +85,9 @@ static class ContractRules
                 if ((f.App!["entities"] as YMap)?[entity.Name] is YMap body && body["rules"] is YSeq rules)
                     CheckRules(run, f, entity, rules);
             }
+            // An entity's rowFilter is a use; RowFilterRules reports what it names (KARU909).
+            foreach (var (_, node) in (f.App!["entities"] as YMap)?.Entries ?? [])
+                if (node is YMap e && e["rowFilter"] is YScalar rowFilter) Lookup(run, f, rowFilter, report: null);
             // Handlers and subscribers only count as uses here; EventRules reports what they name (KARU921, KARU925).
             foreach (var (_, node) in (f.App!["commands"] as YMap)?.Entries ?? [])
                 if (node is YMap c && c["handler"] is YScalar handler) Lookup(run, f, handler, report: null);
@@ -115,8 +118,9 @@ static class ContractRules
         if (run.Contracts.Count != table.Features.Count) return;
         foreach (var contract in run.Contracts.Values.SelectMany(m => m.Values))
             if (!contract.Used && !misnamed.Contains(contract.Key))
-                diags.Add(Diagnostic.Warning(contract.Key, Codes.UnusedContract,
-                    $"contract '{contract.Name}' is not used by any computed field, rules list, command handler or subscriber"));
+                diags.Add(Diagnostic.Warning(contract.Key, Codes.UnusedContract, contract.Kind == "rowFilter"
+                    ? $"Row filter {contract.Name} is not named by any entity's rowFilter."
+                    : $"contract '{contract.Name}' is not used by any computed field, rules list, command handler or subscriber"));
     }
 
     // ---- contracts ----
@@ -129,7 +133,8 @@ static class ContractRules
         "commandHandler" => "a command handler",
         "eventHandler" => "an event handler",
         "approverResolver" => "an approver resolver",
-        _ => $"of kind '{kind}'",   // unreachable: the schema allows only the five kinds
+        "rowFilter" => "a row filter",
+        _ => $"of kind '{kind}'",   // unreachable: the schema allows only the six kinds
     };
 
     /// <summary>KARU901 (design D4): a calculation needs an output, no other kind has one; a calculation, rule or
@@ -173,6 +178,9 @@ static class ContractRules
                     run.Error(inputKey, Codes.ContractShape,
                         $"contract '{c.Name}' is an event handler, which receives its event, not a record; remove input");
                 return;
+            case "rowFilter":
+                CheckRowFilterShape(run, c, outputKey, inputKey, eventKey);
+                return;
             default:
                 return;   // reported by the schema check
         }
@@ -205,6 +213,36 @@ static class ContractRules
         else hint = c.Feature.Entities.Count > 0 ? $". Entities: {string.Join(", ", c.Feature.Entities.Keys)}" : "";
         run.Error(input, Codes.ContractShape,
             $"contract '{c.Name}' has input '{text}', which is not an entity of feature '{c.Feature.Folder}'{hint}");
+    }
+
+    /// <summary>KARU901 for a row filter (add-conditions-audit-row-filter D4): it declares <c>entity</c> only, and the entity
+    /// is one of its own feature.</summary>
+    static void CheckRowFilterShape(Run run, Contract c, YScalar? outputKey, YScalar? inputKey, YScalar? eventKey)
+    {
+        foreach (var (key, name) in new[] { (inputKey, "input"), (outputKey, "output"), (eventKey, "event") })
+            if (key != null)
+                run.Error(key, Codes.ContractShape, $"A row filter declares entity only; remove '{name}'.");
+        if (c.Body["entity"] is not YScalar entity)
+        {
+            if (c.Body.KeyOf("entity") == null) run.Error(c.Key, Codes.ContractShape, "A row filter needs entity.");
+            return;   // otherwise reported by the schema check
+        }
+        const string own = "A row filter's entity is an entity of its own feature";
+        if (LocalName(entity.Value, c.Feature.Qualifier) is not { } local)
+        {
+            run.Error(entity, Codes.ContractShape, $"{own}.");
+            return;
+        }
+        if (c.Feature.Entities.TryGetValue(local, out var found)) { c.Input = found; return; }
+        var hint = ReferenceRules.Suggest(local, c.Feature.Entities.Keys) is { } s ? $" (did you mean '{s}'?)" : "";
+        run.Error(entity, Codes.ContractShape, $"{own}; '{entity.Value}' is not one{hint}.");
+    }
+
+    /// <summary>The entity name inside the feature <paramref name="qualifier"/>, or null for another feature's name.</summary>
+    internal static string? LocalName(string text, string qualifier)
+    {
+        var dot = text.IndexOf('.');
+        return dot < 0 ? text : text[..dot] == qualifier ? text[(dot + 1)..] : null;
     }
 
     /// <summary>D12: a reads item resolves like a <c>ref</c> target. Returns the entity, or null when the item is
@@ -315,7 +353,7 @@ static class ContractRules
         else
             // 'default' is reported by FieldRules for every type but enum.
             foreach (var (k, _) in field.Entries)
-                if (!ComputedKeys.Contains(k.Value) && k.Value != "default")
+                if (!ComputedKeys.Contains(k.Value) && k.Value is not ("default" or "requiredWhen" or "readonlyWhen"))   // field conditions: KARU319 (FieldConditionRules)
                     run.Error(k, Codes.ComputedShape,
                         $"a computed field declares only type, computed, stored, precision, scale and renamedFrom (stored fields only); remove '{k.Value}'");
         if (!stored && field.KeyOf("renamedFrom") is { } renamed)

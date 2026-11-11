@@ -5,12 +5,13 @@ entities:
       name:           { type: string, required: true, max: 200 }
       brand:          { ref: Brand, required: true }
       category:       { ref: Category, required: true }
-      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2, readonlyWhen: { status: Active } }
       warrantyMonths: { type: int, required: true, min: 0, max: 120 }
       status:         { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
       premium:        { type: bool, computed: IsPremium, stored: true }
     rules: [PremiumNeedsWarranty]
     readonlyWhen: { status: Discontinued }
+    rowFilter: ProductsForRole
 
   Brand:
     fields:
@@ -44,6 +45,7 @@ contracts:
   ApplyPriceChange:     { kind: commandHandler, input: Product }
   RecordPriceChange:    { kind: eventHandler, event: ProductRepriced }
   RecordRejection:      { kind: commandHandler, input: Product }
+  ProductsForRole:      { kind: rowFilter, entity: Product }
 
 stateMachines:
   Product.status:

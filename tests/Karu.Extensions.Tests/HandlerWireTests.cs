@@ -143,7 +143,7 @@ public class HandlerWireTests
             Assert.Throws<WireFormatException>(() => InvocationResult.FromJson(json));
         Assert.Equal("an invocation result has changes on a rule outcome; only a command handler returns changes",
             Assert.Throws<WireFormatException>(() => InvocationResult.FromJson("""{"contract":"C","kind":"rule","valid":true,"errors":[],"changes":{}}""")).Message);
-        Assert.Equal("an invocation result has kind 'handler'; kind is calculation, rule, commandHandler, eventHandler or approverResolver",
+        Assert.Equal("an invocation result has kind 'handler'; kind is calculation, rule, commandHandler, eventHandler, approverResolver or rowFilter",
             Assert.Throws<WireFormatException>(() => InvocationResult.FromJson("""{"contract":"C","kind":"handler","failure":"x"}""")).Message);
     }
 
@@ -264,6 +264,6 @@ public class HandlerWireTests
         Assert.Throws<ArgumentException>(() => new ContractSchema("X.E", ContractKind.EventHandler, Product, null, targets: CatalogueTargets));
         Assert.Throws<ArgumentException>(() => new ContractSchema("X.R", ContractKind.Rule, Product, null, commands));
         Assert.Throws<ArgumentException>(() => new ContractSchema("X.C", ContractKind.Calculation, Product, FieldKind.Bool, targets: CatalogueTargets));
-        Assert.Equal(["calculation", "rule", "commandHandler", "eventHandler", "approverResolver"], Enum.GetValues<ContractKind>().Select(InvocationResult.KindName));
+        Assert.Equal(["calculation", "rule", "commandHandler", "eventHandler", "approverResolver", "rowFilter"], Enum.GetValues<ContractKind>().Select(InvocationResult.KindName));
     }
 }

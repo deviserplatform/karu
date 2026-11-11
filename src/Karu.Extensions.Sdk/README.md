@@ -1,6 +1,6 @@
 # Karu.Extensions.Sdk
 
-The API that extension authors write calculations, rules, command handlers, event subscribers and approver resolvers against. It references no NuGet package and no other
+The API that extension authors write calculations, rules, command handlers, event subscribers, approver resolvers and row filters against. It references no NuGet package and no other
 project (a test checks the project file), so an extension project depends only on this SDK and the .NET shared
 framework. It is a project reference for now; NuGet packaging comes later.
 
@@ -131,7 +131,8 @@ public sealed class PremiumNeedsWarranty : Rule
 - `EventSubscriber`: override `SubscriberResult Handle(EventRecord e)` (see Event subscribers). It is not named
   `EventHandler`, which clashes with `System.EventHandler` under implicit usings.
 - `ApproverResolver`: override `IReadOnlyList<string> Resolve(EntityRecord record)` (see Approver resolvers).
-- `ICalculation`, `IRule`, `ICommandHandler`, `IEventSubscriber` and `IApproverResolver` are the untyped interfaces behind the base classes;
+- `RowFilter`: override `Condition? Filter(RowFilterContext context)` (see Row filters).
+- `ICalculation`, `IRule`, `ICommandHandler`, `IEventSubscriber`, `IApproverResolver` and `IRowFilter` are the untyped interfaces behind the base classes;
   derive from the base classes.
 
 The contract's `kind` in YAML decides which base class implements it:
@@ -143,6 +144,7 @@ The contract's `kind` in YAML decides which base class implements it:
 | `commandHandler` | `input: <Entity>`, no `output` | `CommandHandler` | `Handle` |
 | `eventHandler` | `event: <Event>`, no `input` or `output` | `EventSubscriber` | `Handle` |
 | `approverResolver` | `input: <Entity>`, no `output` or `event` | `ApproverResolver` | `Resolve` |
+| `rowFilter` | `entity: <Entity>`, no `input`, `output` or `event` | `RowFilter` | `Filter` |
 
 Every kind may declare `reads: [<Entity>, ...]`, which is a declaration only: no extension reads data beyond its input.
 
@@ -320,6 +322,57 @@ Runtime/wire coverage lives in `tests/Karu.Extensions.Tests/ApproverResolverTest
 `ApproverResolverWireTests.cs`. Loader and source-location coverage is in `ApproverResolverMatchingTests.cs`,
 with isolated `fixtures/resolvers` (inherited binding) and `fixtures/resolvers-mismatch` (missing, wrong-kind,
 duplicate and unusable implementations). No shared sample model is changed by this SDK addition.
+
+## Row filters
+
+A row filter narrows which live records of one entity a caller can see. Declare it in the entity's feature and name it on
+the entity; the query engine then ANDs its condition into every compiled read of that entity (lists, lookups, totals, the
+read by id) and hides matching records from writes, so no request can widen it.
+
+```yaml
+entities:
+  Product:
+    rowFilter: ProductsForRole       # names a rowFilter contract for Product
+contracts:
+  ProductsForRole: { kind: rowFilter, entity: Product }
+```
+
+```csharp
+using Karu.Extensions.Sdk;
+
+[KaruContract("Catalogue.ProductsForRole")]
+public sealed class ProductsForRole : RowFilter
+{
+    // Managers see every product; everyone else sees no Draft products.
+    public override Condition? Filter(RowFilterContext context) =>
+        context.HasRole("Manager") ? null : Condition.Ne("status", "Draft");
+}
+```
+
+With `Karu.Extensions.Generator` the class derives from the generated `ProductsForRoleRowFilter` instead (no attribute
+needed) and takes field names from the entity view: `Condition.Ne(Product.Fields.Status, "Draft")`.
+
+- `RowFilterContext(string Entity, string? User, IReadOnlySet<string> Roles)` holds the filtered entity's qualified name,
+  the caller's user name (null when there is none) and roles; `HasRole(role)` compares ordinally. A platform caller
+  with no identity has no user and no roles.
+- Return `null` for no restriction, otherwise a `Condition` built with `Condition.Eq`, `Ne`, `Lt`, `Le`, `Gt`, `Ge`,
+  `In`, `Contains`, `StartsWith`, `IsNull`, `All`, `Any` and `Not`. Values are string, int, long, decimal, bool,
+  `DateOnly` or `DateTime` (UTC). The field is a field path of the entity (`status`, `brand.name`, `billing.city`). The
+  platform checks the condition against the model; an unknown or computed-not-stored field, an operator that does not
+  fit the field or a value of the wrong type fails the request (500 `extensionFailed`), as does an exception in the
+  filter. A failing filter never returns unfiltered rows.
+- `Condition.ToJson()` writes the explicit form of the condition grammar: `{"field":"status","op":"ne","value":"Draft"}`,
+  `{"all":[…]}`, `{"any":[…]}`, `{"not":{…}}`; `isNull` has no value and `in` takes an array. Decimals are invariant
+  strings (`"10.5"`), dates `yyyy-MM-dd`, datetimes ISO 8601 with `Z`.
+- **Cost:** the filter runs on every request that reads the entity, with no caching between calls. Keep it cheap: no I/O
+  and no slow computation; derive the condition from the context only.
+- Wire: input `{"contract":"Catalogue.ProductsForRole","kind":"rowFilter","entity":"Catalogue.Product","user":"sales.dev","roles":["Sales"]}`
+  (`user` is `null` for none; roles sorted ordinally); result `{"contract":"…","kind":"rowFilter","condition":{…}}`, with
+  `"condition":null` for no restriction, or the usual `failure` result. Matching uses KARU915, KARU917, KARU919 and
+  KARU920; the kind is named `rowFilter`.
+- Test it with `host.Filter("Catalogue.ProductsForRole", user, roles)` (see Testing extensions).
+
+The example above is compiled in `tests/Karu.Extensions.Tests/RowFilterTests.cs`.
 
 ## Command handlers
 
@@ -513,7 +566,7 @@ Extension projects live next to the model, one folder per project:
 | KARU917 | error | the class | the class implements another kind than the model declares, e.g. `ApplyPriceChange implements contract 'Catalogue.ApplyPriceChange' as an event handler, but the model declares it as a command handler` |
 | KARU918 | error | the class | the calculation returns another type than the contract's `output` |
 | KARU919 | error | the second class | the contract is already implemented by another class (named with its file and line) |
-| KARU920 | error | the class | unusable: no `[KaruContract]` attribute, not public, or no public parameterless constructor (the message names its base class, e.g. `CommandHandler`, `EventSubscriber` or `ApproverResolver`) |
+| KARU920 | error | the class | unusable: no `[KaruContract]` attribute, not public, or no public parameterless constructor (the message names its base class, e.g. `CommandHandler`, `EventSubscriber`, `ApproverResolver` or `RowFilter`) |
 
 Abstract classes are skipped. When a project is not built (KARU912) or cannot be loaded (KARU914), KARU915 is not
 reported, because that project may hold the missing implementations. Any error stops `karu validate` (exit 1) and the
@@ -592,6 +645,12 @@ and a valid handler or subscriber outcome without them. The engine reads only th
 This invocation format is not the data API's format: the data API sends decimals as strings, the invocation format
 as exact JSON numbers. The two never meet; `Karu.Data` converts typed values on both sides.
 
+### Row filter calls
+
+Input `{"contract":"Catalogue.ProductsForRole","kind":"rowFilter","entity":"Catalogue.Product","user":"sales.dev","roles":["Sales"]}`
+(`RowFilterInput`); result `InvocationResult.ForRowFilter(contract, condition)` with `Condition` (explicit-form JSON, null for
+no restriction): `{"contract":"…","kind":"rowFilter","condition":{"field":"status","op":"ne","value":"Draft"}}`.
+
 ## Synchronous calls
 
 `InvokeAsync` is asynchronous because ADR-0005 names it so and a future out-of-process host needs it. The in-process
@@ -653,6 +712,19 @@ SubscriberOutcome s = host.Dispatch("Catalogue.RecordPriceChange", e);      // V
 - The helpers check what the invoker checks (unknown fields, foreign-feature writes, wrong types), not what the engine
   checks inside the transaction: field rules on changes, state fields, rules run again, and the subscriber's writes
   through the pipeline. Those are covered by the data and runtime tests.
+
+Row filters have one helper, `Filter`:
+
+```csharp
+RowFilterOutcome sales = host.Filter("Catalogue.ProductsForRole", "sales.dev", "Sales");
+// sales.Condition is {"field":"status","op":"ne","value":"Draft"}; sales.IsUnrestricted is false
+RowFilterOutcome manager = host.Filter("Catalogue.ProductsForRole", "manager.dev", "Manager", "Sales");
+// manager.IsUnrestricted is true (Condition is null)
+```
+
+`Filter(contract, user, params roles)` runs the filter through the invoker and the wire format. `Condition` is the explicit
+form as a `JsonNode`. A throwing filter, another kind of contract or an unimplemented contract throws
+`ExtensionTestException` (a failure with its text, which names the contract).
 
 ## Walkthrough: the sample
 

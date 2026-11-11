@@ -1,0 +1,11 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Product:
+    fields:
+      name:   { type: string, required: true, max: 200 }
+    rowFilter: BrandsOnly
+
+contracts:
+  BrandsOnly: { kind: rowFilter, entity: Brand }

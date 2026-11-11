@@ -89,3 +89,21 @@ public abstract class ApproverResolver : IApproverResolver
 {
     public abstract IReadOnlyList<string> Resolve(EntityRecord record);
 }
+
+
+/// <summary>The untyped side of a row filter. Derive from <see cref="RowFilter"/> (or the generated
+/// <c>&lt;Name&gt;RowFilter</c>) instead of implementing this directly.</summary>
+public interface IRowFilter
+{
+    /// <summary>Returns the condition that narrows which live records of the contract's entity the caller can see, or
+    /// null for no restriction. It runs once per request (per read of the entity), so keep it cheap.</summary>
+    Condition? Filter(RowFilterContext context);
+}
+
+/// <summary>Base class of a row filter: return a <see cref="Condition"/> or null. The query engine ANDs the condition
+/// into every compiled read of the entity, so no request can widen it. Throwing fails the request; rows are never
+/// returned unfiltered.</summary>
+public abstract class RowFilter : IRowFilter
+{
+    public abstract Condition? Filter(RowFilterContext context);
+}

@@ -129,6 +129,8 @@ public static class PlatformSqlBuilder
             "karu_approval_step" => new HashSet<string>(StringComparer.Ordinal) { "request_id", "step_no", "step_name", "rule", "status", "activated_at", "completed_at", "approver_kind", "approver_role" },
             "karu_approval_assignment" => new HashSet<string>(StringComparer.Ordinal) { "step_id", "approver_id", "status", "comment", "decided_at" },
             "karu_approval_audit" => new HashSet<string>(StringComparer.Ordinal) { "request_id", "assignment_id", "action", "actor_id", "actor_kind", "command_name", "target_entity_type_id", "target_record_id", "comment", "request_model_commit", "execution_model_commit", "occurred_at" },
+            "karu_audit_entry" => new HashSet<string>(StringComparer.Ordinal) { "entity_type_id", "record_id", "action", "command_name", "actor_kind", "actor_id", "cause_entry_id", "model_commit", "occurred_at" },
+            "karu_audit_change" => new HashSet<string>(StringComparer.Ordinal) { "entry_id", "field_name", "old_value", "new_value", "erased_at" },
             _ => throw new ArgumentException("Unknown platform table.", nameof(insert))
         };
         if (insert.Values.Count == 0) throw new ArgumentException("Platform insert requires values.", nameof(insert));

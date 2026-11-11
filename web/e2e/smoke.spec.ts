@@ -511,12 +511,20 @@ test('reject in the record Approvals list: stays Draft, Rejected with the commen
   await expect(page).toHaveURL(/\/approvals$/);
   expect(await findApproval(page, ti, display)).toBeNull();
 
-  // warehouse.dev may read products: the Approvals list is there, but no My approvals and no decision buttons
+  // row filter (ProductsForRole): warehouse.dev no longer sees the Draft product at all
   await signIn(page, 'warehouse.dev');
-  await page.goto(`/catalogue/product/${ids[s]}`);
+  expect((await request.get(`/api/data/catalogue/Product/${ids[s]}`)).status()).toBe(404);
+
+  // warehouse.dev may read the published products: the Approvals list is there, but no My approvals and no decision buttons
+  await signIn(page);
+  const published = sku(ti, 'REJPUB');
+  const seeded = await seedProducts(request, ti, [{ sku: published }]);
+  expect((await decide(request, seeded.ids[published], 'Approved', 'Looks fine')).status).toBe('Approved');
+  await signIn(page, 'warehouse.dev');
+  await page.goto(`/catalogue/product/${seeded.ids[published]}`);
   await expect(page.getByTestId('user-name')).toHaveText('warehouse.dev');
   await expect(page.getByTestId('record-approvals')).toBeVisible();
-  await expect(assignments(page).filter({ hasText: 'manager.dev' }).locator('[data-col="comment"]')).toContainText('Not ready');
+  await expect(assignments(page).filter({ hasText: 'manager.dev' }).locator('[data-col="comment"]')).toContainText('Looks fine');
   await expect(page.getByTestId('record-approvals').getByTestId('decision-buttons')).toHaveCount(0);
   await expect(navLink(page, 'My approvals')).toHaveCount(0);
   await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue']);
@@ -702,6 +710,58 @@ test('Blocked customer end to end: Block, the address grid turns read-only, othe
   await expect(page.getByTestId('saved')).toHaveText('Saved');
   await page.reload();
   await expect(childRows(page)).toHaveCount(3);
+});
+
+// field-conditions "Tax number on the real runtime": Customer.taxNumber requiredWhen { segment: Business }
+test('Business customer: Tax number is required until it is filled in, then the customer saves', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const key = customerKey(ti);
+  await page.goto('/customers/customer/new');
+  await page.getByTestId('field-number').fill(key);
+  await page.getByTestId('field-name').fill(`Customer ${key}`);
+  await page.getByTestId('field-email').fill(emailOf(key));
+  for (const [part, value] of Object.entries(billing)) await page.getByTestId(`field-billing.${part}`).fill(value);
+
+  // a Consumer needs no tax number; a Business customer does
+  await expect(page.getByTestId('error-taxNumber')).toHaveCount(0);
+  await page.getByTestId('field-segment').selectOption('Business');
+  await page.getByTestId('save').click();
+  await expect(page).toHaveURL(/\/customers\/customer\/new$/);
+  await expect(page.getByTestId('error-taxNumber')).toHaveText('Tax number is required.');
+
+  await page.getByTestId('field-taxNumber').fill('DE123456789');
+  await expect(page.getByTestId('error-taxNumber')).toHaveCount(0);
+  await page.getByTestId('save').click();
+  await expect(page).toHaveURL(/\/customers\/customer$/);
+
+  const listed = await (await request.get('/api/data/customers/Customer?sort=id&dir=desc&size=50')).json();
+  const created = listed.items.find((c: { number: string }) => c.number === key);
+  expect(created, `customer ${key} in the list`).toBeTruthy();
+  expect(created.segment).toBe('Business');
+  expect(created.taxNumber).toBe('DE123456789');
+});
+
+// field-conditions "Price of an active product on the real runtime": Product.price readonlyWhen { status: Active }
+test('Active product: the price control is disabled and a new name still saves', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const s = sku(ti, 'ACTP');
+  const { ids } = await seedProducts(request, ti, [{ sku: s, status: 'Active', price: '250.00' }]);
+  await page.goto(`/catalogue/product/${ids[s]}`);
+  await expect(current(page)).toHaveAttribute('data-value', 'Active');
+  await expect(page.getByTestId('field-price')).toBeDisabled();
+  await expect(page.getByTestId('field-price')).toHaveValue('250.00');
+  await expect(page.getByTestId('field-name')).toBeEnabled();
+
+  await page.getByTestId('field-name').fill(`Renamed ${s}`);
+  await page.getByTestId('save').click();
+  await expect(page.getByTestId('saved')).toHaveText('Saved');
+  await page.reload();
+  await expect(page.getByTestId('field-name')).toHaveValue(`Renamed ${s}`);
+  await expect(page.getByTestId('field-price')).toBeDisabled();
+  await expect(page.getByTestId('field-price')).toHaveValue('250.00');
+  const read = await (await request.get(`/api/data/catalogue/Product/${ids[s]}`)).json();
+  expect(read.price).toBe('250.00');
+  expect(read._readOnly).toContain('price');
 });
 
 test('phone layout has no horizontal scroll', async ({ page }, ti) => {
