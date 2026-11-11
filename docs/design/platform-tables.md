@@ -30,6 +30,10 @@ erDiagram
     karu_user ||--o{ karu_approval_request : requests
     karu_user ||--o{ karu_approval_assignment : "is approver"
     karu_user ||--o{ karu_notification : "is recipient"
+    karu_user |o--o{ karu_audit_entry : "acts in"
+    karu_entity_type ||--o{ karu_audit_entry : "audited record of"
+    karu_audit_entry |o--o{ karu_audit_entry : "caused"
+    karu_audit_entry ||--o{ karu_audit_change : "changes"
     karu_entity_type ||--o{ karu_approval_definition : "applies to"
     karu_entity_type |o--o{ karu_notification : "links to"
     karu_approval_definition ||--o{ karu_approval_request : "instance of"
@@ -70,6 +74,54 @@ The runtime-owned platform migration sequence is separate from `karu_migrations`
 The first platform migration adds the six shared/approval tables plus `karu_approval_audit`. Platform rows have no soft-delete column; generic `record_id` is intentionally not a business-table foreign key. Requests snapshot `trigger_field`/`trigger_state`, and steps snapshot `approver_kind` plus nullable `approver_role`, so pending runs remain interpretable after model changes. Audit is deliberately scoped to approval lifecycle/decision/completion work, not general CRUD. It stores action, actor kind/identity, request and execution model commits, optional comment/command and optional target, never credentials or arbitrary record/input JSON. Request/step/assignment states and rules are constrained in SQL, and partial uniqueness permits historical terminal runs while preventing duplicate pending runs.
 
 Platform reads use neutral allowlisted table/column descriptions compiled through SqlKata; caller data remains bound parameters. Provider-specific generated-ID, insertion and initialization-lock behavior stays behind dialect contracts. This does not alter application migration numbering, snapshots or startup application-migration behavior.
+
+## Audit trail (change: add-conditions-audit-row-filter)
+
+Platform migration 2 (`0002_audit.sql`, one per provider) adds the general audit trail: who changed which record, when,
+through which command, and which fields changed. It is separate from `karu_approval_audit`, which stays scoped to the
+approval lifecycle. The runtime writes it in the transaction of the write (`Karu.Data.Audit.AuditTrailWriter`); a
+failing audit insert rolls the whole write back.
+
+| Table | Columns | Notes |
+| --- | --- | --- |
+| `karu_audit_entry` | `id` PK, `entity_type_id` FK→`karu_entity_type`, `record_id`, `action`, `command_name` NULL *(snapshot)*, `actor_kind`, `actor_id` FK→`karu_user` NULL, `cause_entry_id` FK→`karu_audit_entry` NULL, `model_commit` *(snapshot)*, `occurred_at` | One row per written record. `action` is `Created`, `Updated`, `Deleted` or `Command` (`CHECK`). `command_name` is the qualified command name (for example `Catalogue.DiscontinueProduct`) and is required when `action` is `Command`. `record_id` has no foreign key (the target table varies). `cause_entry_id` points at the entry of the write that caused this one (aggregate children, cascaded deletes, subscriber writes). Indexes: `(entity_type_id, record_id, id)`, `actor_id`, `cause_entry_id`. |
+| `karu_audit_change` | `id` PK, `entry_id` FK→`karu_audit_entry`, `field_name`, `old_value` NULL, `new_value` NULL, `erased_at` NULL | One row per changed stored field (value objects per part, `billing.city`). Values are the API JSON text (`"Active"`, `"1299.00"`, `42`), NULL for empty. `field_name` is case-sensitive (`COLLATE BINARY` on SQLite, `COLLATE "C"` on PostgreSQL). UNIQUE `(entry_id, field_name)`. |
+
+**Actor kinds** (`actor_kind`, `CHECK`):
+
+- `User`: a signed-in persisted user; `actor_id` is required.
+- `System`: a platform-run completion (for example an approval completing its command); `actor_id` is the initiating
+  user, if any.
+- `Unidentified`: no persisted user (for example a model without roles); `actor_id` must be NULL. Writing an entry
+  never creates a `karu_user` row.
+
+**Erasure-ready rule.** Record values appear only in `karu_audit_change.old_value` and `new_value`. Entries hold ids,
+names of entity types, commands and fields, kinds and times, never a value. A later purge blanks the values of one
+record's changes by setting both to NULL and `erased_at` to the erasure time (`CHECK`: an erased change holds no
+value); afterwards none of that record's values remain in either table, while entries and field names stay. The
+writer offers no update or delete; erasure is a later change.
+
+**Write rules** (`SavePipeline`, `AggregateWriter`). Each write core appends its entries in the transaction of the
+write, after the record and its children are written and before the approval hooks and the events fire; a refused,
+invalid or failed write therefore leaves none, and any audit exception propagates so the scope owner rolls the whole
+write back.
+
+- One entry per written record: `Created` (explicit `kind: create` command name or none; a change for each stored field
+  with a value), `Updated` (a change for each stored field whose value differs from the row read in the transaction
+  before the write; when every writable field is kept the UPDATE is skipped and the entry has only the changes that were
+  written, possibly none), `Deleted` (no changes), `Command` (the qualified command name; the transition field, `sets`,
+  handler changes and stored calculations that differ; also a handler-only command that changes nothing).
+- Aggregate children get their own entry (child entity type and id) when written: `Created`, `Updated` with at least one
+  changed field (an unchanged child gets none), or `Deleted` (omitted from the PUT, or cascaded from a root delete, no
+  changes). Their cause is the root's entry.
+- Recorded fields: declared stored fields, stored computed fields included, value fields per part (`billing.city`);
+  never `id`, `deletedAt` or the owner field. Values are the JSON text of `RecordJson` (a reference as its id).
+- Cause: events fire after the entry and pass its id as the cause of the subscribers' writes (`SaveScope.CauseEntryId`,
+  carried into nested scopes); a request's own write has no cause.
+- Actor: an approval completion run by the platform, and the subscriber writes inside it, are `System` with the
+  initiating (deciding) user; otherwise a persisted initiating user is `User` (also for subscriber writes of that user's
+  request); otherwise `Unidentified`. The trail is on wherever the runtime platform context
+  (`ApprovalRuntimeContext`) is given to the services; standalone services have no platform tables and no trail.
 
 ## Notifications
 

@@ -4,7 +4,8 @@ namespace Karu.Extensions;
 
 /// <summary>A contract bound to its implementation instance (design D7): an <see cref="ICalculation"/> for a
 /// calculation, an <see cref="IRule"/> for a rule, an <see cref="ICommandHandler"/> for a command handler and an
-/// <see cref="IEventSubscriber"/> for an event handler. The constructor throws on a mismatch.</summary>
+/// <see cref="IEventSubscriber"/> for an event handler, an <see cref="IApproverResolver"/> for an approver resolver and an
+/// <see cref="IRowFilter"/> for a row filter. The constructor throws on a mismatch.</summary>
 public sealed record BoundContract
 {
     public BoundContract(ContractSchema Schema, object Implementation)
@@ -18,6 +19,7 @@ public sealed record BoundContract
             ContractKind.CommandHandler => (Implementation is ICommandHandler, "a command handler", nameof(ICommandHandler)),
             ContractKind.EventHandler => (Implementation is IEventSubscriber, "an event handler", nameof(IEventSubscriber)),
             ContractKind.ApproverResolver => (Implementation is IApproverResolver, "an approver resolver", nameof(IApproverResolver)),
+            ContractKind.RowFilter => (Implementation is IRowFilter, "a row filter", nameof(IRowFilter)),
             _ => throw new ArgumentOutOfRangeException(nameof(Schema), Schema.Kind, null),
         };
         if (!fits)

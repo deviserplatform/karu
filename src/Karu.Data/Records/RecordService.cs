@@ -4,6 +4,7 @@ using System.Text.Json;
 using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
+using Karu.Data.RowFilters;
 using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
@@ -26,6 +27,7 @@ namespace Karu.Data.Records;
 public sealed class RecordService(IDialectProvider dialect, AppModel model, IExtensionInvoker? extensions = null, Karu.Data.Approvals.ApprovalRuntimeContext? approvals = null)
 {
     private readonly SavePipeline _pipeline = new(dialect, model, extensions);
+    private readonly RowFilterSource _rowFilters = new(model, extensions);
 
     // Boundary observation only; production still acquires the real provider gate before any actor/target reads.
     internal Action<DbConnection>? BeforeGate { get; init; }
@@ -34,10 +36,27 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// <summary>The calculation steps for this service's invoker (the pipeline's).</summary>
     internal RecordCalculations Calculations => _pipeline.Calculations;
 
-    public ListResult List(EntityDef entity, ListRequest request)
+    /// <summary>The row filter of <paramref name="entity"/> for <paramref name="caller"/> (add-conditions-audit-row-filter
+    /// D9): null when the entity declares none or the filter does not restrict the caller.</summary>
+    /// <exception cref="ExtensionFailedException">The filter failed or returned an invalid condition.</exception>
+    internal ConditionDef? RowFilterFor(EntityDef entity, Caller caller) => _rowFilters.For(entity, caller);
+
+    /// <summary>
+    /// A page of live records of <paramref name="entity"/>, NOT narrowed by the entity's row filter: for platform code
+    /// and tests. The API uses <see cref="List(EntityDef, ListRequest, Caller)"/>.
+    /// </summary>
+    public ListResult List(EntityDef entity, ListRequest request) => ListCore(entity, request, null);
+
+    /// <summary>A page of the live records of <paramref name="entity"/> that <paramref name="caller"/>'s row filter shows (the
+    /// total counts the same records).</summary>
+    /// <exception cref="ExtensionFailedException">The entity's row filter failed; no rows are read.</exception>
+    public ListResult List(EntityDef entity, ListRequest request, Caller caller) => ListCore(entity, request, caller);
+
+    private ListResult ListCore(EntityDef entity, ListRequest request, Caller? caller)
     {
         Calculations.Require(entity);
-        var resolution = QueryResolver.ListQuery(model, entity, request);
+        var rowFilter = caller is null ? null : _rowFilters.For(entity, caller);
+        var resolution = QueryResolver.ListQuery(model, entity, request, rowFilter, dialect.Values);
         if (!resolution.IsValid)
             return new ListResult([], 0, resolution.Page, resolution.Size, Errors(resolution));
 
@@ -46,10 +65,21 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
         return new ListResult(items, total, resolution.Page, resolution.Size, []);
     }
 
-    /// <summary>A named query (named-queries spec): rows keyed by path, a reference as <see cref="RefValue"/>.</summary>
-    public QueryResult Query(QueryDef query, ListRequest request)
+    /// <summary>A named query (named-queries spec): rows keyed by path, a reference as <see cref="RefValue"/>. NOT
+    /// narrowed by a row filter; the API uses <see cref="Query(QueryDef, ListRequest, Caller)"/>.</summary>
+    public QueryResult Query(QueryDef query, ListRequest request) => QueryCore(query, request, null);
+
+    /// <summary>A named query whose source entity's row filter for <paramref name="caller"/> is ANDed into the query and
+    /// its total.</summary>
+    /// <exception cref="ExtensionFailedException">The source entity's row filter failed; no rows are read.</exception>
+    public QueryResult Query(QueryDef query, ListRequest request, Caller caller) => QueryCore(query, request, caller);
+
+    private QueryResult QueryCore(QueryDef query, ListRequest request, Caller? caller)
     {
-        var resolution = QueryResolver.NamedQuery(model, query, request, dialect.Values);
+        ConditionDef? rowFilter = null;
+        if (caller is not null && model.FindEntity(query.From) is { } source)
+            rowFilter = _rowFilters.For(source, caller);
+        var resolution = QueryResolver.NamedQuery(model, query, request, dialect.Values, rowFilter);
         if (!resolution.IsValid)
             return new QueryResult([], 0, resolution.Page, resolution.Size, Errors(resolution));
 
@@ -58,10 +88,19 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
         return new QueryResult(items, total, resolution.Page, resolution.Size, []);
     }
 
-    /// <summary>Live records of <paramref name="entity"/> for a picker (entity-references spec, Lookup endpoint).</summary>
-    public LookupResult Lookup(EntityDef entity, string? q, string? size)
+    /// <summary>Live records of <paramref name="entity"/> for a picker (entity-references spec, Lookup endpoint), NOT
+    /// narrowed by a row filter; the API uses <see cref="Lookup(EntityDef, string?, string?, Caller)"/>.</summary>
+    public LookupResult Lookup(EntityDef entity, string? q, string? size) => LookupCore(entity, q, size, null);
+
+    /// <summary>The live records of <paramref name="entity"/> that <paramref name="caller"/>'s row filter shows.</summary>
+    /// <exception cref="ExtensionFailedException">The entity's row filter failed; no rows are read.</exception>
+    public LookupResult Lookup(EntityDef entity, string? q, string? size, Caller caller) => LookupCore(entity, q, size, caller);
+
+    private LookupResult LookupCore(EntityDef entity, string? q, string? size, Caller? caller)
     {
-        var resolution = QueryResolver.Lookup(entity, q, size);
+        var resolution = caller is null
+            ? QueryResolver.Lookup(entity, q, size)
+            : QueryResolver.Lookup(model, entity, q, size, _rowFilters.For(entity, caller), dialect.Values);
         if (!resolution.IsValid) return new LookupResult([], 0, Errors(resolution));
 
         var (rows, total, compiled) = Run(resolution.Query!);
@@ -95,13 +134,42 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
                 return new CreateResult(record, []);
             }, BeforeGate, AfterGate);
 
-    /// <summary>The live record <paramref name="id"/> of <paramref name="entity"/>, or null when it is missing or soft-deleted.</summary>
+    /// <summary>The live record <paramref name="id"/> of <paramref name="entity"/>, or null when it is missing or soft-deleted.
+    /// NOT narrowed by a row filter (platform code, tests and the read-back of a write); the API uses
+    /// <see cref="Get(EntityDef, long, Caller)"/>.</summary>
     public Record? Get(EntityDef entity, long id)
     {
         Calculations.Require(entity);
         using var connection = dialect.Connections.Open();
         return Get(connection, entity, id);
     }
+
+    /// <summary>As <see cref="Get(EntityDef, long)"/>, but null also when <paramref name="caller"/>'s row filter hides the record.</summary>
+    /// <exception cref="ExtensionFailedException">The entity's row filter failed.</exception>
+    public Record? Get(EntityDef entity, long id, Caller caller)
+    {
+        Calculations.Require(entity);
+        var rowFilter = _rowFilters.For(entity, caller);
+        using var connection = dialect.Connections.Open();
+        if (rowFilter is not null && !Visible(connection, null, entity, id, rowFilter)) return null;
+        return Get(connection, entity, id);
+    }
+
+    /// <summary>True when the live record <paramref name="id"/> matches <paramref name="rowFilter"/> (a count through the
+    /// filtered by-id query).</summary>
+    private bool Visible(DbConnection connection, DbTransaction? tx, EntityDef entity, long id, ConditionDef rowFilter)
+    {
+        var count = dialect.QueryCompiler.Compile(QueryResolver.ById(model, entity, id, rowFilter, dialect.Values)).Count;
+        return Convert.ToInt64(connection.ExecuteScalar(count.Sql, Params(count), tx), CultureInfo.InvariantCulture) > 0;
+    }
+
+    /// <summary>
+    /// Inside a write's transaction and before its core: true when <paramref name="scope"/>'s caller has a row filter for
+    /// <paramref name="entity"/> that does not show the live record <paramref name="id"/> (also when it is missing). The
+    /// write then answers as for a missing record and writes nothing, not even an audit entry.
+    /// </summary>
+    internal bool Hidden(SaveScope scope, EntityDef entity, long id) =>
+        _rowFilters.For(entity, scope.Caller) is { } rowFilter && !Visible(scope.Connection, scope.Transaction, entity, id, rowFilter);
 
     /// <summary>
     /// Replace every declared field of the live record <paramref name="id"/> except its state fields with the create
@@ -111,10 +179,11 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// <see cref="UpdateResult.NotAvailable"/>. Validation, the live check, the availability check, reference checks,
     /// the write and the unique mapping share one transaction; nothing is written unless the result is valid.
     /// </summary>
-    /// <param name="caller">The request's caller, for nested writes; <see cref="Caller.Unrestricted"/> when null.</param>
+    /// <param name="caller">The request's caller, for nested writes and its row filter (a record the filter hides is
+    /// <see cref="UpdateResult.Missing"/>, before anything is written); <see cref="Caller.Unrestricted"/> when null.</param>
     public UpdateResult Update(EntityDef entity, long id, JsonElement body, Caller? caller = null)
         => RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
-            scope => _pipeline.Update(scope, entity, id, body), (connection, outcome) =>
+            scope => Hidden(scope, entity, id) ? WriteOutcome.Failed(WriteStatus.NotFound, []) : _pipeline.Update(scope, entity, id, body), (connection, outcome) =>
             {
                 if (!outcome.IsOk) return outcome.Status switch
                 {
@@ -135,10 +204,11 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// <see cref="DeleteStatus.Invalid"/>), then <c>deleted_at</c> = now (UTC, truncated to milliseconds). Nothing is
     /// written unless the result is <see cref="DeleteStatus.Deleted"/>.
     /// </summary>
-    /// <param name="caller">The request's caller, for nested writes; <see cref="Caller.Unrestricted"/> when null.</param>
+    /// <param name="caller">The request's caller, for nested writes and its row filter (a record the filter hides is
+    /// <see cref="DeleteStatus.Missing"/>, before anything is written); <see cref="Caller.Unrestricted"/> when null.</param>
     public DeleteResult Delete(EntityDef entity, long id, Caller? caller = null)
         => RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
-            scope => _pipeline.Delete(scope, entity, id), (_, outcome) => outcome.Status switch
+            scope => Hidden(scope, entity, id) ? WriteOutcome.Failed(WriteStatus.NotFound, []) : _pipeline.Delete(scope, entity, id), (_, outcome) => outcome.Status switch
             {
                 WriteStatus.Ok => DeleteResult.Deleted,
                 WriteStatus.NotFound => DeleteResult.Missing,

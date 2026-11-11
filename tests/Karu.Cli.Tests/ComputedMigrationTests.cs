@@ -59,6 +59,7 @@ public sealed class ComputedMigrationTests : IDisposable
     {
         File.WriteAllText(Catalogue, SampleApprovals.Remove(File.ReadAllText(Catalogue)));
         foreach (var text in SamplePriceChanges) Edit(Catalogue, text, "");
+        SampleRowFilter.Remove(Catalogue); // add-conditions-audit-row-filter: no row filter at script 0001
         foreach (var f in Directory.GetFiles(Migrations, "0003_*.sql", SearchOption.AllDirectories)) File.Delete(f);
         var snapshot = File.ReadAllText(Snapshot);
         var from = snapshot.IndexOf(",\n    {\n      \"entity\": \"Catalogue.PriceChange\"", StringComparison.Ordinal);

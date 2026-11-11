@@ -20,7 +20,7 @@ public sealed class PlatformMigrationTests
         var first = Run(); var second = Run(); start.Set();
         await Task.WhenAll(first, second);
         using var db = schema.Open();
-        Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(2, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
     }
 
     [PostgresFact]
@@ -61,7 +61,7 @@ public sealed class PlatformMigrationTests
         var runner = new PlatformMigrationRunner(provider.PlatformMigrations);
         runner.Initialize(); runner.Initialize();
         using var db = schema.Open();
-        Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(2, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         db.Execute("INSERT INTO karu_user(subject,display_name,first_seen_at,last_seen_at) VALUES('Case','Name','2026-01-01T00:00:00.123Z','2026-01-01T00:00:00.123Z')");
         db.Execute("INSERT INTO karu_entity_type(qualified_name) VALUES('Sales.Order')");
         db.Execute("INSERT INTO karu_approval_definition(qualified_name,entity_type_id) VALUES('Sales.OrderApproval',1)");

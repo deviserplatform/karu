@@ -187,6 +187,12 @@ public static partial class MetamodelBuilder
             if ((f.App!.Root as YMap)?["entities"] is not YMap map) continue;
             for (var j = 0; j < entities.Count; j++)
             {
+                // Field requiredWhen / readonlyWhen: a condition that does not resolve stays null (the rules report it).
+                if (WithFieldConditions(entities[j], (map[entities[j].Name] as YMap)?["fields"] as YMap, byName) is { } withConditions)
+                {
+                    entities[j] = withConditions;
+                    byName[withConditions.QualifiedName] = withConditions;
+                }
                 if ((map[entities[j].Name] as YMap)?["readonlyWhen"] is { } w)
                 {
                     var entity = entities[j] with { ReadonlyWhen = Condition(entities[j], w, $"entity '{entities[j].Name}' readonlyWhen", byName) };
@@ -222,7 +228,7 @@ public static partial class MetamodelBuilder
             {
                 if (root["contracts"] is YMap cts)
                     foreach (var (key, node) in cts.Entries)
-                        contracts.Add(BuildContract(f.Folder, key.Value, (YMap)node));
+                        if (BuildContract(f.Folder, key.Value, (YMap)node) is { } contract) contracts.Add(contract);
                 if (root["events"] is YMap evs)
                     foreach (var (key, node) in evs.Entries)
                         events.Add(BuildEvent(f.Folder, key.Value, node as YMap));
@@ -319,6 +325,7 @@ public static partial class MetamodelBuilder
         {
             RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
+            RowFilter = OptionalText(node["rowFilter"]) is { } rowFilter ? Qualify(feature, rowFilter) : null,
             Rules = RuleNames(feature, node["rules"]),
             Permissions = permissions == null ? EntityPermissions.None : new EntityPermissions(
                 Roles(permissions["read"]), Roles(permissions["create"]), Roles(permissions["update"]), Roles(permissions["delete"])),
@@ -515,7 +522,9 @@ public static partial class MetamodelBuilder
 
     static IReadOnlyList<string> RuleNames(string feature, YNode? n) => Roles(n).Select(r => Qualify(feature, r)).ToArray();
 
-    static ContractDef BuildContract(string feature, string name, YMap c)
+    /// <summary>The contract, or null for a row filter that declares no <c>entity</c> (no <see cref="ContractDef"/> can hold it;
+    /// the contract rules report it).</summary>
+    static ContractDef? BuildContract(string feature, string name, YMap c)
     {
         var kind = Text(c["kind"]) switch
         {
@@ -524,12 +533,14 @@ public static partial class MetamodelBuilder
             "commandHandler" => ContractKind.CommandHandler,
             "eventHandler" => ContractKind.EventHandler,
             "approverResolver" => ContractKind.ApproverResolver,
+            "rowFilter" => ContractKind.RowFilter,
             var k => throw new InvalidOperationException($"Unvalidated contract kind '{k}' of contract '{name}'"),
         };
         FieldType? output = c["output"] is { } o
             ? Rules.FieldRules.TypeOf(Text(o)) is { } t and not (FieldType.Enum or FieldType.Ref or FieldType.Id) ? t
                 : throw new InvalidOperationException($"Unvalidated output '{Text(o)}' of contract '{name}'")
             : null;
+        if (kind == ContractKind.RowFilter) output = null;   // a row filter has no output; the contract rules report one
         if ((kind == ContractKind.Calculation) != (output != null))
             throw new InvalidOperationException($"Unvalidated contract '{name}': only a calculation has an output, and it needs one");
         var inputText = OptionalText(c["input"]);
@@ -539,11 +550,14 @@ public static partial class MetamodelBuilder
             ContractKind.Calculation or ContractKind.Rule or ContractKind.CommandHandler or ContractKind.ApproverResolver =>
                 inputText != null && eventText == null ? (Qualify(feature, inputText), (string?)null)
                     : throw new InvalidOperationException($"Unvalidated contract '{name}': a {Text(c["kind"])} needs an input and has no event"),
+            ContractKind.RowFilter =>
+                OptionalText(c["entity"]) is { } entityText ? (Qualify(feature, entityText), (string?)null) : (null, null),
             ContractKind.EventHandler =>
                 inputText == null && eventText != null ? ("", Qualify(feature, eventText))
                     : throw new InvalidOperationException($"Unvalidated contract '{name}': an event handler needs an event and has no input"),
             _ => throw new InvalidOperationException($"Unvalidated contract kind {kind} of contract '{name}'"),
         };
+        if (input == null) return null;
         return new ContractDef(name, feature, kind, input, output, RuleNames(feature, c["reads"]), @event);
     }
 
@@ -592,6 +606,40 @@ public static partial class MetamodelBuilder
         }
         foreach (var cmd in model.Commands)
             EnsureRules(cmd.Rules, cmd.Entity, $"command '{cmd.QualifiedName}'");
+    }
+
+    /// <summary>The entity with its fields' <c>requiredWhen</c> and <c>readonlyWhen</c> resolved, or null when no field
+    /// declares one. A condition that does not resolve (unknown path, bad value) is left out instead of throwing; the
+    /// field-condition rules report it.</summary>
+    static EntityDef? WithFieldConditions(EntityDef entity, YMap? fields, IReadOnlyDictionary<string, EntityDef> entities)
+    {
+        if (fields == null || !fields.Entries.Any(e => e.Value is YMap m && (m["requiredWhen"] != null || m["readonlyWhen"] != null)))
+            return null;
+        var declared = entity.DeclaredFields.Select(f =>
+        {
+            if ((fields[f.Name] as YMap) is not { } fm) return f;
+            var required = fm["requiredWhen"] is { } rw
+                ? TryCondition(entity, rw, $"field '{f.Name}' requiredWhen", entities) : null;
+            var readOnly = fm["readonlyWhen"] is { } ro
+                ? TryCondition(entity, ro, $"field '{f.Name}' readonlyWhen", entities) : null;
+            return required == null && readOnly == null ? f : f with { RequiredWhen = required, ReadonlyWhen = readOnly };
+        }).ToArray();
+        return new EntityDef(entity.Feature, entity.Name, declared, entity.IsAggregate, entity.Children, entity.Owner, entity.OwnerField)
+        {
+            RenamedFrom = entity.RenamedFrom,
+            StateMachines = entity.StateMachines,
+            Rules = entity.Rules,
+            Permissions = entity.Permissions,
+            ReadonlyWhen = entity.ReadonlyWhen,
+            RowFilter = entity.RowFilter,
+        };
+    }
+
+    /// <summary><see cref="Condition"/> for input the rules have not checked: null instead of an exception.</summary>
+    static ConditionDef? TryCondition(EntityDef entity, YNode node, string ctx, IReadOnlyDictionary<string, EntityDef> entities)
+    {
+        try { return Rules.QueryRules.ReadCondition(node, p => Terminal(entity, p.Value, entities), ctx, null); }
+        catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException) { return null; }
     }
 
     /// <summary>A validated condition (readonlyWhen, availableWhen) on <paramref name="entity"/>'s field paths.</summary>

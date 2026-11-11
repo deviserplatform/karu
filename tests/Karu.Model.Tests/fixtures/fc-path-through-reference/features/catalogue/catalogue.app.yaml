@@ -1,0 +1,12 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Product:
+    fields:
+      name:   { type: string, required: true, max: 200 }
+      brand:  { ref: Brand }
+      status: { type: enum, values: [Draft, Active, Discontinued], default: Draft }
+      price:  { type: decimal, required: true, min: 0, precision: 12, scale: 2, readonlyWhen: { status: Active } }
+      warrantyMonths: { type: int, min: 0, requiredWhen: { brand.name: Lumina } }
+      note:   { type: string, max: 200, readonlyWhen: { brand.name: Lumina } }

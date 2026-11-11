@@ -16,6 +16,11 @@ export interface FieldMeta {
   label: Label;
   type: FieldType;
   required?: boolean;
+  /**
+   * Create, form and detail fields: the field is required while this condition holds on the form's values (it replaces
+   * `required`, which is then absent). Evaluated by `core/conditions.ts`; the server enforces it too.
+   */
+  requiredWhen?: ViewWhere;
   min?: number | string;
   max?: number | string;
   minLength?: number;

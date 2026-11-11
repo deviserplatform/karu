@@ -1,0 +1,15 @@
+entities:
+  Product:
+    fields:
+      title:  { type: string }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+    rowFilter: ProductsForRole
+  Brand:
+    fields:
+      name: { type: string }
+    rowFilter: BrokenFilter
+
+contracts:
+  ProductsForRole: { kind: rowFilter, entity: Product }
+  BrokenFilter:    { kind: rowFilter, entity: Brand }
+  TitleIsSet:      { kind: rule, input: Product }

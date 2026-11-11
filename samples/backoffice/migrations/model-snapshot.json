@@ -57,6 +57,7 @@
         { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
         { "name": "email", "fieldType": "string", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null },
         { "name": "segment", "fieldType": "enum", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "taxNumber", "fieldType": "string", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
         { "name": "billing.line1", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
         { "name": "billing.line2", "fieldType": "string", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
         { "name": "billing.city", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },

@@ -207,6 +207,16 @@ public sealed class CliTests : IDisposable
         // A value field is a form field, never a list column.
         Assert.DoesNotContain("billing", pages["CustomerList"]!["columns"]!.AsArray().Select(c => (string)c!["field"]!));
         Assert.Equal("value", (string?)pages["CustomerCreate"]!["fields"]!.AsArray().Single(f => (string)f!["field"]! == "billing")!["type"]);
+        // ui-metadata "Customer list without value fields" and the CLI's "Effective UI command": taxNumber in the list and its
+        // requiredWhen on the forms
+        Assert.Equal(["number", "name", "email", "segment", "taxNumber", "status", "blockReason"],
+            pages["CustomerList"]!["columns"]!.AsArray().Select(c => (string)c!["field"]!));
+        foreach (var page in new[] { "CustomerCreate", "CustomerDetail" })
+        {
+            var tax = pages[page]!["fields"]!.AsArray().Single(f => (string)f!["field"]! == "taxNumber")!;
+            Assert.Equal("""{"field":"segment","op":"eq","value":"Business"}""", tax["requiredWhen"]!.ToJsonString());
+            Assert.Null(tax["required"]);
+        }
     }
 
     // ui-metadata "Unknown user" on the sample
@@ -303,6 +313,14 @@ public sealed class CliTests : IDisposable
         Assert.Equal([Rel(Path.Combine(Sql, "0004_add_customers.sql")), Rel(Snapshot)], Lines(customers.Out));
         Assert.Equal(File.ReadAllBytes(Path.Combine(committed, "sqlite", "0004_add_customers.sql")),
             File.ReadAllBytes(Path.Combine(Sql, "0004_add_customers.sql")));
+        // add-conditions-audit-row-filter D14: with taxNumber back, `add_tax_number` writes the committed 0005 script and
+        // the committed snapshot (one added column).
+        SampleCustomers.Restore(Model, PilotPath(), taxNumber: true);
+        var taxNumber = Run("migrations", "add", Model, "add_tax_number");
+        Assert.Equal(0, taxNumber.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0005_add_tax_number.sql")), Rel(Snapshot)], Lines(taxNumber.Out));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(committed, "sqlite", "0005_add_tax_number.sql")),
+            File.ReadAllBytes(Path.Combine(Sql, "0005_add_tax_number.sql")));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")),
             File.ReadAllText(Path.Combine(Model, "migrations", "model-snapshot.json")));
     }
@@ -314,6 +332,7 @@ public sealed class CliTests : IDisposable
     string RewindCatalogueTo0001()
     {
         RewindCatalogueTo0002();
+        SampleRowFilter.Remove(Catalogue); // add-conditions-audit-row-filter: no row filter at script 0001
         const string premium = "      premium:        { type: bool, computed: IsPremium, stored: true }\n    rules: [PremiumNeedsWarranty]\n";
         const string contracts = "contracts:\n  IsPremium:            { kind: calculation, input: Product, output: bool }\n" +
             "  PremiumNeedsWarranty: { kind: rule, input: Product }\n\n";
@@ -532,6 +551,14 @@ public sealed class CliTests : IDisposable
         foreach (var dialect in new[] { "sqlite", "postgresql" })
             Assert.Equal(File.ReadAllBytes(Path.Combine(committed, dialect, "0004_add_customers.sql")),
                 File.ReadAllBytes(Path.Combine(Model, "migrations", dialect, "0004_add_customers.sql")));
+        SampleCustomers.Restore(Model, PilotPath(), taxNumber: true);
+        var taxNumber = Run("migrations", "add", Model, "add_tax_number");
+        Assert.Equal(0, taxNumber.Code);
+        Assert.Equal([Rel(Path.Combine(Sql, "0005_add_tax_number.sql")), Rel(Path.Combine(PgSql, "0005_add_tax_number.sql")), Rel(Snapshot)],
+            Lines(taxNumber.Out));
+        foreach (var dialect in new[] { "sqlite", "postgresql" })
+            Assert.Equal(File.ReadAllBytes(Path.Combine(committed, dialect, "0005_add_tax_number.sql")),
+                File.ReadAllBytes(Path.Combine(Model, "migrations", dialect, "0005_add_tax_number.sql")));
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")), File.ReadAllText(Snapshot));
     }
 

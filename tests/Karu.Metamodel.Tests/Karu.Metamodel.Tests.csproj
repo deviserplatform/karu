@@ -12,6 +12,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Karu.Metamodel\Karu.Metamodel.csproj" />
+    <!-- ConditionJsonTests: the explicit form must equal what the YAML builder (Karu.Model) builds and what ViewWhere (Karu.Ui) emits. -->
+    <ProjectReference Include="..\..\src\Karu.Model\Karu.Model.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Ui\Karu.Ui.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\shared\condition-cases.json" Link="shared\condition-cases.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

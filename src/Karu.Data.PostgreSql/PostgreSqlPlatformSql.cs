@@ -14,7 +14,7 @@ public sealed class PostgreSqlPlatformSql : IPlatformSql
 
 public sealed class PostgreSqlPlatformMigrationProvider(IConnectionFactory connections) : IPlatformMigrationProvider
 {
-    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", ReadScript())];
+    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", Resource("0001_approvals.sql")), new(2, "0002_audit.sql", Resource("0002_audit.sql"))];
     public string CreateJournal => "CREATE TABLE IF NOT EXISTS karu_platform_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());";
     public string ReadJournal => "SELECT version,name,checksum FROM karu_platform_migrations ORDER BY version;";
     public string InsertJournal => "INSERT INTO karu_platform_migrations(version,name,checksum) VALUES(@version,@name,@checksum);";
@@ -25,9 +25,9 @@ public sealed class PostgreSqlPlatformMigrationProvider(IConnectionFactory conne
         connection.Execute(new PostgreSqlPlatformSql().InitializationLock, transaction: transaction);
         return transaction;
     }
-    private static string ReadScript()
+    private static string Resource(string file)
     {
-        using var stream = typeof(PostgreSqlPlatformMigrationProvider).Assembly.GetManifestResourceStream("Karu.Data.PostgreSql.migrations.postgresql.0001_approvals.sql") ?? throw new InvalidOperationException("Missing embedded PostgreSQL platform migration '0001_approvals.sql'.");
+        using var stream = typeof(PostgreSqlPlatformMigrationProvider).Assembly.GetManifestResourceStream("Karu.Data.PostgreSql.migrations.postgresql." + file) ?? throw new InvalidOperationException($"Missing embedded PostgreSQL platform migration '{file}'.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

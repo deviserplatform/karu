@@ -46,7 +46,7 @@ public static class SchemaMap
     /// The contract as the invoker sees it (add-handlers-and-events design D6):
     /// <list type="bullet">
     /// <item>a calculation, rule or approver resolver: its input entity (looked up in <paramref name="model"/>) and a calculation's output
-    /// kind;</item>
+    /// kind; a row filter: the filtered entity as input, no output;</item>
     /// <item>a command handler: its input entity and <c>commands</c>, every command of the model whose handler it is (in
     /// model order), mapped to <see cref="CommandInput"/>;</item>
     /// <item>an event handler: the event's schema (<see cref="Event"/>) as input, and as <c>targets</c> its own
@@ -63,6 +63,7 @@ public static class SchemaMap
             case Karu.Metamodel.ContractKind.Calculation:
             case Karu.Metamodel.ContractKind.Rule:
             case Karu.Metamodel.ContractKind.ApproverResolver:
+            case Karu.Metamodel.ContractKind.RowFilter: // input = the filtered entity, no output
                 return new ContractSchema(contract.QualifiedName, kind, Entity(InputOf(contract, model)),
                     contract.Output is { } output ? Kind(output) : null);
             case Karu.Metamodel.ContractKind.CommandHandler:
@@ -125,6 +126,7 @@ public static class SchemaMap
         Karu.Metamodel.ContractKind.CommandHandler => SdkKind.CommandHandler,
         Karu.Metamodel.ContractKind.EventHandler => SdkKind.EventHandler,
         Karu.Metamodel.ContractKind.ApproverResolver => SdkKind.ApproverResolver,
+        Karu.Metamodel.ContractKind.RowFilter => SdkKind.RowFilter,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

@@ -133,6 +133,19 @@ public sealed class ExtensionTestHost
         return Invoke(contract, record.ToJson()).Approvers;
     }
 
+    /// <summary>Runs row filter <paramref name="contract"/> for a caller with this user name (null for none) and these
+    /// roles, as the engine calls it: through <see cref="InProcessInvoker"/> and the JSON wire format. Returns the
+    /// condition in the explicit form, or an unrestricted outcome when the filter returns null. A throwing filter, a
+    /// contract of another kind and an unimplemented contract throw <see cref="ExtensionTestException"/> (a failure with its
+    /// text, which names the contract).</summary>
+    public RowFilterOutcome Filter(string contract, string? user, params string[] roles)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        var schema = Contract(contract, ContractKind.RowFilter, "Filter");
+        var result = Invoke(contract, new RowFilterInput(contract, schema.Input.QualifiedName, user, roles).ToJson());
+        return new RowFilterOutcome(result.Condition is { } condition ? System.Text.Json.Nodes.JsonNode.Parse(condition.GetRawText()) : null);
+    }
+
     /// <summary>Builds the input record of <paramref name="command"/> (qualified, e.g. <c>Catalogue.RepriceProduct</c>):
     /// named by the command, holding its input fields (none for an explicit standard command), unset ones null. An
     /// unknown input name throws the SDK's <see cref="UnknownFieldException"/> (did-you-mean), a value of the wrong type
@@ -265,6 +278,7 @@ public sealed class ExtensionTestHost
         ContractKind.CommandHandler => "a command handler; use Handle with a command that names it",
         ContractKind.EventHandler => "an event handler; use Dispatch",
         ContractKind.ApproverResolver => "an approver resolver; use Resolve",
+        ContractKind.RowFilter => "a row filter; use Filter",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

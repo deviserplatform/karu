@@ -235,4 +235,41 @@ public class FieldRulesTests
         Assert.Equal("2026-03-01T10:00:00.000Z", RecordJson.Format(p.Field("updated")!, new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc)));
         Assert.Equal(7L, RecordJson.Format(p.Id, 7L));
     }
+
+    // ---- add-conditions-audit-row-filter D6: the keep set ------------------------------------------------------------
+
+    private static ValidationResult RunKeeping(string json, params string[] keep) =>
+        FieldRules.Validate(Product(), JsonDocument.Parse(json).RootElement, keep.ToHashSet(StringComparer.Ordinal));
+
+    [Fact]
+    public void Kept_field_left_out_gives_no_required_error_and_no_value()
+    {
+        var r = RunKeeping("""{"sku":"A-1","name":"Phone","category":"Audio"}""", "price");
+        Assert.True(r.IsValid);
+        Assert.DoesNotContain("price", r.Values.Keys);
+    }
+
+    [Fact]
+    public void Kept_field_is_skipped_even_when_sent_invalid()
+    {
+        var r = RunKeeping("""{"sku":"A-1","name":"Phone","category":"Audio","price":"abc"}""", "price");
+        Assert.True(r.IsValid);
+        Assert.DoesNotContain("price", r.Values.Keys);
+    }
+
+    [Fact]
+    public void Other_fields_are_still_validated_when_a_field_is_kept()
+    {
+        var r = RunKeeping("""{"sku":"A-1","name":"P","category":"Audio"}""", "price");
+        Assert.Equal(["name"], r.Errors.Select(e => e.Field));
+        Assert.Equal("A-1", r.Values["sku"]);
+    }
+
+    [Fact]
+    public void Null_or_empty_keep_set_validates_every_field()
+    {
+        var body = JsonDocument.Parse("""{"sku":"A-1","name":"Phone","category":"Audio"}""").RootElement;
+        Assert.Equal("price", Assert.Single(FieldRules.Validate(Product(), body).Errors).Field);
+        Assert.Equal("price", Assert.Single(FieldRules.Validate(Product(), body, new HashSet<string>()).Errors).Field);
+    }
 }

@@ -7,10 +7,10 @@ public enum FieldKind { Id, String, Int, Decimal, Bool, Date, DateTime, Enum, Re
 
 /// <summary>The kind of a contract: a calculation returns a value, a rule a <see cref="RuleResult"/>, a command handler
 /// a <see cref="HandlerResult"/>, an event handler a <see cref="SubscriberResult"/> and an approver resolver a list of
-/// stable subjects. The SDK's own enum, apart from
+/// stable subjects and a row filter an optional <see cref="Condition"/>. The SDK's own enum, apart from
 /// the metamodel's <c>Karu.Metamodel.ContractKind</c>. The JSON names are <c>calculation</c>, <c>rule</c>,
-/// <c>commandHandler</c>, <c>eventHandler</c> and <c>approverResolver</c>.</summary>
-public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, ApproverResolver }
+/// <c>commandHandler</c>, <c>eventHandler</c>, <c>approverResolver</c> and <c>rowFilter</c>.</summary>
+public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, ApproverResolver, RowFilter }
 
 /// <summary>One field of an entity as an extension sees it.</summary>
 /// <param name="Name">The field name as declared in YAML (e.g. <c>price</c>).</param>
@@ -118,7 +118,7 @@ public sealed record ContractSchema
     /// <param name="qualifiedName">The contract's qualified name, e.g. <c>Catalogue.IsPremium</c>.</param>
     /// <param name="kind">The contract's kind.</param>
     /// <param name="input">The input entity; for an event handler, the event's schema (named like the event, its fields,
-    /// no id).</param>
+    /// no id); for a row filter, the filtered entity (the filter receives no record).</param>
     /// <param name="output">A calculation's output: String, Int, Decimal, Bool, Date or DateTime. Null for every other
     /// kind.</param>
     /// <param name="commands">A command handler only: each command that names it as its handler, keyed by the command's
@@ -157,6 +157,10 @@ public sealed record ContractSchema
             case ContractKind.ApproverResolver:
                 if (output is not null) throw new ArgumentException($"Approver resolver '{qualifiedName}' has no output type.", nameof(output));
                 NoHandlerParts(qualifiedName, "Approver resolver", commands, targets);
+                break;
+            case ContractKind.RowFilter:
+                if (output is not null) throw new ArgumentException($"Row filter '{qualifiedName}' has no output type.", nameof(output));
+                NoHandlerParts(qualifiedName, "Row filter", commands, targets);
                 break;
             case ContractKind.EventHandler:
                 if (output is not null) throw new ArgumentException($"Event handler '{qualifiedName}' has no output type.", nameof(output));

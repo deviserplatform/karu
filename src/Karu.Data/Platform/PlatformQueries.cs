@@ -1,9 +1,9 @@
 namespace Karu.Data.Platform;
 
-public enum PlatformTable { User, EntityType, ApprovalDefinition, ApprovalRequest, ApprovalStep, ApprovalAssignment, ApprovalAudit }
+public enum PlatformTable { User, EntityType, ApprovalDefinition, ApprovalRequest, ApprovalStep, ApprovalAssignment, ApprovalAudit, AuditEntry, AuditChange }
 public enum PlatformColumn
 {
-    Id, Subject, DisplayName, Email, FirstSeenAt, LastSeenAt, QualifiedName, EntityTypeId, DefinitionId, RecordId, Status, ModelCommit, RequestedBy, RequestedAt, CompletedAt, TriggerField, TriggerState, RequestId, StepNo, StepName, Rule, ActivatedAt, ApproverKind, ApproverRole, StepId, ApproverId, Comment, DecidedAt, AssignmentId, Action, ActorId, ActorKind, CommandName, TargetEntityTypeId, TargetRecordId, RequestModelCommit, ExecutionModelCommit, OccurredAt
+    Id, Subject, DisplayName, Email, FirstSeenAt, LastSeenAt, QualifiedName, EntityTypeId, DefinitionId, RecordId, Status, ModelCommit, RequestedBy, RequestedAt, CompletedAt, TriggerField, TriggerState, RequestId, StepNo, StepName, Rule, ActivatedAt, ApproverKind, ApproverRole, StepId, ApproverId, Comment, DecidedAt, AssignmentId, Action, ActorId, ActorKind, CommandName, TargetEntityTypeId, TargetRecordId, RequestModelCommit, ExecutionModelCommit, OccurredAt, CauseEntryId, EntryId, FieldName, OldValue, NewValue, ErasedAt
 }
 
 /// <summary>Neutral fixed-platform equality/order operations; every identifier is allowlisted by table.</summary>
@@ -27,6 +27,8 @@ public static class PlatformSchema
         [PlatformTable.ApprovalStep] = [PlatformColumn.Id, PlatformColumn.RequestId, PlatformColumn.StepNo, PlatformColumn.StepName, PlatformColumn.Rule, PlatformColumn.Status, PlatformColumn.ActivatedAt, PlatformColumn.CompletedAt, PlatformColumn.ApproverKind, PlatformColumn.ApproverRole],
         [PlatformTable.ApprovalAssignment] = [PlatformColumn.Id, PlatformColumn.StepId, PlatformColumn.ApproverId, PlatformColumn.Status, PlatformColumn.Comment, PlatformColumn.DecidedAt],
         [PlatformTable.ApprovalAudit] = [PlatformColumn.Id, PlatformColumn.RequestId, PlatformColumn.AssignmentId, PlatformColumn.Action, PlatformColumn.ActorId, PlatformColumn.ActorKind, PlatformColumn.CommandName, PlatformColumn.TargetEntityTypeId, PlatformColumn.TargetRecordId, PlatformColumn.Comment, PlatformColumn.RequestModelCommit, PlatformColumn.ExecutionModelCommit, PlatformColumn.OccurredAt],
+        [PlatformTable.AuditEntry] = [PlatformColumn.Id, PlatformColumn.EntityTypeId, PlatformColumn.RecordId, PlatformColumn.Action, PlatformColumn.CommandName, PlatformColumn.ActorKind, PlatformColumn.ActorId, PlatformColumn.CauseEntryId, PlatformColumn.ModelCommit, PlatformColumn.OccurredAt],
+        [PlatformTable.AuditChange] = [PlatformColumn.Id, PlatformColumn.EntryId, PlatformColumn.FieldName, PlatformColumn.OldValue, PlatformColumn.NewValue, PlatformColumn.ErasedAt],
     };
     public static IReadOnlyList<PlatformColumn> ColumnsFor(PlatformTable table) =>
         Columns.TryGetValue(table, out var columns) ? Array.AsReadOnly(columns) : throw new ArgumentException("Unknown platform table.", nameof(table));
@@ -40,6 +42,8 @@ public static class PlatformSchema
         PlatformTable.ApprovalStep => "karu_approval_step",
         PlatformTable.ApprovalAssignment => "karu_approval_assignment",
         PlatformTable.ApprovalAudit => "karu_approval_audit",
+        PlatformTable.AuditEntry => "karu_audit_entry",
+        PlatformTable.AuditChange => "karu_audit_change",
         _ => throw new ArgumentException("Unknown platform table.", nameof(table))
     };
     public static string ColumnName(PlatformColumn column) => column switch
@@ -82,6 +86,12 @@ public static class PlatformSchema
         PlatformColumn.RequestModelCommit => "request_model_commit",
         PlatformColumn.ExecutionModelCommit => "execution_model_commit",
         PlatformColumn.OccurredAt => "occurred_at",
+        PlatformColumn.CauseEntryId => "cause_entry_id",
+        PlatformColumn.EntryId => "entry_id",
+        PlatformColumn.FieldName => "field_name",
+        PlatformColumn.OldValue => "old_value",
+        PlatformColumn.NewValue => "new_value",
+        PlatformColumn.ErasedAt => "erased_at",
         _ => throw new ArgumentException("Unknown platform column.", nameof(column))
     };
     public static void Validate(PlatformTable table, IEnumerable<PlatformColumn> columns)

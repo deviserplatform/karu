@@ -118,6 +118,13 @@ public sealed record FieldDef
     /// value field, whose parts have the columns.</summary>
     public bool HasColumn => Type != FieldType.Value && (!IsComputed || Stored);
 
+    /// <summary>The field is required while this condition holds for the record being saved (entity fields only); null
+    /// when absent. Set by the builder once every entity exists.</summary>
+    public ConditionDef? RequiredWhen { get; init; }
+    /// <summary>While this condition is true for the stored record, the field cannot be changed; null when absent. May
+    /// use reference paths.</summary>
+    public ConditionDef? ReadonlyWhen { get; init; }
+
     /// <summary>The part of a value field by name, or null.</summary>
     public FieldDef? Part(string name) => Parts.FirstOrDefault(p => p.Name == name);
 

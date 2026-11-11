@@ -54,17 +54,17 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Model.Tests && dotnet build Karu.slnx`,
 then the backend gate.
 
-- [ ] 1.1 Extend the schema per design D2. Verify in the schema tests that `requiredWhen` and `readonlyWhen` accept
+- [x] 1.1 Extend the schema per design D2. Verify in the schema tests that `requiredWhen` and `readonlyWhen` accept
       every condition form, a misspelt key inside them gives a positioned schema error, `rowFilter` and
       `{ kind: rowFilter, entity: Product }` load, "Unknown kind" lists the six kinds (extension-loading delta), and
       `SchemaKeywordTests` still passes.
-- [ ] 1.2 Add the metamodel members of design D3. Verify in `FieldConditionMetamodelTests`: conditions on fields,
+- [x] 1.2 Add the metamodel members of design D3. Verify in `FieldConditionMetamodelTests`: conditions on fields,
       `RowFilter` on the entity, a rowFilter `ContractDef` with `FilteredEntity` and no output, constructor refusals
       for input-less or output-carrying row filters, existing defs unchanged, and the layer boundary test.
-- [ ] 1.3 Build them from YAML. Verify "Tax number for business customers" and "Price of active products"
+- [x] 1.3 Build them from YAML. Verify "Tax number for business customers" and "Price of active products"
       (metamodel shape) and "Products for the caller's role" (Product's row filter `Catalogue.ProductsForRole`, without
       extensions) in `FieldConditionLoadingTests` on the fixtures.
-- [ ] 1.4 Add the codes and the throwing kind arms. Verify `dotnet build Karu.slnx` passes and the full backend gate is
+- [x] 1.4 Add the codes and the throwing kind arms. Verify `dotnet build Karu.slnx` passes and the full backend gate is
       green with no behaviour change.
 
 ## 2. Condition evaluator, explicit-form parser and shared cases
@@ -80,15 +80,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~ConditionParity" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~ConditionParity"`,
 then the backend gate.
 
-- [ ] 2.1 Write the case file (every operator, empty values under `ne`/`not`/`all`/`any`, ASCII-only folding, literal
+- [x] 2.1 Write the case file (every operator, empty values under `ne`/`not`/`all`/`any`, ASCII-only folding, literal
       `%`/`_`/`\`, `in` lists, code-point order, decimals with different scales, dates and UTC datetimes). Verify it
       parses and every case has a unique name.
-- [ ] 2.2 Implement `ConditionJson`. Verify the explicit forms parse to the same `ConditionDef` as the YAML forms,
+- [x] 2.2 Implement `ConditionJson`. Verify the explicit forms parse to the same `ConditionDef` as the YAML forms,
       typed values per field type, and errors (unknown field, unknown op, `in` without a list, `isNull` with a value,
       wrong value type) without exceptions.
-- [ ] 2.3 Implement `ConditionEvaluator`. Verify every shared case in `ConditionEvaluatorTests` ("Shared cases",
+- [x] 2.3 Implement `ConditionEvaluator`. Verify every shared case in `ConditionEvaluatorTests` ("Shared cases",
       server part).
-- [ ] 2.4 Verify every shared case through SQL on SQLite and PostgreSQL ("Shared cases", SQL part) and that no
+- [x] 2.4 Verify every shared case through SQL on SQLite and PostgreSQL ("Shared cases", SQL part) and that no
       existing golden changes.
 
 ## 3. Audit tables and writer
@@ -108,13 +108,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Platform|FullyQualifiedName~Audit" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Platform|FullyQualifiedName~Audit" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~PlatformStartup"`,
 then the backend gate.
 
-- [ ] 3.1 Add the migration scripts. Verify "Fresh database" and "Existing approval tables" on both providers, the
+- [x] 3.1 Add the migration scripts. Verify "Fresh database" and "Existing approval tables" on both providers, the
       checks (unknown action, `User` without user, `Unidentified` with user, `Command` without command, erased change
       with a value) and that a changed checksum of script 2 is still refused.
-- [ ] 3.2 Add `AuditTrailWriter`. Verify append and `ReadForRecord` round trips (64-bit ids, millisecond UTC times,
+- [x] 3.2 Add `AuditTrailWriter`. Verify append and `ReadForRecord` round trips (64-bit ids, millisecond UTC times,
       null values), argument refusals mirroring `ApprovalAuditWriter`, the unknown entity type error, and that it
       never commits or opens a connection.
-- [ ] 3.3 Document the tables in platform-tables.md. Verify the section names every column of design D10.
+- [x] 3.3 Document the tables in platform-tables.md. Verify the section names every column of design D10.
 
 ## 4. Model rules for field conditions and row filters
 
@@ -127,10 +127,10 @@ Files:
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests`, then the backend gate.
 
-- [ ] 4.1 Field condition rules. Verify "Path through a reference", "Misspelt path", "Value of the wrong type", "On a
+- [x] 4.1 Field condition rules. Verify "Path through a reference", "Misspelt path", "Value of the wrong type", "On a
       command input", "Both required and requiredWhen", "On a state field", "On a child entity field", and a computed
       field, each with code, position and the design D4 message.
-- [ ] 4.2 Row filter rules. Verify "Wrong kind", an unknown contract with did-you-mean, a filter for another entity, a
+- [x] 4.2 Row filter rules. Verify "Wrong kind", an unknown contract with did-you-mean, a filter for another entity, a
       child entity with `rowFilter`, "Filter with an input", a missing `entity`, an entity of another feature and the
       KARU908 warning. Run the generic `expected.txt` fixture test.
 
@@ -151,14 +151,14 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Tests && dotnet test tests/Karu.Extensions.Generator.Tests && dotnet test tests/Karu.Extensions.Testing.Tests`,
 then the backend gate.
 
-- [ ] 5.1 SDK types and wire format (design D7). Verify every `Condition` factory serializes to the explicit form
+- [x] 5.1 SDK types and wire format (design D7). Verify every `Condition` factory serializes to the explicit form
       (decimal, date, datetime and `in` values), `null` means no restriction, and an exception becomes a failure
       outcome naming the contract.
-- [ ] 5.2 Matching and invocation. Verify "Manager sees everything" and "Sales sees no drafts" with an in-test row
+- [x] 5.2 Matching and invocation. Verify "Manager sees everything" and "Sales sees no drafts" with an in-test row
       filter, and the missing, duplicate and wrong-kind diagnostics naming `rowFilter`.
-- [ ] 5.3 Generator and test host. Verify the generated `<Name>RowFilter` base compiles in a consumer build, existing
+- [x] 5.3 Generator and test host. Verify the generated `<Name>RowFilter` base compiles in a consumer build, existing
       generated sources are unchanged, and `ExtensionTestHost.Filter` returns the condition or unrestricted.
-- [ ] 5.4 Document the row filter in the SDK README. Verify its example compiles in `RowFilterTests`.
+- [x] 5.4 Document the row filter in the SDK README. Verify its example compiles in `RowFilterTests`.
 
 ## 6. UI metadata for requiredWhen
 
@@ -168,10 +168,10 @@ Files:
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Ui.Tests`, then the backend gate.
 
-- [ ] 6.1 Emit `requiredWhen` (design D12). Verify the explicit form for eq, `in`, `not` and `all` conditions on
+- [x] 6.1 Emit `requiredWhen` (design D12). Verify the explicit form for eq, `in`, `not` and `all` conditions on
       create and detail pages, no `required` key with it, the key order of the field JSON, and that a field with only
       `readonlyWhen` has the same keys as without it ("Product price unchanged" on the code-built model).
-- [ ] 6.2 Verify that the metadata of every existing Ui test model is byte-identical.
+- [x] 6.2 Verify that the metadata of every existing Ui test model is byte-identical.
 
 ## 7. Renderer: condition evaluator, requiredWhen and read-only fields (mocks)
 
@@ -184,11 +184,11 @@ Files:
 Test: `cd web && npm ci && npm run build && npx playwright test e2e/conditions.spec.ts e2e/field-conditions.spec.ts`,
 then the frontend gate and the backend gate.
 
-- [ ] 7.1 Port the evaluator (design D13). Verify "Shared cases in the browser": every case of
+- [x] 7.1 Port the evaluator (design D13). Verify "Shared cases in the browser": every case of
       `tests/shared/condition-cases.json` passes.
-- [ ] 7.2 requiredWhen on forms. Verify "Business customer" and "Back to Consumer" on a mocked `CustomerCreate`, and
+- [x] 7.2 requiredWhen on forms. Verify "Business customer" and "Back to Consumer" on a mocked `CustomerCreate`, and
       the same on a mocked detail page whose record has segment `Business`.
-- [ ] 7.3 Read-only fields. Verify "Active product price" on a mocked detail page (disabled control, PUT body without
+- [x] 7.3 Read-only fields. Verify "Active product price" on a mocked detail page (disabled control, PUT body without
       `price`), and that records without `_readOnly` fields behave as before (existing specs green).
 
 ## 8. Save pipeline: requiredWhen and field readonlyWhen
@@ -204,15 +204,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~FieldCondition" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~FieldCondition" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~FieldCondition"`,
 then the backend gate.
 
-- [ ] 8.1 requiredWhen on create and update. Verify "Business customer without a tax number" (exact error body),
+- [x] 8.1 requiredWhen on create and update. Verify "Business customer without a tax number" (exact error body),
       "Consumer without a tax number", "Switching to Business on update", ordering after field errors and before rule
       errors, a value field with `requiredWhen`, and an unchanged fast path for entities without the keyword.
-- [ ] 8.2 requiredWhen after commands and handlers. Verify "Transition makes a field required", a `sets` that empties
+- [x] 8.2 requiredWhen after commands and handlers. Verify "Transition makes a field required", a `sets` that empties
       the field, a handler change that empties it, and an explicit `kind: update` handler.
-- [ ] 8.3 Read-only fields. Verify "Active product price refused" (exact error body), "Price left out keeps its
+- [x] 8.3 Read-only fields. Verify "Active product price refused" (exact error body), "Price left out keeps its
       value", "Draft product price changes", 409 winning over another field's 422, a value field read-only by part,
       "Reprice an active product" and create/delete unaffected.
-- [ ] 8.4 `_readOnly` names. Verify "Active product" (field, then collections, before `_actions`) and that
+- [x] 8.4 `_readOnly` names. Verify "Active product" (field, then collections, before `_actions`) and that
       `AggregateReadOnlyApiTests` still passes unchanged; "Same refusals" on both providers.
 
 ## 9. Row filter in the query resolver
@@ -226,13 +226,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~RowFilter|FullyQualifiedName~Golden" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~RowFilter|FullyQualifiedName~Golden"`,
 then the backend gate.
 
-- [ ] 9.1 Resolver parameter. Verify the WHERE order `RAll([live, rest, filter])` for entity lists, named queries with
+- [x] 9.1 Resolver parameter. Verify the WHERE order `RAll([live, rest, filter])` for entity lists, named queries with
       a view and user filters, lookups and by id; a reference path in the filter adds its join once; a null filter
       yields the same resolved query; "Golden SQL" on both dialects.
-- [ ] 9.2 `RowFilterSource`. Verify no invocation without `rowFilter`, user and roles passed (unrestricted caller:
+- [x] 9.2 `RowFilterSource`. Verify no invocation without `rowFilter`, user and roles passed (unrestricted caller:
       no user, no roles), "Throwing filter" and "Unknown field" as `ExtensionFailedException` naming the contract, and
       refusals for a wrong op, a wrong value type, `deletedAt` and a computed-not-stored field.
-- [ ] 9.3 Run filtered lists, queries, lookups and by-id reads on SQLite and PostgreSQL. Verify equal items and totals
+- [x] 9.3 Run filtered lists, queries, lookups and by-id reads on SQLite and PostgreSQL. Verify equal items and totals
       ("Same rows", data part) with NULL and mixed-case values in the filtered column.
 
 ## 10. Row filter on the API: reads and hidden writes
@@ -248,11 +248,11 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~RowFilter"`,
 then the backend gate.
 
-- [ ] 10.1 Reads. Verify "Sales list and total", "Sales lookup", "Hidden record by id", "View cannot widen" and the
+- [x] 10.1 Reads. Verify "Sales list and total", "Sales lookup", "Hidden record by id", "View cannot widen" and the
       named query on the fixture model, each for a filtered and an unfiltered caller.
-- [ ] 10.2 Writes. Verify "Hidden record on update, delete and command" (404 bodies equal to a missing record's,
+- [x] 10.2 Writes. Verify "Hidden record on update, delete and command" (404 bodies equal to a missing record's,
       nothing written), "Permission before visibility", and that create and its read-back are not filtered.
-- [ ] 10.3 Failures and providers. Verify "Throwing filter" and "Unknown field" as 500 `extensionFailed` with no rows,
+- [x] 10.3 Failures and providers. Verify "Throwing filter" and "Unknown field" as 500 `extensionFailed` with no rows,
       and "Same rows" on PostgreSQL. Document the row filter in the runtime README.
 
 ## 11. Audit in the write pipeline
@@ -269,14 +269,14 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Audit" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Audit" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Audit|FullyQualifiedName~Approval"`,
 then the backend gate.
 
-- [ ] 11.1 Root writes. Verify "Create a product", "Update changes two fields", "Command" (fixture model), a
+- [x] 11.1 Root writes. Verify "Create a product", "Update changes two fields", "Command" (fixture model), a
       handler-only command with no changes, an explicit kind command, value parts as `billing.city`, and that `id`,
       `deletedAt` and owner fields never appear.
-- [ ] 11.2 Children, cascade and subscribers. Verify "Children and cascade", a PUT that adds, changes and removes
+- [x] 11.2 Children, cascade and subscribers. Verify "Children and cascade", a PUT that adds, changes and removes
       children (entries only for those), and "Subscriber write" (cause chain).
-- [ ] 11.3 Actors and approvals. Verify "Approval completion" (System with the deciding user), "No signed-in user"
+- [x] 11.3 Actors and approvals. Verify "Approval completion" (System with the deciding user), "No signed-in user"
       (`Unidentified`, no `karu_user` row), and that `karu_approval_audit` rows are unchanged.
-- [ ] 11.4 Transactions. Verify "Refused update", "Subscriber failure", an audit insert failure rolling back the write
+- [x] 11.4 Transactions. Verify "Refused update", "Subscriber failure", an audit insert failure rolling back the write
       on both providers, "Blank a customer's values" and "Same trail".
 
 ## 12. Sample, migration 0005, sample tests, smoke tests and docs
@@ -300,29 +300,29 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet test Karu.slnx`,
 then `cd web && npm ci && npm run build && npx playwright test`.
 
-- [ ] 12.1 Sample keywords, extension and migration. Verify `karu validate samples/backoffice` exits 0, the extension
+- [x] 12.1 Sample keywords, extension and migration. Verify `karu validate samples/backoffice` exits 0, the extension
       test for `ProductsForRole` ("Manager sees everything", "Sales sees no drafts" through `ExtensionTestHost`), and
       that `0005_add_tax_number.sql` adds a nullable `tax_number` on both dialects with existing rows kept.
-- [ ] 12.2 Sample API tests. Verify on the sample: "Business customer without a tax number", "Active product price
+- [x] 12.2 Sample API tests. Verify on the sample: "Business customer without a tax number", "Active product price
       refused", "Reprice an active product", the row-filter read scenarios for sales.dev and manager.dev, and the
       audit scenarios "Create a product", "Command", "Subscriber write" and "Approval completion".
-- [ ] 12.3 Fix every sample-based test the change breaks (Customer columns and fields with `taxNumber`, Sales and
+- [x] 12.3 Fix every sample-based test the change breaks (Customer columns and fields with `taxNumber`, Sales and
       Warehouse product lists without drafts, Active price edits) with assertions relative to the records the test
       creates. Verify the ui-metadata deltas "Customer list without value fields" and "Customer tax number", and the
       data-api "Change a price" scenario on a Draft product.
-- [ ] 12.4 Smoke tests on the real runtime. Verify "Tax number on the real runtime" and "Price of an active product
+- [x] 12.4 Smoke tests on the real runtime. Verify "Tax number on the real runtime" and "Price of an active product
       on the real runtime" with test-unique records, and that every existing smoke test stays green.
-- [ ] 12.5 Docs. Verify the ADR amendments name what was built and what stays open (purge, `.sql` filtering), and the
+- [x] 12.5 Docs. Verify the ADR amendments name what was built and what stays open (purge, `.sql` filtering), and the
       pilot README and phase-3 plan status match the built keywords.
 
 ## 13. Integration
 
-- [ ] 13.1 Run `openspec validate add-conditions-audit-row-filter --strict`, the backend gate with `KARU_TEST_POSTGRES`
+- [x] 13.1 Run `openspec validate add-conditions-audit-row-filter --strict`, the backend gate with `KARU_TEST_POSTGRES`
       set (no PostgreSQL test skipped) and the frontend gate on the merged branch. Verify all pass.
-- [ ] 13.2 Start the runtime on a copy of a pre-change dev database and on an empty one, for SQLite and PostgreSQL.
+- [x] 13.2 Start the runtime on a copy of a pre-change dev database and on an empty one, for SQLite and PostgreSQL.
       Verify platform migration 2 and sample migration 0005 apply and that a create, an update and a command each
       leave an audit entry.
-- [ ] 13.3 Walk the review focus of the phase-3 plan: every compiled read path of Product for sales.dev (list, list
+- [x] 13.3 Walk the review focus of the phase-3 plan: every compiled read path of Product for sales.dev (list, list
       page, query, lookup, totals, by id), requiredWhen through the API without the browser, audit entries for a
       system-run completion, no audit entry for a refused or hidden-record write, no record values outside
       `karu_audit_change`, and a throwing row filter. Verify each by a

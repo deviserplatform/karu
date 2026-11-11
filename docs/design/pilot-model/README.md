@@ -79,9 +79,9 @@ infra/                            datasources, identity, connectors, jobs
 | Value objects | `valueObjects`, `value:` | built (add-children-and-value-objects, 2026-11-10): flattened `<field>_<part>` columns, part-level rules and errors (`billing.city`), one fieldset in the renderer; the sample's `Address` |
 | Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
 | Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules` built (add-extension-sdk); `handler`, `emits`, `events` and `subscribers` built (add-handlers-and-events; subscribers run in the command's transaction, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)) |
-| Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` not yet |
-| Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), and `reads` as a declaration; `ports`, `uses` and the kinds `rowFilter` and `approverResolver` not yet |
-| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-01; the migration generator renames the column); `readonlyWhen` on child collections built (add-children-and-value-objects); `stored`, `requiredWhen`, `readonlyWhen` on fields, `pattern`, `audit` not yet |
+| Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` built (add-conditions-audit-row-filter, 2026-11-11; the sample's `ProductsForRole`) |
+| Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), and `reads` as a declaration; `ports`, `uses` and the kinds `rowFilter` (add-conditions-audit-row-filter) and `approverResolver` not yet |
+| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-01; the migration generator renames the column); `readonlyWhen` on child collections built (add-children-and-value-objects); `requiredWhen` and `readonlyWhen` on fields built (add-conditions-audit-row-filter, 2026-11-11; the sample's `Customer.taxNumber` and `Product.price`); audit is built as a platform trail written by the command engine, with no per-field `audit:` option; `stored`, `pattern` not yet |
 | Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules` on the explicit create and update forms built (add-extension-sdk; not on delete yet); `handler` and `emits` on the explicit create, update and delete forms built (add-handlers-and-events) |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | `approvals` (`trigger`, `steps` with role or resolver approvers, `rule`, `when`, `onApproved`, `onRejected`), permission `[System]` and token `$comment` built (add-approvals-engine; decisions over the API); the My approvals page, the record Approvals list and the decision dialog built (add-approvals-ui); `escalate` not yet |
@@ -148,6 +148,7 @@ tension, found while writing these files.
 7. **Developer SQL and the row filter** (`SalesByBrand` skips `rowFilter`). Proposal: a `sql` query
    on an entity with a row filter must say `unfiltered: true` and be restricted to named roles. (Open
    point from the data-access spike and ADR-0018.)
+   **Noted (change add-conditions-audit-row-filter, 2026-11-11):** the row filter is built for compiled queries and the data API; developer `.sql` queries are still not filtered and `unfiltered: true` with named roles stays open for Phase 4.
 8. ~~**Event subscribers:** the draft assumes in-process, after the command commits. If a subscriber fails
    (stock reservation), the order is already approved. Decide between same-transaction subscribers and a
    stored event queue (outbox) before the first subscriber is built.~~ **Settled and built
@@ -193,6 +194,7 @@ tension, found while writing these files.
       audit trail must not keep the erased values either.
     - Restore: is an Admin-only `Restore` command wanted, or are deleted records recoverable only through SQL?
     - Only `deletedAt` is stored. Who deleted a record is in the audit trail, not on the row.
+      **Erasure-ready trail (change add-conditions-audit-row-filter, 2026-11-11):** the audit trail is built with one row per changed field (old and new value), so a purge can blank a field's values later; the purge itself is not built.
 
 15. ~~Approvals: platform table and generic record link.~~ **Resolved ([ADR-0025](../../adr/0025-multi-step-approvals.md),
     [platform-tables.md](../platform-tables.md)):** generic normalised tables (registries of entity types and
@@ -243,7 +245,7 @@ tension, found while writing these files.
 6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
    (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.
 7. **Children and value objects (done, change add-children-and-value-objects, 2026-11-10; Q3), then `requiredWhen`, audit,
-   row filter** (Q7, still to come).
+   row filter (done, change add-conditions-audit-row-filter, 2026-11-11; Q7 recorded as open for Phase 4).**
 8. **Jobs, connectors, OIDC, escalation, notifications** (Q19, Q21). Ports first (ADR-0026), then the in-app channel (ADR-0027).
 9. **Scenario tests** runner.
 

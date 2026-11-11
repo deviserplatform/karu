@@ -1,0 +1,17 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Product:
+    fields:
+      name:   { type: string, required: true, max: 200 }
+      brand:  { ref: Brand }
+      status: { type: enum, values: [Draft, Active, Discontinued], default: Draft }
+      price:  { type: decimal, required: true, min: 0, precision: 12, scale: 2, readonlyWhen: { status: Active } }
+      premium: { type: bool, computed: IsPremium, requiredWhen: { status: Active } }
+      label:   { type: string, computed: ProductLabel, readonlyWhen: { status: Active } }
+      note:   { type: string, max: 200, readonlyWhen: { brand.name: Lumina } }
+
+contracts:
+  IsPremium:    { kind: calculation, input: Product, output: bool }
+  ProductLabel: { kind: calculation, input: Product, output: string }

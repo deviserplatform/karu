@@ -34,7 +34,8 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
     }
 
     /// <summary>
-    /// In one transaction: (1) the record must be live; (2) <paramref name="input"/> is validated against the command's
+    /// In one transaction: (0) a record that the caller's row filter hides is NotFound, as a missing one, before the core
+    /// and so before anything is written; (1) the record must be live; (2) <paramref name="input"/> is validated against the command's
     /// input fields (an undefined element counts as <c>{}</c>; reference inputs must name live records); (3) the
     /// availability condition <c>All(state in from, availableWhen)</c> must match the record; (4) the <c>sets</c> values
     /// and the transition target are built and checked against the target fields' rules; (5) the update is guarded by
@@ -49,7 +50,9 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
             ?? throw new ArgumentException($"Command {command.Name} runs on {command.Entity}, which the model does not hold", nameof(command));
 
         return RootSave.Execute(dialect, _pipeline, approvals, caller,
-            scope => _pipeline.Run(scope, command, id, input), (_, outcome) =>
+            scope => _records.Hidden(scope, entity, id)
+                ? WriteOutcome.Failed(WriteStatus.NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id.ToString(System.Globalization.CultureInfo.InvariantCulture)} was not found.")])
+                : _pipeline.Run(scope, command, id, input), (_, outcome) =>
             {
                 if (!outcome.IsOk) return CommandResult.Failed(outcome.Status switch
                 {

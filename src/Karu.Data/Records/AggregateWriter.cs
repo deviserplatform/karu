@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dapper;
+using Karu.Data.Audit;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
 using Karu.Metamodel;
@@ -207,7 +208,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// Returns null, or the <c>unique</c> error at <c>addresses[1].field</c> (the caller must return at once, as the
     /// transaction may be aborted).
     /// </summary>
-    public IReadOnlyList<FieldError>? Write(SaveScope scope, AggregatePlan plan, long rootId)
+    /// <param name="audit">When not null (audit is on), receives one <see cref="ChildAudit"/> per child written: omitted
+    /// children as <c>Deleted</c>, updated ones with changes (an unchanged child gets none), new ones as <c>Created</c>.</param>
+    public IReadOnlyList<FieldError>? Write(SaveScope scope, AggregatePlan plan, long rootId, List<ChildAudit>? audit = null)
     {
         if (plan.Collections.Count == 0) return null;
         var (connection, tx) = (scope.Connection, scope.Transaction);
@@ -220,14 +223,17 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             {
                 var delete = Dialect.Writes.SoftDelete(child, removed, Dialect.Values.ToDb(child.DeletedAt, deletedAt)!);
                 connection.Execute(delete.Sql, RecordReader.Params(delete), tx);
+                audit?.Add(new ChildAudit(child, removed, AuditActions.Deleted, []));
             }
             foreach (var item in cp.Items.Where(i => i.Id is not null))
             {
                 if (item.Stored.Count == 0) continue;
+                var before = audit is null ? null : pipeline.Reader.Read(connection, tx, child, item.Id!.Value);
                 var update = Dialect.Writes.Update(child, item.Id!.Value, item.Stored);
-                if (TryWrite(child, () => connection.Execute(update.Sql, RecordReader.Params(update), tx), out _, out var field))
-                    continue;
-                return [Unique(cp, item, field!)];
+                if (!TryWrite(child, () => connection.Execute(update.Sql, RecordReader.Params(update), tx), out _, out var field))
+                    return [Unique(cp, item, field!)];
+                if (audit is not null && pipeline.Audits.ForChange(child, before, item.Stored) is { Count: > 0 } changes)
+                    audit.Add(new ChildAudit(child, item.Id!.Value, AuditActions.Updated, changes));
             }
             foreach (var item in cp.Items.Where(i => i.Id is null))
             {
@@ -236,9 +242,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                     [child.OwnerField!.Name] = Dialect.Values.ToDb(child.OwnerField, rootId),
                 };
                 var insert = Dialect.Writes.Insert(child, values);
-                if (TryWrite(child, () => connection.ExecuteScalar(insert.Sql, RecordReader.Params(insert), tx), out _, out var field))
-                    continue;
-                return [Unique(cp, item, field!)];
+                if (!TryWrite(child, () => connection.ExecuteScalar(insert.Sql, RecordReader.Params(insert), tx), out var newId, out var field))
+                    return [Unique(cp, item, field!)];
+                audit?.Add(new ChildAudit(child, Convert.ToInt64(newId, Inv), AuditActions.Created, pipeline.Audits.ForCreate(child, item.Stored)));
             }
         }
         return null;
@@ -293,8 +299,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
 
     /// <summary>The cascade of a root delete (D5): every live child of every collection of <paramref name="root"/> gets
     /// <paramref name="deletedAt"/>, the root's own value, after the root row; children already deleted are untouched.</summary>
-    public void Cascade(SaveScope scope, EntityDef root, long rootId, DateTime deletedAt)
+    public List<(EntityDef Entity, long Id)> Cascade(SaveScope scope, EntityDef root, long rootId, DateTime deletedAt)
     {
+        var deleted = new List<(EntityDef, long)>();
         foreach (var collection in root.Children)
         {
             var child = ChildOf(collection);
@@ -302,8 +309,10 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             {
                 var delete = Dialect.Writes.SoftDelete(child, id, Dialect.Values.ToDb(child.DeletedAt, deletedAt)!);
                 scope.Connection.Execute(delete.Sql, RecordReader.Params(delete), scope.Transaction);
+                deleted.Add((child, id));
             }
         }
+        return deleted;
     }
 
     /// <summary>The live children of the root <paramref name="rootId"/> in collection <paramref name="collection"/>,

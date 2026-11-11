@@ -21,6 +21,9 @@ public sealed record UiField
     public required UiLabel Label { get; init; }
     public required string Type { get; init; }
     public bool? Required { get; init; }
+    /// <summary>Create, form and detail fields with a field <c>requiredWhen</c>: the condition in its explicit form
+    /// (<c>ViewWhere.From</c>); such a field has no <see cref="Required"/>. Absent otherwise.</summary>
+    public JsonObject? RequiredWhen { get; init; }
     public object? Min { get; init; }
     public object? Max { get; init; }
     public int? MinLength { get; init; }

@@ -87,7 +87,7 @@ public sealed class ApprovalScopeTests
             var seed = records.Create(entity, JsonSerializer.SerializeToElement(new { name = "Original" }));
             var id = Convert.ToInt64(seed.Record!["id"]);
             var invoker = new StampSubscriber(id);
-            new PlatformMigrationRunner(db.Provider.PlatformMigrations).Initialize(); // Runtime contexts include historical approval storage.
+            new PlatformMigrationRunner(db.Provider.PlatformMigrations).Initialize((c, t) => new PlatformRegistrySynchronizer(db.Provider).Synchronize(model, c, t)); // Runtime contexts include historical approval storage and the audit trail needs the entity types.
             var approvals = new ApprovalRuntimeContext(new PlatformUserStore(db.Provider), new CurrentDirectory(), "commit", n => n);
             var transactions = new List<System.Data.Common.DbTransaction>();
             var services = new Karu.Data.Commands.CommandService(db.Provider, model, extensions: invoker, approvals: approvals)

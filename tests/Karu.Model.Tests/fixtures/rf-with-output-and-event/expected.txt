@@ -1,0 +1,2 @@
+error features/catalogue/catalogue.app.yaml:8:56 KARU901
+error features/catalogue/catalogue.app.yaml:8:70 KARU901

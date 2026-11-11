@@ -1,0 +1,18 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, name, status]
+      userFilters: [sku, name, status]
+    views:
+      DraftProducts:  { where: { status: Draft } }
+      ActiveProducts: { where: { status: Active } }
+  NoteList:
+    template: list
+    grid:
+      query: AllNotes
+      columns: [text]
+navigation:
+  - label: Catalogue
+    items: [ProductList, NoteList]

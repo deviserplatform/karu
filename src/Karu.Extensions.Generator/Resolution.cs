@@ -69,7 +69,7 @@ internal static class Resolution
             }
             foreach (var contract in feature.Contracts)
             {
-                var suffix = contract.Kind switch { "calculation" => "Calculation", "rule" => "Rule", "commandHandler" => "CommandHandler", "eventHandler" => "EventSubscriber", _ => "ApproverResolver" };
+                var suffix = contract.Kind switch { "calculation" => "Calculation", "rule" => "Rule", "commandHandler" => "CommandHandler", "eventHandler" => "EventSubscriber", "rowFilter" => "RowFilter", _ => "ApproverResolver" };
                 Type(contract.Name + suffix, contract.Node, contract.Name);
                 var input = Projection.Qualified(feature, contract.Input);
                 if (contract.Kind == "eventHandler")
@@ -79,7 +79,7 @@ internal static class Resolution
                             "unresolved event '" + input + "'; include the referenced feature's .app.yaml as AdditionalFiles"));
                 }
                 else if (contract.Input.Length != 0 && !entities.Contains(input))
-                    diagnostics.Add(Errors.Shape(feature.Input, contract.InputNode ?? contract.Node, feature.Qualifier + "." + contract.Name, "unresolved input entity '" + contract.Input + "'"));
+                    diagnostics.Add(Errors.Shape(feature.Input, contract.InputNode ?? contract.Node, feature.Qualifier + "." + contract.Name, "unresolved " + (contract.Kind == "rowFilter" ? "entity" : "input entity") + " '" + contract.Input + "'"));
             }
             foreach (var command in feature.Commands)
             {

@@ -514,6 +514,15 @@ public static class EffectiveUi
         // A column is sortable unless it has no database column (a computed field that is not stored, design D10).
         if (column) return field with { Sortable = f.HasColumn ? true : null };
 
+        var mapped = MapForm(model, f, field);
+        // requiredWhen replaces the static required flag (design D12); readonlyWhen adds nothing.
+        return f.RequiredWhen is { } cond
+            ? mapped with { Required = null, RequiredWhen = ViewWhere.From(cond) }
+            : mapped;
+    }
+
+    private static UiField MapForm(AppModel model, FieldDef f, UiField field)
+    {
         return f.Type switch
         {
             FieldType.String => field with

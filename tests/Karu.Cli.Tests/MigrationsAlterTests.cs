@@ -97,8 +97,8 @@ public sealed class MigrationsAlterTests : IDisposable
     public void Narrower_decimal_prints_the_review_block_and_exits_0()
     {
         // Product's price only: PriceChange.price (add-handlers-and-events) has the same precision and scale.
-        Edit(Catalogue, "price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }",
-            "price:          { type: decimal, required: true, min: 0, precision: 12, scale: 1 }");
+        Edit(Catalogue, "price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2, readonlyWhen: { status: Active } }",
+            "price:          { type: decimal, required: true, min: 0, precision: 12, scale: 1, readonlyWhen: { status: Active } }");
         var r = Run("migrations", "add", Model);
         Assert.Equal(0, r.Code);
         var script = Path.Combine(Sql, "0002_alter_product.sql");

@@ -24,14 +24,14 @@ public enum MatchProblemKind
 /// </summary>
 public sealed record MatchProblem(MatchProblemKind Kind, string? Contract, Type? Type, SourceLocation? Location)
 {
-    /// <summary>NotImplemented: the declared kind ("calculation", "rule", "command handler" or "event handler",
-    /// add-handlers-and-events design D4). WrongKind: the declared kind, with
+    /// <summary>NotImplemented: the declared kind ("calculation", "rule", "command handler", "event handler",
+    /// "approverResolver" or "rowFilter", add-handlers-and-events design D4). WrongKind: the declared kind, with
     /// <see cref="Actual"/> the class's kind. WrongOutput: the declared output (e.g. bool), with <see cref="Actual"/>
     /// what the class returns (e.g. decimal).</summary>
     public string? Expected { get; init; }
     /// <summary>See <see cref="Expected"/>. NoAttribute, NotPublic and NoParameterlessConstructor: the base it derives
-    /// from (Calculation, Rule, CommandHandler, EventSubscriber, or the interface ICalculation, IRule, ICommandHandler,
-    /// IEventSubscriber). NotCreatable: the constructor's exception message.</summary>
+    /// from (Calculation, Rule, CommandHandler, EventSubscriber, ApproverResolver, RowFilter, or the interface ICalculation,
+    /// IRule, ICommandHandler, IEventSubscriber, IApproverResolver, IRowFilter). NotCreatable: the constructor's exception message.</summary>
     public string? Actual { get; init; }
     /// <summary>UnknownContract: the closest declared contract (did-you-mean), or null.</summary>
     public string? Suggestion { get; init; }

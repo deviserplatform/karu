@@ -250,7 +250,9 @@ change.
 - Recorded fields: declared stored fields (stored computed fields included; value fields per part as `billing.city`);
   never `id`, `deletedAt` or owner fields. Values: the API JSON text of `RecordJson` (`"Active"`, `"1299.00"`, `42`,
   `true`, `"2026-11-10"`; a reference as its id), SQL NULL for empty.
-- Actor: trusted platform origin → `System` with `InitiatingActor?.Id`; else a persisted `InitiatingActor` → `User`;
+- Actor: a platform-run approval completion (a trusted scope carrying an approval request, including the subscriber
+  writes inside it) → `System` with `InitiatingActor?.Id`; else a persisted `InitiatingActor` → `User` (subscriber
+  writes of a user's request included, as the audit-trail spec's Actors requirement says; decided during apply);
   else `Unidentified`. Time: one UTC millisecond timestamp per entry from the pipeline clock; model commit:
   `scope.ModelCommit`.
 - Events fire after the entry, and `FireEvents` passes the entry id as the nested scopes' cause, so subscriber writes

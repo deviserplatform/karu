@@ -1,0 +1,19 @@
+entities:
+  Product:
+    fields:
+      title: { type: string }
+    rowFilter: ProductsForRole
+  Brand:
+    fields:
+      name: { type: string }
+    rowFilter: BrandVisible
+  Category:
+    fields:
+      name: { type: string }
+    rowFilter: WrongKind
+
+contracts:
+  ProductsForRole: { kind: rowFilter, entity: Product }
+  BrandVisible:    { kind: rowFilter, entity: Brand }
+  WrongKind:       { kind: rowFilter, entity: Category }
+  RuleInstead:     { kind: rule, input: Product }

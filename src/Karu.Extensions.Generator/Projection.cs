@@ -183,16 +183,17 @@ internal static class Projection
             var kind = Find(entry.Value, "kind");
             var entityInput = Find(entry.Value, "input");
             var output = Find(entry.Value, "output");
-            if (kind == null || kind.Kind != ModelYamlNodeKind.Scalar || (kind.Value != "calculation" && kind.Value != "rule" && kind.Value != "commandHandler" && kind.Value != "eventHandler" && kind.Value != "approverResolver"))
+            if (kind == null || kind.Kind != ModelYamlNodeKind.Scalar || (kind.Value != "calculation" && kind.Value != "rule" && kind.Value != "commandHandler" && kind.Value != "eventHandler" && kind.Value != "approverResolver" && kind.Value != "rowFilter"))
             {
                 feature.Diagnostics.Add(Errors.Shape(input, kind ?? entry.Key, qualified, "unsupported contract kind"));
                 continue;
             }
             if (kind.Value == "eventHandler") entityInput = Find(entry.Value, "event");
+            if (kind.Value == "rowFilter") entityInput = Find(entry.Value, "entity");
             if (kind.Value == "eventHandler" && (entityInput == null || entityInput.Kind != ModelYamlNodeKind.Scalar || entityInput.Value.Length == 0))
                 feature.Diagnostics.Add(Errors.Shape(input, entityInput ?? entry.Key, qualified, "event must name the declared event; supply its feature's .app.yaml as AdditionalFiles"));
             if (kind.Value != "eventHandler" && (entityInput == null || entityInput.Kind != ModelYamlNodeKind.Scalar || entityInput.Value.Length == 0))
-                feature.Diagnostics.Add(Errors.Shape(input, entityInput ?? entry.Key, qualified, "input must name an entity"));
+                feature.Diagnostics.Add(Errors.Shape(input, entityInput ?? entry.Key, qualified, kind.Value == "rowFilter" ? "entity must name an entity" : "input must name an entity"));
             if (kind.Value == "calculation" && (output == null || output.Kind != ModelYamlNodeKind.Scalar || Emission.ScalarType(output.Value) == null || output.Value == "ref"))
                 feature.Diagnostics.Add(Errors.Shape(input, output ?? entry.Key, qualified, "calculation output must be string, int, decimal, bool, date or datetime"));
             if (kind.Value != "calculation" && output != null)

@@ -79,6 +79,31 @@ public sealed class RecordActions(IDialectProvider dialect, AppModel model)
         return names;
     }
 
+    /// <summary>
+    /// The <c>_readOnly</c> names of the live record <paramref name="id"/> (add-conditions-audit-row-filter D6): the
+    /// fields whose <c>readonlyWhen</c> holds now in field order, then <see cref="ReadOnlyCollections"/>. Empty, with no
+    /// query, for an entity that declares neither.
+    /// </summary>
+    public IReadOnlyList<string> ReadOnlyNames(EntityDef entity, long id)
+    {
+        var names = new List<string>();
+        var guarded = entity.Fields.Where(f => f.ReadonlyWhen is not null).ToList();
+        if (guarded.Count > 0)
+        {
+            using var connection = dialect.Connections.Open();
+            foreach (var field in guarded)
+            {
+                var cq = dialect.QueryCompiler.Compile(QueryResolver.Matching(model, entity, [id], field.ReadonlyWhen!, dialect.Values));
+                var output = cq.Select[0].OutputName;
+                var matched = connection.Query(cq.Data.Sql, new DynamicParameters(cq.Data.Parameters))
+                    .Any(r => Convert.ToInt64(((IDictionary<string, object?>)r)[output], CultureInfo.InvariantCulture) == id);
+                if (matched) names.Add(field.Name);
+            }
+        }
+        names.AddRange(ReadOnlyCollections(entity, id));
+        return names;
+    }
+
     private static IReadOnlyDictionary<long, IReadOnlyList<string>> Freeze(Dictionary<long, List<string>> result) =>
         result.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.AsReadOnly());
 }

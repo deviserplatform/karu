@@ -44,7 +44,7 @@ Strictly sequential: Hermes runs one child at a time on the Pro plan (`max_concu
 | 3.5 | `add-approvals-engine` | Platform tables, `approvals:`, `[System]` permission, `$comment`, resolver contract, decision API, one-transaction rule, cancel on leaving the state | 3.1, 3.3 |
 | 3.6 | `add-approvals-ui` | Metadata, "My approvals" page, Approvals list on a record, decision dialog, sample approval on `Product` | 3.5 |
 | 3.7 | `add-children-and-value-objects` | `children`, child grids, `readonlyWhen` on collections, soft-delete cascade, `valueObjects` | 3.1 |
-| 3.8 | `add-conditions-audit-row-filter` | `requiredWhen`, field `readonlyWhen`, audit trail, `rowFilter` hook | 3.2, 3.7 |
+| 3.8 | `add-conditions-audit-row-filter` (built) | `requiredWhen`, field `readonlyWhen`, audit trail, `rowFilter` hook | 3.2, 3.7 |
 | 3.9 | `add-notifications` | `notifications:`, platform tables, in-app and `log` channels, bell and "My notifications" page | 3.3, 3.5, 3.6 |
 | 3.10 | none (docs) | Gate run, status tables, ADR statuses | all |
 
@@ -563,6 +563,7 @@ query engine applies after the soft-delete condition to lists, lookups and count
 **Relies on:** ADR-0002, ADR-0018, ADR-0022, ADR-0023; pilot-model Q7 (record only: developer SQL needing `unfiltered` is Phase 4).
 **Models touched:** application model, platform tables. **Out of scope:** custom SQL queries, purge of personal data (still to be decided).
 **Gate:** every command leaves an audit entry; a row filter hides rows in list, lookup and count for a role.
+**Status:** built (change add-conditions-audit-row-filter, 2026-11-11): `Customer.taxNumber` with `requiredWhen` (migration 0005), `Product.price` with `readonlyWhen`, the `ProductsForRole` row filter, the audit trail tables, and smoke tests on the real runtime. Purge of personal data and `.sql` filtering stay open.
 
 **A. Start and propose**
 

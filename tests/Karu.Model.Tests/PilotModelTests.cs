@@ -96,8 +96,9 @@ public class PilotModelTests
         var app = build.Model!;
         var feature = app.Features.Single(f => f.Name == "catalogue");
         Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty", "Catalogue.ApplyPriceChange", "Catalogue.RecordPriceChange",
-            "Catalogue.RecordRejection"], feature.Contracts.Select(c => c.QualifiedName));
-        Assert.Equal([ContractKind.Calculation, ContractKind.Rule, ContractKind.CommandHandler, ContractKind.EventHandler, ContractKind.CommandHandler],
+            "Catalogue.RecordRejection", "Catalogue.ProductsForRole"], feature.Contracts.Select(c => c.QualifiedName));
+        Assert.Equal([ContractKind.Calculation, ContractKind.Rule, ContractKind.CommandHandler, ContractKind.EventHandler, ContractKind.CommandHandler,
+            ContractKind.RowFilter],
             feature.Contracts.Select(c => c.Kind));
         var handler = app.FindContract("Catalogue.ApplyPriceChange")!;
         Assert.Equal(("Catalogue.Product", (FieldType?)null, (string?)null), (handler.Input, handler.Output, handler.Event));
@@ -114,6 +115,25 @@ public class PilotModelTests
         Assert.Equal((FieldType.Bool, "Catalogue.IsPremium", true, false), (premium.Type, premium.Computed, premium.Stored, premium.Required));
         Assert.Equal("premium", premium.Column);
         Assert.Equal(["Catalogue.PremiumNeedsWarranty"], product.Rules);
+
+        // add-conditions-audit-row-filter D14: the row filter and its entity
+        var filter = app.FindContract("Catalogue.ProductsForRole")!;
+        Assert.Equal((ContractKind.RowFilter, "Catalogue.Product", (FieldType?)null, (string?)null), (filter.Kind, filter.Input, filter.Output, filter.Event));
+        Assert.Equal("Catalogue.Product", filter.FilteredEntity);
+        Assert.Equal("Catalogue.ProductsForRole", product.RowFilter);
+    }
+
+    // field-conditions: the sample's two conditions
+    [Fact]
+    public void Pilot_field_conditions_are_built()
+    {
+        var app = MetamodelBuilder.Build(Pilot).Model!;
+        var price = app.Entities.Single(e => e.QualifiedName == "Catalogue.Product").Field("price")!;
+        Assert.Equal(new CondCompare("status", CondOp.Eq, "Active"), price.ReadonlyWhen);
+        Assert.Null(price.RequiredWhen);
+        var tax = app.Entities.Single(e => e.QualifiedName == "Customers.Customer").Field("taxNumber")!;
+        Assert.Equal(new CondCompare("segment", CondOp.Eq, "Business"), tax.RequiredWhen);
+        Assert.Equal((FieldType.String, 30, false), (tax.Type, tax.Max, tax.Required));
     }
 
     // model-loading "Pilot model loads": app.yaml, the catalogue app and UI files, datasources and identity, with no

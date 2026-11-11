@@ -1,0 +1,7 @@
+entities:
+  Customer:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      segment:   { type: enum, values: [Consumer, Business], default: Consumer }
+      taxNumber: { type: string, max: 30, requiredWhen: { segmnet: Business } }
+      vatId:     { type: string, max: 30, requiredWhen: { all: [{ segment: Business }, { not: { field: name, op: isNull } }] } }

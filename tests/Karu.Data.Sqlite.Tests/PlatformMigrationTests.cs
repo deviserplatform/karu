@@ -16,7 +16,7 @@ public sealed class PlatformMigrationTests
             var provider = new SqliteProvider(path);
             var runner = new PlatformMigrationRunner(provider.PlatformMigrations);
             runner.Initialize(); runner.Initialize();
-            using (var db = provider.Connections.Open()) Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+            using (var db = provider.Connections.Open()) Assert.Equal(2, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
             Assert.Throws<InvalidOperationException>(() => runner.Initialize((connection, transaction) =>
             {
                 Dapper.SqlMapper.Execute(connection, "INSERT INTO karu_entity_type(qualified_name) VALUES('Rolled.Back')", transaction: transaction);
@@ -27,7 +27,7 @@ public sealed class PlatformMigrationTests
                 Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='karu_platform_migrations'"));
                 Assert.Equal(0, db.QuerySingle<int>("SELECT count(*) FROM karu_entity_type"));
                 runner.Initialize();
-                Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+                Assert.Equal(2, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
             }
         }
         finally { if (File.Exists(path)) File.Delete(path); }
@@ -64,7 +64,7 @@ public sealed class PlatformMigrationTests
             var first = Run(); var second = Run(); start.Set();
             await Task.WhenAll(first, second);
             using var check = new SqliteProvider(path).Connections.Open();
-            Assert.Equal(1, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+            Assert.Equal(2, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }

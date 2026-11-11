@@ -24,6 +24,8 @@ public interface IExtensionInvoker
 /// <c>{"contract":"…","kind":"eventHandler","valid":true,"errors":[],"writes":[{"create":"Catalogue.PriceChange","values":{…}},{"run":"Catalogue.X","id":7,"input":{…}}]}</c>,
 /// <c>{"contract":"…","kind":"eventHandler","valid":false,"errors":[{"field":null,"message":"…"}]}</c>,
 /// <c>{"contract":"…","kind":"approverResolver","approvers":["dev:manager.dev"]}</c>,
+/// <c>{"contract":"Catalogue.ProductsForRole","kind":"rowFilter","condition":{"field":"status","op":"ne","value":"Draft"}}</c>
+/// (a row filter's <c>condition</c> is always present on success; JSON <c>null</c> means no restriction),
 /// <c>{"contract":"…","kind":"calculation","failure":"Contract '…' failed: boom"}</c>. <c>kind</c> is left out of a
 /// failure for a contract the invoker does not know. <c>changes</c> and <c>writes</c> are always present on a valid
 /// outcome of their kind (maybe empty) and never elsewhere. Approvers is present only on a successful resolver result
@@ -33,7 +35,7 @@ public sealed class InvocationResult
 {
     InvocationResult(string contract, ContractKind? kind, JsonElement? value, bool? valid, IReadOnlyList<RuleError> errors, string? failure,
         IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null, IReadOnlyList<WriteRequest>? writes = null,
-        IReadOnlyList<string>? approvers = null)
+        IReadOnlyList<string>? approvers = null, JsonElement? condition = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(contract);
         Contract = contract;
@@ -45,6 +47,18 @@ public sealed class InvocationResult
         Changes = changes ?? [];
         Writes = writes ?? [];
         Approvers = approvers ?? [];
+        Condition = condition;
+    }
+
+    /// <summary>A row filter's result: the condition as explicit-form JSON, or null for no restriction. The grammar is
+    /// not checked here; the engine parses and validates it against the model.</summary>
+    /// <exception cref="ArgumentException">A condition that is not a JSON object.</exception>
+    public static InvocationResult ForRowFilter(string contract, JsonElement? condition)
+    {
+        if (condition is { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }) condition = null;
+        if (condition is { } c && c.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException($"A row filter condition is a JSON object, not {c.ValueKind}.", nameof(condition));
+        return new(contract, ContractKind.RowFilter, null, null, [], null, condition: condition?.Clone());
     }
 
     /// <summary>A calculation's value as wire-format JSON (a JSON null element for a null result).</summary>
@@ -131,6 +145,9 @@ public sealed class InvocationResult
     public IReadOnlyList<WriteRequest> Writes { get; }
     /// <summary>A resolver's stable identity subjects in order; empty for every other result.</summary>
     public IReadOnlyList<string> Approvers { get; }
+    /// <summary>A successful row filter's condition (explicit-form JSON); null for no restriction and for every other result.
+    /// Check <see cref="Failure"/> first: a failed row filter has no condition either.</summary>
+    public JsonElement? Condition { get; }
     /// <summary>A refused subscriber's message; null otherwise.</summary>
     public string? Refusal => Kind == ContractKind.EventHandler && Valid == false ? Errors[0].Message : null;
 
@@ -182,9 +199,16 @@ public sealed class InvocationResult
                     case ContractKind.Rule:
                     case ContractKind.Calculation:
                     case ContractKind.ApproverResolver:
+                    case ContractKind.RowFilter:
                     case null:
                         break;
                 }
+        }
+        if (Kind == ContractKind.RowFilter && Failure is null)
+        {
+            writer.WritePropertyName("condition");
+            if (Condition is { } condition) condition.WriteTo(writer);
+            else writer.WriteNullValue();
         }
         if (Kind == ContractKind.ApproverResolver && Failure is null)
         {
@@ -226,6 +250,7 @@ public sealed class InvocationResult
         IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null;
         List<WriteRequest>? writes = null;
         List<string>? approvers = null;
+        JsonElement? condition = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in json.EnumerateObject())
         {
@@ -247,12 +272,23 @@ public sealed class InvocationResult
                     approvers = p.Value.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String
                         ? v.GetString()! : throw Bad("has an approver that is not a string")).ToList();
                     break;
+                case "condition":
+                    condition = p.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Null
+                        ? p.Value.Clone() : throw Bad("has a condition that is neither an object nor null");
+                    break;
                 default: throw Bad($"has the unknown property '{p.Name}'");
             }
         }
         if (string.IsNullOrEmpty(contract)) throw Bad("has no contract");
-        if ((value is null ? 0 : 1) + (valid is null ? 0 : 1) + (failure is null ? 0 : 1) + (approvers is null ? 0 : 1) != 1)
-            throw Bad("holds exactly one of value, valid, approvers and failure");
+        if ((value is null ? 0 : 1) + (valid is null ? 0 : 1) + (failure is null ? 0 : 1) + (approvers is null ? 0 : 1) + (condition is null ? 0 : 1) != 1)
+            throw Bad("holds exactly one of value, valid, approvers, condition and failure");
+        if (condition is not null)
+        {
+            if (kind != ContractKind.RowFilter) throw Bad("has a condition, so its kind is rowFilter");
+            if (errors is not null || changes is not null || writes is not null)
+                throw Bad("has errors, changes or writes on a row filter result");
+            return ForRowFilter(contract, condition);
+        }
         if (approvers is not null)
         {
             if (kind != ContractKind.ApproverResolver) throw Bad("has approvers, so its kind is approverResolver");
@@ -302,6 +338,7 @@ public sealed class InvocationResult
                 return ForSubscriber(contract, errors[0].Message, []);
             case ContractKind.Calculation:
             case ContractKind.ApproverResolver:
+            case ContractKind.RowFilter:
             case null:
                 throw Bad("has valid, so its kind is rule, commandHandler or eventHandler");
             default:
@@ -339,7 +376,7 @@ public sealed class InvocationResult
         return list;
     }
 
-    /// <summary>The JSON name of a kind: calculation, rule, commandHandler, eventHandler or approverResolver.</summary>
+    /// <summary>The JSON name of a kind: calculation, rule, commandHandler, eventHandler, approverResolver or rowFilter.</summary>
     public static string KindName(ContractKind kind) => kind switch
     {
         ContractKind.Calculation => "calculation",
@@ -347,6 +384,7 @@ public sealed class InvocationResult
         ContractKind.CommandHandler => "commandHandler",
         ContractKind.EventHandler => "eventHandler",
         ContractKind.ApproverResolver => "approverResolver",
+        ContractKind.RowFilter => "rowFilter",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -357,7 +395,8 @@ public sealed class InvocationResult
         "commandHandler" => ContractKind.CommandHandler,
         "eventHandler" => ContractKind.EventHandler,
         "approverResolver" => ContractKind.ApproverResolver,
-        var other => throw Bad($"has kind '{other}'; kind is calculation, rule, commandHandler, eventHandler or approverResolver"),
+        "rowFilter" => ContractKind.RowFilter,
+        var other => throw Bad($"has kind '{other}'; kind is calculation, rule, commandHandler, eventHandler, approverResolver or rowFilter"),
     };
 
     static WireFormatException Bad(string what) => new($"an invocation result {what}");
@@ -646,4 +685,117 @@ public static class SubscriberInput
 
     /// <summary>Reads a subscriber input strictly on the event's schema (see <see cref="EventRecord.FromJson"/>).</summary>
     public static EventRecord Read(EntitySchema eventSchema, JsonElement json) => EventRecord.FromJson(eventSchema, json);
+}
+
+
+/// <summary>
+/// The input of a row filter call, the engine's request context (no record):
+/// <c>{"contract":"Catalogue.ProductsForRole","kind":"rowFilter","entity":"Catalogue.Product","user":"sales.dev","roles":["Sales"]}</c>.
+/// <c>user</c> is JSON null when the caller has none; <c>roles</c> are sorted ordinally and without duplicates.
+/// </summary>
+public sealed class RowFilterInput
+{
+    /// <exception cref="ArgumentException">An empty contract or entity, or an empty role.</exception>
+    public RowFilterInput(string contract, string entity, string? user, IEnumerable<string> roles)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(contract);
+        ArgumentException.ThrowIfNullOrEmpty(entity);
+        ArgumentNullException.ThrowIfNull(roles);
+        var set = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var role in roles)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(role, nameof(roles));
+            set.Add(role);
+        }
+        Contract = contract;
+        Entity = entity;
+        User = user;
+        Roles = set.ToArray();
+    }
+
+    /// <summary>The contract's qualified name.</summary>
+    public string Contract { get; }
+    /// <summary>The filtered entity's qualified name.</summary>
+    public string Entity { get; }
+    public string? User { get; }
+    public IReadOnlyList<string> Roles { get; }
+
+    /// <summary>The context a row filter receives.</summary>
+    public RowFilterContext ToContext() => new(Entity, User, new HashSet<string>(Roles, StringComparer.Ordinal));
+
+    public JsonElement ToJson()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, WireFormat.WriterOptions)) WriteTo(writer);
+        using var doc = JsonDocument.Parse(buffer.ToArray());
+        return doc.RootElement.Clone();
+    }
+
+    public void WriteTo(Utf8JsonWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStartObject();
+        writer.WriteString("contract", Contract);
+        writer.WriteString("kind", InvocationResult.KindName(ContractKind.RowFilter));
+        writer.WriteString("entity", Entity);
+        if (User is null) writer.WriteNull("user");
+        else writer.WriteString("user", User);
+        writer.WriteStartArray("roles");
+        foreach (var role in Roles) writer.WriteStringValue(role);
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    public override string ToString()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, WireFormat.WriterOptions)) WriteTo(writer);
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>Reads a row filter input strictly: an object with exactly <c>contract</c>, <c>kind</c> (rowFilter),
+    /// <c>entity</c>, <c>user</c> (string or null) and <c>roles</c> (an array of non-empty strings). Anything else throws
+    /// <see cref="WireFormatException"/>.</summary>
+    public static RowFilterInput FromJson(JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
+        string? contract = null, entity = null, user = null;
+        var hasUser = false;
+        var kindOk = false;
+        List<string>? roles = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in json.EnumerateObject())
+        {
+            if (!seen.Add(p.Name)) throw Bad($"has property '{p.Name}' twice");
+            switch (p.Name)
+            {
+                case "contract": contract = Str(p); break;
+                case "entity": entity = Str(p); break;
+                case "kind":
+                    kindOk = Str(p) == InvocationResult.KindName(ContractKind.RowFilter) ? true : throw Bad("has a kind other than rowFilter");
+                    break;
+                case "user":
+                    hasUser = true;
+                    user = p.Value.ValueKind == JsonValueKind.Null ? null : Str(p);
+                    break;
+                case "roles":
+                    if (p.Value.ValueKind != JsonValueKind.Array) throw Bad("has roles that are not an array");
+                    roles = p.Value.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String && v.GetString()!.Length > 0
+                        ? v.GetString()! : throw Bad("has a role that is not a non-empty string")).ToList();
+                    break;
+                default: throw Bad($"has the unknown property '{p.Name}'");
+            }
+        }
+        if (string.IsNullOrEmpty(contract)) throw Bad("has no contract");
+        if (!kindOk) throw Bad("has no kind");
+        if (string.IsNullOrEmpty(entity)) throw Bad("has no entity");
+        if (!hasUser) throw Bad("has no user (use null for none)");
+        if (roles is null) throw Bad("has no roles");
+        return new RowFilterInput(contract, entity, user, roles);
+    }
+
+    static string Str(JsonProperty p) =>
+        p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : throw Bad($"has a {p.Name} that is not a string");
+
+    static WireFormatException Bad(string what) => new($"a row filter input {what}");
 }

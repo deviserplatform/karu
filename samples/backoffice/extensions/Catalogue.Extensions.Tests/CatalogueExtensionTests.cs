@@ -143,4 +143,31 @@ public class CatalogueExtensionTests
         Assert.Equal(110.00m, write.Values["price"]);
         Assert.Equal(10m, write.Values["percent"]);
     }
+
+    // row-filters "Manager sees everything"
+    [Fact]
+    public void Manager_sees_everything()
+    {
+        var outcome = Host.Filter("Catalogue.ProductsForRole", "manager.dev", "Manager");
+        Assert.True(outcome.IsUnrestricted);
+        Assert.Null(outcome.Condition);
+    }
+
+    // row-filters "Sales sees no drafts"
+    [Theory]
+    [InlineData("sales.dev", "Sales")]
+    [InlineData("warehouse.dev", "Warehouse")]
+    [InlineData("support.dev", "Support")]
+    public void Everyone_else_sees_no_draft_products(string user, string role)
+    {
+        var outcome = Host.Filter("Catalogue.ProductsForRole", user, role);
+        Assert.False(outcome.IsUnrestricted);
+        Assert.Equal("""{"field":"status","op":"ne","value":"Draft"}""", outcome.Condition!.ToJsonString());
+    }
+
+    [Fact]
+    public void A_caller_without_roles_sees_no_draft_products()
+    {
+        Assert.False(Host.Filter("Catalogue.ProductsForRole", null).IsUnrestricted);
+    }
 }

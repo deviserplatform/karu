@@ -12,7 +12,7 @@ public sealed record MatchResult(IReadOnlyList<MatchProblem> Problems, IReadOnly
 /// <summary>
 /// Matches extension classes to the model's contracts (design D6, step 4; add-handlers-and-events design D6). A
 /// candidate is every public or non-public, non-abstract, non-generic class that implements <see cref="ICalculation"/>,
-/// <see cref="IRule"/>, <see cref="ICommandHandler"/>, <see cref="IEventSubscriber"/> or <see cref="IApproverResolver"/>; abstract classes are skipped
+/// <see cref="IRule"/>, <see cref="ICommandHandler"/>, <see cref="IEventSubscriber"/>, <see cref="IApproverResolver"/> or <see cref="IRowFilter"/>; abstract classes are skipped
 /// silently. The class's kind comes from the interface it implements (the first of that order). Per class, the first failing check is reported: [KaruContract] attribute, public, public
 /// parameterless constructor (KARU920); the contract is declared (KARU916); not implemented before (KARU919); kind
 /// (KARU917); output (KARU918). The first usable class naming a contract implements it, even when its kind or output
@@ -79,6 +79,7 @@ public static class ContractMatcher
                     MetaKind.CommandHandler => typeof(ICommandHandler).IsAssignableFrom(type),
                     MetaKind.EventHandler => typeof(IEventSubscriber).IsAssignableFrom(type),
                     MetaKind.ApproverResolver => typeof(IApproverResolver).IsAssignableFrom(type),
+                    MetaKind.RowFilter => typeof(IRowFilter).IsAssignableFrom(type),
                     _ => throw new ArgumentOutOfRangeException(nameof(model), contract.Kind, null),
                 };
                 if (!fits)
@@ -114,6 +115,7 @@ public static class ContractMatcher
                     case MetaKind.CommandHandler:
                     case MetaKind.EventHandler:
                     case MetaKind.ApproverResolver:
+                    case MetaKind.RowFilter:
                         break; // no output to check
                     default:
                         throw new ArgumentOutOfRangeException(nameof(model), contract.Kind, null);
@@ -140,19 +142,20 @@ public static class ContractMatcher
         t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters && ClassKindOrNull(t) is not null;
 
     /// <summary>The kind a class implements, by interface: <see cref="ICalculation"/>, <see cref="IRule"/>,
-    /// <see cref="ICommandHandler"/>, <see cref="IEventSubscriber"/>, <see cref="IApproverResolver"/> (the first of that order); null for none.</summary>
+    /// <see cref="ICommandHandler"/>, <see cref="IEventSubscriber"/>, <see cref="IApproverResolver"/>, <see cref="IRowFilter"/> (the first of that order); null for none.</summary>
     static MetaKind? ClassKindOrNull(Type t) =>
         typeof(ICalculation).IsAssignableFrom(t) ? MetaKind.Calculation
         : typeof(IRule).IsAssignableFrom(t) ? MetaKind.Rule
         : typeof(ICommandHandler).IsAssignableFrom(t) ? MetaKind.CommandHandler
         : typeof(IEventSubscriber).IsAssignableFrom(t) ? MetaKind.EventHandler
         : typeof(IApproverResolver).IsAssignableFrom(t) ? MetaKind.ApproverResolver
+        : typeof(IRowFilter).IsAssignableFrom(t) ? MetaKind.RowFilter
         : null;
 
     static MetaKind ClassKind(Type t) =>
         ClassKindOrNull(t) ?? throw new ArgumentException($"{t.FullName} implements no contract interface.", nameof(t));
 
-    /// <summary>Calculation, Rule, CommandHandler, EventSubscriber or ApproverResolver for classes deriving from the base classes, else the
+    /// <summary>Calculation, Rule, CommandHandler, EventSubscriber, ApproverResolver or RowFilter for classes deriving from the base classes, else the
     /// interface name of the class's kind.</summary>
     static string BaseName(Type type)
     {
@@ -163,6 +166,7 @@ public static class ContractMatcher
             if (b == typeof(CommandHandler)) return nameof(CommandHandler);
             if (b == typeof(EventSubscriber)) return nameof(EventSubscriber);
             if (b == typeof(ApproverResolver)) return nameof(ApproverResolver);
+            if (b == typeof(RowFilter)) return nameof(RowFilter);
         }
         return ClassKind(type) switch
         {
@@ -171,6 +175,7 @@ public static class ContractMatcher
             MetaKind.CommandHandler => nameof(ICommandHandler),
             MetaKind.EventHandler => nameof(IEventSubscriber),
             MetaKind.ApproverResolver => nameof(IApproverResolver),
+            MetaKind.RowFilter => nameof(IRowFilter),
             var other => throw new ArgumentOutOfRangeException(nameof(type), other, null),
         };
     }
@@ -212,6 +217,7 @@ public static class ContractMatcher
         MetaKind.CommandHandler => "command handler",
         MetaKind.EventHandler => "event handler",
         MetaKind.ApproverResolver => "approverResolver",
+        MetaKind.RowFilter => "rowFilter",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

@@ -24,17 +24,24 @@ public static class QueryResolver
     /// plus a display column per reference field; <c>sort</c> is a field name, and a reference sorts by its display
     /// text, then id. A computed field that is not stored is neither selected nor sortable (an unknown sort field,
     /// add-extension-sdk D9); a stored one is an ordinary column.</summary>
-    public static QueryResolution ListQuery(AppModel model, EntityDef entity, ListRequest request) =>
-        ListQuery(Finder(model), entity, request);
+    /// <remarks><paramref name="rowFilter"/> (add-conditions-audit-row-filter D8), when set, is ANDed last at the top
+    /// level: <c>RAll([live, filter])</c>; its values are converted with <paramref name="values"/>, which is then
+    /// required. A null filter leaves the query unchanged.</remarks>
+    public static QueryResolution ListQuery(AppModel model, EntityDef entity, ListRequest request,
+        ConditionDef? rowFilter = null, IValueConverter? values = null) =>
+        ListQuery(Finder(model), entity, request, rowFilter, values);
 
     /// <summary>As <see cref="ListQuery(AppModel, EntityDef, ListRequest)"/> for an entity without references.</summary>
-    public static QueryResolution ListQuery(EntityDef entity, ListRequest request) => ListQuery(NoFinder, entity, request);
+    public static QueryResolution ListQuery(EntityDef entity, ListRequest request) => ListQuery(NoFinder, entity, request, null, null);
 
     /// <summary>One live record by id, with the same columns as the entity list.</summary>
-    public static ResolvedQuery ById(AppModel model, EntityDef entity, long id) => ById(Finder(model), entity, id);
+    /// <remarks>With a <paramref name="rowFilter"/> (and the <paramref name="values"/> converter it needs) the record is
+    /// also required to satisfy it: <c>RAll([live, id = @id, filter])</c>; a hidden record yields no row.</remarks>
+    public static ResolvedQuery ById(AppModel model, EntityDef entity, long id, ConditionDef? rowFilter = null,
+        IValueConverter? values = null) => ById(Finder(model), entity, id, rowFilter, values);
 
-    /// <summary>As <see cref="ById(AppModel, EntityDef, long)"/> for an entity without references.</summary>
-    public static ResolvedQuery ById(EntityDef entity, long id) => ById(NoFinder, entity, id);
+    /// <summary>As <see cref="ById(AppModel, EntityDef, long, ConditionDef?, IValueConverter?)"/> for an entity without references.</summary>
+    public static ResolvedQuery ById(EntityDef entity, long id) => ById(NoFinder, entity, id, null, null);
 
     /// <summary>
     /// A named query: root <c>id</c> (first, unless selected), the <c>select</c> paths in order, and a display
@@ -46,7 +53,10 @@ public static class QueryResolver
     /// when set, is resolved like <c>where</c> and ANDed between <c>where</c> and the filters (add-views D7):
     /// <c>Live(All(where, view, f1, f2, ...))</c>.
     /// </summary>
-    public static QueryResolution NamedQuery(AppModel model, QueryDef query, ListRequest request, IValueConverter values)
+    /// <remarks>A <paramref name="rowFilter"/> of the source entity is ANDed after all of that, last at the top level:
+    /// <c>RAll([live, All(where, view, filters), filter])</c> (add-conditions-audit-row-filter D8).</remarks>
+    public static QueryResolution NamedQuery(AppModel model, QueryDef query, ListRequest request, IValueConverter values,
+        ConditionDef? rowFilter = null)
     {
         var entity = model.FindEntity(query.From)
             ?? throw new InvalidOperationException($"Query {query.QualifiedName}: unknown entity '{query.From}'.");
@@ -77,7 +87,7 @@ public static class QueryResolver
         if (request.View is not null) parts.Add(Condition(request.View, scope, values));
         parts.AddRange(filters.Conditions.Select(f => Compare(f, scope, values)));
         var rest = parts.Count switch { 0 => null, 1 => parts[0], _ => new RAll(parts) };
-        var where = Live(entity, rest);
+        var where = Live(entity, rest, RowFilter(rowFilter, scope, values));
         return new QueryResolution(Build(scope, select, where, sort, size, (page - 1) * size), page, size, []);
     }
 
@@ -88,7 +98,17 @@ public static class QueryResolver
     /// field, or, when the display text is the id, <c>id = q</c> (a <paramref name="q"/> that is not an integer
     /// matches nothing). <paramref name="size"/>: default 20, 1 to 100.
     /// </summary>
-    public static QueryResolution Lookup(EntityDef entity, string? q, string? size)
+    public static QueryResolution Lookup(EntityDef entity, string? q, string? size) =>
+        Lookup(NoFinder, entity, q, size, null, null);
+
+    /// <summary>As <see cref="Lookup(EntityDef, string?, string?)"/> with the model, so a <paramref name="rowFilter"/>
+    /// path through a reference can join; the filter is ANDed after the search: <c>RAll([live, search, filter])</c>.</summary>
+    public static QueryResolution Lookup(AppModel model, EntityDef entity, string? q, string? size,
+        ConditionDef? rowFilter = null, IValueConverter? values = null) =>
+        Lookup(Finder(model), entity, q, size, rowFilter, values);
+
+    private static QueryResolution Lookup(Func<string, EntityDef> find, EntityDef entity, string? q, string? size,
+        ConditionDef? rowFilter, IValueConverter? values)
     {
         var errors = new List<QueryError>();
         var n = DefaultLookupSize;
@@ -96,7 +116,7 @@ public static class QueryResolver
             errors.Add(new("size", "invalid", $"size must be a whole number from 1 to {MaxLookupSize}."));
         if (errors.Count > 0) return new QueryResolution(null, 1, n, errors);
 
-        var scope = new Scope(NoFinder, entity);
+        var scope = new Scope(find, entity);
         var id = scope.Field(entity.Id.Name);
         var select = new List<ResolvedField> { id };
         var key = id;
@@ -117,7 +137,7 @@ public static class QueryResolver
 
         var sort = new List<ResolvedSort> { new(key, false) };
         AddIdTieBreak(scope, sort);
-        return new QueryResolution(Build(scope, select, Live(entity, search), sort, n, 0), 1, n, []);
+        return new QueryResolution(Build(scope, select, Live(entity, search, RowFilter(rowFilter, scope, values)), sort, n, 0), 1, n, []);
     }
 
     /// <summary>Live rows of <paramref name="target"/> with this id; run the compiled <c>Count</c> statement (0 or 1).</summary>
@@ -167,7 +187,8 @@ public static class QueryResolver
         return Build(scope, [idField], Live(referencing, rest), [], null, null);
     }
 
-    private static QueryResolution ListQuery(Func<string, EntityDef> find, EntityDef entity, ListRequest request)
+    private static QueryResolution ListQuery(Func<string, EntityDef> find, EntityDef entity, ListRequest request,
+        ConditionDef? rowFilter, IValueConverter? values)
     {
         var errors = new List<QueryError>();
         var (page, size) = Paging(request, errors);
@@ -184,14 +205,15 @@ public static class QueryResolver
         var select = EntityColumns(scope, entity);
         var sort = new List<ResolvedSort> { new(SortKey(scope, scope.Field(sortName)), descending) };
         AddIdTieBreak(scope, sort);
-        return new QueryResolution(Build(scope, select, Live(entity, null), sort, size, (page - 1) * size), page, size, []);
+        return new QueryResolution(Build(scope, select, Live(entity, null, RowFilter(rowFilter, scope, values)), sort, size, (page - 1) * size), page, size, []);
     }
 
-    private static ResolvedQuery ById(Func<string, EntityDef> find, EntityDef entity, long id)
+    private static ResolvedQuery ById(Func<string, EntityDef> find, EntityDef entity, long id, ConditionDef? rowFilter,
+        IValueConverter? values)
     {
         var scope = new Scope(find, entity);
         var select = EntityColumns(scope, entity);
-        var where = Live(entity, new RCompare(scope.Field(entity.Id.Name), Op.Eq, id));
+        var where = Live(entity, new RCompare(scope.Field(entity.Id.Name), Op.Eq, id), RowFilter(rowFilter, scope, values));
         return Build(scope, select, where, [], 1, null);
     }
 
@@ -237,11 +259,23 @@ public static class QueryResolver
     }
 
     /// <summary>ADR-0022: the root's <c>deleted_at IS NULL</c> comes before any other condition.</summary>
-    private static RCondition Live(EntityDef entity, RCondition? rest)
+    private static RCondition Live(EntityDef entity, RCondition? rest, RCondition? rowFilter = null)
     {
         var deletedAt = entity.DeletedAt;
         var live = new RCompare(new ResolvedField(deletedAt.Name, RootAlias, deletedAt.Column, deletedAt, ""), Op.IsNull, true);
-        return rest is null ? new RAll([live]) : new RAll([live, rest]);
+        var parts = new List<RCondition> { live };
+        if (rest is not null) parts.Add(rest);
+        if (rowFilter is not null) parts.Add(rowFilter);
+        return new RAll(parts);
+    }
+
+    /// <summary>The row filter as a resolved condition (its reference paths add their joins to the scope), or null for
+    /// none. It needs the converter that the other conditions use.</summary>
+    private static RCondition? RowFilter(ConditionDef? rowFilter, Scope scope, IValueConverter? values)
+    {
+        if (rowFilter is null) return null;
+        ArgumentNullException.ThrowIfNull(values, "values");
+        return Condition(rowFilter, scope, values);
     }
 
     private static ResolvedQuery Build(Scope scope, List<ResolvedField> select, RCondition where,
