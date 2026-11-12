@@ -10,11 +10,11 @@ runtime.
 ### Requirement: Model folder layout
 The loader SHALL read `app.yaml` at the model root, one folder `features/<name>/` per feature listed in the
 manifest holding `<name>.app.yaml` and optionally `<name>.ui.yaml`, `infra/datasources.yaml`, and optionally
-`infra/identity.yaml`. A listed feature without its folder or app file MUST be an error. An unlisted feature folder or a
-stray file in a feature folder MUST be a warning.
+`infra/identity.yaml` and `infra/notifications.yaml`. A listed feature without its folder or app file MUST be an error.
+An unlisted feature folder or a stray file in a feature folder MUST be a warning.
 
 #### Scenario: Pilot model loads
-- **GIVEN** `samples/backoffice` with `app.yaml` listing `catalogue`, `features/catalogue/catalogue.app.yaml`, `features/catalogue/catalogue.ui.yaml`, `infra/datasources.yaml` and `infra/identity.yaml`
+- **GIVEN** `samples/backoffice` with `app.yaml` listing `catalogue`, `features/catalogue/catalogue.app.yaml`, `features/catalogue/catalogue.ui.yaml`, `infra/datasources.yaml`, `infra/identity.yaml` and `infra/notifications.yaml`
 - **WHEN** the model is loaded
 - **THEN** loading succeeds with no errors and no warnings
 
@@ -314,3 +314,12 @@ An entity or approval definition SHALL accept renamedFrom naming its old same-fe
 - **GIVEN** a model with compatible business tables and only a registry hint added or removed
 - **WHEN** its application snapshot is compared
 - **THEN** the hint alone produces no application schema drift or generated DDL
+
+### Requirement: Notification binding file validated
+When `infra/notifications.yaml` exists the loader SHALL validate it against `schemas/notifications.schema.json`, with
+positions in that file. A model without the file MUST load as before.
+
+#### Scenario: Misspelt key
+- **GIVEN** `infra/notifications.yaml` with `default: { channels: [inApp] }`
+- **WHEN** the model is loaded
+- **THEN** loading fails with a schema error at `default` in `infra/notifications.yaml` that lists `channels` and `defaults`

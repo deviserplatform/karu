@@ -14,12 +14,12 @@ old and new value and erasure time.
 
 #### Scenario: Fresh database
 - **WHEN** the runtime starts on an empty SQLite or PostgreSQL database with the application migrations applied
-- **THEN** `karu_platform_migrations` lists versions 1 and 2, and both audit tables exist with their checks and indexes
+- **THEN** `karu_platform_migrations` includes versions 1 and 2, and both audit tables exist with their checks and indexes
 
 #### Scenario: Existing approval tables
 - **GIVEN** a database where platform migration 1 was applied by an earlier runtime
 - **WHEN** the runtime starts
-- **THEN** only migration 2 runs and the approval tables and rows are unchanged
+- **THEN** migration 2 runs before any later platform migration, and the approval tables and rows are unchanged
 
 ### Requirement: One entry per written record
 Every successful write SHALL append one entry for each record it writes: create, update, delete, custom commands and
