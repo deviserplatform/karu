@@ -1,0 +1,3 @@
+channels:
+  inApp: { adapter: InAppChannel }
+defaults: { channels: [inApp] }

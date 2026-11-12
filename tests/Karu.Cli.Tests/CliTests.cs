@@ -180,7 +180,7 @@ public sealed class CliTests : IDisposable
         Assert.True(r.Code == 0, r.Err);
         var json = System.Text.Json.Nodes.JsonNode.Parse(r.Out)!;
         var pages = json["pages"]!.AsArray().ToDictionary(p => (string)p!["name"]!);
-        Assert.Equal(["ProductList", "ProductDetail"], pages.Keys);
+        Assert.Equal(["ProductList", "ProductDetail", "karu.MyNotifications"], pages.Keys); // add-notifications: the page is for every caller
         Assert.True(pages["ProductList"]!["actions"] is null || pages["ProductList"]!["actions"]!.AsArray().Count == 0);
         var group = Assert.Single(json["navigation"]!.AsArray());
         Assert.Equal(["Products", "Draft products", "Active products", "Discontinued products"],

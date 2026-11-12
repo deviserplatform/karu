@@ -11,10 +11,17 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
     {
         if (query.Columns.Count == 0) throw new ArgumentException("Platform query requires columns.", nameof(query));
         PlatformSchema.Validate(query.Table, query.Columns);
-        var q = new global::SqlKata.Query(PlatformSchema.TableName(query.Table))
-            .Select(query.Columns.Select(PlatformSchema.ColumnName).ToArray());
+        var q = new global::SqlKata.Query(PlatformSchema.TableName(query.Table));
+        if (!query.Count) q.Select(query.Columns.Select(PlatformSchema.ColumnName).ToArray());
         if (query.EqualityColumn is { } column) Filter(q, query.Table, [(column, query.EqualityValue)]);
         if (query.Conditions is { } conditions) Filter(q, query.Table, conditions);
+        if (query.Ranges is { } ranges) FilterRanges(q, query.Table, ranges);
+        if (query.Count) return CompileQuery(q.AsCount());
+        if (query.Offset is { } offset)
+        {
+            if (offset < 0) throw new ArgumentOutOfRangeException(nameof(query));
+            if (offset > 0) q.Offset(offset);
+        }
         if (query.OrderBy is { } order)
         {
             PlatformSchema.Validate(query.Table, order.Select(item => item.Column));
@@ -35,6 +42,7 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
         PlatformSchema.ValidateUpdate(update);
         var q = new global::SqlKata.Query(PlatformSchema.TableName(update.Table));
         Filter(q, update.Table, update.Conditions);
+        if (update.Ranges is { } ranges) FilterRanges(q, update.Table, ranges);
         return CompileQuery(q.AsUpdate(update.Values.ToDictionary(pair => PlatformSchema.ColumnName(pair.Key), pair => pair.Value)));
     }
 
@@ -77,6 +85,18 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
     {
         PlatformSchema.Validate(table, conditions.Select(condition => condition.Column));
         foreach (var condition in conditions) query.Where(PlatformSchema.ColumnName(condition.Column), condition.Value);
+    }
+
+    private static void FilterRanges(global::SqlKata.Query query, PlatformTable table, IReadOnlyList<PlatformRange> ranges)
+    {
+        PlatformSchema.Validate(table, ranges.Select(range => range.Column));
+        foreach (var range in ranges)
+            query.Where(PlatformSchema.ColumnName(range.Column), range.Operator switch
+            {
+                PlatformOperator.LessThan => "<", PlatformOperator.LessOrEqual => "<=",
+                PlatformOperator.GreaterThan => ">", PlatformOperator.GreaterOrEqual => ">=",
+                _ => throw new ArgumentOutOfRangeException(nameof(ranges))
+            }, range.Value);
     }
 
     private CompiledSql CompileQuery(global::SqlKata.Query query)

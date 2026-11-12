@@ -17,6 +17,11 @@ public sealed record BuildResult(AppModel? Model, IReadOnlyList<Diagnostic> Diag
     /// has no identity file or when building failed.</summary>
     public IdentityDef? Identity { get; init; }
 
+    /// <summary>The notification channel binding from infra/notifications.yaml, or <see cref="NotificationBindingDef.Default"/>
+    /// when the model has no such file. Kept apart from the application metamodel; never null once building succeeded, and
+    /// <see cref="NotificationBindingDef.Default"/> when building failed.</summary>
+    public NotificationBindingDef Notifications { get; init; } = NotificationBindingDef.Default;
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -35,7 +40,8 @@ public static partial class MetamodelBuilder
         var diagnostics = loaded.Diagnostics.ToArray();
         if (loaded.HasErrors) return new BuildResult(null, diagnostics);
         var model = BuildModel(loaded);
-        return new BuildResult(model, diagnostics) { Ui = BuildUi(loaded, model), Identity = BuildIdentity(loaded) };
+        return new BuildResult(model, diagnostics) { Ui = BuildUi(loaded, model), Identity = BuildIdentity(loaded),
+            Notifications = BuildNotificationBinding(loaded) };
     }
 
     // ---- UI overrides (the UI rules have already checked every reference) ----
@@ -248,6 +254,7 @@ public static partial class MetamodelBuilder
                 Commands = commands, Contracts = contracts, Events = events, Subscribers = subscribers,
                 Approvals = f.App!.Root is YMap approvalRoot
                     ? BuildApprovals(f.Folder, approvalRoot, byName, contracts) : [],
+                Notifications = f.App!.Root is YMap notificationRoot ? BuildNotifications(f.Folder, notificationRoot) : [],
             });
         }
 

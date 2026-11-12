@@ -164,7 +164,7 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         var client = _factory.SignedInClient("warehouse.dev");
         var body = await client.GetFromJsonAsync<JsonElement>("/api/metadata");
         var pages = Pages(body);
-        Assert.Equal(["ProductList", "ProductDetail"], pages.Keys);
+        Assert.Equal(["ProductList", "ProductDetail", "karu.MyNotifications"], pages.Keys); // add-notifications: the page is for every caller
         Assert.False(pages["ProductList"].TryGetProperty("actions", out var a) && a.GetArrayLength() > 0);
         Assert.False(pages["ProductList"].TryGetProperty("recordActions", out var r) && r.GetArrayLength() > 0);
         var group = Assert.Single(body.GetProperty("navigation").EnumerateArray());

@@ -1,0 +1,4 @@
+channels:
+  inApp:   { adapter: InAppChannel }
+  capture: { adapter: CapturingChannel }
+defaults: { channels: [inApp, capture] }

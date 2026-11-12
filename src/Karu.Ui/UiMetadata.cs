@@ -113,6 +113,10 @@ public sealed record UiApprovals(string DataEndpoint, UiLabel Title, IReadOnlyLi
     IReadOnlyList<UiApprovalDefinition> Definitions, IReadOnlyList<UiRecordAction> Decisions,
     IReadOnlyList<UiEnumValue> Statuses);
 
+/// <summary>The top-level <c>notifications</c> block (design D12): the page of the bell's target and the two endpoints the
+/// bell calls. Null (absent) for a model without notification rules.</summary>
+public sealed record UiNotifications(string Page, string UnreadEndpoint, string ReadAllEndpoint);
+
 /// <summary>A block of a form or detail page: an optional title (null for the untitled section) and field names, each
 /// one in the page's fields.</summary>
 public sealed record UiSection(UiLabel? Title, IReadOnlyList<string> Fields);
@@ -136,7 +140,8 @@ public sealed record UiMetadata(
     string ModelCommit,
     string StartRoute,
     IReadOnlyList<UiNavGroup> Navigation,
-    IReadOnlyList<UiPage> Pages)
+    IReadOnlyList<UiPage> Pages,
+    UiNotifications? Notifications = null)
 {
     public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
     {

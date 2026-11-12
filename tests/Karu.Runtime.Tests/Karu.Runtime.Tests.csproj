@@ -32,6 +32,8 @@
     <ProjectReference Include="fixtures/field-conditions/extensions/Runtime.FieldConditions/Runtime.FieldConditions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/row-filters/extensions/Runtime.RowFilters/Runtime.RowFilters.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/events/extensions/Runtime.Events/Runtime.Events.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/notifications/extensions/Runtime.Notifications/Runtime.Notifications.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/notification-channels/extensions/Runtime.Channels/Runtime.Channels.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/customers-aggregate/extensions/Runtime.Aggregates/Runtime.Aggregates.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/value-extensions/extensions/Runtime.ValueExtensions/Runtime.ValueExtensions.csproj" ReferenceOutputAssembly="false" />
     <!-- The sample's extension project: every runtime over a copy of samples/backoffice loads its build output. -->

@@ -49,18 +49,34 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
             }
 
             var subscribers = model.SubscribersOf(@event.QualifiedName);
-            if (subscribers.Count == 0) continue;
-            var invoker = extensions ?? throw new InvalidOperationException(
-                $"{@event.QualifiedName} has the subscriber {subscribers[0].Handler}, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
-
-            var payload = EventPayload.Json(@event, entity, id, EventPayload.Values(@event, command, input, written));
-            foreach (var subscriber in subscribers)
+            if (subscribers.Count > 0)
             {
-                var errors = Dispatch(scope, invoker, @event, subscriber.Handler, payload);
-                if (errors.Count > 0) return errors;
+                var invoker = extensions ?? throw new InvalidOperationException(
+                    $"{@event.QualifiedName} has the subscriber {subscribers[0].Handler}, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
+
+                var payload = EventPayload.Json(@event, entity, id, EventPayload.Values(@event, command, input, written));
+                foreach (var subscriber in subscribers)
+                {
+                    var errors = Dispatch(scope, invoker, @event, subscriber.Handler, payload);
+                    if (errors.Count > 0) return errors;
+                }
             }
+
+            // add-notifications D7: the rules of the event run after its subscribers, whether or not it has any.
+            FireNotifications(scope, @event, entity, id, written);
         }
         return [];
+    }
+
+    /// <summary>Fires the notification rules of <paramref name="event"/> (model order) with the source record as written
+    /// (for a delete, as it was before) and its id; a standalone service (no notification service) fires none.</summary>
+    private void FireNotifications(SaveScope scope, EventDef @event, EntityDef entity, long id, IReadOnlyDictionary<string, object?>? written)
+    {
+        if (scope.Pipeline.Notifications is not { } notifications) return;
+        var rules = model.NotificationsOnEvent(@event.QualifiedName);
+        if (rules.Count == 0) return;
+        var record = new Dictionary<string, object?>(written ?? new Dictionary<string, object?>(), StringComparer.Ordinal) { ["id"] = id };
+        foreach (var rule in rules) notifications.Fire(scope, rule, entity, id, record, null, null);
     }
 
     /// <summary>Invokes one subscriber and applies its writes in order; the first non-Ok write ends it.</summary>

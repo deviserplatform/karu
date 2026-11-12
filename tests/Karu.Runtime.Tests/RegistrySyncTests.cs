@@ -91,13 +91,89 @@ public sealed class RegistrySyncTests
         }
     }
 
+    [Fact] public void Sqlite_notification_rule_rename_and_removal_keep_the_row() => NotificationRules(false);
+    [PostgresFact] public void Postgres_notification_rule_rename_and_removal_keep_the_row() => NotificationRules(true);
+
+    private static void NotificationRules(bool postgres)
+    {
+        using var db = new PlatformTestDatabase(postgres);
+        db.Sync(Model(notifications: [Rule("OldRule")]));
+        using var connection = db.Provider.Connections.Open();
+        var id = connection.QuerySingle<long>("SELECT id FROM karu_notification_definition");
+        var renamed = Model(notifications: [Rule("NewRule", old: "OldRule")]);
+        db.Sync(renamed);
+        db.Sync(renamed); // retained hint: current exists, old absent
+        Assert.Equal(id, connection.QuerySingle<long>("SELECT id FROM karu_notification_definition WHERE qualified_name='Catalogue.NewRule'"));
+        Assert.Equal(1, connection.QuerySingle<int>("SELECT count(*) FROM karu_notification_definition"));
+        // Rule removed: the row stays, nothing is deleted or repointed.
+        db.Sync(Model());
+        db.Sync(Model());
+        Assert.Equal(["Catalogue.NewRule"], connection.Query<string>("SELECT qualified_name FROM karu_notification_definition").ToArray());
+        Assert.Equal(id, connection.QuerySingle<long>("SELECT id FROM karu_notification_definition"));
+        // The definition carries no entity.
+        Assert.Equal(0, connection.QuerySingle<int>("SELECT count(*) FROM karu_approval_definition"));
+    }
+
+    [Fact] public void Sqlite_notification_rename_collision_rolls_back() => NotificationCollision(false);
+    [PostgresFact] public void Postgres_notification_rename_collision_rolls_back() => NotificationCollision(true);
+
+    private static void NotificationCollision(bool postgres)
+    {
+        using var db = new PlatformTestDatabase(postgres);
+        db.Sync(Model(notifications: [Rule("OldRule"), Rule("NewRule")]));
+        using var connection = db.Provider.Connections.Open();
+        var error = Assert.ThrowsAny<InvalidOperationException>(() =>
+            db.Sync(Model(notifications: [Rule("Inserted"), Rule("NewRule", old: "OldRule")])));
+        Assert.Equal("Registry 'Catalogue.NewRule' conflicts with its previous identity.", error.Message);
+        Assert.Equal(["Catalogue.NewRule", "Catalogue.OldRule"], connection.Query<string>("SELECT qualified_name FROM karu_notification_definition ORDER BY qualified_name").ToArray());
+    }
+
+    [Fact] public void Sqlite_channels_are_registered_once_and_inApp_is_implicit() => Channels(false);
+    [PostgresFact] public void Postgres_channels_are_registered_once_and_inApp_is_implicit() => Channels(true);
+
+    private static void Channels(bool postgres)
+    {
+        using var db = new PlatformTestDatabase(postgres);
+        using var connection = db.Provider.Connections.Open();
+        db.Sync(Model()); // no binding file: inApp
+        db.Sync(Model());
+        Assert.Equal(["inApp"], connection.Query<string>("SELECT name FROM karu_notification_channel ORDER BY id").ToArray());
+        var inApp = connection.QuerySingle<long>("SELECT id FROM karu_notification_channel");
+        db.Sync(Model(), ["inApp", "log"]);
+        db.Sync(Model(), ["inApp", "log"]);
+        Assert.Equal(["inApp", "log"], connection.Query<string>("SELECT name FROM karu_notification_channel ORDER BY id").ToArray());
+        Assert.Equal(inApp, connection.QuerySingle<long>("SELECT id FROM karu_notification_channel WHERE name='inApp'"));
+        db.Sync(Model(), ["inApp"]); // a channel removed from the binding keeps its row
+        Assert.Equal(2, connection.QuerySingle<int>("SELECT count(*) FROM karu_notification_channel"));
+        // Registry sync of the notification tables never touches the entity-type and approval-definition tables.
+        Assert.Equal(1, connection.QuerySingle<int>("SELECT count(*) FROM karu_entity_type"));
+        Assert.Equal(0, connection.QuerySingle<int>("SELECT count(*) FROM karu_approval_definition"));
+    }
+
+    [Fact] public void Sqlite_notification_and_approval_registries_do_not_mix() => NoMixing(false);
+    [PostgresFact] public void Postgres_notification_and_approval_registries_do_not_mix() => NoMixing(true);
+
+    private static void NoMixing(bool postgres)
+    {
+        using var db = new PlatformTestDatabase(postgres);
+        db.Sync(Model(approvals: [Approval()], notifications: [Rule("ProductApproval")])); // same qualified name, two registries
+        using var connection = db.Provider.Connections.Open();
+        Assert.Equal(1, connection.QuerySingle<int>("SELECT count(*) FROM karu_approval_definition"));
+        Assert.Equal(1, connection.QuerySingle<int>("SELECT count(*) FROM karu_notification_definition"));
+    }
+
     private static string[] RegistrySnapshot(DbConnection connection) =>
         connection.Query("SELECT id, qualified_name FROM karu_entity_type ORDER BY id").Select(r => $"entity:{r.id}:{r.qualified_name}")
             .Concat(connection.Query("SELECT id, qualified_name, entity_type_id FROM karu_approval_definition ORDER BY id").Select(r => $"definition:{r.id}:{r.qualified_name}:{r.entity_type_id}")).ToArray();
 
-    internal static AppModel Model(IReadOnlyList<EntityDef>? entities = null, IReadOnlyList<ApprovalDef>? approvals = null) =>
-        new("Test", "Test", [new FeatureDef("catalogue", "Catalogue", entities ?? [new("catalogue", "Product", [])]) { Approvals = approvals ?? [] }],
+    internal static AppModel Model(IReadOnlyList<EntityDef>? entities = null, IReadOnlyList<ApprovalDef>? approvals = null,
+        IReadOnlyList<NotificationDef>? notifications = null) =>
+        new("Test", "Test", [new FeatureDef("catalogue", "Catalogue", entities ?? [new("catalogue", "Product", [])]) { Approvals = approvals ?? [], Notifications = notifications ?? [] }],
             new DataSourceDef("default", "sqlite", "unused.db"));
+
+    internal static NotificationDef Rule(string name, string? old = null) => new(name, "catalogue",
+        new(NotificationTriggerKind.Event, "Catalogue.ProductCreated"), new(NotificationRecipientKind.Role, "Manager"),
+        new Label("catalogue.notifications." + name, "Created"), [], old is null ? null : "Catalogue." + old);
 
     internal static ApprovalDef Approval(string name = "ProductApproval", string entity = "Catalogue.Product", string? old = null) =>
         new(name, "catalogue", entity, "status", "Draft", [], new("Catalogue.Publish", []), new("Catalogue.Reject", []), old);
@@ -125,8 +201,8 @@ internal sealed class PlatformTestDatabase : IDisposable
         Provider.RegisterTypeHandlers();
     }
 
-    public void Sync(AppModel model) => new PlatformMigrationRunner(Provider.PlatformMigrations).Initialize((c, t) =>
-        new PlatformRegistrySynchronizer(Provider).Synchronize(model, c, t));
+    public void Sync(AppModel model, IReadOnlyList<string>? channels = null) => new PlatformMigrationRunner(Provider.PlatformMigrations).Initialize((c, t) =>
+        new PlatformRegistrySynchronizer(Provider).Synchronize(model, c, t, channels));
 
     public void Dispose()
     {

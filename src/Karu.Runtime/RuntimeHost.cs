@@ -1,9 +1,11 @@
 using Karu.Data.Commands;
+using Karu.Data.Notifications;
 using Karu.Data.Migrations;
 using Karu.Data.Platform;
 using Karu.Data.Providers;
 using Karu.Data.Records;
 using Karu.Metamodel;
+using Karu.Metamodel.Infra;
 using Karu.Model;
 using Karu.Model.Extensions;
 using Microsoft.Extensions.FileProviders;
@@ -37,7 +39,7 @@ public static class RuntimeHost
         if (build.HasErrors || build.Model is null) throw ModelErrors(build.Diagnostics);
         var model = build.Model;
 
-        var extensions = ExtensionLoader.Load(loaded, model);
+        var extensions = ExtensionLoader.Load(loaded, model, build.Notifications);
         var diagnostics = ExtensionLoader.Sort(build.Diagnostics.Concat(extensions.Diagnostics));
         if (extensions.HasErrors || extensions.Invoker is not { } invoker) throw ModelErrors(diagnostics);
 
@@ -62,6 +64,9 @@ public static class RuntimeHost
             // production start is refused for what it is).
             if (build.Identity is { DevUsers.Count: > 0 } && !builder.Environment.IsDevelopment())
                 throw new RuntimeStartupException(2, [DevIdentity.RefusedMessage]);
+            // Design D10: LogChannel writes message texts to the log; it runs in Development only.
+            if (build.Notifications.Channels.Any(c => c.Adapter == NotificationBindingDef.LogAdapter) && !builder.Environment.IsDevelopment())
+                throw new RuntimeStartupException(2, [LogChannel.RefusedMessage]);
 
             var problems = MigrationStatus.Check(
                 provider, active.DatabaseFile,
@@ -77,7 +82,7 @@ public static class RuntimeHost
             try
             {
                 new PlatformMigrationRunner(provider.PlatformMigrations).Initialize((connection, transaction) =>
-                    new PlatformRegistrySynchronizer(provider).Synchronize(model, connection, transaction));
+                    new PlatformRegistrySynchronizer(provider).Synchronize(model, connection, transaction, build.Notifications.Channels.Select(c => c.Name).ToArray()));
             }
             catch (RegistryConflictException error)
             {
@@ -103,10 +108,26 @@ public static class RuntimeHost
             builder.Services.AddSingleton(_ => active);
             builder.Services.AddSingleton(sp => new PlatformUserStore(sp.GetRequiredService<ActiveDataSource>().Provider));
             builder.Services.AddSingleton<IApproverDirectory>(new DevApproverDirectory(build.Identity));
+            // Design D10: the delivery worker exists when the model declares a rule or the binding has a channel beyond in-app (Pending
+            // rows of an earlier model may wait for it). It is also the context's wake signal, so a committed write wakes it.
+            if (model.Notifications.Any() || build.Notifications.Channels.Any(c => c.Adapter != NotificationBindingDef.InAppAdapter))
+            {
+                builder.Services.AddSingleton(sp =>
+                {
+                    var loggers = sp.GetRequiredService<ILoggerFactory>();
+                    var channels = new Dictionary<string, Karu.Extensions.Sdk.INotificationChannel>(extensions.Channels, StringComparer.Ordinal);
+                    foreach (var channel in build.Notifications.Channels.Where(c => c.Adapter == NotificationBindingDef.LogAdapter))
+                        channels[channel.Name] = new LogChannel(loggers.CreateLogger(LogChannel.Category));
+                    var runner = new DeliveryRunner(sp.GetRequiredService<ActiveDataSource>().Provider, build.Notifications, channels,
+                        NotificationDeliveryWorker.LinkBuilder(model, build.Ui), onError: (id, error) => loggers.CreateLogger("Karu.Runtime").LogError(error, "Delivery {Delivery} failed unexpectedly; it is tried again later.", id));
+                    return new NotificationDeliveryWorker(runner, loggers.CreateLogger("Karu.Runtime"));
+                });
+                builder.Services.AddHostedService(sp => sp.GetRequiredService<NotificationDeliveryWorker>());
+            }
             // Enable the gate for every runtime write, not just models with current definitions (history survives removal).
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalRuntimeContext(
                 sp.GetRequiredService<PlatformUserStore>(), sp.GetRequiredService<IApproverDirectory>(), commit.Commit,
-                DevApproverDirectory.SubjectFor));
+                DevApproverDirectory.SubjectFor, build.Notifications, sp.GetService<NotificationDeliveryWorker>()));
             // Design D11: the extension invoker (with no contracts for a model without extensions) computes fields and
             // runs rules; RecordActions evaluates conditions only.
             builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, invoker,
@@ -118,6 +139,8 @@ public static class RuntimeHost
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalPendingService(
                 sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalRecordService(
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
+            builder.Services.AddSingleton(sp => new Karu.Data.Notifications.NotificationInboxService(
                 sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
             builder.Services.AddSingleton(sp => new RecordActions(sp.GetRequiredService<ActiveDataSource>().Provider, model));
             builder.Services.AddSingleton(metadata);
@@ -155,6 +178,7 @@ public static class RuntimeHost
             SessionEndpoints.Map(app, model, build.Identity);
             ApiEndpoints.Map(app, model, build.Ui, metadata);
             ApprovalEndpoints.Map(app, model);
+            NotificationEndpoints.Map(app, model);
 
             if (webRoot is not null)
             {

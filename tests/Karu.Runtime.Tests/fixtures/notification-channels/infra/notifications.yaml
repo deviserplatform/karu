@@ -1,0 +1,8 @@
+# Every adapter of extensions/Runtime.Channels is bound; tests rewrite `defaults` (and add LogChannel) in their temp copy.
+channels:
+  inApp:   { adapter: InAppChannel }
+  capture: { adapter: CapturingChannel }
+  flaky:   { adapter: FlakyChannel }
+  failing: { adapter: FailingChannel }
+  slow:    { adapter: SlowChannel }
+defaults: { channels: [inApp, capture] }

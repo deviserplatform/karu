@@ -1,0 +1,4 @@
+channels:
+  inApp: { adapter: InAppChannel }
+  log: { adapter: LogChannel }
+defaults: { channels: [inApp, log] }

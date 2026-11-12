@@ -54,16 +54,16 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Model.Tests && dotnet build Karu.slnx`,
 then the backend gate.
 
-- [ ] 1.1 Extend the schemas per design D2. Verify in `NotificationSchemaTests`: "Sample rule loads" (schema part),
+- [x] 1.1 Extend the schemas per design D2. Verify in `NotificationSchemaTests`: "Sample rule loads" (schema part),
       "Channels on a rule", "Two recipients", "Settings are not supported yet", "Misspelt key" (model-loading delta,
       positioned in `infra/notifications.yaml`), and that `SchemaKeywordTests` passes with six files and no `const`.
-- [ ] 1.2 Add the metamodel types of design D3. Verify in `NotificationMetamodelTests` the constructor refusals,
+- [x] 1.2 Add the metamodel types of design D3. Verify in `NotificationMetamodelTests` the constructor refusals,
       `QualifiedName`, `NotificationsOnEvent`/`NotificationsOnApproval` in model order, `NotificationBindingDef.Default`
       and `InApp`, and the layer boundary test.
-- [ ] 1.3 Build both from YAML. Verify "Sample rule loads" (metamodel shape, on the fixture), "Sample binding" and "No
+- [x] 1.3 Build both from YAML. Verify "Sample rule loads" (metamodel shape, on the fixture), "Sample binding" and "No
       binding file" in `NotificationLoadingTests`, qualified names for cross-feature triggers, placeholders in text
       order, and that a model without `notifications:` builds exactly as before.
-- [ ] 1.4 Add the codes. Verify `dotnet build Karu.slnx` passes and the full backend gate is green with no behaviour
+- [x] 1.4 Add the codes. Verify `dotnet build Karu.slnx` passes and the full backend gate is green with no behaviour
       change.
 
 ## 2. Platform migration 3 and notification stores
@@ -85,16 +85,16 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Platform|FullyQualifiedName~Notification|FullyQualifiedName~Delivery" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Platform|FullyQualifiedName~Notification|FullyQualifiedName~Delivery" && dotnet test tests/Karu.Data.Providers.Tests`,
 then the backend gate.
 
-- [ ] 2.1 Add the migration scripts. Verify "Fresh database" and "Existing audit tables" (notifications delta) and the
+- [x] 2.1 Add the migration scripts. Verify "Fresh database" and "Existing audit tables" (notifications delta) and the
       modified audit-trail scenarios on both providers, every check (link half set, unknown status, `Sent` without
       `sent_at`, `Pending` without `next_attempt_at`, negative attempts, duplicate notification/channel) and that a
       changed checksum of script 3 is refused.
-- [ ] 2.2 Add `NotificationStore`. Verify insert with deliveries, list newest first with paging and total, unread
+- [x] 2.2 Add `NotificationStore`. Verify insert with deliveries, list newest first with paging and total, unread
       count, `MarkRead` on own row (first time kept on repeat), on another recipient's row (null, unchanged) and
       `MarkAllRead`, 64-bit ids and millisecond UTC times, and that it never commits or opens a connection.
-- [ ] 2.3 Add `DeliveryStore`. Verify `Due` ordering and limit, `Claim` succeeding once for two competing claims (two
+- [x] 2.3 Add `DeliveryStore`. Verify `Due` ordering and limit, `Claim` succeeding once for two competing claims (two
       connections), `MarkSent`, `Retry` and `Fail` transitions, on both providers.
-- [ ] 2.4 Document the tables. Verify the platform-tables.md section names every column and check of design D5.
+- [x] 2.4 Document the tables. Verify the platform-tables.md section names every column and check of design D5.
 
 ## 3. Renderer: notification bell and My notifications page (mocks)
 
@@ -107,11 +107,11 @@ Files:
 Test: `cd web && npm ci && npm run build && npx playwright test e2e/notifications.spec.ts`, then the frontend gate and
 the backend gate.
 
-- [ ] 3.1 Bell (design D13). Verify "Unread count", "Count refreshed", "No notifications block" (no request made), a
+- [x] 3.1 Bell (design D13). Verify "Unread count", "Count refreshed", "No notifications block" (no request made), a
       401 from the unread endpoint hiding the bell, `99+`, and that every existing spec stays green.
-- [ ] 3.2 Page. Verify "Items", "Nothing yet", "Next page", cards on the mobile project and a table on desktop, and
+- [x] 3.2 Page. Verify "Items", "Nothing yet", "Next page", cards on the mobile project and a table on desktop, and
       "Markup in a record value" (no `img` element).
-- [ ] 3.3 Links and marking. Verify "Open the record", "Mark one", `Mark all as read` (bell hidden, rows updated),
+- [x] 3.3 Links and marking. Verify "Open the record", "Mark one", `Mark all as read` (bell count hidden, rows updated),
       "No detail page", and a failed mark (500 mock) showing the error with the row still unread.
 
 ## 4. Model rules for notification rules and the channel binding
@@ -126,15 +126,15 @@ Files:
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests`, then the backend gate.
 
-- [ ] 4.1 Trigger rules (KARU818). Verify "Misspelt event", "Escalation trigger", "Unknown step", an unknown
+- [x] 4.1 Trigger rules (KARU818). Verify "Misspelt event", "Escalation trigger", "Unknown step", an unknown
       approval, `approved` as an approval event, `step` with `completed`, `step` without `approval`, and a qualified
       cross-feature trigger that loads, each with code, position and the design D4 message.
-- [ ] 4.2 Recipient rules (KARU819). Verify "Approvers of a completed run", "Requester of an event", "Undeclared role",
+- [x] 4.2 Recipient rules (KARU819). Verify "Approvers of a completed run", "Requester of an event", "Undeclared role",
       `System` and a role in a model without roles.
-- [ ] 4.3 Placeholder rules (KARU820). Verify "Placeholder through a reference", "Stray brace", a `}` without `{`, a
+- [x] 4.3 Placeholder rules (KARU820). Verify "Placeholder through a reference", "Stray brace", a `}` without `{`, a
       misspelt field with did-you-mean, a non-stored computed field, value parts and `id` allowed, an event emitted on
       two entities, and an unemitted event with placeholders.
-- [ ] 4.4 Binding rules (KARU707) and names. Verify "Default names an unbound channel", "In-app missing from the
+- [x] 4.4 Binding rules (KARU707) and names. Verify "Default names an unbound channel", "In-app missing from the
       defaults", a repeated default, no `InAppChannel` channel, two `InAppChannel` channels, a rule named like a
       command (KARU505), and run the generic `expected.txt` fixture test.
 
@@ -155,15 +155,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests && dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~Channel"`,
 then the backend gate.
 
-- [ ] 5.1 SDK types and JSON. Verify "JSON round trip" (null email and link included), `ChannelResult.Failed` needing
+- [x] 5.1 SDK types and JSON. Verify "JSON round trip" (null email and link included), `ChannelResult.Failed` needing
       an error text, and that `SdkBoundaryTests` still passes.
-- [ ] 5.2 `ChannelInvoker`. Verify "Throwing adapter" (type and message, no stack, 1000-char cut), a timeout answer
+- [x] 5.2 `ChannelInvoker`. Verify "Throwing adapter" (type and message, no stack, 1000-char cut), a timeout answer
       after the given timeout with a slow test adapter, and that the adapter receives a message equal after the JSON
       round trip.
-- [ ] 5.3 `ChannelMatcher` and loader. Verify "Fixture adapter" and "Missing adapter" through `karu validate`, the
+- [x] 5.3 `ChannelMatcher` and loader. Verify "Fixture adapter" and "Missing adapter" through `karu validate`, the
       ambiguous, abstract and reserved-name errors positioned in `infra/notifications.yaml`, built-ins needing no
       assembly, and no KARU920 warning for adapter classes.
-- [ ] 5.4 Document the contract in the SDK README. Verify its example adapter compiles in `ChannelContractTests`.
+- [x] 5.4 Document the contract in the SDK README. Verify its example adapter compiles in `ChannelContractTests`.
 
 ## 6. Notification service, registries and runtime context
 
@@ -181,15 +181,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Data.Tests --filter "FullyQualifiedName~Notification" && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~NotificationService" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~NotificationService" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~RegistrySync|FullyQualifiedName~PlatformStartup"`,
 then the backend gate.
 
-- [ ] 6.1 `NotificationText`. Verify "Decimal and empty value", every field type's text form, value parts, `id`,
+- [x] 6.1 `NotificationText`. Verify "Decimal and empty value", every field type's text form, value parts, `id`,
       repeated placeholders and text without placeholders.
-- [ ] 6.2 `NotificationService.Fire`. Verify recipients per kind ("Role member who never signed in", "Nobody to tell",
+- [x] 6.2 `NotificationService.Fire`. Verify recipients per kind ("Role member who never signed in", "Nobody to tell",
       approvers given, requester by id, distinct users), one row per recipient with key, text, link and one
       `created_at`, the in-app delivery `Sent` with one attempt and others `Pending` ("Sample deliveries" on a
       code-built model), and that an insert failure propagates (the caller rolls back) on both providers.
-- [ ] 6.3 Registries. Verify "Rule renamed", "Rule removed", channel rows for the binding (implicit `inApp` without a
+- [x] 6.3 Registries. Verify "Rule renamed", "Rule removed", channel rows for the binding (implicit `inApp` without a
       file), idempotent restarts, and the existing approval registry tests unchanged.
-- [ ] 6.4 Runtime context. Verify standalone services (no context) write no notification and the runtime context
+- [x] 6.4 Runtime context. Verify standalone services (no context) write no notification and the runtime context
       attaches the service; the full backend gate stays green with no behaviour change for models without rules.
 
 ## 7. Triggers in the write pipeline
@@ -207,15 +207,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Notification|FullyQualifiedName~Approval|FullyQualifiedName~Event" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Notification|FullyQualifiedName~Approval|FullyQualifiedName~Event" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Notification|FullyQualifiedName~Approval|FullyQualifiedName~Event"`,
 then the backend gate.
 
-- [ ] 7.1 Event triggers. Verify "Repricing notifies Sales", "Event without subscribers", rules after subscribers in
+- [x] 7.1 Event triggers. Verify "Repricing notifies Sales", "Event without subscribers", rules after subscribers in
       model order, a delete command's event using the record before, nested subscriber events firing their rules,
       and implicit CRUD firing none.
-- [ ] 7.2 Approval triggers. Verify "Step activation" (on the fixture), `requested` for the second step after a
+- [x] 7.2 Approval triggers. Verify "Step activation" (on the fixture), `requested` for the second step after a
       decision, the `step` filter, `decided` on approve and on reject, "Completed after approval" (text after the
       completion command), and "Every step skipped".
-- [ ] 7.3 Rollback. Verify "Rolled-back decision notifies nobody", "Subscriber failure after a notification", a refused
+- [x] 7.3 Rollback. Verify "Rolled-back decision notifies nobody", "Subscriber failure after a notification", a refused
       create, "Insert failure" on both providers, and that the existing approval and subscriber tests are unchanged.
-- [ ] 7.4 Wake-up. Verify with a test signal that it is woken after each successful commit of `RootSave` and
+- [x] 7.4 Wake-up. Verify with a test signal that it is woken after each successful commit of `RootSave` and
       `ApprovalDecisionService` and never on a rollback.
 
 ## 8. Notifications API and UI metadata
@@ -233,16 +233,16 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet test tests/Karu.Ui.Tests && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~NotificationApi|FullyQualifiedName~Metadata"`,
 then the backend gate.
 
-- [ ] 8.1 Metadata. Verify "Model without rules" (no key, goldens byte-identical), "Block keys", the page between the
+- [x] 8.1 Metadata. Verify "Model without rules" (no key, goldens byte-identical), "Block keys", the page between the
       feature pages and `karu.MyApprovals`, no navigation item, and the start route unchanged, on code-built models
       shaped like the sample ("Sample metadata for a Manager", "Caller without approvals").
-- [ ] 8.2 List and count. Verify "Private list", "Not signed in" (401 before 400), `unknownParameter`, `invalidPaging`,
+- [x] 8.2 List and count. Verify "Private list", "Not signed in" (401 before 400), `unknownParameter`, `invalidPaging`,
       `unread` in the list, `GET /unread`, "Reader without permission" and a definition or entity the model no longer
       has.
-- [ ] 8.3 Marking. Verify "Another user's notification" (body equal to an unknown id's), malformed ids, repeat
+- [x] 8.3 Marking. Verify "Another user's notification" (body equal to an unknown id's), malformed ids, repeat
       `read` keeping the first time, "Mark all", and "Template changed later" (stored text listed), on SQLite and
       PostgreSQL.
-- [ ] 8.4 Document the endpoints in the runtime README. Verify every route and error code of design D11 is named.
+- [x] 8.4 Document the endpoints in the runtime README. Verify every route and error code of design D11 is named.
 
 ## 9. Delivery after commit and log channel
 
@@ -260,14 +260,14 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~DeliveryRunner" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~DeliveryRunner" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~NotificationDelivery|FullyQualifiedName~LogChannel|FullyQualifiedName~ExtensionStartup"`,
 then the backend gate.
 
-- [ ] 9.1 `DeliveryRunner`. Verify "Recovers on the third attempt", "Gives up", "Two workers", "Channel removed", the
+- [x] 9.1 `DeliveryRunner`. Verify "Recovers on the third attempt", "Gives up", "Two workers", "Channel removed", the
       backoff times, the 5 min lease after a crash between send and result, and "PostgreSQL retries".
-- [ ] 9.2 Worker and wiring. Verify "Failing adapter" (201, committed, only the delivery records the failure), "Rolled
+- [x] 9.2 Worker and wiring. Verify "Failing adapter" (201, committed, only the delivery records the failure), "Rolled
       back before delivery", a slow adapter not delaying the response, delivery shortly after commit through the wake
       signal, Pending rows resumed after a restart, and "Fixture adapter" delivering through the runtime.
-- [ ] 9.3 Log channel. Verify "Development log" (captured logger) and "Production start" (exit 2 with the design D10
+- [x] 9.3 Log channel. Verify "Development log" (captured logger) and "Production start" (exit 2 with the design D10
       message), and that a model without `LogChannel` starts in Production as before.
-- [ ] 9.4 Document delivery in the runtime README. Verify it states the backoff, the attempt limit, the lease and
+- [x] 9.4 Document delivery in the runtime README. Verify it states the backoff, the attempt limit, the lease and
       at-least-once delivery.
 
 ## 10. Sample, sample tests, smoke tests and docs
@@ -288,27 +288,27 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=***;Database=karu" && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet test Karu.slnx`,
 then `cd web && npm ci && npm run build && npx playwright test`.
 
-- [ ] 10.1 Sample keywords. Verify `karu validate samples/backoffice` exits 0 with no warnings ("Pilot model loads",
+- [x] 10.1 Sample keywords. Verify `karu validate samples/backoffice` exits 0 with no warnings ("Pilot model loads",
       model-loading delta) and "Sample rule loads" and "Sample binding" on the sample.
-- [ ] 10.2 Sample API tests. Verify on the sample: "Step activation" for manager.dev and admin.dev, "Sample deliveries",
+- [x] 10.2 Sample API tests. Verify on the sample: "Step activation" for manager.dev and admin.dev, "Sample deliveries",
       "Count after a new notification", "Mark all", and that sales.dev gets none.
-- [ ] 10.3 Fix every sample-based test the change breaks (page lists with `karu.MyNotifications`, the metadata
+- [x] 10.3 Fix every sample-based test the change breaks (page lists with `karu.MyNotifications`, the metadata
       `notifications` key, `karu ui` output) with assertions relative to the records the test creates. Verify the
       ui-metadata scenarios "Sample metadata for a Manager" and "Caller without approvals" on the sample.
-- [ ] 10.4 Smoke test on the real runtime. Verify "Notification on the real runtime": manager.dev creates a product with
+- [x] 10.4 Smoke test on the real runtime. Verify "Notification on the real runtime": manager.dev creates a product with
       a test-unique SKU, the bell count rises, My notifications shows the row whose text holds that SKU, opening it
       shows the product and marks it read; every existing smoke test stays green.
-- [ ] 10.5 Docs. Verify the ADR-0027 amendment names what was built and what stays open, and the pilot README and
+- [x] 10.5 Docs. Verify the ADR-0027 amendment names what was built and what stays open, and the pilot README and
       phase-3 plan status match the built keywords.
 
 ## 11. Integration
 
-- [ ] 11.1 Run `openspec validate add-notifications --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
+- [x] 11.1 Run `openspec validate add-notifications --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
       PostgreSQL test skipped) and the frontend gate on the merged branch. Verify all pass.
-- [ ] 11.2 Start the runtime on a copy of a pre-change dev database and on an empty one, for SQLite and PostgreSQL.
+- [x] 11.2 Start the runtime on a copy of a pre-change dev database and on an empty one, for SQLite and PostgreSQL.
       Verify platform migration 3 applies, a new product notifies the signed-in Managers in-app, and the log channel
       writes and marks its deliveries `Sent`.
-- [ ] 11.3 Walk the review focus of the phase-3 plan: notifications surviving a rollback, users reading or marking
+- [x] 11.3 Walk the review focus of the phase-3 plan: notifications surviving a rollback, users reading or marking
       other users' notifications, message text injected into HTML, adapter failures blocking the business change, the
       rendered message changing with the template, and stale unread counts. Verify each by a named test or a recorded
       manual check.

@@ -90,6 +90,7 @@ public sealed class ApprovalDecisionService(IDialectProvider dialect, AppModel m
                 var final = repository.GetRequest(connection, transaction, request.Id)!;
                 var result = new ApprovalDecisionResult(assignmentId, request.Id, Enum.Parse<ApprovalDecisionStatus>(final.Status));
                 transaction.Commit();
+                runtime.Signal?.Wake(); // add-notifications D7: only after a successful commit
                 return result; // No status is exposed until the whole root commit succeeds.
             }
             catch (Exception failure)

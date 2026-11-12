@@ -1,0 +1,69 @@
+# Runtime test fixture (add-notifications group 9): delivery after commit. A product with a one-step approval (ManagerReview),
+# an event whose subscriber always refuses (ProductRefused) and three notification rules. infra/notifications.yaml binds the
+# adapters of extensions/Runtime.Channels (capture, flaky, failing, slow); tests choose the defaults in a temp copy.
+# Migrations are generated into a temp copy at test setup and are not committed.
+entities:
+  Product:
+    fields:
+      sku:    { type: string, required: true, unique: true, max: 32 }
+      name:   { type: string, required: true, max: 200 }
+      note:   { type: string, max: 2000 }
+      status: { type: enum, required: true, values: [Draft, Active], default: Draft }
+
+contracts:
+  RefuseNow: { kind: eventHandler, event: ProductRefused }
+
+stateMachines:
+  Product.status:
+    Draft: [Active]
+
+commands:
+  # Platform-only completion commands of ProductApproval.
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  RejectPublication:
+    on: Product
+    input: { reason: { type: string, max: 2000 } }
+    sets: { note: $input.reason }
+  RefuseProduct:
+    on: Product
+    sets: { note: $user }
+    emits: ProductRefused
+
+events:
+  ProductRefused: { fields: { sku: string } }
+
+subscribers:
+  - { on: ProductRefused, handler: RefuseNow }
+
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: ManagerReview
+        approvers: { role: Manager }
+        rule: any
+    onApproved: PublishProduct
+    onRejected: { command: RejectPublication, input: { reason: $comment } }
+
+notifications:
+  ProductAwaitsApproval:
+    trigger: { approval: ProductApproval, event: requested }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.productAwaitsApproval, text: 'Product {sku} ({name}) awaits your approval' }
+  ProductDecided:
+    trigger: { approval: ProductApproval, event: decided }
+    to: { requester: true }
+    message: { key: catalogue.notifications.productDecided, text: 'A decision was made on {sku}' }
+  ProductRefusedNotice:
+    trigger: { event: ProductRefused }
+    to: { role: Sales }
+    message: { key: catalogue.notifications.productRefused, text: 'Product {sku} was refused' }
+
+permissions:
+  Product:           { read: [Sales, Manager, Admin], create: [Manager], update: [Manager], delete: [Admin] }
+  PublishProduct:    [System]
+  RejectPublication: [System]
+  RefuseProduct:     [Manager]

@@ -1,0 +1,7 @@
+# Runtime test fixture (add-notifications group 9): a model without roles and without devIdentity, so it may start outside
+# Development. It has no notification rules and no extensions; tests bind LogChannel or not in infra/notifications.yaml.
+entities:
+  Product:
+    fields:
+      sku:  { type: string, required: true, unique: true, max: 32 }
+      name: { type: string, required: true, max: 200 }

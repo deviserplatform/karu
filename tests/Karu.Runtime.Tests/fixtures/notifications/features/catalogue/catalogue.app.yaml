@@ -1,0 +1,110 @@
+# Runtime test fixture (add-notifications group 7): a catalogue with a two-step approval (ManagerReview, FinanceReview),
+# an event with a subscriber (ProductRepriced), one without (ProductPinged) and one whose subscriber refuses
+# (ProductRefused), and notification rules of every trigger kind. The default binding applies (no infra/notifications.yaml):
+# the in-app channel only. Migrations are generated into a temp copy at test setup and are not committed.
+entities:
+  Product:
+    fields:
+      sku:    { type: string, required: true, unique: true, max: 32 }
+      name:   { type: string, required: true, max: 200 }
+      price:  { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      note:   { type: string, max: 2000 }
+      status: { type: enum, required: true, values: [Draft, Active], default: Draft }
+
+contracts:
+  NoteRepricing: { kind: eventHandler, event: ProductRepriced }
+  RefuseNow:     { kind: eventHandler, event: ProductRefused }
+
+stateMachines:
+  Product.status:
+    Draft: [Active]
+
+commands:
+  # Platform-only completion commands of ProductApproval.
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  RejectPublication:
+    on: Product
+    input: { reason: { type: string, max: 2000 } }
+    sets: { note: $input.reason }
+  RepriceProduct:
+    on: Product
+    input: { price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 } }
+    sets: { price: $input.price }
+    emits: ProductRepriced
+  PingProduct:
+    on: Product
+    sets: { note: $user }
+    emits: ProductPinged
+  RefuseProduct:
+    on: Product
+    sets: { note: $user }
+    emits: ProductRefused
+  RepriceThenRefuse:
+    on: Product
+    input: { price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 } }
+    sets: { price: $input.price }
+    emits: [ProductRepriced, ProductRefused]
+
+events:
+  ProductRepriced: { fields: { sku: string, price: decimal } }
+  ProductPinged:   { fields: { sku: string } }
+  ProductRefused:  { fields: { sku: string } }
+
+subscribers:
+  - { on: ProductRepriced, handler: NoteRepricing }
+  - { on: ProductRefused, handler: RefuseNow }
+
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: ManagerReview
+        approvers: { role: Manager }
+        rule: any
+      - name: FinanceReview
+        approvers: { role: Finance }
+        rule: any
+    onApproved: PublishProduct
+    onRejected: { command: RejectPublication, input: { reason: $comment } }
+
+notifications:
+  ProductAwaitsApproval:
+    trigger: { approval: ProductApproval, event: requested, step: ManagerReview }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.productAwaitsApproval, text: 'Product {sku} ({name}) awaits your approval' }
+  FinanceAwaitsApproval:
+    trigger: { approval: ProductApproval, event: requested, step: FinanceReview }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.financeAwaitsApproval, text: 'Product {sku} awaits finance' }
+  ProductDecided:
+    trigger: { approval: ProductApproval, event: decided }
+    to: { requester: true }
+    message: { key: catalogue.notifications.productDecided, text: 'A decision was made on {sku}' }
+  ProductApprovalDone:
+    trigger: { approval: ProductApproval, event: completed }
+    to: { requester: true }
+    message: { key: catalogue.notifications.productApprovalDone, text: 'Product {sku} is {status}' }
+  ProductRepricedNotice:
+    trigger: { event: ProductRepriced }
+    to: { role: Sales }
+    message: { key: catalogue.notifications.productRepriced, text: 'Product {sku} costs {price} now' }
+  ProductPingedNotice:
+    trigger: { event: ProductPinged }
+    to: { role: Sales }
+    message: { key: catalogue.notifications.productPinged, text: 'Product {sku} was pinged' }
+  ProductRefusedNotice:
+    trigger: { event: ProductRefused }
+    to: { role: Sales }
+    message: { key: catalogue.notifications.productRefused, text: 'Product {sku} was refused' }
+
+permissions:
+  Product:           { read: [Sales, Manager, Finance, Admin], create: [Manager], update: [Manager], delete: [Admin] }
+  PublishProduct:    [System]
+  RejectPublication: [System]
+  RepriceProduct:    [Manager]
+  PingProduct:       [Manager]
+  RefuseProduct:     [Manager]
+  RepriceThenRefuse: [Manager]

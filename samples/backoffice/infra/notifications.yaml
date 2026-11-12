@@ -1,0 +1,4 @@
+channels:
+  inApp: { adapter: InAppChannel }   # bell and My notifications
+  log:   { adapter: LogChannel }     # Development only: writes each notification to the runtime log
+defaults: { channels: [inApp, log] }

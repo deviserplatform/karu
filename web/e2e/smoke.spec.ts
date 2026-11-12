@@ -790,3 +790,46 @@ test('phone layout has no horizontal scroll', async ({ page }, ti) => {
   await expect(page.getByTestId('field-sku')).toHaveValue(s);
   expect(await noScroll()).toBe(true);
 });
+
+// web-renderer "Notification on the real runtime" (add-notifications): the sample rule ProductAwaitsApproval tells every
+// signed-in Manager. Both viewport projects share one database (and one manager.dev inbox), so the test starts from
+// "everything read" through the API, creates a product with a test-unique SKU and asserts on the row with that SKU.
+test('notification on the real runtime: a new product shows in the bell and My notifications; opening it marks it read', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const marked = await request.post('/api/notifications/read-all');
+  expect(marked.status(), await marked.text()).toBe(200);
+  const s = sku(ti, 'NOTE');
+  const { ids } = await seedProducts(request, ti, [{ sku: s }]);
+
+  await page.goto('/');
+  const count = page.getByTestId('notification-count');
+  await expect(count).toBeVisible();
+  expect(Number.parseInt((await count.textContent()) ?? '0', 10)).toBeGreaterThanOrEqual(1);
+  await page.getByTestId('notification-bell').click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(page.getByTestId('page-title')).toHaveText('My notifications');
+
+  // The row of this test's SKU: newest first, so it is on page one; follow the pager if other rows came in between.
+  const row = (phone: boolean) => (phone ? page.getByTestId('notification-card') : page.getByTestId('notification-row')).filter({ hasText: `Product ${s} (` });
+  const mine = row(ti.project.name === 'phone');
+  for (let guard = 0; guard < 20 && (await mine.count()) === 0; guard++) {
+    const next = page.getByTestId('notifications-next');
+    if ((await next.count()) === 0 || (await next.isDisabled())) break;
+    await next.click();
+  }
+  await expect(mine).toHaveCount(1);
+  await expect(mine.getByTestId('notification-text')).toHaveText(`Product ${s} (Product ${s}) awaits your approval`);
+  await expect(mine.getByTestId('notification-unread')).toHaveCount(1);
+
+  await mine.getByTestId('notification-link').click();
+  await expect(page).toHaveURL(new RegExp(`/catalogue/product/${ids[s]}$`));
+  await expect(page.getByTestId('field-sku')).toHaveValue(s);
+
+  // The row is read on the server: no unread row for this SKU remains, and the bell lost its count (only this product was unread).
+  await expect.poll(async () => {
+    const list = await (await request.get('/api/notifications?size=100')).json();
+    return list.items.filter((i: { message: { text: string }; readAt: string | null }) => i.message.text.includes(`Product ${s} (`)).map((i: { readAt: string | null }) => i.readAt !== null);
+  }).toEqual([true]);
+  await expect(page.getByTestId('notification-count')).toHaveCount(0);
+  await expect(page.getByTestId('notification-bell')).toBeVisible();
+});

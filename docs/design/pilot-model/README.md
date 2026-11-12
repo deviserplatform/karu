@@ -67,7 +67,7 @@ infra/                            datasources, identity, connectors, jobs
   The whole decision commits in one transaction, including the on-approved command; any failure rolls it back.
 - **Notifications** (ADR-0027): `notifications:` rules say which event notifies whom (`to: { role | approvers | requester }`)
   with a localisation-ready message. Channels are C# adapters bound in `infra/notifications.yaml`; the MVP uses
-  `inApp` (and `log` in development). Notification rows are written in the same transaction as the change.
+  `inApp` (and `log` in development). Notification rows are written in the same transaction as the change; other deliveries are sent by a worker after the commit.
 - **Connectors** (ADR-0026): the application model declares ports with operations; `infra/connectors.yaml` binds adapters.
 - Labels, plurals and enum texts are computed from names; `label:` overrides when needed (ADR-0018).
 
@@ -85,7 +85,7 @@ infra/                            datasources, identity, connectors, jobs
 | Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules` on the explicit create and update forms built (add-extension-sdk; not on delete yet); `handler` and `emits` on the explicit create, update and delete forms built (add-handlers-and-events) |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | `approvals` (`trigger`, `steps` with role or resolver approvers, `rule`, `when`, `onApproved`, `onRejected`), permission `[System]` and token `$comment` built (add-approvals-engine; decisions over the API); the My approvals page, the record Approvals list and the decision dialog built (add-approvals-ui); `escalate` not yet |
-| Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | not yet |
+| Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | `notifications` (`trigger` on an event or an approval `requested`, `decided` or `completed` with an optional `step`; `to` with `role`, `approvers` or `requester`; `message`; `renamedFrom`) and `infra/notifications.yaml` (`channels`, `defaults`) built (add-notifications, 2026-11-12); `channels` on a rule is left out (layer rule), `escalated` waits for escalation |
 | Infrastructure | identity, connector bindings, jobs | `infra/identity.yaml` `devIdentity` (development only) built (add-commands-and-state-machines); identity `provider` (OIDC), connector bindings, jobs not yet |
 | Tests | `scenarios` | not yet |
 
@@ -203,10 +203,11 @@ tension, found while writing these files.
 16. ~~A failing on-approved command.~~ **Resolved (ADR-0025):** the last decision, the on-approved or on-rejected
     command, the audit entries and the notification rows commit in one transaction. If anything fails, all of
     it rolls back and the approver sees the error; the approval stays pending. An Admin can cancel a stuck approval.
-17. ~~Notifications.~~ **Resolved ([ADR-0027](../../adr/0027-notifications.md)):** a generic mechanism. Rules in the
-    application model (`notifications:`), channels as adapters bound in `infra/notifications.yaml`. The MVP
-    delivers in-app only (plus a log channel for development); email, Teams, Slack and Discord come later as
-    adapters. Interpretation of "for MVP just simple notification": please confirm.
+17. ~~Notifications.~~ **Resolved ([ADR-0027](../../adr/0027-notifications.md)) and settled as built (change
+    add-notifications, 2026-11-12):** a generic mechanism. Rules in the application model (`notifications:`), channels
+    as adapters bound in `infra/notifications.yaml`. The MVP delivers in-app only (plus a log channel for
+    development, refused outside Development); email, Teams, Slack and Discord come later as adapters. The sample
+    tells the Managers when a product awaits approval (`ProductAwaitsApproval`).
 18. ~~Approver resolution beyond roles.~~ **Settled (change add-approvals-engine):** `approvers: { role: Manager }`
     covers the pilot, and the backoffice sample uses it (ProductApproval, one Manager `any` step, publishing on
     approval). "The customer's account manager" or "the requester's manager" is a contract of kind
@@ -223,11 +224,15 @@ tension, found while writing these files.
     `view`, the `view` parameter of `/api/list`, and a view picker on the list page. Still open: per-view default
     sort (`orderBy` in the view?), a view `label:` override, count badges in navigation, and user-saved personal
     views (out of MVP).
-21. **Notification details.** Which channel is the first external one (email?), per-user channel preferences,
-    digests, and whether a message can carry a one-click approve link (not in the MVP).
+21. **Notification details.** Open points after add-notifications: which channel is the first external one (email?)
+    and how its settings and secrets are written, per-user channel preferences, digests, a delivery admin view for
+    `Failed` rows, choosing channels per rule without naming infrastructure in the application model, retention of
+    read notifications, and whether a message can carry a one-click approve link (not in the MVP).
 22. **Message placeholders** (`{number}`, `{total}`) are plain substitution of the triggering record's fields.
-    Is that acceptable, or should text be fixed and the record only linked? Formats for decimals and dates use the
-    recipient's language (ADR-0018).
+    **Settled as built (change add-notifications):** the text is rendered once, when the notification is stored, from
+    `id`, the record's stored scalar fields and value parts (`{billing.city}`), in the API text form (decimals with their
+    scale, ISO dates), and is never rendered again; the record is also linked. Still open: formats in the recipient's
+    language (ADR-0018), which wait for localisation.
 23. **Data providers** (non-SQL sources, extension table row) are expected to follow ADR-0026 and be declared as
     ports in the application model. Confirm when the first one is built.
 
@@ -247,6 +252,8 @@ tension, found while writing these files.
 7. **Children and value objects (done, change add-children-and-value-objects, 2026-11-10; Q3), then `requiredWhen`, audit,
    row filter (done, change add-conditions-audit-row-filter, 2026-11-11; Q7 recorded as open for Phase 4).**
 8. **Jobs, connectors, OIDC, escalation, notifications** (Q19, Q21). Ports first (ADR-0026), then the in-app channel (ADR-0027).
+   The in-app part of notifications is done (change add-notifications, 2026-11-12: rules, platform tables, the channel contract,
+   `inApp` and `log`, the bell and My notifications); jobs, connectors, OIDC, escalation and an external channel stay open.
 9. **Scenario tests** runner.
 
 Each change should add only the keywords it builds to the JSON Schemas, so the schemas stay the real

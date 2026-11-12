@@ -184,6 +184,13 @@ export interface NavGroup {
   label: Label;
   items: NavItem[];
 }
+/** The notifications block (design D12): present when the model declares a notification rule. */
+export interface NotificationsMeta {
+  /** Name of the platform page (`karu.MyNotifications`); its route is the bell's link. */
+  page: string;
+  unreadEndpoint: string;
+  readAllEndpoint: string;
+}
 export interface AppMeta {
   app: { name: string; label: Label };
   modelCommit: string;
@@ -191,6 +198,8 @@ export interface AppMeta {
   /** Route of the first navigation item, e.g. `catalogue/product` or `catalogue/product?view=DraftProducts`. */
   startRoute: string;
   pages: PageMeta[];
+  /** Optional: a backend without notification rules sends no block, and the app has no bell. */
+  notifications?: NotificationsMeta;
 }
 export interface FieldError {
   field: string | null;

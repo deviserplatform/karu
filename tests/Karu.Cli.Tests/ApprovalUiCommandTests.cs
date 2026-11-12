@@ -66,6 +66,28 @@ public sealed class ApprovalUiCommandTests
         AssertProductDetailBlock(json);
     }
 
+    // ui-metadata "Sample metadata for a Manager" through `karu ui`: the notifications page sits before My approvals.
+    [Fact]
+    public void Manager_in_the_cli_gets_my_notifications_before_my_approvals_and_the_notifications_block()
+    {
+        var json = Ui("--user", "manager.dev");
+        var pages = Pages(json);
+        Assert.Equal(("karu.MyNotifications", "notifications", "notifications"),
+            ((string?)pages[^2]["name"], (string?)pages[^2]["template"], (string?)pages[^2]["route"]));
+        Assert.Equal("karu.MyApprovals", (string?)pages[^1]["name"]);
+        Assert.DoesNotContain(json["navigation"]!.AsArray().SelectMany(g => g!["items"]!.AsArray()), i => (string?)i!["page"] == "karu.MyNotifications");
+        Assert.Equal("/api/notifications/unread", (string?)json["notifications"]!["unreadEndpoint"]);
+    }
+
+    // ui-metadata "Caller without approvals" through `karu ui`.
+    [Fact]
+    public void Warehouse_in_the_cli_gets_my_notifications_last()
+    {
+        var json = Ui("--user", "warehouse.dev");
+        Assert.Equal("karu.MyNotifications", (string?)Pages(json)[^1]["name"]);
+        Assert.DoesNotContain("Approvals", Groups(json));
+    }
+
     [Fact]
     public void Warehouse_in_the_cli_gets_no_my_approvals_but_still_the_product_detail_block()
     {
@@ -82,6 +104,8 @@ public sealed class ApprovalUiCommandTests
         Assert.Null(Page(json, "karu.MyApprovals"));
         Assert.DoesNotContain("Approvals", Groups(json));
         AssertProductDetailBlock(json);
+        Assert.Null(Page(json, "karu.MyNotifications")); // ComputeFeature omits the platform page and block
+        Assert.Null(json["notifications"]);
     }
 
     [Fact]

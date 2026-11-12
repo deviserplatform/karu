@@ -92,6 +92,14 @@ approvals:
     onApproved: PublishProduct
     onRejected: { command: RejectPublication, input: { reason: $comment } }
 
+# Tells the signed-in Managers when a product awaits their decision (change add-notifications). In-app notifications
+# reach users who have signed in once; the log channel (infra/notifications.yaml) is Development only.
+notifications:
+  ProductAwaitsApproval:
+    trigger: { approval: ProductApproval, event: requested }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.productAwaitsApproval, text: 'Product {sku} ({name}) awaits your approval' }
+
 permissions:
   Product:            { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }

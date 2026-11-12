@@ -1,6 +1,7 @@
 using Karu.Extensions;
 using Karu.Extensions.Sdk;
 using Karu.Metamodel;
+using Karu.Metamodel.Infra;
 using Karu.Model.Diagnostics;
 using Karu.Model.Yaml;
 
@@ -17,6 +18,10 @@ public sealed record ExtensionLoadResult(IReadOnlyList<Diagnostic> Diagnostics, 
     /// <summary>The extension projects discovered, in folder order.</summary>
     public IReadOnlyList<ExtensionProject> Projects { get; init; } = [];
 
+    /// <summary>The channel adapters of the binding by channel name; built-in adapters (<c>InAppChannel</c>,
+    /// <c>LogChannel</c>) are not listed. Empty when there are errors.</summary>
+    public IReadOnlyDictionary<string, INotificationChannel> Channels { get; init; } = new Dictionary<string, INotificationChannel>();
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -32,10 +37,16 @@ public static class ExtensionLoader
 
     /// <summary>Discovers, loads and matches the extensions of a model without errors. Diagnostics come back sorted
     /// like the loader's (<see cref="Sort"/>); the invoker holds every matched contract when there are no errors.</summary>
-    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model)
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model) => Load(loaded, model, NotificationBindingDef.Default);
+
+    /// <summary>Like <see cref="Load(LoadedModel, AppModel)"/>, and binds the adapters of <paramref name="binding"/> after
+    /// contract matching (KARU928 at the adapter in <c>infra/notifications.yaml</c>); the bound instances are in
+    /// <see cref="ExtensionLoadResult.Channels"/>.</summary>
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding)
     {
         ArgumentNullException.ThrowIfNull(loaded);
         ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(binding);
         var diagnostics = new List<Diagnostic>();
         var projects = Discover(loaded.Root, diagnostics);
 
@@ -60,9 +71,17 @@ public static class ExtensionLoader
         var match = ContractMatcher.Match(model, assemblies, requireAll: complete);
         diagnostics.AddRange(match.Problems.Select(p => Diagnose(p, loaded)));
 
+        var channels = ChannelMatcher.Match(binding, assemblies, requireAll: complete);
+        diagnostics.AddRange(channels.Problems.Select(p => Diagnose(p, loaded)));
+
         var sorted = Sort(diagnostics);
-        var invoker = sorted.Any(d => d.Severity == Severity.Error) ? null : new InProcessInvoker(match.Bound);
-        return new ExtensionLoadResult(sorted, invoker) { Projects = projects };
+        var failed = sorted.Any(d => d.Severity == Severity.Error);
+        var invoker = failed ? null : new InProcessInvoker(match.Bound);
+        return new ExtensionLoadResult(sorted, invoker)
+        {
+            Projects = projects,
+            Channels = failed ? new Dictionary<string, INotificationChannel>() : channels.Bound,
+        };
     }
 
     /// <summary>
@@ -173,6 +192,20 @@ public static class ExtensionLoader
         }
         var at = problem.Location!;
         return new Diagnostic(Show(loaded.Root, at.File), at.Line, at.Col, Severity.Error, code, message);
+    }
+
+    /// <summary>The KARU928 diagnostic of a channel problem, at the <c>adapter</c> value of the channel in
+    /// <c>infra/notifications.yaml</c> (the file at 1:1 when it cannot be found).</summary>
+    public static Diagnostic Diagnose(ChannelProblem problem, LoadedModel loaded)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        ArgumentNullException.ThrowIfNull(loaded);
+        var file = loaded.Notifications;
+        var channels = (file?.Root as YMap)?["channels"] as YMap;
+        var adapter = (channels?[problem.Channel] as YMap)?["adapter"];
+        return adapter is not null
+            ? Diagnostic.Error(adapter, Codes.ChannelAdapter, problem.Message)
+            : Diagnostic.FileError(file?.Path ?? "infra/notifications.yaml", Codes.ChannelAdapter, problem.Message);
     }
 
     /// <summary>Sorts and de-duplicates diagnostics as the loader does: file (ordinal), line, column, code.</summary>

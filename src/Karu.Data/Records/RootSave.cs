@@ -28,7 +28,11 @@ internal static class RootSave
                 var scope = approvals?.Scope(connection, transaction, caller, pipeline)
                     ?? new SaveScope(connection, transaction, caller, pipeline);
                 outcome = write(scope);
-                if (outcome.IsOk) transaction.Commit();
+                if (outcome.IsOk)
+                {
+                    transaction.Commit();
+                    approvals?.Signal?.Wake(); // add-notifications D7: only after a successful commit
+                }
                 else transaction.Rollback();
             }
             catch (DbException error) when (approvals is not null)

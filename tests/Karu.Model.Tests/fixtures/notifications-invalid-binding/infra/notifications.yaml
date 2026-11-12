@@ -1,0 +1,5 @@
+channels:
+  inApp: { adapter: InAppChannel }
+  log: { adapter: LogChannel }
+  bell: { adapter: InAppChannel }
+defaults: { channels: [log, email, log] }

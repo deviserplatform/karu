@@ -1,0 +1,8 @@
+# Development only; the runtime refuses to start with this outside Development.
+devIdentity:
+  users:
+    - { name: sales.dev,   roles: [Sales] }
+    - { name: ghost.dev,   roles: [Sales] }
+    - { name: manager.dev, roles: [Manager, Sales] }
+    - { name: admin.dev,   roles: [Admin, Manager] }
+    - { name: finance.dev, roles: [Finance] }

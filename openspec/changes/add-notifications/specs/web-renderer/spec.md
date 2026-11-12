@@ -65,7 +65,7 @@ the bell, and on failure shows the error and keeps the row unread.
 #### Scenario: Mark one
 - **GIVEN** an unread item and the bell showing `1`
 - **WHEN** the user activates `Mark as read`
-- **THEN** the row loses its unread marker and the bell is hidden
+- **THEN** the row loses its unread marker and the bell's count is hidden (the bell itself stays; decided during apply)
 
 #### Scenario: No detail page
 - **GIVEN** an item with `detailPage: null`

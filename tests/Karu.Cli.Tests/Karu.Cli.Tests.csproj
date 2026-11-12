@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\good\extensions\Good.Extensions\Good.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\mismatch\extensions\Mismatch.Extensions\Mismatch.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\handlers\extensions\Handlers.Extensions\Handlers.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\channels\extensions\Channels.Extensions\Channels.Extensions.csproj" ReferenceOutputAssembly="false" />
     <!-- The sample's extension project: `karu validate samples/backoffice` loads its build output. -->
     <ProjectReference Include="..\..\samples\backoffice\extensions\Catalogue.Extensions\Catalogue.Extensions.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

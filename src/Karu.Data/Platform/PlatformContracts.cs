@@ -112,6 +112,11 @@ public static class PlatformSqlBuilder
         {
             PlatformTable.EntityType => "karu_entity_type",
             PlatformTable.ApprovalDefinition => "karu_approval_definition",
+            PlatformTable.NotificationDefinition => "karu_notification_definition",
+            PlatformTable.User or PlatformTable.ApprovalRequest or PlatformTable.ApprovalStep or PlatformTable.ApprovalAssignment
+                or PlatformTable.ApprovalAudit or PlatformTable.AuditEntry or PlatformTable.AuditChange
+                or PlatformTable.NotificationChannel or PlatformTable.Notification or PlatformTable.NotificationDelivery
+                => throw new ArgumentException("Only registry tables may be renamed.", nameof(table)),
             _ => throw new ArgumentException("Only registry tables may be renamed.", nameof(table))
         };
         return new CompiledSql($"UPDATE {Quote(name)} SET qualified_name = @name WHERE id = @id",
@@ -131,6 +136,10 @@ public static class PlatformSqlBuilder
             "karu_approval_audit" => new HashSet<string>(StringComparer.Ordinal) { "request_id", "assignment_id", "action", "actor_id", "actor_kind", "command_name", "target_entity_type_id", "target_record_id", "comment", "request_model_commit", "execution_model_commit", "occurred_at" },
             "karu_audit_entry" => new HashSet<string>(StringComparer.Ordinal) { "entity_type_id", "record_id", "action", "command_name", "actor_kind", "actor_id", "cause_entry_id", "model_commit", "occurred_at" },
             "karu_audit_change" => new HashSet<string>(StringComparer.Ordinal) { "entry_id", "field_name", "old_value", "new_value", "erased_at" },
+            "karu_notification_channel" => new HashSet<string>(StringComparer.Ordinal) { "name" },
+            "karu_notification_definition" => new HashSet<string>(StringComparer.Ordinal) { "qualified_name" },
+            "karu_notification" => new HashSet<string>(StringComparer.Ordinal) { "definition_id", "recipient_id", "entity_type_id", "record_id", "message_key", "message_text", "created_at", "read_at" },
+            "karu_notification_delivery" => new HashSet<string>(StringComparer.Ordinal) { "notification_id", "channel_id", "status", "attempts", "last_error", "next_attempt_at", "sent_at" },
             _ => throw new ArgumentException("Unknown platform table.", nameof(insert))
         };
         if (insert.Values.Count == 0) throw new ArgumentException("Platform insert requires values.", nameof(insert));

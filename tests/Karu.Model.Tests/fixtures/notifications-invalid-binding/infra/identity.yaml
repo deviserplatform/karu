@@ -1,0 +1,1 @@
+devIdentity: { users: [{ name: manager.dev, roles: [Manager] }, { name: sales.dev, roles: [Sales] }, { name: warehouse.dev, roles: [Warehouse] }] }
