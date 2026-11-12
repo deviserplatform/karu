@@ -15,6 +15,33 @@ public class PilotModelTests
         Assert.Empty(ModelLoader.Load(Pilot).Diagnostics);
     }
 
+    // notifications "Sample rule loads"
+    [Fact]
+    public void Pilot_holds_the_ProductAwaitsApproval_rule()
+    {
+        var result = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(result.Diagnostics);
+        var rule = Assert.Single(result.Model!.Notifications);
+        Assert.Equal(("Catalogue.ProductAwaitsApproval", "catalogue"), (rule.QualifiedName, rule.Feature));
+        Assert.Equal((NotificationTriggerKind.Approval, "Catalogue.ProductApproval", ApprovalNotificationEvent.Requested, (string?)null),
+            (rule.Trigger.Kind, rule.Trigger.Source, rule.Trigger.ApprovalEvent, rule.Trigger.Step));
+        Assert.Equal((NotificationRecipientKind.Approvers, (string?)null), (rule.To.Kind, rule.To.Role));
+        Assert.Equal(("catalogue.notifications.productAwaitsApproval", "Product {sku} ({name}) awaits your approval"),
+            (rule.Message.Key, rule.Message.Text));
+        Assert.Equal(["sku", "name"], rule.Placeholders);
+        Assert.Same(rule, Assert.Single(result.Model.NotificationsOnApproval("Catalogue.ProductApproval", ApprovalNotificationEvent.Requested)));
+    }
+
+    // notification-channels "Sample binding": both channels and the defaults in file order
+    [Fact]
+    public void Pilot_binds_the_in_app_and_log_channels_and_defaults_to_both()
+    {
+        var result = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal([("inApp", "InAppChannel"), ("log", "LogChannel")], result.Notifications.Channels.Select(c => (c.Name, c.Adapter)));
+        Assert.Equal(["inApp", "log"], result.Notifications.Defaults);
+    }
+
     [Fact]
     public void Pilot_metamodel_has_Catalogue_Product_as_specified()
     {

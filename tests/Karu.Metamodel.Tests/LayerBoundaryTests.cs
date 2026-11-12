@@ -69,7 +69,7 @@ public class LayerBoundaryTests
     public void Identity_types_live_in_the_infra_namespace()
     {
         var infra = typeof(AppModel).Assembly.GetTypes().Where(t => t.Namespace == InfraNamespace && t.IsPublic).Select(t => t.Name).ToHashSet();
-        foreach (var name in new[] { "IdentityDef", "DevUserDef" })
+        foreach (var name in new[] { "IdentityDef", "DevUserDef", "NotificationBindingDef", "ChannelBindingDef" })
             Assert.Contains(name, infra);
     }
 
@@ -89,6 +89,7 @@ public class LayerBoundaryTests
     public sealed class Clean { public string Name { get; init; } = ""; public AppModel? Model() => null; }
     // Planted infrastructure violations.
     public sealed class PlantedIdentity { public IdentityDef? Identity { get; init; } }
+    public sealed class PlantedBinding { public NotificationBindingDef? Binding { get; init; } public PlantedBinding(IReadOnlyList<ChannelBindingDef> channels) { _ = channels; } }
     public sealed class PlantedDevUsers { public PlantedDevUsers(IReadOnlyList<DevUserDef> users) { _ = users; } public DevUserDef? Find(string name) => null; }
 
     [Fact]
@@ -100,6 +101,7 @@ public class LayerBoundaryTests
         Assert.Equal(["PlantedMethod.Template (returns)", "PlantedMethod.Use(grids)"], Violations([typeof(PlantedMethod)]).Order().ToList());
         Assert.Empty(Violations([typeof(Clean)]));
         Assert.Equal(["PlantedIdentity.Identity"], Violations([typeof(PlantedIdentity)]));
+        Assert.Equal(["PlantedBinding..ctor(channels)", "PlantedBinding.Binding"], Violations([typeof(PlantedBinding)]).Order(StringComparer.Ordinal).ToList());
         Assert.Equal(["PlantedDevUsers..ctor(users)", "PlantedDevUsers.Find (returns)"], Violations([typeof(PlantedDevUsers)]).Order().ToList());
     }
 }

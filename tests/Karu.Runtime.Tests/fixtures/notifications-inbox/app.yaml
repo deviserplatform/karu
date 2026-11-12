@@ -1,0 +1,5 @@
+schemaVersion: 1
+name: shop
+label: Shop
+features: [catalogue]
+roles: [Sales, Warehouse, Manager]

@@ -525,6 +525,68 @@ the platform applies them:
   the product, so deleting a repriced product answers 409 (referenced). This is intended: the price history keeps its
   product.
 
+## Notification channels
+
+A channel adapter carries a stored notification to a place people read it (mail, chat, a log). The platform stores the
+notification and one delivery per default channel in the business transaction, then calls the adapter **after the
+commit** from a background worker; a failing or slow adapter never changes the business change.
+
+```csharp
+using Karu.Extensions.Sdk;
+
+public sealed class OutboxChannel : NotificationChannel
+{
+    public override async Task<ChannelResult> SendAsync(ChannelMessage message, CancellationToken cancellationToken)
+    {
+        if (message.Recipient.Email is not { } address)
+            return ChannelResult.Failed("The recipient has no email address.");
+        try
+        {
+            var line = $"{address}\t{message.Subject}\t{message.Link}{Environment.NewLine}";
+            await File.AppendAllTextAsync("outbox.tsv", line, cancellationToken);
+            return ChannelResult.Sent();
+        }
+        catch (IOException e)
+        {
+            return ChannelResult.Failed(e.Message);
+        }
+    }
+}
+```
+
+Bind it in `infra/notifications.yaml` by its simple class name (the application model never names a channel):
+
+```yaml
+channels:
+  inApp:  { adapter: InAppChannel }
+  outbox: { adapter: OutboxChannel }
+defaults: { channels: [inApp, outbox] }
+```
+
+- The contract is `INotificationChannel.SendAsync(ChannelMessage, CancellationToken)` returning a `ChannelResult`;
+  derive from `NotificationChannel` or implement the interface. The class is non-abstract and public, with a public
+  parameterless constructor, and is the only class of the model's extension projects with that name that implements the
+  contract. `InAppChannel` and `LogChannel` are built in, need no assembly and are reserved names. A missing, ambiguous
+  or abstract class, one without a usable constructor, or one reusing a built-in name is a KARU928 error at the
+  `adapter` value, found by `karu validate`.
+- `ChannelMessage(Channel, NotificationId, Definition, Recipient, Subject, Body, MessageKey, Link)`: `Recipient` is
+  `ChannelRecipient(Subject, DisplayName, Email)` (`Email` is null when the user has none); `Subject` is the message text
+  cut to 120 characters (the last one `…` when cut), `Body` the full text, `MessageKey` the label key of the text and
+  `Link` the app-relative route of the record's detail page (for example `/catalogue/product/7`), null when there is none.
+- Answer `ChannelResult.Sent()` or `ChannelResult.Failed(error)` (the error text is required and stored as the delivery's
+  last error); `IsSent` and `Error` read them back. An exception counts as failed: the stored text is
+  `<ExceptionType>: <message>`, without a stack, cut to 1000 characters. A send that takes longer than 30 s is cut off
+  (`Timed out after 30 s.`); honour the `CancellationToken` to stop early.
+- Delivery is **at-least-once**: a failed send is retried after 30 s, 2 min, 10 min and 1 h and the fifth failure ends
+  the delivery; a crash between the send and the bookkeeping repeats the send after a lease of 5 minutes. Make the adapter
+  tolerate a repeated `NotificationId`. Adapters get a copy of the message made through JSON and share no platform object.
+- Wire (camelCase, every property always written): `{"channel":"outbox","notificationId":12,"definition":"Catalogue.ProductAwaitsApproval",
+  "recipient":{"subject":"dev:manager.dev","displayName":"manager.dev","email":null},"subject":"…","body":"…","messageKey":"…","link":"/catalogue/product/7"}`;
+  result `{"sent":true}` or `{"sent":false,"error":"Mailbox full"}`. `ToJson()`/`FromJson(JsonElement)` round-trip both.
+- The adapter classes are not contracts: they have no `[KaruContract]` attribute and never raise KARU920.
+
+The example above is compiled in `tests/Karu.Extensions.Tests/ChannelContractTests.cs`.
+
 ## The extensions folder and building
 
 Extension projects live next to the model, one folder per project:

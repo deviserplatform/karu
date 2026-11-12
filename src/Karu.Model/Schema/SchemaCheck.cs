@@ -14,13 +14,14 @@ public sealed class SchemaCheck
     public const string Datasources = "datasources";
     public const string Ui = "ui";
     public const string Identity = "identity";
+    public const string Notifications = "notifications";
 
     readonly Dictionary<string, JsonSchema> _schemas = new();
 
     /// <summary>Loads the schemas embedded in this assembly (the files under schemas/ that editors use).</summary>
     public SchemaCheck()
     {
-        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity })
+        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications })
             _schemas[name] = JsonSchema.FromJsonAsync(ReadEmbedded(name + ".schema.json")).GetAwaiter().GetResult();
     }
 
@@ -166,6 +167,12 @@ public sealed class SchemaCheck
                 return Diag(null, file, token, Codes.SchemaOther, $"the list{where} names an item more than once; list each item once");
             case ValidationErrorKind.TooFewProperties:
                 return Diag(null, file, token, Codes.OutOfRange, $"the block{where} must not be empty");
+            case ValidationErrorKind.TooManyProperties:
+            {
+                var description = e.Schema?.Description;
+                return Diag(null, file, token, Codes.OutOfRange,
+                    description == null ? $"the block{where} has too many keys" : $"the block{where} takes {description}");
+            }
             case ValidationErrorKind.NumberTooSmall:
             case ValidationErrorKind.NumberTooBig:
             {
@@ -253,6 +260,8 @@ public sealed class SchemaCheck
         ["actions"] = "action hint",
         // infra/identity.yaml
         ["users"] = "dev user",
+        // *.app.yaml
+        ["notifications"] = "notification",
     };
 
     /// <summary>Human breadcrumb for a token, e.g. " in field 'number' of entity 'Order'" or " in query 'OpenOrders' > where".</summary>

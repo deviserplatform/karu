@@ -12,9 +12,13 @@ ASP.NET Core host. Endpoints:
   or for an unrestricted caller; and an `approvals` block (definitions with step labels, the Approve/Reject decisions
   with an optional `comment` input of at most 2000 characters, status labels and column labels) on every detail page
   whose entity has an approval definition, for every reader of that page. The start route stays the first feature
-  item. `karu ui samples/backoffice --user manager.dev` prints the same body as the runtime for that user apart from
-  `modelCommit` (page and group last, `ProductDetail` with `approvals`); `--user warehouse.dev` has only the block, and
-  `karu ui samples/backoffice catalogue` prints the feature's detail blocks without the platform page and group;
+  item. The sample also declares a notification rule, so every caller gets the page `karu.MyNotifications` (before
+  `karu.MyApprovals`, no navigation item) and the `notifications` block (see Notifications below).
+  `karu ui samples/backoffice --user manager.dev` prints the same body as the runtime for that user apart from
+  `modelCommit` (`karu.MyNotifications` then `karu.MyApprovals` as the last pages, the group `Approvals` last,
+  `ProductDetail` with `approvals`); `--user warehouse.dev` has the approvals block and `karu.MyNotifications` as its
+  last page but no `Approvals` group, and
+  `karu ui samples/backoffice catalogue` prints the feature's detail blocks without the platform pages and group;
   `karu ui samples/backoffice customers` prints `CustomerList`, `CustomerCreate` and `CustomerDetail` (value fields and
   the `addresses` collection, no page for the child entity). A Manager's navigation is `Catalogue`, `Customers`,
   `Approvals`; `warehouse.dev` and `finance.dev` cannot read customers and see no `Customers` group.
@@ -468,6 +472,96 @@ dialog. The shared sample uses them for
 ProductApproval (see Hand verification); the independent approval API fixtures
 exercise failure cases without changing the generic no-approvals command examples
 below.
+
+### Notifications
+
+Every notification is addressed to one persisted user. The API below is private: it
+authenticates like My pending approvals (a signed-in caller whose subject is configured
+and persisted; otherwise 401 `unauthenticated`, `Sign in to use this application.`, even
+with role checks off) and every query filters by the caller's own user id. The checks run
+in the order 401, then 400, then 404. The bell and the My notifications page of the
+renderer (template `notifications`) use these routes; metadata of a model with a
+notification rule carries the page `karu.MyNotifications` (after the feature pages, before
+`karu.MyApprovals`, no navigation item) and the top-level block
+`"notifications": {"page":"karu.MyNotifications","unreadEndpoint":"/api/notifications/unread","readAllEndpoint":"/api/notifications/read-all"}`
+for every caller. A model without rules has neither, and its metadata is unchanged.
+
+| Route | Answer |
+|---|---|
+| `GET /api/notifications?page=1&size=25` | 200 `{items,total,unread,page,size}`, newest (highest id) first; `total` and `unread` count all of the caller's notifications, not the page |
+| `GET /api/notifications/unread` | 200 `{"count":3}` |
+| `POST /api/notifications/{id}/read` | 200 `{"id":12,"readAt":"2026-11-11T10:05:00.456Z"}`; repeating keeps the first `readAt` |
+| `POST /api/notifications/read-all` | 200 `{"marked":3}` (only the caller's unread rows; 0 when none) |
+
+```json
+{"items":[{"id":12,"definition":"Catalogue.ProductAwaitsApproval","message":{"key":"catalogue.notifications.productAwaitsApproval","text":"Product NT-1 (Lamp) awaits your approval"},"createdAt":"2026-11-11T10:00:00.123Z","readAt":null,"record":{"entity":"Catalogue.Product","id":7,"detailPage":"ProductDetail"}}],"total":1,"unread":1,"page":1,"size":25}
+```
+
+`record` is `null` for a notification without a link. `detailPage` is `<Entity>Detail` when the
+entity is in the model and the caller's current roles may read it, else `null` (the
+entity or the rule may be gone from the model: the stored names are still listed). Times
+are UTC with milliseconds.
+
+Errors use the usual `{"errors":[{"field","code","message"}]}` envelope:
+
+| Status | Code | Field | Message |
+|---|---|---|---|
+| 401 | `unauthenticated` | null | `Sign in to use this application.` |
+| 400 | `unknownParameter` | the key | `Unknown notification query parameter '<name>'.` (the list accepts only `page` and `size`; `unread` accepts none) |
+| 400 | `invalidPaging` | `page` / `size` | `Page must be a positive integer.` / `Size must be an integer between 1 and 100.` |
+| 404 | `notFound` | null | `Notification was not found.` (an unknown, malformed or another user's id: identical bodies) |
+
+What a text may reveal: `message.text` is the text rendered when the notification was
+created, from the rule's template and the record's values at that moment (decimals with
+their scale, ISO dates, `true`/`false`, enum values), and is never rendered again: a later
+edit of the template, or of the record, does not change it. It is shown to the recipient
+only, but it is stored on the platform tables and, with `LogChannel`, written to the log, so
+a rule's template must not name a field the recipient may not see. `message.key` is the
+translation key of the template (the renderer shows the stored `text`; no localisation yet).
+
+Marking read is a platform write in its own short transaction, outside the root write
+gate (it touches no model record, is not audited in `karu_audit_entry`, and never waits
+on a running approval or save). It needs a signed-in persisted user but no role.
+
+On the sample: `ProductAwaitsApproval` (`catalogue.app.yaml`) tells the approvers of the first step when a product
+enters Draft, and `infra/notifications.yaml` binds `inApp` and `log` with both as defaults. By hand, start the runtime
+on a temp copy as in the walkthrough above (Development, which `devIdentity` needs anyway), sign `admin.dev` in once
+(`POST /api/session`; a user who never signed in has no row to notify), then as `manager.dev` create a product.
+`GET /api/notifications` as `manager.dev` and as `admin.dev` each lists `Product <sku> (<name>) awaits your approval`
+with `record.detailPage` `ProductDetail`; as `sales.dev` (not a Manager) the list stays empty and the runtime log has one
+`Karu.Notifications` line per Manager (`... to dev:manager.dev: ...`). A product created before a Manager's first
+sign-in leaves no notification for that Manager.
+
+#### Delivery after commit
+
+Each notification has one delivery row per default channel (`infra/notifications.yaml`). The
+in-app delivery is `Sent` when it is written; every other one starts `Pending` and is sent by a
+background worker **after** the business transaction has committed, so an adapter never delays
+a response and its failure never changes one (a write that answered 201 stays 201 and only the
+delivery records the error; a write that rolled back has no deliveries, so nothing is sent).
+The worker exists when the model declares a rule or the binding has a channel beyond the
+in-app one. It runs once at start (Pending rows survive a restart and are picked up), after
+every committed write that may have created deliveries, and at least every 5 s, and it stops
+with the host.
+
+- **Send.** A due row (`Pending`, `next_attempt_at` reached) is claimed with a guarded UPDATE in
+  its own short transaction (so of two workers exactly one sends), sent outside any transaction
+  with a 30 s timeout, and then marked in another short transaction. Delivery writes use plain
+  transactions, not the root write gate.
+- **Retries.** A failed send (the adapter answers failed, throws or times out) is retried after
+  **30 s, 2 min, 10 min and 1 h**; the error is stored in `last_error`. After the **5th**
+  failed attempt the delivery is `Failed` and is never sent again. A delivery whose channel is
+  no longer in the binding is `Failed` at once with `Channel '<name>' is not bound in
+  infra/notifications.yaml.`
+- **Lease and at-least-once.** A claim leases the row for **5 min**. If the runtime stops
+  between the send and the stored result, the row is sent again once the lease ends, so
+  delivery is **at-least-once**: an adapter may see the same `NotificationId` twice and should
+  tolerate it. A `Sent` or `Failed` row is never sent again.
+- **Log channel.** `adapter: LogChannel` writes one Information entry per delivery, category
+  `Karu.Notifications`: `Notification <id> <definition> to <subject>: <text>`. It runs in
+  Development only: any other environment refuses to start (exit 2, `LogChannel writes message
+  texts to the log and runs only in Development; remove it from infra/notifications.yaml.`),
+  because the text carries record values.
 
 ### Commands, deletes and per-record actions
 

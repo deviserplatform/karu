@@ -38,6 +38,10 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// services without the runtime platform context, D1.10). Set by <see cref="ApprovalRuntimeContext"/>.</summary>
     internal AuditTrailWriter? Audit { get; set; }
 
+    /// <summary>The notification service (add-notifications D6); null disables notifications (standalone services without the
+    /// runtime platform context). Set by <see cref="ApprovalRuntimeContext"/>.</summary>
+    internal Karu.Data.Notifications.NotificationService? Notifications { get; set; }
+
     internal WriteAudit Audits => _audits ??= new WriteAudit(this);
     private WriteAudit? _audits;
 

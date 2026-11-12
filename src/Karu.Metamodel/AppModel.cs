@@ -52,6 +52,19 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
     /// <summary>Approval definitions in feature and declaration order.</summary>
     public IEnumerable<ApprovalDef> Approvals => Features.SelectMany(f => f.Approvals);
 
+    /// <summary>Notification rules in feature and declaration order.</summary>
+    public IEnumerable<NotificationDef> Notifications => Features.SelectMany(f => f.Notifications);
+
+    /// <summary>The rules triggered by a domain event (qualified name), in model order.</summary>
+    public IReadOnlyList<NotificationDef> NotificationsOnEvent(string qualifiedEvent) =>
+        Notifications.Where(n => n.Trigger.Kind == NotificationTriggerKind.Event && n.Trigger.Source == qualifiedEvent).ToArray();
+
+    /// <summary>The rules triggered by an approval event (approval by qualified name), in model order. A rule's optional
+    /// step filter is not applied here.</summary>
+    public IReadOnlyList<NotificationDef> NotificationsOnApproval(string qualifiedApproval, ApprovalNotificationEvent approvalEvent) =>
+        Notifications.Where(n => n.Trigger.Kind == NotificationTriggerKind.Approval && n.Trigger.Source == qualifiedApproval
+            && n.Trigger.ApprovalEvent == approvalEvent).ToArray();
+
     /// <summary>An event by qualified name, e.g. Catalogue.ProductRepriced.</summary>
     public EventDef? FindEvent(string qualifiedName) =>
         Events.FirstOrDefault(e => e.QualifiedName == qualifiedName);

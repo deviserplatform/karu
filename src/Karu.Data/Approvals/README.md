@@ -375,3 +375,25 @@ request, the stored Role is among the current configured roles (or the step is a
 Resolver step), and the target is readable with those current roles. It mirrors the
 pending query's filters and ignores model-commit mismatch; both provider API suites
 pin the parity (canDecide assignments equal the pending items per user and record).
+
+## Notification hooks
+
+Notification rules (add-notifications D6/D7) fire inside the write transaction through
+`scope.Pipeline.Notifications?.Fire(...)`; a null service (standalone, no runtime context)
+fires nothing. `Fire` never commits, so a refusal, an exception or a failed insert rolls the
+rules' rows back with the change.
+
+- `EventDispatcher.Fire`: per emitted event, the subscribers run first (only when there are
+  any; the missing-invoker error stays tied to them), then every rule of
+  `AppModel.NotificationsOnEvent(event)` fires in model order with the command's entity, the
+  record id and the record as written (for a delete, as it was before), with `id` added.
+  A subscriber refusal returns before the rules run. Implicit CRUD emits no event, so fires none.
+- `ApprovalEngine.Notify`: `requested` after the assignments of an activated step are added
+  (in `Activate` and in `Decide`'s progression; `approvers` = that step's assignees, rules whose
+  `step` is null or equals the step); `decided` after the assignment decision and its audit
+  (approve or reject, step = the active step); `completed` in `Complete` after the completion
+  command and the `Completed` audit (step filter never matches, rules with a step are refused at
+  load). The requester is `request.RequestedBy`. The record is read in the transaction at that
+  moment (stored values only) and only when a rule applies. An all-skipped run fires `completed` only.
+- Wake-up: `RootSave` and `ApprovalDecisionService` call `ApprovalRuntimeContext.Signal?.Wake()`
+  right after a successful `Commit()`; never before it, never after a rollback.

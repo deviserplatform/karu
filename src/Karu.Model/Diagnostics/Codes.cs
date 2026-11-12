@@ -163,6 +163,9 @@ public static class Codes
     public const string DefaultDatasourceMissing = "KARU705";
     /// <summary>app.yaml declares roles and infra/identity.yaml is missing.</summary>
     public const string IdentityMissing = "KARU706";
+    /// <summary>infra/notifications.yaml: a default channel that is not declared or is listed twice, no channel (or more
+    /// than one) bound to InAppChannel, or the in-app channel missing from the defaults.</summary>
+    public const string NotificationBinding = "KARU707";
 
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>
@@ -203,6 +206,15 @@ public static class Codes
     public const string ApprovalCompletion = "KARU816";
     /// <summary>An unknown/non-string completion binding or an unbound required command input.</summary>
     public const string ApprovalInput = "KARU817";
+    /// <summary>A notification trigger: an unknown event or approval, an unknown approval event (escalated is not built
+    /// yet), an unknown step, a step on completed or on an event trigger.</summary>
+    public const string NotificationTrigger = "KARU818";
+    /// <summary>A notification recipient: approvers without approval event requested, requester without an approval
+    /// trigger, a role that is undeclared or System, or a role when the model declares no roles.</summary>
+    public const string NotificationRecipient = "KARU819";
+    /// <summary>A notification message placeholder: a reference, an unknown or non-stored computed field, an unclosed or
+    /// stray brace, or a field the triggering event's record does not carry.</summary>
+    public const string NotificationPlaceholder = "KARU820";
 
     // 9xx contracts and extensions: the model side (901-908, YAML), the implementation side (911-920, extensions/) and
     // 921-927 handlers, events and subscribers (YAML)
@@ -276,4 +288,8 @@ public static class Codes
     public const string SubscriberEvent = "KARU926";
     /// <summary>An event that no command lists in <c>emits</c> (warning).</summary>
     public const string UnemittedEvent = "KARU927";
+    /// <summary>A notification channel adapter (infra/notifications.yaml) that no extension project provides as a usable
+    /// class implementing the channel contract: unknown, ambiguous, abstract or without a public parameterless
+    /// constructor, or named like a built-in adapter.</summary>
+    public const string ChannelAdapter = "KARU928";
 }

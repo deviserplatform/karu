@@ -167,7 +167,7 @@ internal static class SampleCustomerCases
         var warehouse = await h.Client("warehouse.dev");
         var wh = (await Send(warehouse, "GET", "/api/metadata")).Json;
         Assert.Equal(["Catalogue"], wh.GetProperty("navigation").EnumerateArray().Select(g => g.GetProperty("label").GetProperty("text").GetString()));
-        Assert.Equal(["ProductList", "ProductDetail"], wh.GetProperty("pages").EnumerateArray().Select(p => p.GetProperty("name").GetString()));
+        Assert.Equal(["ProductList", "ProductDetail", "karu.MyNotifications"], wh.GetProperty("pages").EnumerateArray().Select(p => p.GetProperty("name").GetString()));
         Assert.Equal(403, (await Send(warehouse, "GET", Customers)).Status);
     });
 

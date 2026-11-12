@@ -26,13 +26,15 @@ public static class EffectiveUi
     {
         var pages = Pages(model, ui, caller);
         var groups = model.Features.SelectMany(f => Navigation(ui, f, pages)).ToList();
+        var notifications = NotificationsUi.Block(model);
+        if (notifications is not null) pages.Add(new("", NotificationsUi.MyNotifications(), true)); // after the feature pages, before My approvals; no navigation item
         if (ApprovalsUi.Visible(model, caller))
         {
             var (page, group) = ApprovalsUi.MyApprovals(model, caller);
             pages.Add(new("", page, true));
             groups.Add(group);
         }
-        return Envelope(model, pages.Where(p => p.Visible).ToList(), groups);
+        return Envelope(model, pages.Where(p => p.Visible).ToList(), groups, notifications);
     }
 
     /// <summary>The effective UI restricted to one feature's pages and navigation groups, for
@@ -56,7 +58,7 @@ public static class EffectiveUi
     /// see it (no read, or no create for a create page). Hidden pages still resolve navigation references.</summary>
     private sealed record Placed(string Feature, UiPage Page, bool Visible);
 
-    private static UiMetadata Envelope(AppModel model, IReadOnlyList<Placed> pages, IReadOnlyList<UiNavGroup> groups)
+    private static UiMetadata Envelope(AppModel model, IReadOnlyList<Placed> pages, IReadOnlyList<UiNavGroup> groups, UiNotifications? notifications = null)
     {
         var first = groups.SelectMany(g => g.Items).FirstOrDefault();
         var route = first != null
@@ -68,7 +70,8 @@ public static class EffectiveUi
             ModelCommit: "",
             start ?? pages.FirstOrDefault()?.Page.Route ?? "",
             groups,
-            pages.Select(p => p.Page).ToList());
+            pages.Select(p => p.Page).ToList(),
+            notifications);
     }
 
     // ---- pages ----

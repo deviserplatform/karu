@@ -630,6 +630,7 @@ transaction, so a rolled-back change notifies nobody. The renderer gets a bell w
 **Relies on:** ADR-0018, ADR-0026 (contract style), ADR-0027; pilot-model Q17, Q21, Q22. **Models touched:** application model,
 infrastructure model, UI defaults. **Out of scope:** email and chat channels, preferences, digests, approve links.
 **Gate:** an approval request notifies its approvers in-app in the same transaction; a rolled-back request sends nothing.
+**Status:** built (change add-notifications, 2026-11-12): `notifications:` rules, platform migration 3, the SDK channel contract, `inApp` and `log` channels bound in `infra/notifications.yaml`, deliveries sent by a worker after commit with retries, the bell and My notifications page, the sample rule `ProductAwaitsApproval` (no application migration), and a smoke test on the real runtime. `channels:` on a rule, an external channel, preferences, digests and approve links stay open.
 
 **A. Start and propose**
 

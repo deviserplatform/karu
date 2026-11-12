@@ -9,6 +9,11 @@ internal static class SampleApprovals
 {
     private static readonly (string Added, string Before)[] Changes =
     [
+        // add-notifications group 10: the rule refers to ProductApproval, so it goes first.
+        ("\n# Tells the signed-in Managers when a product awaits their decision (change add-notifications). In-app notifications\n" +
+         "# reach users who have signed in once; the log channel (infra/notifications.yaml) is Development only.\n" +
+         "notifications:\n  ProductAwaitsApproval:\n    trigger: { approval: ProductApproval, event: requested }\n    to: { approvers: true }\n" +
+         "    message: { key: catalogue.notifications.productAwaitsApproval, text: 'Product {sku} ({name}) awaits your approval' }\n", ""),
         ("  RecordRejection:      { kind: commandHandler, input: Product }\n", ""),
         ("  # Platform-only: run by ProductApproval's onApproved, never by a user (permission [System] below).\n", ""),
         ("  # Platform-only onRejected completion: the product stays Draft; the approval audit keeps the rejection comment.\n" +

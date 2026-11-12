@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu notification channels (infra/notifications.yaml)",
+  "description": "Binds channel names to adapters and names the channels every notification uses by default. Exactly one channel binds InAppChannel and it must be a default.",
+  "type": "object",
+  "properties": {
+    "channels": {
+      "type": "object",
+      "description": "Channels by name (camelCase), each bound to an adapter class.",
+      "patternProperties": {
+        "^[a-z][A-Za-z0-9]*$": {
+          "type": "object",
+          "properties": {
+            "adapter": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Za-z0-9]*$",
+              "description": "Class name of the adapter: InAppChannel, LogChannel, or a class of the model's extension projects."
+            }
+          },
+          "required": ["adapter"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "defaults": {
+      "type": "object",
+      "description": "Channels every notification is sent through.",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+          "description": "Channel names declared under channels, in delivery order."
+        }
+      },
+      "required": ["channels"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["channels", "defaults"],
+  "additionalProperties": false
+}

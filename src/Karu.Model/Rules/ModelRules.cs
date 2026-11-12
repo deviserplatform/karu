@@ -40,6 +40,8 @@ public static class ModelRules
         EventRules.Check(model, diags);
         AccessRules.Check(model, diags);
         ApprovalRules.Check(model, diags);
+        NotificationRules.Check(model, diags);
+        NotificationBindingRules.Check(model, diags);
         RenameRules.CheckRegistries(model, diags);
         DatasourceRules.Check(model.Datasources, diags);
         UiRules.Check(model, diags);

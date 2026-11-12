@@ -1,0 +1,13 @@
+entities:
+  Order:
+    fields:
+      number: { type: string, required: true, unique: true, max: 40 }
+notifications:
+  RepriceSeenInOrders:
+    trigger: { event: Catalogue.ProductRepricd }
+    to: { role: Warehouse }
+    message: { key: orders.notifications.repriceSeen, text: 'Price of {sku} changed' }
+  ProductApprovalSeenInOrders:
+    trigger: { approval: Catalogue.ProductApproval, event: decided }
+    to: { approvers: true }
+    message: { key: orders.notifications.approvalSeen, text: 'An approval is pending' }

@@ -1,0 +1,52 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true, max: 40 }
+      name: { type: string, required: true, max: 200 }
+      price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+stateMachines:
+  Product.status: { Draft: [Active] }
+commands:
+  Publish: { on: Product, transition: { from: Draft, to: Active } }
+  Reject: { on: Product, sets: { name: $input.reason }, input: { reason: { type: string, required: true, max: 200 } } }
+  RepriceProduct:
+    on: Product
+    sets: { price: $input.price }
+    input: { price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 } }
+    emits: [ProductRepriced]
+permissions:
+  Product: { read: [Sales, Manager], create: [Manager], update: [Manager] }
+  Publish: [System]
+  Reject: [System]
+  RepriceProduct: [Manager]
+events:
+  ProductRepriced: { fields: { sku: string, name: string, price: decimal } }
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: ManagerReview
+        approvers: { role: Manager }
+        rule: any
+    onApproved: Publish
+    onRejected: { command: Reject, input: { reason: $comment } }
+notifications:
+  ProductAwaitsApproval:
+    trigger: { approval: ProductApproval, event: requested, step: ManagerReview }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.productAwaitsApproval, text: 'Product {sku} ({name}) awaits your approval' }
+  ProductDecided:
+    trigger: { approval: ProductApproval, event: decided }
+    to: { requester: true }
+    message: { key: catalogue.notifications.productDecided, text: 'A decision was made on {name}' }
+  ProductApprovalDone:
+    renamedFrom: ProductFinished
+    trigger: { approval: ProductApproval, event: completed }
+    to: { role: Manager }
+    message: { key: catalogue.notifications.productApprovalDone, text: '{name} is done; {price} again {name}' }
+  ProductRepricedNotice:
+    trigger: { event: ProductRepriced }
+    to: { role: Sales }
+    message: { key: catalogue.notifications.productRepriced, text: '{sku} costs {price} now' }

@@ -70,8 +70,8 @@ public static class Program
         IReadOnlyList<Diagnostic> diagnostics = loaded.Diagnostics;
         if (!loaded.HasErrors)
         {
-            var model = MetamodelBuilder.Build(loaded).Model!;
-            diagnostics = ExtensionLoader.Sort(loaded.Diagnostics.Concat(ExtensionLoader.Load(loaded, model).Diagnostics));
+            var built = MetamodelBuilder.Build(loaded);
+            diagnostics = ExtensionLoader.Sort(loaded.Diagnostics.Concat(ExtensionLoader.Load(loaded, built.Model!, built.Notifications).Diagnostics));
         }
         var errors = PrintDiagnostics(diagnostics, io.Out, summary: diagnostics.Count > 0);
         if (errors > 0) return 1;

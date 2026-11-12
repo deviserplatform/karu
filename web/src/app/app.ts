@@ -1,6 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MetadataService, shortCommit } from './core/metadata';
+import { NOTIFICATION_LABELS, NotificationsService, countText } from './core/notifications';
 import { SessionService } from './core/session';
 
 @Component({
@@ -11,8 +12,21 @@ import { SessionService } from './core/session';
     <header class="bg-primary-700 text-on-primary">
       <div class="flex items-center gap-2 px-4 py-3">
         <span class="text-lg font-semibold" data-testid="app-title">{{ meta()?.app?.label?.text ?? 'Karu' }}</span>
+        @if (bellRoute(); as route) {
+          <a
+            [routerLink]="'/' + route"
+            data-testid="notification-bell"
+            [attr.aria-label]="bellLabel"
+            class="relative ml-auto flex items-center rounded px-3 py-1.5 hover:bg-primary-600"
+          >
+            <span aria-hidden="true">🔔</span>
+            @if (unread() > 0) {
+              <span data-testid="notification-count" class="ml-1 rounded-full bg-danger px-1.5 text-xs font-semibold text-on-primary">{{ countLabel() }}</span>
+            }
+          </a>
+        }
         @if (user(); as u) {
-          <div class="relative ml-auto" data-testid="user-control">
+          <div class="relative" [class.ml-auto]="!bellRoute()" data-testid="user-control">
             <button
               type="button"
               data-testid="user-menu"
@@ -87,6 +101,21 @@ export class App {
   protected user = this.session.user;
   protected needsSignIn = this.session.needsSignIn;
   protected menuOpen = signal(false);
+  private notifications = inject(NotificationsService);
+  protected unread = this.notifications.unread;
+  protected countLabel = computed(() => countText(this.unread()));
+  protected readonly bellLabel = NOTIFICATION_LABELS.bell.text;
+  /** The notifications page route when the bell shows: a signed-in user, the metadata block and no 401 so far. */
+  protected bellRoute = computed(() => {
+    const m = this.md.meta();
+    const n = m?.notifications;
+    if (!m || !n || !this.session.user() || !this.notifications.available()) return null;
+    return m.pages.find((p) => p.name === n.page)?.route ?? null;
+  });
+  private readonly startBell = effect(() => {
+    const n = this.md.meta()?.notifications;
+    if (n && this.session.user()) untracked(() => this.notifications.start(n));
+  });
   /** The dev users the switch offers: everyone but the signed-in user. */
   protected others = computed(() => this.session.devUsers().filter((u) => u.name !== this.user()?.name));
   protected switchTo(name: string) {

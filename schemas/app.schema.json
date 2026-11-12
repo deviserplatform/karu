@@ -273,10 +273,65 @@
         "required": ["fields"],
         "additionalProperties": false
       }
+    },
+    "notifications": {
+      "type": "object",
+      "description": "Notification rules by name (PascalCase): tell people when a domain event fires or an approval changes.",
+      "additionalProperties": { "$ref": "#/definitions/notification" }
     }
   },
   "additionalProperties": false,
   "definitions": {
+    "notification": {
+      "type": "object",
+      "description": "A notification rule: when the trigger happens, the recipient gets the message.",
+      "properties": {
+        "trigger": {
+          "type": "object",
+          "description": "An event (event: Name or Feature.Name), or an approval event (approval: Name, event: requested | decided | completed) with an optional step.",
+          "properties": {
+            "event": { "type": "string", "description": "A domain event, or requested, decided or completed with an approval." },
+            "approval": {
+              "type": "string",
+              "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+              "description": "The approval: Name, or Feature.Name for an approval of another feature."
+            },
+            "step": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "description": "Only for requested and decided: the approval step." }
+          },
+          "required": ["event"],
+          "additionalProperties": false
+        },
+        "to": {
+          "type": "object",
+          "description": "exactly one of role, approvers, requester",
+          "properties": {
+            "role": { "$ref": "#/definitions/role" },
+            "approvers": { "enum": [true], "description": "The approvers of the step that was just activated (event requested)." },
+            "requester": { "enum": [true], "description": "The user who started the approval run." }
+          },
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false
+        },
+        "message": {
+          "type": "object",
+          "description": "The message: a translation key and the default text with {field} placeholders.",
+          "properties": {
+            "key": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*(\\.[A-Za-z0-9]+)+$" },
+            "text": { "type": "string", "minLength": 1 }
+          },
+          "required": ["key", "text"],
+          "additionalProperties": false
+        },
+        "renamedFrom": {
+          "type": "string",
+          "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
+          "description": "Registry identity only."
+        }
+      },
+      "required": ["trigger", "to", "message"],
+      "additionalProperties": false
+    },
     "approval": {
       "type": "object",
       "properties": {

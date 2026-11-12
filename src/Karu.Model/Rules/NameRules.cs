@@ -225,6 +225,34 @@ static partial class NameRules
         return false;
     }
 
+    /// <summary>Checks a notification rule name (add-notifications D2): PascalCase (KARU305), and not the name of an
+    /// entity, query, value object, command, contract, event, approval or page of its feature (KARU505, reported once,
+    /// at the rule). Returns false when the name is reported.</summary>
+    public static bool CheckNotification(YScalar key, FeatureSymbols feature, YMap? ui, List<Diagnostic> diags)
+    {
+        var name = key.Value;
+        if (!PascalRx().IsMatch(name))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"notification name '{name}' must be PascalCase, e.g. {Suggest(name, pascal: true)}"));
+            return false;
+        }
+        var kind = feature.Entities.ContainsKey(name) ? "an entity"
+            : feature.Queries.ContainsKey(name) ? "a query"
+            : feature.ValueObjects.ContainsKey(name) ? "a value object"
+            : (feature.App?["commands"] as YMap)?.KeyOf(name) != null ? "a command"
+            : (feature.App?["contracts"] as YMap)?.KeyOf(name) != null ? "a contract"
+            : (feature.App?["events"] as YMap)?.KeyOf(name) != null ? "an event"
+            : (feature.App?["approvals"] as YMap)?.KeyOf(name) != null ? "an approval"
+            : (ui?["pages"] as YMap)?.KeyOf(name) != null || new[] { "List", "Detail", "Create" }.Any(suffix =>
+                name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal)
+                && feature.Entities.ContainsKey(name[..^suffix.Length])) ? "a page" : null;
+        if (kind == null) return true;
+        diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+            $"'{name}' is already {kind} in this feature; notifications share the element namespace, so rename the notification"));
+        return false;
+    }
+
     public static void CheckEnumValue(YScalar value, List<Diagnostic> diags)
     {
         if (!PascalRx().IsMatch(value.Value))
