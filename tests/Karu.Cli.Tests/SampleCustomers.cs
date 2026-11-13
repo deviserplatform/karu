@@ -1,7 +1,7 @@
 namespace Karu.Cli.Tests;
 
 /// <summary>What add-children-and-value-objects D12 added to the sample (group 12): the <c>customers</c> feature, its
-/// entry in <c>app.yaml</c> and the 0004 scripts. Tests that rewind a sample copy to an earlier migration take it out
+/// entry in <c>app.yaml</c> and the 0004 scripts (add-connector-ports adds infra/connectors.yaml, removed and restored with it). Tests that rewind a sample copy to an earlier migration take it out
 /// first, so the copy matches the sample as it was at that migration and the goldens stay byte-identical; the
 /// snapshot rewinds with the PriceChange cut (Customers entities follow it) or is deleted with the migrations folder.</summary>
 internal static class SampleCustomers
@@ -19,6 +19,14 @@ internal static class SampleCustomers
         Assert.Contains(Listed, yaml);
         File.WriteAllText(app, yaml.Replace(Listed, Before));
         Directory.Delete(Path.Combine(model, "features", "customers"), true);
+        // add-connector-ports: the binding of Customers.TaxRegistry goes with the feature that declares the port.
+        var connectors = Path.Combine(model, "infra", "connectors.yaml");
+        if (File.Exists(connectors)) File.Delete(connectors);
+        foreach (var e in new[] { "Customers.Extensions", "Customers.Extensions.Tests" })
+        {
+            var folder = Path.Combine(model, "extensions", e);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
         var migrations = Path.Combine(model, "migrations");
         if (Directory.Exists(migrations))
             foreach (var f in Directory.GetFiles(migrations, "0004_*.sql", SearchOption.AllDirectories)
@@ -31,6 +39,13 @@ internal static class SampleCustomers
     public static void Restore(string model, string sample, bool taxNumber = false)
     {
         File.Copy(Path.Combine(sample, "app.yaml"), Path.Combine(model, "app.yaml"), true);
+        var connectors = Path.Combine(sample, "infra", "connectors.yaml");
+        if (File.Exists(connectors)) File.Copy(connectors, Path.Combine(model, "infra", "connectors.yaml"), true);
+        foreach (var e in new[] { "Customers.Extensions", "Customers.Extensions.Tests" })
+        {
+            var from = Path.Combine(sample, "extensions", e);
+            if (Directory.Exists(from)) CopySources(from, Path.Combine(model, "extensions", e));
+        }
         var target = Path.Combine(model, "features", "customers");
         Directory.CreateDirectory(target);
         foreach (var f in Directory.GetFiles(Path.Combine(sample, "features", "customers")))
@@ -40,5 +55,11 @@ internal static class SampleCustomers
         var yaml = File.ReadAllText(customers);
         Assert.Contains(TaxNumberLine, yaml);
         File.WriteAllText(customers, yaml.Replace(TaxNumberLine, ""));
+    }
+
+    static void CopySources(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
     }
 }

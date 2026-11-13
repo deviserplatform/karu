@@ -64,17 +64,17 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Model.Tests && dotnet build Karu.slnx`,
 then the backend gate.
 
-- [ ] 1.1 Extend the schemas per design D2. Verify in `PortSchemaTests` and `ConnectorSchemaTests`: "Port without
+- [x] 1.1 Extend the schemas per design D2. Verify in `PortSchemaTests` and `ConnectorSchemaTests`: "Port without
       operations", "Other port kind", "Misspelt binding key", "Top-level key misspelt", "Literal value", "Lowercase
       secret name", "Both keys", a `uses` item with a bad pattern, and that `SchemaKeywordTests` passes with seven files
       and no forbidden keyword.
-- [ ] 1.2 Add the metamodel types of design D3. Verify in `PortMetamodelTests` the constructor refusals (an enum
+- [x] 1.2 Add the metamodel types of design D3. Verify in `PortMetamodelTests` the constructor refusals (an enum
       field, a value field without parts, `uses` on a rule, an unqualified `uses` name), `QualifiedName`, `FindPort`,
       `ConnectorBindingDef.Empty`, `DefaultTimeout`, and the layer boundary test.
-- [ ] 1.3 Build both from YAML. Verify "Sample port loads" and "Value object of another feature" (metamodel shape, on
+- [x] 1.3 Build both from YAML. Verify "Sample port loads" and "Value object of another feature" (metamodel shape, on
       the fixture), "Handler uses its feature's port", "Sample binding loads", "Default timeout", "Both forms load",
       no binding file giving `Empty`, and that a model without ports builds exactly as before.
-- [ ] 1.4 Add the codes and switch the `cmd-schema-events` fixture. Verify `dotnet build Karu.slnx`, the
+- [x] 1.4 Add the codes and switch the `cmd-schema-events` fixture. Verify `dotnet build Karu.slnx`, the
       `CommandLoadingTests` theory and the generic `expected.txt` fixture test pass, and the backend gate is green.
 
 ## 2. SDK port types and handler context
@@ -89,17 +89,17 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~PortSdk|FullyQualifiedName~HandlerContext|FullyQualifiedName~SdkBoundary|FullyQualifiedName~Wire|FullyQualifiedName~Invocation"`,
 then the backend gate.
 
-- [ ] 2.1 `PortValues`, `PortSchema`, `OperationSchema`. Verify "Read the output", "Misspelt output field", a value
+- [x] 2.1 `PortValues`, `PortSchema`, `OperationSchema`. Verify "Read the output", "Misspelt output field", a value
       field as `ValueRecord` and as a dictionary of parts, exact decimals, dates, UTC datetimes, nulls, and the JSON
       round trip.
-- [ ] 2.2 `HandlerContext`, `IPortClient`, `PortException`, `PortAdapter`, `PortSettingAttribute`, `PortCallContext`,
+- [x] 2.2 `HandlerContext`, `IPortClient`, `PortException`, `PortAdapter`, `PortSettingAttribute`, `PortCallContext`,
       `PortSettings`. Verify "Settings printed" (names only), an undeclared key throwing with the declared keys, and the
       safe `PortException` messages for both kinds.
-- [ ] 2.3 Handler base. Verify "Existing handler unchanged" (a two-argument handler called through the context form),
+- [x] 2.3 Handler base. Verify "Existing handler unchanged" (a two-argument handler called through the context form),
       a context-form handler receiving the request id, and that `SdkBoundaryTests` still passes (no new references).
-- [ ] 2.4 Wire format. Verify `HandlerInput` JSON is byte-identical without the new properties and round-trips with
+- [x] 2.4 Wire format. Verify `HandlerInput` JSON is byte-identical without the new properties and round-trips with
       them, and `ForPortFailure` writes and reads `port` while other results never carry it.
-- [ ] 2.5 Document ports in the SDK README. Verify the section's handler and adapter examples compile in
+- [x] 2.5 Document ports in the SDK README. Verify the section's handler and adapter examples compile in
       `PortSdkTests` and state the transaction limit and idempotency keys.
 
 ## 3. Model rules for ports, uses and bindings
@@ -115,15 +115,15 @@ Files:
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests`, then the backend gate.
 
-- [ ] 3.1 Port declarations (KARU929, KARU305, KARU505). Verify "Port named like an entity", "Misspelt value
+- [x] 3.1 Port declarations (KARU929, KARU305, KARU505). Verify "Port named like an entity", "Misspelt value
       object", "Entity as a port type", `enum` and `ref` as types, a camelCase port name and a PascalCase field name,
       each with code, position and the design D4 message.
-- [ ] 3.2 `uses` (KARU930). Verify "Port of another feature", "Port listed twice", a misspelt own port with
+- [x] 3.2 `uses` (KARU930). Verify "Port of another feature", "Port listed twice", a misspelt own port with
       did-you-mean, "Event handler with uses" (message names ADR-0028) and "Calculation with uses".
-- [ ] 3.3 Bindings (KARU708). Verify "Binding of an unknown port", "Unqualified binding key", "Used port without
+- [x] 3.3 Bindings (KARU708). Verify "Binding of an unknown port", "Unqualified binding key", "Used port without
       binding" (no file, and a file without that key), "Unused port without binding", "Timeout too long", `PT0.5S`,
       a non-duration value, and a camelCase-violating setting key (KARU305).
-- [ ] 3.4 Run the generic `expected.txt` fixture test and the whole Karu.Model.Tests project. Verify every new
+- [x] 3.4 Run the generic `expected.txt` fixture test and the whole Karu.Model.Tests project. Verify every new
       fixture has its `expected.txt` and existing fixtures are unchanged.
 
 ## 4. Settings resolver and redaction
@@ -137,13 +137,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~SettingResolver|FullyQualifiedName~SecretRedactor" && dotnet test tests/Karu.Model.Tests --filter "FullyQualifiedName~ConnectorPosition"`,
 then the backend gate.
 
-- [ ] 4.1 `SettingResolver`. Verify a setting from configuration, a secret from the environment, a secret from user
+- [x] 4.1 `SettingResolver`. Verify a setting from configuration, a secret from the environment, a secret from user
       secrets only when the lookup is given, environment before user secrets, empty as missing, only needed keys read
       (a lookup that throws for any other key), "Both missing" in file order, and the D4 KARU709 messages with the
       user secrets id `karu-backoffice`.
-- [ ] 4.2 `SecretRedactor`. Verify values of 4 or more characters replaced by `***` (longest first, overlapping
+- [x] 4.2 `SecretRedactor`. Verify values of 4 or more characters replaced by `***` (longest first, overlapping
       values), shorter values kept, and texts without values unchanged.
-- [ ] 4.3 `ConnectorPositions`. Verify the position of a `secret` and a `setting` value in `infra/connectors.yaml`, and
+- [x] 4.3 `ConnectorPositions`. Verify the position of a `secret` and a `setting` value in `infra/connectors.yaml`, and
       the file at 1:1 when the node is not found.
 
 ## 5. Adapter matching and extension loading
@@ -163,13 +163,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~PortAdapter|FullyQualifiedName~ContractMatcher|FullyQualifiedName~ExtensionLoader" && dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~PortValidate|FullyQualifiedName~Validate"`,
 then the backend gate.
 
-- [ ] 5.1 Class matching (KARU931). Verify "Missing adapter", "Two classes with the adapter's name", abstract, not
+- [x] 5.1 Class matching (KARU931). Verify "Missing adapter", "Two classes with the adapter's name", abstract, not
       public, no parameterless constructor, a throwing constructor, a class not deriving from `PortAdapter`, and
       "Adapter needs a setting the binding lacks", through `karu validate` with positions in `infra/connectors.yaml`.
-- [ ] 5.2 Operations (KARU932). Verify "Missing operation", "Output type differs", "Extra input property", a wrong
+- [x] 5.2 Operations (KARU932). Verify "Missing operation", "Output type differs", "Extra input property", a wrong
       signature, two methods with one name, nullable value types accepted, and a value-object type with a missing
       part, each at the class source.
-- [ ] 5.3 Loader and validate. Verify "Validate without values" on the fixture (exit 0 with nothing set), a model
+- [x] 5.3 Loader and validate. Verify "Validate without values" on the fixture (exit 0 with nothing set), a model
       without bindings needing no assembly, no KARU908/KARU920 warning for adapter classes, and "Neither form
       overridden" (KARU920).
 
@@ -185,14 +185,14 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~PortGateway|FullyQualifiedName~PortInvoker|FullyQualifiedName~InProcessInvoker|FullyQualifiedName~SchemaMap"`,
 then the backend gate.
 
-- [ ] 6.1 Conversion. Verify the adapter receives its typed input from the declared fields (value object included),
+- [x] 6.1 Conversion. Verify the adapter receives its typed input from the declared fields (value object included),
       "Handler passes a wrong type" (adapter not called), an unknown input field, "Adapter output in UTC only", an
       unknown output property, and nulls in both directions.
-- [ ] 6.2 Timeouts and failures. Verify "Slow adapter" (failure within the timeout plus a small margin, the token
+- [x] 6.2 Timeouts and failures. Verify "Slow adapter" (failure within the timeout plus a small margin, the token
       cancelled, the late result ignored), "Throwing adapter" (`AdapterFailed`, detail with type and message, redacted,
       cut to 1000 characters), a null task, and that one `HttpClient` per binding carries the binding's timeout and is
       disposed with the gateway.
-- [ ] 6.3 Invoker. Verify "Handler calls its port" on an in-test model, "Port the contract does not use", a port
+- [x] 6.3 Invoker. Verify "Handler calls its port" on an in-test model, "Port the contract does not use", a port
       named qualified and unqualified, "Two calls in one request" (keys `<id>-<invocation>-1` and `-2`), "Subscriber
       runs a command that calls a port" at the client (adapter not called), an uncaught `PortException` becoming
       `ForPortFailure` with `port`, "Handler turns a failure into a refusal", and a handler with `uses` without a
@@ -209,9 +209,9 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Generator.Tests`,
 then the backend gate.
 
-- [ ] 7.1 Emission. Verify "Typed handler with a port" (the generated signature, the sealed context override, the
+- [x] 7.1 Emission. Verify "Typed handler with a port" (the generated signature, the sealed context override, the
       throwing two-argument form) and a consumer build where a typed handler calls `context.Port("TaxRegistry")`.
-- [ ] 7.2 Stability. Verify "Handlers without ports unchanged" (every existing golden byte-identical) and the
+- [x] 7.2 Stability. Verify "Handlers without ports unchanged" (every existing golden byte-identical) and the
       incremental and parity tests still pass.
 
 ## 8. Write pipeline: request ids and port failures
@@ -227,14 +227,14 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~PortPipeline|FullyQualifiedName~Handler|FullyQualifiedName~Subscriber" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~PortPipeline|FullyQualifiedName~Handler|FullyQualifiedName~Subscriber"`,
 then the backend gate.
 
-- [ ] 8.1 Request ids. Verify "Two requests" (different ids), one id shared by a command and the nested writes of its
+- [x] 8.1 Request ids. Verify "Two requests" (different ids), one id shared by a command and the nested writes of its
       subscribers and approval completion, and invocation numbers counting handler runs within the root write.
-- [ ] 8.2 Transactions. Verify "Rule fails after the port call" and "Handler refuses after the port answered" (the
+- [x] 8.2 Transactions. Verify "Rule fails after the port call" and "Handler refuses after the port answered" (the
       adapter recorded the call, nothing written) on SQLite and PostgreSQL.
-- [ ] 8.3 Failures. Verify a timeout and a throwing adapter raise `PortFailedException` with the port, request id and
+- [x] 8.3 Failures. Verify a timeout and a throwing adapter raise `PortFailedException` with the port, request id and
       public message, nothing is written ("Rollback on PostgreSQL"), and other extension failures still raise
       `ExtensionFailedException`.
-- [ ] 8.4 Subscriber writes. Verify "Subscriber runs a command that calls a port" rolls back the emitting command on
+- [x] 8.4 Subscriber writes. Verify "Subscriber runs a command that calls a port" rolls back the emitting command on
       both providers, while an approval completion command that calls a port succeeds.
 
 ## 9. Test helpers with fake ports
@@ -252,11 +252,11 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Testing.Tests`,
 then the backend gate.
 
-- [ ] 9.1 Fakes. Verify "Handler test with a fake port" (on the fixture), recorded calls in order, "Fake answers a
+- [x] 9.1 Fakes. Verify "Handler test with a fake port" (on the fixture), recorded calls in order, "Fake answers a
       wrong type", a fake failure the handler catches, and an uncaught one throwing `ExtensionTestException`.
-- [ ] 9.2 Real adapters. Verify an adapter client with settings and timeout, an adapter type mismatch throwing with
+- [x] 9.2 Real adapters. Verify an adapter client with settings and timeout, an adapter type mismatch throwing with
       the KARU932 text, and "Real adapter against a stub server" with a fixture HTTP adapter.
-- [ ] 9.3 Document the helpers in the SDK README. Verify the example compiles in `PortHelperTests`.
+- [x] 9.3 Document the helpers in the SDK README. Verify the example compiles in `PortHelperTests`.
 
 ## 10. Runtime: startup resolution, gateway wiring and 502
 
@@ -277,18 +277,18 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Port|FullyQualifiedName~Connector|FullyQualifiedName~SecretLeak|FullyQualifiedName~ExtensionStartup|FullyQualifiedName~Approval"`,
 then the backend gate.
 
-- [ ] 10.1 Startup. Verify "Missing secret" and "Both missing" (exit 2, KARU709 at the reference, before migrations),
+- [x] 10.1 Startup. Verify "Missing secret" and "Both missing" (exit 2, KARU709 at the reference, before migrations),
       "Secret from the environment", "User secrets ignored outside Development" (and read in Development from a temp
       user secrets store), "Fake adapter needs nothing", "Runtime refuses an unbound port", and a model without
       bindings starting as before.
-- [ ] 10.2 API answers. Verify "Handler calls its port" through `/api`, "Slow adapter" and "Throwing adapter" (502
+- [x] 10.2 API answers. Verify "Handler calls its port" through `/api`, "Slow adapter" and "Throwing adapter" (502
       body and log line), "Handler turns a failure into a refusal", "Port the contract does not use" (500), an
       approval decision whose completion command's port fails (502, decision not stored), and "Rollback on
       PostgreSQL".
-- [ ] 10.3 Leaks. Verify "Adapter error echoes the secret" on SQLite and PostgreSQL, "Metadata and karu ui" (metadata
+- [x] 10.3 Leaks. Verify "Adapter error echoes the secret" on SQLite and PostgreSQL, "Metadata and karu ui" (metadata
       for every role in `SecretLeakTests`, `karu ui` in `PortUiOutputTests`), and that no captured log line at any
       level contains a resolved value.
-- [ ] 10.4 Document connectors in the runtime README. Verify it names the binding keys, both value sources, the user
+- [x] 10.4 Document connectors in the runtime README. Verify it names the binding keys, both value sources, the user
       secrets id and command, KARU709, the timeout range and the write lock, `portFailed`, request ids and idempotency
       keys, the rollback limit with the outbox as the exit, and redaction.
 
@@ -308,16 +308,16 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet test samples/backoffice/extensions/Customers.Extensions.Tests && dotnet run --project src/Karu.Cli -- migrations add samples/backoffice check-no-change`
 (must report no change and write nothing), then the backend gate and the frontend gate.
 
-- [ ] 11.1 Sample keywords and binding. Verify `karu validate samples/backoffice` exits 0 with no warnings, also with
+- [x] 11.1 Sample keywords and binding. Verify `karu validate samples/backoffice` exits 0 with no warnings, also with
       the binding switched to `HttpTaxRegistry` and nothing set ("Validate without values"), and that `karu
       migrations add` writes no migration.
-- [ ] 11.2 Handler and fake adapter tests. Verify in `CustomersExtensionTests`: "Handler test with a fake port", the
+- [x] 11.2 Handler and fake adapter tests. Verify in `CustomersExtensionTests`: "Handler test with a fake port", the
       three refusals of design D14 (no tax number, unknown number, registry not reachable), and "Fake adapter" (valid
       `DE123456789`, invalid `XX1` for DE).
-- [ ] 11.3 HTTP adapter against a stub. Verify in `HttpTaxRegistryTests`: "Real adapter against a stub server" (bearer
+- [x] 11.3 HTTP adapter against a stub. Verify in `HttpTaxRegistryTests`: "Real adapter against a stub server" (bearer
       key, `Idempotency-Key`, `X-Request-Id`, input JSON, answer), a 500 from the stub failing the call without the
       response body in the error, and a stub slower than the timeout failing as timed out.
-- [ ] 11.4 Build wiring. Verify `dotnet test Karu.slnx` builds `Customers.Extensions` before the runtime and CLI tests
+- [x] 11.4 Build wiring. Verify `dotnet test Karu.slnx` builds `Customers.Extensions` before the runtime and CLI tests
       that copy the sample, and the frontend gate starts the sample runtime with both extension projects built.
 
 ## 12. Sample-based tests, smoke test and docs
@@ -338,28 +338,28 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet test Karu.slnx`,
 then `cd web && npm ci && npm run build && npx playwright test`.
 
-- [ ] 12.1 Fix every sample-based test the change breaks (the new command in `_actions` and metadata, `karu ui`
+- [x] 12.1 Fix every sample-based test the change breaks (the new command in `_actions` and metadata, `karu ui`
       output, the pilot model scenario). Verify "Pilot model loads" (model-loading delta) on the sample.
-- [ ] 12.2 Sample API tests. Verify on the sample: "Handler calls its port" (`de 123 456 789` → `DE123456789`),
+- [x] 12.2 Sample API tests. Verify on the sample: "Handler calls its port" (`de 123 456 789` → `DE123456789`),
       "Handler refuses after the port answered" (`XX1`), `VerifyTaxNumber` refused for a Consumer customer
       (`availableWhen`) and for warehouse.dev (403), on SQLite and PostgreSQL.
-- [ ] 12.3 Sample startup with the HTTP adapter. Verify on a copy of the sample switched to `HttpTaxRegistry`: "Missing
+- [x] 12.3 Sample startup with the HTTP adapter. Verify on a copy of the sample switched to `HttpTaxRegistry`: "Missing
       secret" in Production, and with both values set and a local stub, the command normalises the number through HTTP.
-- [ ] 12.4 Smoke test on the real runtime. Verify "Verify a tax number on the real runtime": manager.dev creates a
+- [x] 12.4 Smoke test on the real runtime. Verify "Verify a tax number on the real runtime": manager.dev creates a
       Business customer with a test-unique number key and taxNumber `de 123 456 789`, runs Verify tax number from the
       detail page and sees `DE123456789`; every existing smoke test stays green.
-- [ ] 12.5 Docs. Verify the ADR-0026 amendment and the pilot README match the built keywords and say what stays open
+- [x] 12.5 Docs. Verify the ADR-0026 amendment and the pilot README match the built keywords and say what stays open
       (typed clients, client request ids, the outbox, data providers).
 
 ## 13. Integration
 
-- [ ] 13.1 Run `openspec validate add-connector-ports --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
+- [x] 13.1 Run `openspec validate add-connector-ports --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
       PostgreSQL test skipped) and the frontend gate on the merged branch. Verify all pass.
-- [ ] 13.2 Start the sample runtime in Development with `FakeTaxRegistry` and run Verify tax number by hand; switch the
+- [x] 13.2 Start the sample runtime in Development with `FakeTaxRegistry` and run Verify tax number by hand; switch the
       `adapter` line to `HttpTaxRegistry`, start in Production without `TAX_REGISTRY_API_KEY` and verify exit 2 with
       KARU709 naming the secret and no value; set both values against a local stub and verify the call, on SQLite and
       PostgreSQL.
-- [ ] 13.3 Walk the review focus of the phase-4 plan: secrets in logs, exceptions, metadata, `karu ui` or the audit
+- [x] 13.3 Walk the review focus of the phase-4 plan: secrets in logs, exceptions, metadata, `karu ui` or the audit
       trail; adapter exceptions reaching clients; slow adapters holding the SQLite write lock; retries of
       non-idempotent calls; type mismatches found only at runtime; handlers reaching adapter classes; the application
       model naming infrastructure. Verify each by a named test or a recorded manual check.

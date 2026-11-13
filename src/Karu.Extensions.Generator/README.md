@@ -243,6 +243,14 @@ an explicit rebuild inspecting generated sources only in ignored obj artifacts.
 Both cold consumer modes compile and invoke all five contract kinds with shared
 compilation disabled. The shared sample model is not edited by these experiments.
 
+## Handlers with ports
+
+A `commandHandler` contract with a non-empty `uses` list generates abstract
+`Handle(<Record> record, <Command>Input input, HandlerContext context)` methods and a sealed
+context-form `Handle(EntityRecord, EntityRecord, HandlerContext)` override that dispatches to them;
+the sealed two-argument form throws `InvalidOperationException` ("<Contract> uses ports and
+runs with a context."). Contracts without `uses` generate the same source as before.
+
 ## Diagnostics and incremental behavior
 
 All diagnostics are errors located in the supplied additional file:

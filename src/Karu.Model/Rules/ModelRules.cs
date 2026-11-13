@@ -34,6 +34,10 @@ public static class ModelRules
         }
         ReferenceRules.Check(model, diags);
         ContractRules.Check(model, diags);
+        var ports = CommandRules.Symbols(model);
+        PortRules.Check(model, ports, diags);
+        UsesRules.Check(model, ports, diags);
+        ConnectorBindingRules.Check(model, ports, diags);
         CommandRules.Check(model, limits, diags);
         FieldConditionRules.Check(model, diags);
         RowFilterRules.Check(model, diags);

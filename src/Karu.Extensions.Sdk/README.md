@@ -510,7 +510,7 @@ the platform applies them:
   'Orders.Order'.`), an unknown entity or command, or a standard-kind command is an extension failure. Updates and
   deletes of other records wait for a data-access change. A handler changes only its own record.
 - **No external calls.** Handlers and subscribers must not call systems outside the database (mail, HTTP, files):
-  their effects cannot be rolled back. External effects go to notifications (ADR-0027) or, later, the outbox
+  their effects cannot be rolled back. A command handler can call a declared port (see [Ports](#ports)), within the limits stated there. External effects go to notifications (ADR-0027) or, later, the outbox
   ([ADR-0028](../../docs/adr/0028-same-transaction-event-subscribers.md)).
 - **5 levels.** The command's own events are level 1. An event at level 6 is an extension failure (500) whose log
   message names the subscriber whose write fired it and the chain, e.g. `Contract 'Catalogue.OnPing' failed: events
@@ -719,6 +719,154 @@ no restriction): `{"contract":"…","kind":"rowFilter","condition":{"field":"sta
 invoker always returns a completed task, so the engines (`Karu.Data` is synchronous Dapper) call it with
 `.GetAwaiter().GetResult()` without deadlock risk. An out-of-process invoker must first make the save pipeline
 asynchronous; that is a later change.
+
+## Ports
+
+A port is a typed call to an outside service (a tax registry, a payment provider). The model declares it under `ports:`
+and a contract lists the ones it calls in `uses:`; an infrastructure binding (`infra/connectors.yaml`) picks the adapter
+that talks to the service. Extension code sees three things: the handler context, the port client and, on the adapter
+side, the call context.
+
+### A handler with a context
+
+A command handler overrides the three-argument `Handle` to get a `HandlerContext`. The two-argument form keeps working
+unchanged (the base class calls it from the context form), so existing handlers need no edit. A class overrides one of
+the two; overriding neither throws `NotImplementedException("<Type> overrides neither Handle method.")`.
+
+```csharp
+[KaruContract("Customers.VerifyTaxNumber")]
+public sealed class VerifyTaxNumber : CommandHandler
+{
+    public override HandlerResult Handle(EntityRecord record, EntityRecord input, HandlerContext context)
+    {
+        try
+        {
+            var answer = context.Port("TaxRegistry").Call("Verify", new Dictionary<string, object?>
+            {
+                ["taxNumber"] = record.Get<string>("taxNumber"),
+                ["country"] = "DE",
+            });
+            return answer.Get<bool>("valid")
+                ? HandlerResult.Ok.Set("taxNumber", answer.Get<string>("taxNumber"))
+                : HandlerResult.Fail("taxNumber", "The tax registry does not know this number.");
+        }
+        catch (PortException e)   // a failed or timed-out call; the message is safe to show
+        {
+            return HandlerResult.Fail("taxNumber", e.Message);
+        }
+    }
+}
+```
+
+- `context.RequestId` is the id of the root write; `context.Port(name)` takes the name as written in `uses:` or the
+  qualified name (`Customers.TaxRegistry`). A port the contract does not declare is an extension failure naming the
+  declared ones. `HandlerContext.None` has no request id and no ports.
+- `IPortClient.Call(operation, input)` takes values by field name (unset fields are null) and returns `PortValues`.
+  Values follow the wire format per field kind: decimals exact, dates `yyyy-MM-dd`, datetimes UTC; a value field takes
+  a `ValueRecord` or a dictionary of its parts. Read the answer like a record: `Get<T>(name)`, `IsNull(name)`,
+  `GetValue(name)` for a value field (a `ValueRecord`), `this[name]`, `Names`, `ToJson()`. A misspelt name throws
+  `UnknownFieldException` (`... Did you mean 'taxNumber'?`), a wrong type `FieldTypeException`.
+- A failed call throws `PortException` with `Port`, `Operation` and `Kind`. The message is safe:
+  `Customers.TaxRegistry.Verify timed out after 5 s.` (`TimedOut`) or `Customers.TaxRegistry.Verify failed.`
+  (`AdapterFailed`). `Detail` is the adapter's redacted text, for the platform's log; do not show it to users. A
+  handler that does not catch it fails the request with 502 `portFailed` and nothing is saved.
+
+### An adapter
+
+An adapter derives from `PortAdapter`, declares each setting it reads with `[PortSetting("key")]` (the binding must
+list it; the adapter cannot read any other) and implements each operation as a public method taking its input type and
+a `PortCallContext` and returning a task of its output type. Input and output types are plain classes or records whose
+properties match the port's fields by PascalCase name. The class needs a public parameterless constructor.
+
+```csharp
+public sealed record TaxNumberQuery(string? TaxNumber, string? Country);
+public sealed record TaxNumberCheck(bool? Valid, string? TaxNumber);
+
+[PortSetting("baseUrl")]
+[PortSetting("apiKey")]
+public sealed class HttpTaxRegistry : PortAdapter
+{
+    public async Task<TaxNumberCheck> Verify(TaxNumberQuery input, PortCallContext context)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, context.Settings["baseUrl"] + "/verify")
+        {
+            Content = JsonContent.Create(input),
+        };
+        request.Headers.Authorization = new("Bearer", context.Settings["apiKey"]);
+        request.Headers.Add("Idempotency-Key", context.IdempotencyKey);
+        using var response = await context.Http.SendAsync(request, context.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<TaxNumberCheck>(context.CancellationToken))!;
+    }
+}
+```
+
+`PortCallContext` holds `Port`, `Operation`, `RequestId`, `IdempotencyKey`, `Settings`, `Http` and `CancellationToken`.
+`Http` has the binding's timeout (1 to 30 s, default 5 s) and the token is cancelled when the call outlasts it. Reading
+an undeclared key from `Settings` throws `KeyNotFoundException` naming the declared keys, and
+`Settings.ToString()` prints names only (`PortSettings(apiKey, baseUrl)`), never values. Do not log values.
+
+### Idempotency keys
+
+Every root write (a record or command request, an approval decision) gets a request id; nested writes share it. The
+idempotency key of a call is `<requestId>-<invocation>-<call>`: `invocation` counts the handler runs of the root write,
+`call` the port calls of that run, both from 1. It is unique per call, so send it to the service in the idempotency
+header. The platform never retries a call; if the adapter retries one itself it reuses the same key.
+
+### The transaction limit
+
+A handler runs inside the write's database transaction, and the call blocks until it returns (the SQLite write lock is
+held meanwhile, hence the short timeout). If the transaction later rolls back (a later handler refuses, a rule fails, a
+port fails), the outside effect of an earlier call **stays**: Karu cannot undo it. So make a port call idempotent with
+the key, prefer calls that only read or check, and do the irreversible call last. A port call while handling a write
+an event subscriber returned is an extension failure (ADR-0028).
+
+### Wire format of a call
+
+`HandlerInput` JSON gains three optional properties, written only when set: `requestId`, `invocation` (1 or more) and
+`subscriber` (the qualified event handler contract). Without them the JSON is unchanged.
+
+```json
+{"command":"Customers.VerifyTaxNumber","record":{...},"input":{},"requestId":"0192f5c8a3b07a2b9d7e5a1c4f3e8b60","invocation":1}
+```
+
+A failed port call comes back as an ordinary failure with the failed port's name; nothing else carries `port`:
+
+```json
+{"contract":"Customers.VerifyTaxNumber","kind":"commandHandler","failure":"Customers.TaxRegistry.Verify timed out after 5 s.","port":"Customers.TaxRegistry"}
+```
+
+### Testing a handler that calls a port
+
+`Karu.Extensions.Testing` runs a handler with fake or real ports; no network is involved unless you ask for it.
+
+```csharp
+var host = ExtensionTestHost.Load(modelFolder, typeof(CheckTaxNumber).Assembly);
+var customer = host.Record("Customers.Customer", new() { ["name"] = "Acme", ["taxNumber"] = "de 123 456 789" });
+var command = host.Input("Customers.VerifyTaxNumber", new());
+var registry = host.Fake("Customers.TaxRegistry")
+    .On("Verify", input => new() { ["valid"] = true, ["taxNumber"] = "DE123456789" });
+
+var outcome = host.Handle("Customers.VerifyTaxNumber", customer, command,
+    new Dictionary<string, IPortClient> { ["Customers.TaxRegistry"] = registry });
+
+Assert.Equal("DE123456789", Assert.Single(outcome.Changes).Value);
+Assert.Equal("DE", Assert.Single(registry.Calls).Input.Get<string>("country"));
+```
+
+- `host.Fake(port)` returns a `FakePort`; the key in the dictionary is the qualified port, the handler uses it by the
+  name in `uses` or qualified. `On(operation, input => answer)` answers with output values by field name,
+  `Fails(operation, PortFailureKind.TimedOut)` throws the runtime's `PortException` (a handler may catch it), `Calls` lists
+  `(Operation, PortValues Input)` in call order. Input and answer go through the same `PortValues` conversion as at
+  runtime, so a wrong type or a misspelt name fails with the runtime's message.
+- A `PortException` the handler does not catch, like every other handler failure, makes `Handle` throw
+  `ExtensionTestException` with the failure text (`Contract 'Customers.CheckTaxNumber' failed: Customers.TaxRegistry.Verify timed out after 5 s.`).
+- `host.Adapter(port, adapter, settings, timeout, http, requestId)` returns a port client that runs a real adapter
+  instance through the platform's gateway: only the settings it declares are passed, `Http` has the timeout (default 5 s,
+  or your own `HttpClient`, for example one aimed at a local stub server), the idempotency key is `<requestId>-1-<call>`
+  (request id `test` unless given). An adapter that does not match the port throws `ExtensionTestException` with the
+  KARU931/KARU932 text of `karu validate`. Dispose the client when you are done. Use a made-up key in tests, never a
+  real secret.
 
 ## Testing extensions
 

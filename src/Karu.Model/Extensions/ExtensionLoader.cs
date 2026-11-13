@@ -22,6 +22,14 @@ public sealed record ExtensionLoadResult(IReadOnlyList<Diagnostic> Diagnostics, 
     /// <c>LogChannel</c>) are not listed. Empty when there are errors.</summary>
     public IReadOnlyDictionary<string, INotificationChannel> Channels { get; init; } = new Dictionary<string, INotificationChannel>();
 
+    /// <summary>The bound port adapters by qualified port name (e.g. <c>Customers.TaxRegistry</c>); empty without bindings
+    /// and when there are errors.</summary>
+    public IReadOnlyDictionary<string, BoundAdapter> Ports { get; init; } = new Dictionary<string, BoundAdapter>();
+
+    /// <summary>The matched contracts, so the runtime can build <c>new InProcessInvoker(Contracts, gateway)</c>; empty when
+    /// there are errors.</summary>
+    public IReadOnlyList<BoundContract> Contracts { get; init; } = [];
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -42,11 +50,20 @@ public static class ExtensionLoader
     /// <summary>Like <see cref="Load(LoadedModel, AppModel)"/>, and binds the adapters of <paramref name="binding"/> after
     /// contract matching (KARU928 at the adapter in <c>infra/notifications.yaml</c>); the bound instances are in
     /// <see cref="ExtensionLoadResult.Channels"/>.</summary>
-    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding)
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding) =>
+        Load(loaded, model, binding, ConnectorBindingDef.Empty);
+
+    /// <summary>Like <see cref="Load(LoadedModel, AppModel, NotificationBindingDef)"/>, and binds the ports of
+    /// <paramref name="connectors"/> to adapter classes after the channels (KARU931 at the <c>adapter</c> value or the binding
+    /// key in <c>infra/connectors.yaml</c>, KARU932 at the adapter class source); the bound adapters are in
+    /// <see cref="ExtensionLoadResult.Ports"/> and the matched contracts in <see cref="ExtensionLoadResult.Contracts"/>.
+    /// A model without bindings needs no assembly for ports.</summary>
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors)
     {
         ArgumentNullException.ThrowIfNull(loaded);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(connectors);
         var diagnostics = new List<Diagnostic>();
         var projects = Discover(loaded.Root, diagnostics);
 
@@ -74,6 +91,9 @@ public static class ExtensionLoader
         var channels = ChannelMatcher.Match(binding, assemblies, requireAll: complete);
         diagnostics.AddRange(channels.Problems.Select(p => Diagnose(p, loaded)));
 
+        var ports = PortAdapterMatcher.Match(model, connectors, assemblies, requireAll: complete);
+        diagnostics.AddRange(ports.Problems.Select(p => Diagnose(p, loaded)));
+
         var sorted = Sort(diagnostics);
         var failed = sorted.Any(d => d.Severity == Severity.Error);
         var invoker = failed ? null : new InProcessInvoker(match.Bound);
@@ -81,6 +101,8 @@ public static class ExtensionLoader
         {
             Projects = projects,
             Channels = failed ? new Dictionary<string, INotificationChannel>() : channels.Bound,
+            Ports = failed ? new Dictionary<string, BoundAdapter>() : ports.Bound,
+            Contracts = failed ? [] : match.Bound,
         };
     }
 
@@ -206,6 +228,28 @@ public static class ExtensionLoader
         return adapter is not null
             ? Diagnostic.Error(adapter, Codes.ChannelAdapter, problem.Message)
             : Diagnostic.FileError(file?.Path ?? "infra/notifications.yaml", Codes.ChannelAdapter, problem.Message);
+    }
+
+    /// <summary>The diagnostic of a port problem: KARU932 at the adapter class source (relative to the model root when inside
+    /// it; the DLL at 1:1 without a PDB), KARU931 for a missing setting at the binding key in <c>infra/connectors.yaml</c>, any
+    /// other KARU931 at the <c>adapter</c> value (the file at 1:1 when it cannot be found).</summary>
+    public static Diagnostic Diagnose(PortProblem problem, LoadedModel loaded)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        ArgumentNullException.ThrowIfNull(loaded);
+        if (problem.IsOperationProblem)
+        {
+            var at = problem.Location!;
+            return new Diagnostic(Show(loaded.Root, at.File), at.Line, at.Col, Severity.Error, Codes.AdapterOperation, problem.Message);
+        }
+        var file = loaded.Connectors;
+        var binding = (file?.Root as YMap)?["bindings"] as YMap;
+        var written = binding?.Entries.Select(e => e.Key.Value).FirstOrDefault(k => k == problem.Port);
+        var node = written is null ? null
+            : problem.Kind == PortProblemKind.MissingSetting ? binding!.KeyOf(written) : (binding![written] as YMap)?["adapter"];
+        return node is not null
+            ? Diagnostic.Error(node, Codes.PortAdapter, problem.Message)
+            : Diagnostic.FileError(file?.Path ?? "infra/connectors.yaml", Codes.PortAdapter, problem.Message);
     }
 
     /// <summary>Sorts and de-duplicates diagnostics as the loader does: file (ordinal), line, column, code.</summary>

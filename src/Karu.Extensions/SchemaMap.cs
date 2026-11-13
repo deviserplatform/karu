@@ -70,7 +70,8 @@ public static class SchemaMap
                 var commands = model.Commands
                     .Where(c => c.Handler == contract.QualifiedName)
                     .ToDictionary(c => c.QualifiedName, CommandInput, StringComparer.Ordinal);
-                return new ContractSchema(contract.QualifiedName, kind, Entity(InputOf(contract, model)), null, commands: commands);
+                return new ContractSchema(contract.QualifiedName, kind, Entity(InputOf(contract, model)), null, commands: commands,
+                    uses: contract.Uses.Count == 0 ? null : contract.Uses);
             case Karu.Metamodel.ContractKind.EventHandler:
                 var @event = model.FindEvent(contract.Event!)
                     ?? throw new ArgumentException($"Contract '{contract.QualifiedName}' handles '{contract.Event}', which the model does not declare.", nameof(contract));
@@ -85,6 +86,20 @@ public static class SchemaMap
     static EntityDef InputOf(ContractDef contract, AppModel model) =>
         model.FindEntity(contract.Input)
             ?? throw new ArgumentException($"Contract '{contract.QualifiedName}' has input '{contract.Input}', which the model does not declare.", nameof(contract));
+
+    /// <summary>A port's schema: qualified name and its operations in declaration order, each with id-less input and output
+    /// schemas named <c>Customers.TaxRegistry.Verify.input</c> and <c>.output</c> (add-connector-ports design D8).</summary>
+    public static PortSchema Port(PortDef port)
+    {
+        ArgumentNullException.ThrowIfNull(port);
+        return new PortSchema(port.QualifiedName, port.Operations.Select(o => new OperationSchema(o.Name,
+            new EntitySchema($"{port.QualifiedName}.{o.Name}.input", o.Input.Select(PortField)),
+            new EntitySchema($"{port.QualifiedName}.{o.Name}.output", o.Output.Select(PortField)))).ToArray());
+    }
+
+    static FieldSchema PortField(PortFieldDef f) => f.Type == FieldType.Value
+        ? new FieldSchema(f.Name, FieldKind.Value, false, f.ValueObject, f.Parts.Select(p => new FieldSchema(p.Name, Kind(p.Type))).ToArray())
+        : new FieldSchema(f.Name, Kind(f.Type));
 
     /// <summary>An event's schema: named like the event (qualified), its fields in declaration order, no id.</summary>
     public static EntitySchema Event(EventDef @event)

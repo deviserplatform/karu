@@ -66,10 +66,21 @@ public class LayerBoundaryTests
     }
 
     [Fact]
+    public void Port_types_belong_to_the_application_model_and_bindings_to_the_infrastructure_model()
+    {
+        var all = typeof(AppModel).Assembly.GetTypes().Where(t => t.IsPublic).ToDictionary(t => t.Name, t => t.Namespace);
+        foreach (var name in new[] { "PortDef", "PortOperationDef", "PortFieldDef" }) Assert.Equal("Karu.Metamodel", all[name]);
+        foreach (var name in new[] { "ConnectorBindingDef", "PortBindingDef", "SettingRefDef", "SettingSource" }) Assert.Equal(InfraNamespace, all[name]);
+        var violations = Violations(ApplicationTypes());
+        Assert.DoesNotContain(violations, v => v.StartsWith("AppModel") || v.StartsWith("FeatureDef") || v.StartsWith("Port") || v.StartsWith("ContractDef"));
+    }
+
+    [Fact]
     public void Identity_types_live_in_the_infra_namespace()
     {
         var infra = typeof(AppModel).Assembly.GetTypes().Where(t => t.Namespace == InfraNamespace && t.IsPublic).Select(t => t.Name).ToHashSet();
-        foreach (var name in new[] { "IdentityDef", "DevUserDef", "NotificationBindingDef", "ChannelBindingDef" })
+        foreach (var name in new[] { "IdentityDef", "DevUserDef", "NotificationBindingDef", "ChannelBindingDef",
+            "ConnectorBindingDef", "PortBindingDef", "SettingRefDef", "SettingSource" })
             Assert.Contains(name, infra);
     }
 
@@ -90,6 +101,7 @@ public class LayerBoundaryTests
     // Planted infrastructure violations.
     public sealed class PlantedIdentity { public IdentityDef? Identity { get; init; } }
     public sealed class PlantedBinding { public NotificationBindingDef? Binding { get; init; } public PlantedBinding(IReadOnlyList<ChannelBindingDef> channels) { _ = channels; } }
+    public sealed class PlantedConnectors { public ConnectorBindingDef? Binding { get; init; } public PortBindingDef? Find(string port) { _ = port; return null; } public PlantedConnectors(SettingRefDef[] settings) { _ = settings; } }
     public sealed class PlantedDevUsers { public PlantedDevUsers(IReadOnlyList<DevUserDef> users) { _ = users; } public DevUserDef? Find(string name) => null; }
 
     [Fact]
@@ -102,6 +114,8 @@ public class LayerBoundaryTests
         Assert.Empty(Violations([typeof(Clean)]));
         Assert.Equal(["PlantedIdentity.Identity"], Violations([typeof(PlantedIdentity)]));
         Assert.Equal(["PlantedBinding..ctor(channels)", "PlantedBinding.Binding"], Violations([typeof(PlantedBinding)]).Order(StringComparer.Ordinal).ToList());
+        Assert.Equal(["PlantedConnectors..ctor(settings)", "PlantedConnectors.Binding", "PlantedConnectors.Find (returns)"],
+            Violations([typeof(PlantedConnectors)]).Order(StringComparer.Ordinal).ToList());
         Assert.Equal(["PlantedDevUsers..ctor(users)", "PlantedDevUsers.Find (returns)"], Violations([typeof(PlantedDevUsers)]).Order().ToList());
     }
 }

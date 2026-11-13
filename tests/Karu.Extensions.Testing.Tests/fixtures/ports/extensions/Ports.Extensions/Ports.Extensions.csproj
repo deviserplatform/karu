@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: an extension project the helper tests reference like an extension test project references its own. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\..\..\src\Karu.Extensions.Sdk\Karu.Extensions.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

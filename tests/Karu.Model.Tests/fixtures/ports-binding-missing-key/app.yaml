@@ -1,0 +1,4 @@
+schemaVersion: 1
+name: shop
+features: [customers, orders]
+roles: [Sales, Manager]

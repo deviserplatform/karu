@@ -833,3 +833,26 @@ test('notification on the real runtime: a new product shows in the bell and My n
   await expect(page.getByTestId('notification-count')).toHaveCount(0);
   await expect(page.getByTestId('notification-bell')).toBeVisible();
 });
+
+// ---- add-connector-ports group 12: the sample's VerifyTaxNumber command against the real runtime --------------------
+// The sample binds Customers.TaxRegistry to FakeTaxRegistry, which needs no setting or secret (design D14).
+test('Verify a tax number on the real runtime', async ({ page }, ti) => {
+  const request = await signIn(page);
+  const key = customerKey(ti);
+  const res = await request.post('/api/data/customers/Customer', {
+    data: { number: key, name: `Customer ${key}`, email: emailOf(key), segment: 'Business', taxNumber: 'de 123 456 789', billing },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  const id = ((await res.json()) as { id: number }).id;
+
+  await page.goto(`/customers/customer/${id}`);
+  await expect(page.getByTestId('field-taxNumber')).toHaveValue('de 123 456 789');
+  const verify = header(page).getByTestId('record-action-VerifyTaxNumber');
+  await expect(verify).toHaveText('Verify tax number');
+  await verify.click();
+
+  // the handler called the port; the registry's normalised form replaces the typed one, on the page and on the server
+  await expect(page.getByTestId('field-taxNumber')).toHaveValue('DE123456789');
+  const read = await (await request.get(`/api/data/customers/Customer/${id}`)).json();
+  expect(read.taxNumber).toBe('DE123456789');
+});

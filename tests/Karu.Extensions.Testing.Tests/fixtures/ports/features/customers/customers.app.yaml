@@ -1,0 +1,24 @@
+entities:
+  Customer:
+    fields:
+      name:        { type: string, required: true, max: 200 }
+      taxNumber:   { type: string, max: 40 }
+      taxVerified: { type: bool }
+
+ports:
+  TaxRegistry:
+    kind: connector
+    operations:
+      Verify:
+        input: { taxNumber: string, country: string }
+        output: { valid: bool, taxNumber: string }
+
+contracts:
+  CheckTaxNumber:    { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+  TryCheckTaxNumber: { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+  NoPorts:           { kind: commandHandler, input: Customer }
+
+commands:
+  VerifyTaxNumber:    { on: Customer, handler: CheckTaxNumber }
+  TryVerifyTaxNumber: { on: Customer, handler: TryCheckTaxNumber }
+  MarkCustomer:       { on: Customer, handler: NoPorts }

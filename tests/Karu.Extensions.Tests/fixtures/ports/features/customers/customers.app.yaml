@@ -1,0 +1,34 @@
+valueObjects:
+  Address:
+    fields:
+      line1:      { type: string, required: true, max: 120 }
+      postalCode: { type: string, required: true, max: 20 }
+
+entities:
+  Customer:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      taxNumber: { type: string, max: 40 }
+      billing:   { value: Address }
+
+ports:
+  TaxRegistry:
+    kind: connector
+    operations:
+      Verify:
+        input: { taxNumber: string, country: string }
+        output: { valid: bool }
+      Locate:
+        input: { billTo: Address }
+        output: { found: bool }
+      Probe:
+        input: { attempt: int, limit: decimal, strict: bool, since: date, asOf: datetime }
+        output: { seen: date }
+
+contracts:
+  CheckTaxNumber: { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+
+commands:
+  VerifyTaxNumber:
+    on: Customer
+    handler: CheckTaxNumber

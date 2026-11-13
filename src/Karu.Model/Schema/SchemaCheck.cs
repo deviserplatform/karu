@@ -15,13 +15,14 @@ public sealed class SchemaCheck
     public const string Ui = "ui";
     public const string Identity = "identity";
     public const string Notifications = "notifications";
+    public const string Connectors = "connectors";
 
     readonly Dictionary<string, JsonSchema> _schemas = new();
 
     /// <summary>Loads the schemas embedded in this assembly (the files under schemas/ that editors use).</summary>
     public SchemaCheck()
     {
-        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications })
+        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications, Connectors })
             _schemas[name] = JsonSchema.FromJsonAsync(ReadEmbedded(name + ".schema.json")).GetAwaiter().GetResult();
     }
 
@@ -134,7 +135,14 @@ public sealed class SchemaCheck
             case ValidationErrorKind.NumberExpected: return TypeError(e, file, "a number");
             case ValidationErrorKind.BooleanExpected: return TypeError(e, file, "true or false");
             case ValidationErrorKind.ArrayExpected: return TypeError(e, file, "a list, e.g. [A, B]");
-            case ValidationErrorKind.ObjectExpected: return TypeError(e, file, "a block of keys");
+            case ValidationErrorKind.ObjectExpected:
+            {
+                // A schema that describes its object form in words (settingValue) says it when a scalar stands in its place.
+                var form = e.Schema?.ActualSchema.Description;
+                return form != null && form.StartsWith("exactly one of ", StringComparison.Ordinal)
+                    ? TypeError(e, file, "a block of keys (it takes " + form + ")")
+                    : TypeError(e, file, "a block of keys");
+            }
             case ValidationErrorKind.NoTypeValidates:
                 // A UI navigation item and a child collection are the nodes typed [string, object]; the scalar message
                 // below does not fit them.
@@ -262,6 +270,9 @@ public sealed class SchemaCheck
         ["users"] = "dev user",
         // *.app.yaml
         ["notifications"] = "notification",
+        ["ports"] = "port", ["operations"] = "operation",
+        // infra/connectors.yaml
+        ["bindings"] = "binding", ["settings"] = "setting",
     };
 
     /// <summary>Human breadcrumb for a token, e.g. " in field 'number' of entity 'Order'" or " in query 'OpenOrders' > where".</summary>

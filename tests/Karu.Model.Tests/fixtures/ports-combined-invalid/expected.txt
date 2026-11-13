@@ -1,0 +1,11 @@
+error features/customers/customers.app.yaml:18:3 KARU505
+error features/customers/customers.app.yaml:21:7 KARU305
+error features/customers/customers.app.yaml:21:24 KARU305
+error features/customers/customers.app.yaml:26:63 KARU929
+error features/customers/customers.app.yaml:26:136 KARU929
+error features/customers/customers.app.yaml:31:67 KARU930
+error features/customers/customers.app.yaml:31:93 KARU930
+error features/orders/orders.app.yaml:15:69 KARU930
+error infra/connectors.yaml:4:14 KARU708
+error infra/connectors.yaml:6:7 KARU305
+error infra/connectors.yaml:8:3 KARU708

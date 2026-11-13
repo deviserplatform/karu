@@ -35,7 +35,7 @@ public sealed class InvocationResult
 {
     InvocationResult(string contract, ContractKind? kind, JsonElement? value, bool? valid, IReadOnlyList<RuleError> errors, string? failure,
         IReadOnlyList<KeyValuePair<string, JsonElement>>? changes = null, IReadOnlyList<WriteRequest>? writes = null,
-        IReadOnlyList<string>? approvers = null, JsonElement? condition = null)
+        IReadOnlyList<string>? approvers = null, JsonElement? condition = null, string? port = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(contract);
         Contract = contract;
@@ -48,6 +48,7 @@ public sealed class InvocationResult
         Writes = writes ?? [];
         Approvers = approvers ?? [];
         Condition = condition;
+        Port = port;
     }
 
     /// <summary>A row filter's result: the condition as explicit-form JSON, or null for no restriction. The grammar is
@@ -121,6 +122,16 @@ public sealed class InvocationResult
         return new(contract, kind, null, null, [], failure);
     }
 
+    /// <summary>A failure of a port call: as <see cref="ForFailure"/>, plus the qualified name of the port that failed
+    /// (<c>"port":"Customers.TaxRegistry"</c>). The platform answers it as a port failure, not an extension failure.</summary>
+    /// <exception cref="ArgumentException">An empty failure or port.</exception>
+    public static InvocationResult ForPortFailure(string contract, ContractKind? kind, string failure, string port)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(failure);
+        ArgumentException.ThrowIfNullOrEmpty(port);
+        return new(contract, kind, null, null, [], failure, port: port);
+    }
+
     static void CheckErrors(IReadOnlyList<RuleError> errors)
     {
         ArgumentNullException.ThrowIfNull(errors);
@@ -148,6 +159,8 @@ public sealed class InvocationResult
     /// <summary>A successful row filter's condition (explicit-form JSON); null for no restriction and for every other result.
     /// Check <see cref="Failure"/> first: a failed row filter has no condition either.</summary>
     public JsonElement? Condition { get; }
+    /// <summary>The qualified port whose call failed (<see cref="ForPortFailure"/>); null for every other result.</summary>
+    public string? Port { get; }
     /// <summary>A refused subscriber's message; null otherwise.</summary>
     public string? Refusal => Kind == ContractKind.EventHandler && Valid == false ? Errors[0].Message : null;
 
@@ -217,6 +230,7 @@ public sealed class InvocationResult
             writer.WriteEndArray();
         }
         if (Failure is not null) writer.WriteString("failure", Failure);
+        if (Port is not null) writer.WriteString("port", Port);
         writer.WriteEndObject();
     }
 
@@ -242,7 +256,7 @@ public sealed class InvocationResult
     public static InvocationResult FromJson(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
-        string? contract = null, failure = null;
+        string? contract = null, failure = null, port = null;
         ContractKind? kind = null;
         JsonElement? value = null;
         bool? valid = null;
@@ -265,6 +279,7 @@ public sealed class InvocationResult
                     break;
                 case "errors": errors = ReadErrors(p.Value); break;
                 case "failure": failure = Str(p); break;
+                case "port": port = Str(p); if (port.Length == 0) throw Bad("has an empty port"); break;
                 case "changes": changes = WriteRequest.ReadValues(p.Value, "an invocation result's changes"); break;
                 case "writes": writes = ReadWrites(p.Value); break;
                 case "approvers":
@@ -280,6 +295,7 @@ public sealed class InvocationResult
             }
         }
         if (string.IsNullOrEmpty(contract)) throw Bad("has no contract");
+        if (port is not null && failure is null) throw Bad("has a port, which only a failure carries");
         if ((value is null ? 0 : 1) + (valid is null ? 0 : 1) + (failure is null ? 0 : 1) + (approvers is null ? 0 : 1) + (condition is null ? 0 : 1) != 1)
             throw Bad("holds exactly one of value, valid, approvers, condition and failure");
         if (condition is not null)
@@ -302,7 +318,7 @@ public sealed class InvocationResult
             if (errors is not null) throw Bad("has errors on a failure");
             if (changes is not null) throw Bad("has changes on a failure");
             if (writes is not null) throw Bad("has writes on a failure");
-            return ForFailure(contract, kind, failure);
+            return port is null ? ForFailure(contract, kind, failure) : ForPortFailure(contract, kind, failure, port);
         }
         if (value is not null)
         {
@@ -568,7 +584,8 @@ public abstract class WriteRequest
 
 /// <summary>
 /// The input of a command handler call:
-/// <c>{"command":"Catalogue.RepriceProduct","record":{…record wire format…},"input":{"percent":10}}</c>. The record holds
+/// <c>{"command":"Catalogue.RepriceProduct","record":{…record wire format…},"input":{"percent":10}}</c>, optionally followed by
+/// <c>"requestId":"…","invocation":1,"subscriber":"Catalogue.X"</c> (each written only when set). The record holds
 /// every field, computed ones included; the input record is named by the command's qualified name and holds its input
 /// fields (none for an explicit standard command).
 /// </summary>
@@ -576,7 +593,7 @@ public sealed class HandlerInput
 {
     /// <exception cref="ArgumentException">An empty command, an input record not named <paramref name="command"/> or with an
     /// id field, or a record or input built for a calculation.</exception>
-    public HandlerInput(string command, EntityRecord record, EntityRecord input)
+    public HandlerInput(string command, EntityRecord record, EntityRecord input, string? requestId = null, int? invocation = null, string? subscriber = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(command);
         ArgumentNullException.ThrowIfNull(record);
@@ -587,9 +604,15 @@ public sealed class HandlerInput
             throw new ArgumentException($"The input of command '{command}' has no id field.", nameof(input));
         if (record.ForCalculation || input.ForCalculation)
             throw new ArgumentException("A handler's record and input are not built for a calculation: every field is readable.", record.ForCalculation ? nameof(record) : nameof(input));
+        if (requestId is "") throw new ArgumentException("A request id is not empty.", nameof(requestId));
+        if (invocation is < 1) throw new ArgumentException($"The invocation counts from 1, not {invocation}.", nameof(invocation));
+        if (subscriber is "") throw new ArgumentException("A subscriber is a qualified contract name.", nameof(subscriber));
         Command = command;
         Record = record;
         Input = input;
+        RequestId = requestId;
+        Invocation = invocation;
+        Subscriber = subscriber;
     }
 
     /// <summary>The command's qualified name, e.g. <c>Catalogue.RepriceProduct</c>.</summary>
@@ -598,6 +621,14 @@ public sealed class HandlerInput
     public EntityRecord Record { get; }
     /// <summary>The command's input values.</summary>
     public EntityRecord Input { get; }
+    /// <summary>The request id of the root write; null when not set. JSON <c>requestId</c>, written only when set.</summary>
+    public string? RequestId { get; }
+    /// <summary>Which handler run of the root write this is, from 1 (it numbers the idempotency keys); null when not set.
+    /// JSON <c>invocation</c>.</summary>
+    public int? Invocation { get; }
+    /// <summary>The qualified event handler contract whose returned write runs this command; null for a write made by a
+    /// client. Port calls are refused then. JSON <c>subscriber</c>.</summary>
+    public string? Subscriber { get; }
 
     public JsonElement ToJson()
     {
@@ -616,6 +647,9 @@ public sealed class HandlerInput
         Record.WriteTo(writer);
         writer.WritePropertyName("input");
         Input.WriteTo(writer);
+        if (RequestId is not null) writer.WriteString("requestId", RequestId);
+        if (Invocation is { } invocation) writer.WriteNumber("invocation", invocation);
+        if (Subscriber is not null) writer.WriteString("subscriber", Subscriber);
         writer.WriteEndObject();
     }
 
@@ -637,16 +671,17 @@ public sealed class HandlerInput
     {
         ArgumentNullException.ThrowIfNull(recordSchema);
         ArgumentNullException.ThrowIfNull(inputSchema);
-        var (command, record, input) = ReadShape(json);
+        var (command, record, input, requestId, invocation, subscriber) = ReadShape(json);
         if (command != inputSchema.QualifiedName)
             throw new WireFormatException($"a handler input is for command '{command}', not '{inputSchema.QualifiedName}'");
-        return new(command, EntityRecord.FromJson(recordSchema, record), EntityRecord.FromJson(inputSchema, input));
+        return new(command, EntityRecord.FromJson(recordSchema, record), EntityRecord.FromJson(inputSchema, input), requestId, invocation, subscriber);
     }
 
-    static (string Command, JsonElement Record, JsonElement Input) ReadShape(JsonElement json)
+    static (string Command, JsonElement Record, JsonElement Input, string? RequestId, int? Invocation, string? Subscriber) ReadShape(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
-        string? command = null;
+        string? command = null, requestId = null, subscriber = null;
+        int? invocation = null;
         JsonElement? record = null, input = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in json.EnumerateObject())
@@ -657,13 +692,22 @@ public sealed class HandlerInput
                 case "command": command = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : throw Bad("has a command that is not a string"); break;
                 case "record": record = p.Value.ValueKind == JsonValueKind.Object ? p.Value : throw Bad("has a record that is not an object"); break;
                 case "input": input = p.Value.ValueKind == JsonValueKind.Object ? p.Value : throw Bad("has an input that is not an object"); break;
+                case "requestId":
+                    requestId = p.Value.ValueKind == JsonValueKind.String && p.Value.GetString()!.Length > 0 ? p.Value.GetString() : throw Bad("has a requestId that is not a non-empty string");
+                    break;
+                case "invocation":
+                    invocation = p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var n) && n >= 1 ? n : throw Bad("has an invocation that is not a JSON integer of 1 or more");
+                    break;
+                case "subscriber":
+                    subscriber = p.Value.ValueKind == JsonValueKind.String && p.Value.GetString()!.Length > 0 ? p.Value.GetString() : throw Bad("has a subscriber that is not a non-empty string");
+                    break;
                 default: throw Bad($"has the unknown property '{p.Name}'");
             }
         }
         if (string.IsNullOrEmpty(command)) throw Bad("has no command");
         if (record is null) throw Bad("has no record");
         if (input is null) throw Bad("has no input");
-        return (command, record.Value, input.Value);
+        return (command, record.Value, input.Value, requestId, invocation, subscriber);
     }
 
     static WireFormatException Bad(string what) => new($"a handler input {what}");

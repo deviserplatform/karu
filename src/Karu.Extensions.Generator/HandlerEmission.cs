@@ -45,18 +45,27 @@ internal static class HandlerEmission
             .Append("public abstract class ").Append(name).AppendLine(" : global::Karu.Extensions.Sdk.CommandHandler")
             .AppendLine("{")
             .Append("    public const string ContractName = ").Append(Projection.Literal(qualified)).AppendLine(";");
+        var withContext = contract.Uses.Length != 0;
         foreach (var item in bound)
             builder.Append("    public abstract global::Karu.Extensions.Sdk.HandlerResult Handle(").Append(recordType)
-                .Append(" record, ").Append(Type(item.Owner.Qualifier + "." + item.Command.Name + "Input")).AppendLine(" input);");
-        builder.AppendLine("    public sealed override global::Karu.Extensions.Sdk.HandlerResult Handle(global::Karu.Extensions.Sdk.EntityRecord record, global::Karu.Extensions.Sdk.EntityRecord input)")
+                .Append(" record, ").Append(Type(item.Owner.Qualifier + "." + item.Command.Name + "Input")).Append(" input")
+                .AppendLine(withContext ? ", global::Karu.Extensions.Sdk.HandlerContext context);" : ");");
+        if (withContext)
+            builder.AppendLine("    public sealed override global::Karu.Extensions.Sdk.HandlerResult Handle(global::Karu.Extensions.Sdk.EntityRecord record, global::Karu.Extensions.Sdk.EntityRecord input)")
+                .AppendLine("    {")
+                .Append("        throw new global::System.InvalidOperationException(").Append(Projection.Literal(qualified + " uses ports and runs with a context.")).AppendLine(");")
+                .AppendLine("    }");
+        builder.Append("    public sealed override global::Karu.Extensions.Sdk.HandlerResult Handle(global::Karu.Extensions.Sdk.EntityRecord record, global::Karu.Extensions.Sdk.EntityRecord input")
+            .AppendLine(withContext ? ", global::Karu.Extensions.Sdk.HandlerContext context)" : ")")
             .AppendLine("    {")
-            .AppendLine("        global::System.ArgumentNullException.ThrowIfNull(input);")
-            .AppendLine("        switch (input.Entity)")
+            .AppendLine("        global::System.ArgumentNullException.ThrowIfNull(input);");
+        if (withContext) builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(context);");
+        builder.AppendLine("        switch (input.Entity)")
             .AppendLine("        {");
         foreach (var item in bound)
             builder.Append("            case ").Append(Projection.Literal(item.Owner.Qualifier + "." + item.Command.Name))
                 .Append(": return Handle(").Append(recordType).Append(".Wrap(record), ")
-                .Append(Type(item.Owner.Qualifier + "." + item.Command.Name + "Input")).AppendLine(".Wrap(input));");
+                .Append(Type(item.Owner.Qualifier + "." + item.Command.Name + "Input")).AppendLine(withContext ? ".Wrap(input), context);" : ".Wrap(input));");
         builder.Append("            default: throw new global::System.ArgumentException(")
             .Append(Projection.Literal("No command binding in handler '" + qualified + "' for input '")).AppendLine(" + input.Entity + \"'.\", nameof(input));")
             .AppendLine("        }").AppendLine("    }").AppendLine("}");

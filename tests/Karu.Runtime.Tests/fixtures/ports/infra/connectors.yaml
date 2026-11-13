@@ -1,0 +1,9 @@
+# Runtime test fixture (add-connector-ports group 10): the adapter is swapped by the tests (EchoAdapter, SlowAdapter,
+# FailingAdapter, SecretAdapter, HttpAdapter); the timeout is raised or lowered the same way.
+bindings:
+  Customers.TaxRegistry:
+    adapter: EchoAdapter
+    timeout: PT5S
+    settings:
+      baseUrl: { setting: "TaxRegistry:BaseUrl" }
+      apiKey: { secret: TAX_REGISTRY_API_KEY }

@@ -229,6 +229,11 @@
       "description": "Contracts by name (PascalCase): calculations, rules, command handlers and event handlers implemented in C# extensions.",
       "additionalProperties": { "$ref": "#/definitions/contract" }
     },
+    "ports": {
+      "type": "object",
+      "description": "Ports by name (PascalCase): outside services a command handler calls (ADR-0026); bound to adapters in infra/connectors.yaml.",
+      "additionalProperties": { "$ref": "#/definitions/port" }
+    },
     "events": {
       "type": "object",
       "description": "Domain events by name (PascalCase) that commands of this feature emit.",
@@ -282,6 +287,39 @@
   },
   "additionalProperties": false,
   "definitions": {
+    "port": {
+      "type": "object",
+      "description": "A port: an outside service a command handler calls (ADR-0026); bound to an adapter in infra/connectors.yaml.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["connector"],
+          "description": "connector: an outside service the application calls."
+        },
+        "operations": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Operations by name (PascalCase), each with optional input and output fields.",
+          "additionalProperties": { "$ref": "#/definitions/portOperation" }
+        }
+      },
+      "required": ["kind", "operations"],
+      "additionalProperties": false
+    },
+    "portOperation": {
+      "type": "object",
+      "description": "One call of a port: the fields sent and the fields answered; a missing map means no fields.",
+      "properties": {
+        "input": { "$ref": "#/definitions/portFields" },
+        "output": { "$ref": "#/definitions/portFields" }
+      },
+      "additionalProperties": false
+    },
+    "portFields": {
+      "type": "object",
+      "description": "Fields by name (camelCase) and type: string, int, decimal, bool, date, datetime, or a value object (Name, or Feature.Name).",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
     "notification": {
       "type": "object",
       "description": "A notification rule: when the trigger happens, the recipient gets the message.",
@@ -648,6 +686,12 @@
           "type": "string",
           "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
           "description": "Row filters only: the entity whose reads the contract narrows."
+        },
+        "uses": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
+          "description": "Command handlers only: the ports the handler calls: Port, or Feature.Port."
         }
       },
       "required": ["kind"],

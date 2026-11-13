@@ -1,0 +1,12 @@
+entities:
+  Customer:
+    fields:
+      name: { type: string, required: true, max: 200 }
+
+contracts:
+  LonelyHandler: { kind: commandHandler, input: Customer }
+
+commands:
+  RunLonely:
+    on: Customer
+    handler: LonelyHandler

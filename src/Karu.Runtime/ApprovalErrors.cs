@@ -29,6 +29,7 @@ internal static class ApprovalErrors
             ApprovalCompletionStatus.NotFound => StatusCodes.Status404NotFound,
             _ => StatusCodes.Status409Conflict,
         }, refused.Errors),
+        PortFailedException failed => ApiEndpoints.PortFailed(failed),
         _ => null
     };
 }

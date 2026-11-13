@@ -33,6 +33,15 @@ stateMachines:
     Active:  [Blocked]
     Blocked: [Active]
 
+ports:
+  TaxRegistry:
+    kind: connector
+    operations:
+      Verify: { input: { taxNumber: string, country: string }, output: { valid: bool, taxNumber: string } }
+
+contracts:
+  CheckTaxNumber: { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+
 commands:
   BlockCustomer:
     on: Customer
@@ -42,8 +51,13 @@ commands:
   UnblockCustomer:
     on: Customer
     transition: { from: Blocked, to: Active }
+  VerifyTaxNumber:
+    on: Customer
+    availableWhen: { segment: Business }
+    handler: CheckTaxNumber
 
 permissions:
   Customer:        { read: [Sales, Support, Manager], create: [Sales, Support, Manager], update: [Sales, Support, Manager], delete: [Admin] }
   BlockCustomer:   [Manager]
   UnblockCustomer: [Manager]
+  VerifyTaxNumber: [Sales, Support, Manager]

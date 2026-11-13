@@ -115,6 +115,8 @@ public sealed record ContractSchema
     static readonly IReadOnlyDictionary<string, EntitySchema> NoCommands =
         new System.Collections.ObjectModel.ReadOnlyDictionary<string, EntitySchema>(new Dictionary<string, EntitySchema>());
 
+    static readonly IReadOnlyList<string> NoUses = Array.AsReadOnly(Array.Empty<string>());
+
     /// <param name="qualifiedName">The contract's qualified name, e.g. <c>Catalogue.IsPremium</c>.</param>
     /// <param name="kind">The contract's kind.</param>
     /// <param name="input">The input entity; for an event handler, the event's schema (named like the event, its fields,
@@ -124,9 +126,15 @@ public sealed record ContractSchema
     /// <param name="commands">A command handler only: each command that names it as its handler, keyed by the command's
     /// qualified name, mapped to its input schema (named by the command's qualified name, no id). Null is empty.</param>
     /// <param name="targets">An event handler only (required there): what its writes may name.</param>
+    /// <param name="uses">A command handler only: the qualified ports it calls. Null is empty.</param>
     public ContractSchema(string qualifiedName, ContractKind kind, EntitySchema input, FieldKind? output,
-        IReadOnlyDictionary<string, EntitySchema>? commands = null, SubscriberTargets? targets = null)
+        IReadOnlyDictionary<string, EntitySchema>? commands = null, SubscriberTargets? targets = null,
+        IReadOnlyList<string>? uses = null)
     {
+        if (uses is { Count: > 0 } && kind != ContractKind.CommandHandler)
+            throw new ArgumentException($"Contract '{qualifiedName}' is not a command handler and uses no ports.", nameof(uses));
+        if (uses is not null && uses.Any(string.IsNullOrEmpty))
+            throw new ArgumentException($"Contract '{qualifiedName}' lists an empty port name.", nameof(uses));
         if (string.IsNullOrEmpty(qualifiedName)) throw new ArgumentException("A contract schema needs a name.", nameof(qualifiedName));
         ArgumentNullException.ThrowIfNull(input);
         switch (kind)
@@ -179,6 +187,7 @@ public sealed record ContractSchema
             ? NoCommands
             : new System.Collections.ObjectModel.ReadOnlyDictionary<string, EntitySchema>(new Dictionary<string, EntitySchema>(commands, StringComparer.Ordinal));
         Targets = targets;
+        Uses = uses is null || uses.Count == 0 ? NoUses : Array.AsReadOnly(uses.ToArray());
     }
 
     static void NoHandlerParts(string name, string what, IReadOnlyDictionary<string, EntitySchema>? commands, SubscriberTargets? targets)
@@ -196,6 +205,8 @@ public sealed record ContractSchema
     public IReadOnlyDictionary<string, EntitySchema> Commands { get; }
     /// <summary>An event handler's write targets; null for every other kind.</summary>
     public SubscriberTargets? Targets { get; }
+    /// <summary>A command handler's ports (qualified names); empty for every other kind and when it uses none.</summary>
+    public IReadOnlyList<string> Uses { get; }
 }
 
 /// <summary>A custom command an event subscriber may run: the command's entity and its input schema (named by the

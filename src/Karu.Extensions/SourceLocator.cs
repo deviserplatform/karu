@@ -56,12 +56,12 @@ public sealed class SourceLocator : IDisposable
         return Dll;
     }
 
-    /// <summary><c>Calculate(record)</c>, <c>Check(record)</c>, <c>Handle(record, input)</c> (command handler) or
+    /// <summary><c>Calculate(record)</c>, <c>Check(record)</c>, <c>Handle(record, input)</c> or <c>Handle(record, input, context)</c> (command handler) or
     /// <c>Handle(e)</c> (event subscriber), <c>Resolve(record)</c> (approver resolver) or <c>Filter(context)</c> (row filter).</summary>
     static bool IsContractMethod(MethodInfo m) => m.Name switch
     {
         "Calculate" or "Check" or "Resolve" or "Filter" => m.GetParameters().Length == 1,
-        "Handle" => m.GetParameters().Length is 1 or 2,
+        "Handle" => m.GetParameters().Length is 1 or 2 or 3,
         _ => false,
     };
 

@@ -98,12 +98,12 @@ internal sealed class ConsumerBuildHarness : IDisposable
         return Directory.GetFiles(Feed, "*.nupkg").Single();
     }
 
-    internal string Consumer(bool package = false, string? feed = null)
+    internal string Consumer(bool package = false, string? feed = null, string fixture = "fixtures/consumers/all-kinds", string yamlFile = "catalogue.app.yaml")
     {
         var directory = Path.Combine(Root, package ? "package-consumer" : "project-consumer");
         Directory.CreateDirectory(directory);
-        var fixture = Path.Combine(Repo, "tests/Karu.Extensions.Generator.Tests/fixtures/consumers/all-kinds");
-        foreach (var file in new[] { "Consumer.csproj", "Program.cs", "catalogue.app.yaml" }) File.Copy(Path.Combine(fixture, file), Path.Combine(directory, file));
+        var fixtureDirectory = Path.Combine(Repo, "tests/Karu.Extensions.Generator.Tests", fixture);
+        foreach (var file in new[] { "Consumer.csproj", "Program.cs", yamlFile }) File.Copy(Path.Combine(fixtureDirectory, file), Path.Combine(directory, file));
         var document = XDocument.Load(Path.Combine(directory, "Consumer.csproj"));
         var references = new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", Path.Combine(Repo, "src/Karu.Extensions.Sdk/Karu.Extensions.Sdk.csproj"))));
         if (package)

@@ -24,10 +24,15 @@ namespace Karu.Extensions;
 public sealed class InProcessInvoker : IExtensionInvoker
 {
     readonly Dictionary<string, BoundContract> _contracts = new(StringComparer.Ordinal);
+    readonly PortGateway? _ports;
 
-    public InProcessInvoker(IEnumerable<BoundContract> contracts)
+    /// <param name="contracts">The bound contracts.</param>
+    /// <param name="ports">Runs the port calls of command handlers; without it a handler's port clients fail on use
+    /// (add-connector-ports design D9).</param>
+    public InProcessInvoker(IEnumerable<BoundContract> contracts, PortGateway? ports = null)
     {
         ArgumentNullException.ThrowIfNull(contracts);
+        _ports = ports;
         foreach (var bound in contracts)
         {
             ArgumentNullException.ThrowIfNull(bound, nameof(contracts));
@@ -58,13 +63,17 @@ public sealed class InProcessInvoker : IExtensionInvoker
                 ContractKind.Calculation => Calculate(schema, (ICalculation)bound.Implementation,
                     EntityRecord.FromJson(schema.Input, input, forCalculation: true)),
                 ContractKind.Rule => Check(schema, (IRule)bound.Implementation, EntityRecord.FromJson(schema.Input, input)),
-                ContractKind.CommandHandler => Handle(schema, (ICommandHandler)bound.Implementation, input),
+                ContractKind.CommandHandler => Handle(schema, (ICommandHandler)bound.Implementation, input, _ports),
                 ContractKind.EventHandler => Dispatch(schema, (IEventSubscriber)bound.Implementation, input),
                 ContractKind.ApproverResolver => InvocationResult.ForApprovers(contract,
                     ((IApproverResolver)bound.Implementation).Resolve(EntityRecord.FromJson(schema.Input, input))),
                 ContractKind.RowFilter => Filter(schema, (IRowFilter)bound.Implementation, input),
                 _ => throw new ArgumentOutOfRangeException(nameof(contract), schema.Kind, null),
             };
+        }
+        catch (PortException e)
+        {
+            return InvocationResult.ForPortFailure(contract, schema.Kind, Failed(contract, $"{e.Message} {e.Detail}".Trim()), e.Port);
         }
         catch (Exception e)
         {
@@ -97,14 +106,14 @@ public sealed class InProcessInvoker : IExtensionInvoker
         return InvocationResult.ForOutcome(schema.QualifiedName, result.Errors);
     }
 
-    static InvocationResult Handle(ContractSchema schema, ICommandHandler handler, JsonElement input)
+    static InvocationResult Handle(ContractSchema schema, ICommandHandler handler, JsonElement input, PortGateway? ports)
     {
         var command = HandlerInput.ReadCommand(input);
         if (!schema.Commands.TryGetValue(command, out var inputSchema))
             return InvocationResult.ForFailure(schema.QualifiedName, schema.Kind,
                 $"Contract '{schema.QualifiedName}' was called for command '{command}', which does not name it as its handler.");
         var call = HandlerInput.FromJson(input, schema.Input, inputSchema);
-        var result = handler.Handle(call.Record, call.Input);
+        var result = handler.Handle(call.Record, call.Input, Context(schema, call, ports));
         if (result is null) return Failure(schema, "the handler returned no result.");
         var entity = schema.Input;
         foreach (var error in result.Errors)
@@ -124,6 +133,41 @@ public sealed class InProcessInvoker : IExtensionInvoker
             changes.Add(new(name, json));
         }
         return InvocationResult.ForHandler(schema.QualifiedName, [], changes);
+    }
+
+    /// <summary>The context of one handler run: the request id and one client per port of <c>uses</c>. The port call
+    /// counter is shared by the run's clients (idempotency key <c>&lt;requestId&gt;-&lt;invocation&gt;-&lt;call&gt;</c>).
+    /// Without a request id (tests) the run gets a generated one and invocation 1.</summary>
+    static HandlerContext Context(ContractSchema schema, HandlerInput call, PortGateway? ports)
+    {
+        var requestId = call.RequestId ?? Guid.CreateVersion7().ToString("N");
+        var invocation = call.Invocation ?? 1;
+        var calls = 0;
+        var feature = schema.QualifiedName[..Math.Max(schema.QualifiedName.LastIndexOf('.'), 0)];
+        var clients = new Dictionary<string, IPortClient>(StringComparer.Ordinal);
+        foreach (var port in schema.Uses)
+            clients[port] = new Client(port, call.Subscriber, ports, requestId, invocation, () => ++calls);
+        return new HandlerContext(requestId, name =>
+        {
+            if (clients.TryGetValue(name, out var client)) return client;
+            if (feature.Length > 0 && clients.TryGetValue($"{feature}.{name}", out client)) return client;
+            throw new PortUsageException(
+                $"Port '{name}' is not in the uses of {schema.QualifiedName}. Declared ports: {(schema.Uses.Count == 0 ? "none" : string.Join(", ", schema.Uses))}.");
+        });
+    }
+
+    sealed class Client(string port, string? subscriber, PortGateway? gateway, string requestId, int invocation, Func<int> next) : IPortClient
+    {
+        public string Port => port;
+
+        public PortValues Call(string operation, IReadOnlyDictionary<string, object?> input)
+        {
+            if (subscriber is not null)
+                throw new PortUsageException($"Port calls are not allowed in a write made by event subscriber {subscriber} (ADR-0028).");
+            if (gateway is null)
+                throw new PortUsageException($"No port gateway is configured; {port} cannot be called.");
+            return gateway.Call(new PortCallRequest(port, operation, input, requestId, invocation, next()));
+        }
     }
 
     static InvocationResult Filter(ContractSchema schema, IRowFilter filter, JsonElement input)

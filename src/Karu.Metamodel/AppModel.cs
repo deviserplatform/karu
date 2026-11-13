@@ -46,6 +46,12 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
     public ContractDef? FindContract(string qualifiedName) =>
         Contracts.FirstOrDefault(c => c.QualifiedName == qualifiedName);
 
+    /// <summary>Every port, feature by feature, each feature's in declaration order.</summary>
+    public IEnumerable<PortDef> Ports => Features.SelectMany(f => f.Ports);
+
+    /// <summary>A port by qualified name, e.g. Customers.TaxRegistry.</summary>
+    public PortDef? FindPort(string qualifiedName) => Ports.FirstOrDefault(p => p.QualifiedName == qualifiedName);
+
     /// <summary>Every event, feature by feature, each feature's in declaration order.</summary>
     public IEnumerable<EventDef> Events => Features.SelectMany(f => f.Events);
 
