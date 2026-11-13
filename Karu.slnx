@@ -2,6 +2,8 @@
   <Folder Name="/samples/">
     <Project Path="samples/backoffice/extensions/Catalogue.Extensions.Tests/Catalogue.Extensions.Tests.csproj" />
     <Project Path="samples/backoffice/extensions/Catalogue.Extensions/Catalogue.Extensions.csproj" />
+    <Project Path="samples/backoffice/extensions/Customers.Extensions.Tests/Customers.Extensions.Tests.csproj" />
+    <Project Path="samples/backoffice/extensions/Customers.Extensions/Customers.Extensions.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Karu.Cli/Karu.Cli.csproj" />

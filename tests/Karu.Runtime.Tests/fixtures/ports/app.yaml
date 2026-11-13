@@ -1,0 +1,5 @@
+schemaVersion: 1
+name: ports
+label: Ports
+features: [customers]
+roles: [Manager, Clerk]

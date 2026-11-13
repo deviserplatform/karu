@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The sample's extension project: calculations and rules for the customers feature (the tax registry port adapters and the tax number check). Karu never builds it;
+       `dotnet build Karu.slnx` does, and `karu validate` and the runtime load bin/<Configuration>/net10.0. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Karu.Extensions.Sdk\Karu.Extensions.Sdk.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Karu.Extensions.Generator\Karu.Extensions.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <KaruModelRoot Condition="'$(KaruModelRoot)' == ''">$(MSBuildThisFileDirectory)../..</KaruModelRoot>
+  </PropertyGroup>
+
+</Project>

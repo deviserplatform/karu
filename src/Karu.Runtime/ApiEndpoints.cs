@@ -48,6 +48,15 @@ public static class ApiEndpoints
                     e.Contract, context.Request.Method, context.Request.Path.Value, e.Failure);
                 await ExtensionFailed(e).ExecuteAsync(context);
             }
+            catch (PortFailedException e) when (!context.Response.HasStarted)
+            {
+                // Design D11 (add-connector-ports): the outside service failed; the write was rolled back. The failure text
+                // is already redacted by the gateway; the client sees only the fixed message.
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory).LogError(
+                    "Port {Port} failed for {Contract} on {Method} {Path}; request {RequestId}: {Failure}",
+                    e.Port, e.Contract, context.Request.Method, context.Request.Path.Value, e.RequestId, e.Failure);
+                await PortFailed(e).ExecuteAsync(context);
+            }
         });
 
         app.MapGet("/api/metadata", (HttpContext context) =>
@@ -341,6 +350,11 @@ public static class ApiEndpoints
     /// message <c>&lt;Contract&gt; failed.</c>.</summary>
     public static IResult ExtensionFailed(ExtensionFailedException e) =>
         Errors(StatusCodes.Status500InternalServerError, [new FieldError(null, "extensionFailed", e.PublicMessage)]);
+
+    /// <summary>The 502 body of a port failure: one error with field null, code <c>portFailed</c> and the message
+    /// <c>The outside service &lt;Port&gt; failed; nothing was saved.</c>.</summary>
+    internal static IResult PortFailed(PortFailedException e) =>
+        Errors(StatusCodes.Status502BadGateway, [new FieldError(null, "portFailed", e.PublicMessage)]);
 
     internal static IResult Errors(int status, IEnumerable<FieldError> errors) =>
         Results.Json(new { errors = errors.Select(e => new { field = e.Field, code = e.Code, message = e.Message }).ToList() }, statusCode: status);

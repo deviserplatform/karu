@@ -4,6 +4,11 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- Kestrel for the stub server of PortHelperTests (the shared framework, not a package). -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -21,6 +26,14 @@
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\handlers\extensions\Handlers.Extensions\Handlers.Extensions.csproj" />
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\values\extensions\Values.Extensions\Values.Extensions.csproj" />
     <ProjectReference Include="..\Karu.Extensions.Tests\fixtures\rowfilters\extensions\RowFilters.Extensions\RowFilters.Extensions.csproj" />
+    <ProjectReference Include="fixtures\ports\extensions\Ports.Extensions\Ports.Extensions.csproj" />
+  </ItemGroup>
+
+  <!-- Fixture extension projects are built as references, never compiled into this project. -->
+  <ItemGroup>
+    <Compile Remove="fixtures/**" />
+    <None Remove="fixtures/**" />
+    <EmbeddedResource Remove="fixtures/**" />
   </ItemGroup>
 
   <ItemGroup>

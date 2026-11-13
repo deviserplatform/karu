@@ -1,0 +1,11 @@
+bindings:
+  Customers.TaxRegistry:
+    adapter: FakeTaxRegistry
+    timeout: PT2M
+    settings:
+      BaseUrl: { setting: "TaxRegistry:BaseUrl" }
+      apiKey: { secret: TAX_REGISTRY_API_KEY }
+  Foo.Bar:
+    adapter: FakeBar
+  Orders.Shipping:
+    adapter: FakeShipping

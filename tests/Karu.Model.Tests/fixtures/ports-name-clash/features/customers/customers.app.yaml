@@ -1,0 +1,40 @@
+valueObjects:
+  Address:
+    fields:
+      line1:      { type: string, required: true, max: 120 }
+      line2:      { type: string, max: 120 }
+      city:       { type: string, required: true, max: 80 }
+      postalCode: { type: string, required: true, max: 20 }
+      country:    { type: string, required: true, min: 2, max: 2 }
+
+entities:
+  Customer:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      taxNumber: { type: string, max: 40 }
+      billing:   { value: Address }
+
+ports:
+  Customer:
+    kind: connector
+    operations:
+      Ping: {}
+  TaxRegistry:
+    kind: connector
+    operations:
+      Verify:
+        input: { taxNumber: string, country: string, attempt: int, limit: decimal, strict: bool, since: date, asOf: datetime, billTo: Address }
+        output: { valid: bool, taxNumber: string }
+      Ping: {}
+
+contracts:
+  CheckTaxNumber: { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+
+commands:
+  VerifyTaxNumber:
+    on: Customer
+    handler: CheckTaxNumber
+
+permissions:
+  Customer:        { read: [Sales, Manager], create: [Sales, Manager], update: [Sales, Manager], delete: [Manager] }
+  VerifyTaxNumber: [Sales, Manager]

@@ -455,9 +455,13 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         // a. Invoke.
         var call = new HandlerInput(command.QualifiedName, Calculations.ForRules(entity, proposed, calculated),
-            Calculations.InputRecord(command, WithInputReferences(connection, tx, command, input)));
+            Calculations.InputRecord(command, WithInputReferences(connection, tx, command, input)),
+            scope.Request.Id, scope.Request.NextInvocation(), scope.Subscriber);
         var outcome = invoker.InvokeAsync(handler, call.ToJson()).GetAwaiter().GetResult();
-        if (outcome.Failure is { } failure) throw new ExtensionFailedException(outcome.Contract, failure);
+        if (outcome.Failure is { } failure)
+            throw outcome.Port is { } port
+                ? new PortFailedException(outcome.Contract, port, failure, scope.Request.Id)
+                : new ExtensionFailedException(outcome.Contract, failure);
         if (outcome.Kind != SdkKind.CommandHandler || outcome.Valid is null)
             throw HandlerFailed(handler, "the invoker returned no handler outcome.");
         if (outcome.Valid == false)

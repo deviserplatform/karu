@@ -2,7 +2,7 @@ namespace Karu.Extensions;
 
 /// <summary>What is wrong between a contract and the extension classes (design D6, step 4). The model side maps each
 /// kind to a code: NotImplemented KARU915, UnknownContract KARU916, WrongKind KARU917, WrongOutput KARU918, Duplicate
-/// KARU919, and NoAttribute, NotPublic, NoParameterlessConstructor and NotCreatable KARU920.</summary>
+/// KARU919, and NoAttribute, NotPublic, NoParameterlessConstructor, NotCreatable and NeitherHandle KARU920.</summary>
 public enum MatchProblemKind
 {
     NotImplemented,
@@ -14,6 +14,7 @@ public enum MatchProblemKind
     NotPublic,
     NoParameterlessConstructor,
     NotCreatable,
+    NeitherHandle,
 }
 
 /// <summary>
@@ -61,6 +62,7 @@ public sealed record MatchProblem(MatchProblemKind Kind, string? Contract, Type?
         MatchProblemKind.NotPublic => $"{Type!.Name} derives from {Actual} but is not public",
         MatchProblemKind.NoParameterlessConstructor => $"{Type!.Name} derives from {Actual} but has no public parameterless constructor",
         MatchProblemKind.NotCreatable => $"{Type!.Name} could not be created: {Actual}",
+        MatchProblemKind.NeitherHandle => $"{Type!.Name} must override Handle(record, input) or Handle(record, input, context).",
         _ => throw new InvalidOperationException($"Unknown match problem {Kind}"),
     };
 

@@ -97,6 +97,10 @@ internal static class TestSupport
         Assert.Contains("features: [catalogue, customers]", yaml);
         File.WriteAllText(app, yaml.Replace("features: [catalogue, customers]", "features: [catalogue]"));
         Directory.Delete(Path.Combine(target, "features", "customers"), true);
+        // add-connector-ports D14: the binding of Customers.TaxRegistry and its adapter project go with the feature.
+        File.Delete(Path.Combine(target, "infra", "connectors.yaml"));
+        foreach (var e in new[] { "Customers.Extensions", "Customers.Extensions.Tests" })
+            if (Directory.Exists(Path.Combine(target, "extensions", e))) Directory.Delete(Path.Combine(target, "extensions", e), true);
         var migrations = Path.Combine(target, "migrations");
         foreach (var f in Directory.GetFiles(migrations, "0004_*.sql", SearchOption.AllDirectories)
                      .Concat(Directory.GetFiles(migrations, "0005_*.sql", SearchOption.AllDirectories))) File.Delete(f);

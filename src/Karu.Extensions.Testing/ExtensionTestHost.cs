@@ -1,6 +1,8 @@
 using System.Reflection;
 using Karu.Extensions.Sdk;
 using Karu.Metamodel;
+using Karu.Metamodel.Infra;
+using Karu.Extensions.Ports;
 using ContractKind = Karu.Extensions.Sdk.ContractKind;
 using Karu.Model;
 using Karu.Model.Diagnostics;
@@ -32,12 +34,14 @@ public sealed class ExtensionTestHost
     readonly InProcessInvoker _invoker;
     readonly Dictionary<string, ContractSchema> _bound;
     readonly string _assembly;
+    readonly IReadOnlyList<BoundContract> _contracts;
 
     ExtensionTestHost(AppModel model, string root, string assembly, IReadOnlyList<BoundContract> bound)
     {
         _model = model;
         ModelRoot = root;
         _assembly = assembly;
+        _contracts = bound;
         _invoker = new InProcessInvoker(bound);
         _bound = bound.ToDictionary(b => b.Schema.QualifiedName, b => b.Schema, StringComparer.Ordinal);
     }
@@ -160,7 +164,22 @@ public sealed class ExtensionTestHost
     /// command's entity, built with <see cref="Record"/>) and <paramref name="input"/> (built with <see cref="Input"/>),
     /// as the engine calls it. A command without a handler, a handler the assembly does not implement, a record or input
     /// of the wrong element, and a failure throw <see cref="ExtensionTestException"/> (a failure with its text).</summary>
-    public HandlerOutcome Handle(string command, EntityRecord record, EntityRecord input)
+    public HandlerOutcome Handle(string command, EntityRecord record, EntityRecord input) =>
+        Run(command, record, input, null);
+
+    /// <summary>As <see cref="Handle(string, EntityRecord, EntityRecord)"/> for a handler that calls ports: the handler
+    /// gets a <see cref="HandlerContext"/> whose <c>Port(name)</c> returns the client in <paramref name="ports"/> (keyed by
+    /// the qualified port, e.g. <c>Customers.TaxRegistry</c>; made with <see cref="Fake"/> or <see cref="Adapter"/>). The
+    /// handler names a port as in <c>uses</c> or qualified; a port outside the contract's <c>uses</c>, or without a client
+    /// here, fails the call. A <see cref="PortException"/> the handler does not catch throws
+    /// <see cref="ExtensionTestException"/> with the failure text, as every other failure.</summary>
+    public HandlerOutcome Handle(string command, EntityRecord record, EntityRecord input, IReadOnlyDictionary<string, IPortClient> ports)
+    {
+        ArgumentNullException.ThrowIfNull(ports);
+        return Run(command, record, input, ports);
+    }
+
+    HandlerOutcome Run(string command, EntityRecord record, EntityRecord input, IReadOnlyDictionary<string, IPortClient>? ports)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(input);
@@ -176,7 +195,11 @@ public sealed class ExtensionTestHost
                 $"Command '{def.QualifiedName}' takes its own input, not the input of '{input.Entity}'; build it with Input(\"{def.QualifiedName}\", …).");
         if (record.ForCalculation || input.ForCalculation)
             throw new ExtensionTestException("A handler's record and input are not built for a calculation; build them with Record and Input.");
-        var result = Invoke(handler, new HandlerInput(def.QualifiedName, record, input).ToJson());
+        foreach (var key in ports?.Keys ?? [])
+            if (_model.FindPort(key) is null)
+                throw new ExtensionTestException($"The model declares no port '{key}'; key the ports by qualified name.{Hint(key, _model.Ports.Select(p => p.QualifiedName))}");
+        var invoker = ports is null ? _invoker : WithPorts(handler, schema, ports);
+        var result = Invoke(invoker, handler, new HandlerInput(def.QualifiedName, record, input).ToJson());
         var changes = result.Changes
             .Select(c => new KeyValuePair<string, object?>(c.Key, WireFormat.ReadEffect(schema.Input.Find(c.Key)!, c.Value)))
             .ToArray();
@@ -233,10 +256,77 @@ public sealed class ExtensionTestHost
     static Dictionary<string, object?> Typed(EntitySchema schema, IReadOnlyList<KeyValuePair<string, System.Text.Json.JsonElement>> values) =>
         values.ToDictionary(v => v.Key, v => WireFormat.ReadEffect(schema.Find(v.Key)!, v.Value), StringComparer.Ordinal);
 
-    InvocationResult Invoke(string contract, System.Text.Json.JsonElement input)
+    /// <summary>A fake of <paramref name="port"/> (qualified, e.g. <c>Customers.TaxRegistry</c>) for
+    /// <see cref="Handle(string, EntityRecord, EntityRecord, IReadOnlyDictionary{string, IPortClient})"/>. An unknown port
+    /// throws <see cref="ExtensionTestException"/> (did-you-mean).</summary>
+    public FakePort Fake(string port) => new(PortOf(port));
+
+    /// <summary>A port client that runs <paramref name="adapter"/> (an instance of a <see cref="PortAdapter"/> class) as the
+    /// platform does: through <see cref="PortGateway"/> with the real timeout, request id and idempotency key
+    /// (<c>&lt;requestId&gt;-1-&lt;call&gt;</c>), only the settings the adapter declares, and values converted by
+    /// <see cref="PortValues"/>. The adapter is first checked against the port with the matcher's rules: a mismatch throws
+    /// <see cref="ExtensionTestException"/> with the KARU931 or KARU932 text of <c>karu validate</c>. Without
+    /// <paramref name="http"/> the adapter gets a client with <paramref name="timeout"/> (default 5 s); a given client is used
+    /// as is. A failure, as at runtime, is a <see cref="PortException"/> (secrets in <paramref name="settings"/> are
+    /// redacted from its detail).</summary>
+    public AdapterPortClient Adapter(string port, PortAdapter adapter, Dictionary<string, string>? settings = null,
+        TimeSpan? timeout = null, HttpClient? http = null, string requestId = "test")
+    {
+        ArgumentNullException.ThrowIfNull(adapter);
+        ArgumentException.ThrowIfNullOrEmpty(requestId);
+        var def = PortOf(port);
+        var given = settings ?? new Dictionary<string, string>();
+        var bound = PortAdapterMatcher.Check(def, adapter, given.Keys, out var problems);
+        if (bound is null)
+        {
+            var diagnostics = problems.Select(p => Diagnostic.FileError(adapter.GetType().FullName ?? adapter.GetType().Name,
+                p.IsOperationProblem ? Codes.AdapterOperation : Codes.PortAdapter, p.Message)).ToArray();
+            throw new ExtensionTestException(
+                Lines($"Adapter {adapter.GetType().Name} does not match port {def.QualifiedName}:", diagnostics), diagnostics);
+        }
+        var redactor = new SecretRedactor(given.Values);
+        var gateway = PortGateway.ForAdapter(def, bound, new PortSettings(given), timeout ?? PortBindingDef.DefaultTimeout,
+            http, redactor.Redact);
+        return new AdapterPortClient(def.QualifiedName, gateway, requestId);
+    }
+
+    PortDef PortOf(string port)
+    {
+        ArgumentNullException.ThrowIfNull(port);
+        return _model.FindPort(port) ?? throw new ExtensionTestException(
+            $"The model declares no port '{port}'; use the qualified name.{Hint(port, _model.Ports.Select(p => p.QualifiedName))}");
+    }
+
+    /// <summary>An invoker whose handler of <paramref name="contract"/> runs with the clients of <paramref name="ports"/>.</summary>
+    InProcessInvoker WithPorts(string contract, ContractSchema schema, IReadOnlyDictionary<string, IPortClient> ports)
+    {
+        var inner = (ICommandHandler)_contracts.First(b => b.Schema.QualifiedName == schema.QualifiedName).Implementation;
+        var feature = schema.QualifiedName[..Math.Max(schema.QualifiedName.LastIndexOf('.'), 0)];
+        HandlerContext Context(HandlerContext platform) => new(platform.RequestId, name =>
+        {
+            var qualified = schema.Uses.Contains(name) ? name : schema.Uses.FirstOrDefault(u => feature.Length > 0 && u == $"{feature}.{name}");
+            if (qualified is null)
+                throw new PortUsageException($"Port '{name}' is not in the uses of {schema.QualifiedName}. Declared ports: {(schema.Uses.Count == 0 ? "none" : string.Join(", ", schema.Uses))}.");
+            return ports.TryGetValue(qualified, out var client) ? client
+                : throw new ExtensionTestException($"No fake or adapter was given for port {qualified}; pass one in the ports of Handle. Given: {(ports.Count == 0 ? "none" : string.Join(", ", ports.Keys))}.");
+        });
+        var wrapped = new BoundContract(schema, new ContextHandler(inner, Context));
+        return new InProcessInvoker([wrapped]);
+    }
+
+    /// <summary>Runs the real handler with the test's port clients instead of the invoker's gateway clients.</summary>
+    sealed class ContextHandler(ICommandHandler inner, Func<HandlerContext, HandlerContext> context) : ICommandHandler
+    {
+        public HandlerResult Handle(EntityRecord record, EntityRecord input) => inner.Handle(record, input, context(HandlerContext.None));
+        public HandlerResult Handle(EntityRecord record, EntityRecord input, HandlerContext platform) => inner.Handle(record, input, context(platform));
+    }
+
+    InvocationResult Invoke(string contract, System.Text.Json.JsonElement input) => Invoke(_invoker, contract, input);
+
+    static InvocationResult Invoke(InProcessInvoker invoker, string contract, System.Text.Json.JsonElement input)
     {
         // The result goes through its JSON text too, so both directions of the wire format are exercised.
-        var result = InvocationResult.FromJson(_invoker.InvokeAsync(contract, input).GetAwaiter().GetResult().ToJson());
+        var result = InvocationResult.FromJson(invoker.InvokeAsync(contract, input).GetAwaiter().GetResult().ToJson());
         if (result.Failure is { } failure) throw new ExtensionTestException(failure);
         return result;
     }

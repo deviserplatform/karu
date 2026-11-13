@@ -1,0 +1,8 @@
+# Binds the application model's ports to adapters (C# classes under extensions/). Values are looked up, never written here.
+bindings:
+  Customers.TaxRegistry:
+    adapter: FakeTaxRegistry           # development; HttpTaxRegistry calls a real registry
+    timeout: PT5S
+    settings:
+      baseUrl: { setting: "TaxRegistry:BaseUrl" }
+      apiKey:  { secret: TAX_REGISTRY_API_KEY }

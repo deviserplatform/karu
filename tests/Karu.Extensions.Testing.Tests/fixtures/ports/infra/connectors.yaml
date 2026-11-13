@@ -1,0 +1,7 @@
+bindings:
+  Customers.TaxRegistry:
+    adapter: HttpTaxRegistry
+    timeout: PT2S
+    settings:
+      baseUrl: { setting: "TaxRegistry:BaseUrl" }
+      apiKey: { secret: TAX_REGISTRY_API_KEY }

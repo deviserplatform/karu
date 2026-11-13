@@ -33,4 +33,8 @@ public sealed record FeatureDef(string Name, string Qualifier, IReadOnlyList<Ent
     /// <summary>Notification rules in declaration order.</summary>
     public IReadOnlyList<NotificationDef> Notifications { get => _notifications; init => _notifications = Array.AsReadOnly(value.ToArray()); }
     private readonly IReadOnlyList<NotificationDef> _notifications = Array.AsReadOnly(Array.Empty<NotificationDef>());
+
+    /// <summary>Ports in declaration order.</summary>
+    public IReadOnlyList<PortDef> Ports { get => _ports; init => _ports = Array.AsReadOnly(value.ToArray()); }
+    private readonly IReadOnlyList<PortDef> _ports = Array.AsReadOnly(Array.Empty<PortDef>());
 }

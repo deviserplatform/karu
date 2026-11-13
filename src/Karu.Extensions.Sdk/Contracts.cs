@@ -52,13 +52,23 @@ public interface ICommandHandler
     /// <see cref="EntityRecord.Entity"/> is the command's qualified name, e.g. <c>Catalogue.RepriceProduct</c> (no
     /// fields for an explicit standard command).</summary>
     HandlerResult Handle(EntityRecord record, EntityRecord input);
+
+    /// <summary>Handles one command run with a <see cref="HandlerContext"/> (request id, port clients). The default
+    /// calls <see cref="Handle(EntityRecord, EntityRecord)"/>, so a handler that needs no context is unchanged.</summary>
+    HandlerResult Handle(EntityRecord record, EntityRecord input, HandlerContext context) => Handle(record, input);
 }
 
 /// <summary>Base class of a command handler: return <see cref="HandlerResult.Ok"/>, changes made with
 /// <see cref="HandlerResult.Set"/>, or <see cref="HandlerResult.Fail(string?, string)"/>.</summary>
 public abstract class CommandHandler : ICommandHandler
 {
-    public abstract HandlerResult Handle(EntityRecord record, EntityRecord input);
+    /// <summary>Override this form when the handler needs no port. The default throws
+    /// <see cref="NotImplementedException"/>: a class overrides this or the context form.</summary>
+    public virtual HandlerResult Handle(EntityRecord record, EntityRecord input) =>
+        throw new NotImplementedException($"{GetType().Name} overrides neither Handle method.");
+
+    /// <summary>Override this form to use ports and the request id. The default calls the two-argument form.</summary>
+    public virtual HandlerResult Handle(EntityRecord record, EntityRecord input, HandlerContext context) => Handle(record, input);
 }
 
 /// <summary>The untyped side of every event subscriber. Derive from <see cref="EventSubscriber"/> instead of

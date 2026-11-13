@@ -4,6 +4,7 @@ using Karu.Data.Migrations;
 using Karu.Data.Platform;
 using Karu.Data.Providers;
 using Karu.Data.Records;
+using Karu.Extensions;
 using Karu.Metamodel;
 using Karu.Metamodel.Infra;
 using Karu.Model;
@@ -39,9 +40,9 @@ public static class RuntimeHost
         if (build.HasErrors || build.Model is null) throw ModelErrors(build.Diagnostics);
         var model = build.Model;
 
-        var extensions = ExtensionLoader.Load(loaded, model, build.Notifications);
+        var extensions = ExtensionLoader.Load(loaded, model, build.Notifications, build.Connectors);
         var diagnostics = ExtensionLoader.Sort(build.Diagnostics.Concat(extensions.Diagnostics));
-        if (extensions.HasErrors || extensions.Invoker is not { } invoker) throw ModelErrors(diagnostics);
+        if (extensions.HasErrors || extensions.Invoker is null) throw ModelErrors(diagnostics);
 
         var webRoot = options.WebRoot is null ? null : Path.GetFullPath(options.WebRoot);
         if (webRoot is not null && !Directory.Exists(webRoot))
@@ -67,6 +68,9 @@ public static class RuntimeHost
             // Design D10: LogChannel writes message texts to the log; it runs in Development only.
             if (build.Notifications.Channels.Any(c => c.Adapter == NotificationBindingDef.LogAdapter) && !builder.Environment.IsDevelopment())
                 throw new RuntimeStartupException(2, [LogChannel.RefusedMessage]);
+            // Design D11 (add-connector-ports): the settings the bound adapters need are resolved here, so a missing value
+            // stops the start (exit 2) before any migration check; the gateway and the invoker are registered.
+            ConnectorStartup.Configure(builder, loaded, model, build.Connectors, extensions, env);
 
             var problems = MigrationStatus.Check(
                 provider, active.DatabaseFile,
@@ -130,12 +134,12 @@ public static class RuntimeHost
                 DevApproverDirectory.SubjectFor, build.Notifications, sp.GetService<NotificationDeliveryWorker>()));
             // Design D11: the extension invoker (with no contracts for a model without extensions) computes fields and
             // runs rules; RecordActions evaluates conditions only.
-            builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, invoker,
+            builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<InProcessInvoker>(),
                 sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
-            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model, extensions: invoker,
+            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model, extensions: sp.GetRequiredService<InProcessInvoker>(),
                 approvals: sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalDecisionService(
-                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), invoker));
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), sp.GetRequiredService<InProcessInvoker>()));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalPendingService(
                 sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalRecordService(

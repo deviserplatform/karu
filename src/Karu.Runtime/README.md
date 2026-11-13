@@ -699,6 +699,81 @@ written; the failure text is in the log only, at Error: `Extension contract Cata
 `Product has no field 'label' to sort by.`. Then stop the runtime and `rm -rf extensions/Runtime.Extensions/bin` in the
 copy: a restart exits 2 with KARU912 at `extensions/Runtime.Extensions/Runtime.Extensions.csproj:1:1`.
 
+## Connectors, settings and secrets (change add-connector-ports)
+
+A command handler reaches an outside service through a port the model declares (`ports:`, listed in the handler's
+`uses`). `infra/connectors.yaml` binds each used port, by its **qualified** name, to an adapter class in an extension
+project:
+
+```yaml
+bindings:
+  Customers.TaxRegistry:                              # Feature.Port; an unqualified or undeclared key is KARU708
+    adapter: HttpTaxRegistry                          # a PortAdapter class of an extension project (KARU931 / KARU932)
+    timeout: PT5S                                     # ISO 8601, PT1S to PT30S, default PT5S (KARU708 otherwise)
+    settings:
+      baseUrl: { setting: "TaxRegistry:BaseUrl" }     # a .NET configuration key
+      apiKey:  { secret: TAX_REGISTRY_API_KEY }       # an environment variable name
+```
+
+The binding keys are the qualified port name, `adapter`, `settings` and `timeout`. A used port without a binding, or a
+binding file with a problem, stops the start: exit 2 with the KARU708 (or KARU931/KARU932) diagnostics and the line
+``model has errors; fix them (see `karu validate`) before starting the runtime``. A model without ports and bindings
+starts and answers as before.
+
+**Where the values come from.** At startup the runtime resolves only the settings the bound adapter declares
+(`[PortSetting("apiKey")]`); an adapter such as a fake that declares none reads none, so its binding needs no value.
+A `setting` is read from the host configuration: command line, environment variables (`TaxRegistry__BaseUrl` for
+`TaxRegistry:BaseUrl`), app settings and, in Development, user secrets. A `secret` is read from the environment
+variable and, **in Development only**, then from the user secrets store of the id `karu-<name in app.yaml>`:
+
+```bash
+dotnet user-secrets set TAX_REGISTRY_API_KEY <value> --id karu-backoffice
+```
+
+Outside Development the store is ignored. Empty counts as missing. `karu validate`, `karu ui` and the migration
+commands never read any of this.
+
+**KARU709.** A missing value stops the start before any migration is checked: exit 2, one KARU709 per missing value,
+all at once, in file order, each at its `setting` / `secret` reference in `infra/connectors.yaml`, for example
+`infra/connectors.yaml:9:25: error KARU709: Customers.TaxRegistry needs 'apiKey' from the environment variable
+TAX_REGISTRY_API_KEY, which is not set; set it in the environment, or in Development run dotnet user-secrets set
+TAX_REGISTRY_API_KEY <value> --id karu-backoffice.`, followed by the fix line above.
+
+**Timeouts and the write lock.** A port call runs inside the command's transaction and blocks until it returns, so on
+SQLite the write lock (and on PostgreSQL the platform's write gate) is held for the whole call. That is why the
+timeout is at most 30 s and defaults to 5 s. A call that outlasts it is cancelled.
+
+**A failing port is 502.** When a handler does not catch the failure of a port call (a timeout or an exception of the
+adapter), the write is rolled back and the answer is 502 for every write route, approval decisions included:
+
+```json
+{"errors":[{"field":null,"code":"portFailed","message":"The outside service Customers.TaxRegistry failed; nothing was saved."}]}
+```
+
+The body never holds the adapter's text. The log has it, at Error, redacted:
+`Port Customers.TaxRegistry failed for Customers.CheckTaxNumber on POST /api/command/customers/VerifyTaxNumber/7; request
+0f3c...: Contract 'Customers.CheckTaxNumber' failed: Customers.TaxRegistry.Verify failed. InvalidOperationException: ...`.
+Every call also logs at Debug: `Port Customers.TaxRegistry.Verify Succeeded in 12 ms; request 0f3c...` (the outcome is
+`Succeeded`, `TimedOut`, `AdapterFailed` or `Misuse`; never a value). A handler that catches `PortException` and returns
+`HandlerResult.Fail(...)` gives the usual 422 `handler` answer. Asking for a port the contract does not use, an unknown
+operation, a value of the wrong type and a port call made in a write by an event subscriber (ADR-0028) are extension
+failures: 500 `extensionFailed`.
+
+**Request ids and idempotency keys.** Every root write (a record or command request, an approval decision) gets a request
+id (32 hex characters), shared by its nested writes and shown in the log lines above. An adapter receives it with an
+idempotency key `<requestId>-<invocation>-<call>` that is unique per call, to send to the service. The platform never
+retries a call.
+
+**The rollback limit.** The database rolls back; the outside service does not. If a call succeeded and the write then
+fails (a later handler refuses, a rule fails, a second port call fails), the effect of the first call stays. Send the
+key, prefer calls that only read or check, and do the irreversible call last. A reliable outside effect that must follow
+a commit belongs to a notification channel (ADR-0027) or, later, the outbox.
+
+**Redaction.** No resolved value appears in a log line, an error response, a diagnostic, metadata, `karu ui` output or
+the audit trail. Before an adapter's failure text is logged, every resolved value of 4 or more characters is replaced by
+`***`, longest first; shorter values are not redacted. An adapter's settings object prints the names only
+(`PortSettings(apiKey, baseUrl)`).
+
 ## Run on PostgreSQL
 
 The sample declares a second data source, `postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }`;

@@ -1,0 +1,15 @@
+entities:
+  Customer:
+    fields:
+      taxNumber: { type: string }
+ports:
+  TaxRegistry:
+    kind: connector
+    operations:
+      Verify: { input: { taxNumber: string, country: string }, output: { valid: bool, taxNumber: string } }
+contracts:
+  CheckTaxNumber: { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+commands:
+  VerifyTaxNumber:
+    on: Customer
+    handler: CheckTaxNumber

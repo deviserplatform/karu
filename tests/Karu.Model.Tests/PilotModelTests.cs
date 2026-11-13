@@ -97,7 +97,10 @@ public class PilotModelTests
         var feature = app.Features.Single(f => f.Name == "customers");
         Assert.Equal(["Address"], feature.ValueObjects.Select(v => v.Name));
         Assert.Equal(["line1", "line2", "city", "postalCode", "country"], feature.ValueObjects[0].Fields.Select(f => f.Name));
-        Assert.Empty(feature.Contracts);
+        // add-connector-ports D14: the one contract is the VerifyTaxNumber handler, which uses the TaxRegistry port.
+        var check = Assert.Single(feature.Contracts);
+        Assert.Equal(("Customers.CheckTaxNumber", ContractKind.CommandHandler, "Customers.Customer"), (check.QualifiedName, check.Kind, check.Input));
+        Assert.Equal(["Customers.TaxRegistry"], check.Uses);
 
         var customer = app.Entities.Single(e => e.QualifiedName == "Customers.Customer");
         Assert.True(customer.IsAggregate);
@@ -105,7 +108,7 @@ public class PilotModelTests
         Assert.Equal(("addresses", "Customers.CustomerAddress", new CondCompare("status", CondOp.Eq, "Blocked")),
             (addresses.Name, addresses.Entity, addresses.ReadonlyWhen));
         Assert.Equal(FieldType.Value, customer.Field("billing")!.Type);
-        Assert.Equal(["BlockCustomer", "UnblockCustomer"], feature.Commands.Select(c => c.Name));
+        Assert.Equal(["BlockCustomer", "UnblockCustomer", "VerifyTaxNumber"], feature.Commands.Select(c => c.Name));
         Assert.Equal(["Admin"], customer.Permissions.Delete);
 
         var address = app.Entities.Single(e => e.QualifiedName == "Customers.CustomerAddress");

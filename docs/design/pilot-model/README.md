@@ -68,7 +68,7 @@ infra/                            datasources, identity, connectors, jobs
 - **Notifications** (ADR-0027): `notifications:` rules say which event notifies whom (`to: { role | approvers | requester }`)
   with a localisation-ready message. Channels are C# adapters bound in `infra/notifications.yaml`; the MVP uses
   `inApp` (and `log` in development). Notification rows are written in the same transaction as the change; other deliveries are sent by a worker after the commit.
-- **Connectors** (ADR-0026): the application model declares ports with operations; `infra/connectors.yaml` binds adapters.
+- **Connectors** (ADR-0026, built in add-connector-ports): the application model declares ports with operations and the handler contracts that `uses` them; `infra/connectors.yaml` binds adapters. A port call runs inside the command's transaction, so it has a timeout of 1 to 30 s.
 - Labels, plurals and enum texts are computed from names; `label:` overrides when needed (ADR-0018).
 
 ## What is new compared with what runs today
@@ -80,13 +80,13 @@ infra/                            datasources, identity, connectors, jobs
 | Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
 | Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules` built (add-extension-sdk); `handler`, `emits`, `events` and `subscribers` built (add-handlers-and-events; subscribers run in the command's transaction, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)) |
 | Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` built (add-conditions-audit-row-filter, 2026-11-11; the sample's `ProductsForRole`) |
-| Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), `approverResolver` (add-approvals-engine) and `rowFilter` (add-conditions-audit-row-filter), and `reads` as a declaration; `ports` and `uses` not yet |
+| Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), `approverResolver` (add-approvals-engine) and `rowFilter` (add-conditions-audit-row-filter), and `reads` as a declaration; `ports` (kind `connector`, `operations` with `input` and `output`) and `uses` on a `commandHandler` built (add-connector-ports, 2026-11-13; the sample's `Customers.TaxRegistry` and `CheckTaxNumber`); typed port clients not yet |
 | Field options | `computed`, `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `computed` and `stored` built (add-extension-sdk, 2026-11-02; the sample's `Product.premium`); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-02; the migration generator renames the column); `readonlyWhen` on child collections built (add-children-and-value-objects); `requiredWhen` and `readonlyWhen` on fields built (add-conditions-audit-row-filter, 2026-11-11; the sample's `Customer.taxNumber` and `Product.price`); audit is built as a platform trail written by the command engine, with no per-field `audit:` option; `pattern` not yet |
 | Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules` on the explicit create and update forms built (add-extension-sdk; not on delete yet); `handler` and `emits` on the explicit create, update and delete forms built (add-handlers-and-events) |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | `approvals` (`trigger`, `steps` with role or resolver approvers, `rule`, `when`, `onApproved`, `onRejected`), permission `[System]` and token `$comment` built (add-approvals-engine, 2026-11-06; decisions over the API); the My approvals page, the record Approvals list and the decision dialog built (add-approvals-ui, 2026-11-09; the sample's `ProductApproval`); `escalate` not yet |
 | Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | `notifications` (`trigger` on an event or an approval `requested`, `decided` or `completed` with an optional `step`; `to` with `role`, `approvers` or `requester`; `message`; `renamedFrom`) and `infra/notifications.yaml` (`channels`, `defaults`) built (add-notifications, 2026-11-12); `channels` on a rule is left out (layer rule), `escalated` waits for escalation |
-| Infrastructure | identity, connector bindings, jobs | `infra/identity.yaml` `devIdentity` (development only) built (add-commands-and-state-machines); identity `provider` (OIDC), connector bindings, jobs not yet |
+| Infrastructure | identity, connector bindings, jobs | `infra/identity.yaml` `devIdentity` (development only) built (add-commands-and-state-machines); `infra/connectors.yaml` `bindings` (`adapter`, `settings` as `{ setting: ... }` or `{ secret: ... }`, `timeout`) built (add-connector-ports, 2026-11-13; the sample binds `FakeTaxRegistry`, `HttpTaxRegistry` is one `adapter` line away); identity `provider` (OIDC), jobs not yet |
 | Tests | `scenarios` | not yet |
 
 ## Decided during review
@@ -168,8 +168,12 @@ tension, found while writing these files.
 10. ~~Navigation mixes pages and entity names~~ (`items: [ProductList, Brand, Category]`). **Settled
     ([ADR-0024](../../adr/0024-ui-actions-and-views.md), change add-ui-overrides):** entity names are allowed in
     navigation and mean the entity's default list page; pages and `{ page: <Page> }` items can be mixed with them.
-11. **Settings and secrets** are written as `{ setting: Name }` and `{ secret: Name }`, resolved by the
-    runtime from environment or user secrets. This is a lookup, not string interpolation.
+11. ~~**Settings and secrets** are written as `{ setting: Name }` and `{ secret: Name }`, resolved by the
+    runtime from environment or user secrets. This is a lookup, not string interpolation.~~ **Settled and built (change
+    add-connector-ports, 2026-11-13; [ADR-0026](../../adr/0026-connector-ports-in-application-model.md)):** `{ setting: "TaxRegistry:BaseUrl" }`
+    reads .NET configuration and `{ secret: TAX_REGISTRY_API_KEY }` reads an environment variable (in Development also the user
+    secrets store `karu-<app name>`). It is a lookup, never string interpolation and never a literal. A missing value stops startup (KARU709,
+    naming the setting, not its value). Only the settings the bound adapter declares are needed.
 12. **Money in SQLite** is REAL (decided in the walking skeleton). Stored totals such as `Order.total`
     sum lines in C#, not in SQL, so they stay exact to two decimals; reports that `SUM` in SQL are not.
 13. **`on:` is a boolean in YAML 1.1.** Tools that read YAML 1.1 (PyYAML, some editors) turn the key `on`
@@ -254,7 +258,9 @@ tension, found while writing these files.
    row filter (done, change add-conditions-audit-row-filter, 2026-11-11; Q7 recorded as open for Phase 4).**
 8. **Jobs, connectors, OIDC, escalation, notifications** (Q19, Q21). Ports first (ADR-0026), then the in-app channel (ADR-0027).
    The in-app part of notifications is done (change add-notifications, 2026-11-12: rules, platform tables, the channel contract,
-   `inApp` and `log`, the bell and My notifications); jobs, connectors, OIDC, escalation and an external channel stay open.
+   `inApp` and `log`, the bell and My notifications); connector ports are done too (change add-connector-ports, 2026-11-13: `ports`,
+   `uses`, `infra/connectors.yaml`, adapters, settings and secrets; typed clients, client request ids, the outbox and data providers
+   stay open); jobs, OIDC, escalation and an external channel stay open.
 9. **Scenario tests** runner.
 
 Each change should add only the keywords it builds to the JSON Schemas, so the schemas stay the real

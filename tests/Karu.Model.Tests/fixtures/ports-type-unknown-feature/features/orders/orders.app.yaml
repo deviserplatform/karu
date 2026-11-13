@@ -1,0 +1,24 @@
+entities:
+  Order:
+    fields:
+      number: { type: string, required: true, unique: true, max: 40 }
+
+ports:
+  Shipping:
+    kind: connector
+    operations:
+      Quote:
+        input: { shipTo: Custmers.Address }
+        output: { price: decimal }
+
+contracts:
+  ShipOrder: { kind: commandHandler, input: Order, uses: [Shipping, Customers.TaxRegistry] }
+
+commands:
+  Ship:
+    on: Order
+    handler: ShipOrder
+
+permissions:
+  Order: { read: [Sales, Manager], create: [Sales, Manager], update: [Sales, Manager], delete: [Manager] }
+  Ship: [Manager]

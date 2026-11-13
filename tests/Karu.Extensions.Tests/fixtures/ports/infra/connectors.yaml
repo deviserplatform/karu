@@ -1,0 +1,6 @@
+bindings:
+  Customers.TaxRegistry:
+    adapter: FakeTaxRegistry
+    settings:
+      baseUrl: { setting: "TaxRegistry:BaseUrl" }
+      apiKey: { secret: TAX_REGISTRY_API_KEY }

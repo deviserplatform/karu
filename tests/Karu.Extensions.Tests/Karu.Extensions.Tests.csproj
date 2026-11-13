@@ -34,6 +34,8 @@
     <ProjectReference Include="fixtures/rowfilters/extensions/RowFilters.Extensions/RowFilters.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/rowfilters-mismatch/extensions/RowFiltersMismatch.Extensions/RowFiltersMismatch.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/channels/extensions/Channels.Extensions/Channels.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/ports/extensions/Ports.Extensions/Ports.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/ports-neither/extensions/PortsNeither.Extensions/PortsNeither.Extensions.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

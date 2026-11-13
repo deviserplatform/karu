@@ -166,6 +166,14 @@ public static class Codes
     /// <summary>infra/notifications.yaml: a default channel that is not declared or is listed twice, no channel (or more
     /// than one) bound to InAppChannel, or the in-app channel missing from the defaults.</summary>
     public const string NotificationBinding = "KARU707";
+    /// <summary>infra/connectors.yaml: a binding key that is not a qualified port name or names an undeclared port, a port
+    /// that a contract uses and no binding covers (also without the file), or a timeout that is not an ISO 8601 duration
+    /// from PT1S to PT30S.</summary>
+    public const string ConnectorBinding = "KARU708";
+    /// <summary>Startup, not validation: a setting or secret that a bound adapter needs and that has no value in the
+    /// configuration, the environment or (in Development) the user secrets store. Names the key or variable, never a
+    /// value.</summary>
+    public const string SettingMissing = "KARU709";
 
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>
@@ -292,4 +300,19 @@ public static class Codes
     /// class implementing the channel contract: unknown, ambiguous, abstract or without a public parameterless
     /// constructor, or named like a built-in adapter.</summary>
     public const string ChannelAdapter = "KARU928";
+    /// <summary>A port field whose type is not a port field type: an unknown name (with a did-you-mean hint), an entity, an
+    /// enum, a reference, or a value object of an unknown feature. Port fields take string, int, decimal, bool, date,
+    /// datetime and value objects.</summary>
+    public const string PortDeclaration = "KARU929";
+    /// <summary>A <c>uses</c> item that names no port (with a did-you-mean or a hint to qualify a port of another
+    /// feature) or is listed twice, or <c>uses</c> on a contract that is not a command handler (event handlers run inside
+    /// the command's transaction and make no outside calls, ADR-0028).</summary>
+    public const string UsesTarget = "KARU930";
+    /// <summary>A port adapter (infra/connectors.yaml) that no extension project provides as a usable class deriving from
+    /// PortAdapter: unknown, ambiguous, abstract or without a public parameterless constructor, failing to construct, or
+    /// missing a setting it declares it needs.</summary>
+    public const string PortAdapter = "KARU931";
+    /// <summary>An adapter class whose methods do not fit the port's operations: a missing operation, a duplicate method, a
+    /// wrong signature, or input and output types that do not match the declared fields (reported at the adapter source).</summary>
+    public const string AdapterOperation = "KARU932";
 }

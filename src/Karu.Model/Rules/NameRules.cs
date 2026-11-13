@@ -253,6 +253,55 @@ static partial class NameRules
         return false;
     }
 
+    /// <summary>Checks a port name (add-connector-ports D4): PascalCase (KARU305), and not the name of an entity, query,
+    /// value object, command, contract, event or approval of its feature (KARU505, reported once, at the port). Returns
+    /// false when the name is reported.</summary>
+    public static bool CheckPort(YScalar key, FeatureSymbols feature, List<Diagnostic> diags)
+    {
+        var name = key.Value;
+        if (!PascalRx().IsMatch(name))
+        {
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"port name '{name}' must be PascalCase, e.g. {Suggest(name, pascal: true)}"));
+            return false;
+        }
+        var kind = feature.Entities.ContainsKey(name) ? "an entity"
+            : feature.Queries.ContainsKey(name) ? "a query"
+            : feature.ValueObjects.ContainsKey(name) ? "a value object"
+            : (feature.App?["commands"] as YMap)?.KeyOf(name) != null ? "a command"
+            : (feature.App?["contracts"] as YMap)?.KeyOf(name) != null ? "a contract"
+            : (feature.App?["events"] as YMap)?.KeyOf(name) != null ? "an event"
+            : (feature.App?["approvals"] as YMap)?.KeyOf(name) != null ? "an approval" : null;
+        if (kind == null) return true;
+        diags.Add(Diagnostic.Error(key, Codes.DuplicateElementName,
+            $"'{name}' is already {kind} in this feature; ports share the element namespace, so rename the port"));
+        return false;
+    }
+
+    /// <summary>Checks a port operation name: PascalCase (KARU305).</summary>
+    public static void CheckPortOperation(YScalar key, List<Diagnostic> diags)
+    {
+        if (!PascalRx().IsMatch(key.Value))
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"operation name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
+    }
+
+    /// <summary>Checks a port field name: camelCase (KARU305).</summary>
+    public static void CheckPortField(YScalar key, List<Diagnostic> diags)
+    {
+        if (!CamelRx().IsMatch(key.Value))
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"field names are camelCase, e.g. {Suggest(key.Value, pascal: false)}; '{key.Value}' is not"));
+    }
+
+    /// <summary>Checks a binding's setting key: camelCase (KARU305).</summary>
+    public static void CheckSettingKey(YScalar key, List<Diagnostic> diags)
+    {
+        if (!CamelRx().IsMatch(key.Value))
+            diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+                $"setting keys are camelCase, e.g. {Suggest(key.Value, pascal: false)}; '{key.Value}' is not"));
+    }
+
     public static void CheckEnumValue(YScalar value, List<Diagnostic> diags)
     {
         if (!PascalRx().IsMatch(value.Value))

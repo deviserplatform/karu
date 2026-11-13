@@ -4,6 +4,6 @@ entities:
       name:      { type: string, required: true, max: 200 }
       decidedAt: { type: datetime }
 
-ports:
+scenarios:
   ShippingCarrier:
     operations: [CreateShipment]

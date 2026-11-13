@@ -34,9 +34,11 @@ internal sealed class SampleCustomerHarness : IDisposable
 
     public Uri Address { get; }
 
-    public static async Task<SampleCustomerHarness> Start(bool postgres, string? model = null)
+    public static async Task<SampleCustomerHarness> Start(bool postgres, string? model = null, Action<string>? prepare = null,
+        IReadOnlyDictionary<string, string>? variables = null, params string[] arguments)
     {
         model ??= TestSupport.CopyBackoffice();
+        prepare?.Invoke(model);
         ExtensionFixture.SourcesBeforeBuild(model);
         PgSchema? schema = null;
         try
@@ -59,10 +61,10 @@ internal sealed class SampleCustomerHarness : IDisposable
             {
                 "KARU_MODEL_COMMIT" => RuntimeFactory.Commit,
                 PgVariable => pg,
-                _ => null,
+                _ => variables is not null && variables.TryGetValue(n, out var value) ? value : null,
             };
             var app = RuntimeHost.Build(new RuntimeOptions(model, DataSource: postgres ? "postgres" : null),
-                TestSupport.Development("--urls", "http://127.0.0.1:0"), null, env);
+                TestSupport.Development(["--urls", "http://127.0.0.1:0", .. arguments]), null, env);
             await app.StartAsync();
             var address = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First());
             return new(model, schema, app, open, address);

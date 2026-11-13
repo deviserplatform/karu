@@ -10,11 +10,11 @@ runtime.
 ### Requirement: Model folder layout
 The loader SHALL read `app.yaml` at the model root, one folder `features/<name>/` per feature listed in the
 manifest holding `<name>.app.yaml` and optionally `<name>.ui.yaml`, `infra/datasources.yaml`, and optionally
-`infra/identity.yaml` and `infra/notifications.yaml`. A listed feature without its folder or app file MUST be an error.
-An unlisted feature folder or a stray file in a feature folder MUST be a warning.
+`infra/identity.yaml`, `infra/notifications.yaml` and `infra/connectors.yaml`. A listed feature without its folder or
+app file MUST be an error. An unlisted feature folder or a stray file in a feature folder MUST be a warning.
 
 #### Scenario: Pilot model loads
-- **GIVEN** `samples/backoffice` with `app.yaml` listing `catalogue`, `features/catalogue/catalogue.app.yaml`, `features/catalogue/catalogue.ui.yaml`, `infra/datasources.yaml`, `infra/identity.yaml` and `infra/notifications.yaml`
+- **GIVEN** `samples/backoffice` with `app.yaml` listing `catalogue` and `customers`, their feature files, `infra/datasources.yaml`, `infra/identity.yaml`, `infra/notifications.yaml` and `infra/connectors.yaml`
 - **WHEN** the model is loaded
 - **THEN** loading succeeds with no errors and no warnings
 
@@ -323,3 +323,17 @@ positions in that file. A model without the file MUST load as before.
 - **GIVEN** `infra/notifications.yaml` with `default: { channels: [inApp] }`
 - **WHEN** the model is loaded
 - **THEN** loading fails with a schema error at `default` in `infra/notifications.yaml` that lists `channels` and `defaults`
+
+### Requirement: Connector binding file validated
+When `infra/connectors.yaml` exists the loader SHALL validate it against `schemas/connectors.schema.json`, with
+positions in that file. A model without the file MUST load as before.
+
+#### Scenario: Misspelt binding key
+- **GIVEN** `infra/connectors.yaml` with a binding `{ adaptor: FakeTaxRegistry }`
+- **WHEN** the model is loaded
+- **THEN** loading fails with a schema error at `adaptor` in `infra/connectors.yaml` that lists `adapter`, `settings` and `timeout`
+
+#### Scenario: Top-level key misspelt
+- **GIVEN** `infra/connectors.yaml` with `binding:` instead of `bindings:`
+- **WHEN** the model is loaded
+- **THEN** loading fails with a schema error at `binding` that lists `bindings`

@@ -92,6 +92,12 @@ public static class ContractMatcher
                     continue;
                 }
 
+                if (contract.Kind == MetaKind.CommandHandler && OverridesNeitherHandle(type))
+                {
+                    problems.Add(Problem(MatchProblemKind.NeitherHandle));
+                    continue;
+                }
+
                 object instance;
                 try { instance = Activator.CreateInstance(type)!; }
                 catch (TargetInvocationException e)
@@ -136,6 +142,16 @@ public static class ContractMatcher
                     });
         }
         return new MatchResult(problems, bound);
+    }
+
+    /// <summary>A <see cref="CommandHandler"/> whose two <c>Handle</c> methods are both the base class's: the default of the
+    /// two-argument form throws, so the class would fail on every run.</summary>
+    static bool OverridesNeitherHandle(Type type)
+    {
+        if (!typeof(CommandHandler).IsAssignableFrom(type)) return false;
+        var plain = type.GetMethod("Handle", [typeof(EntityRecord), typeof(EntityRecord)]);
+        var withContext = type.GetMethod("Handle", [typeof(EntityRecord), typeof(EntityRecord), typeof(HandlerContext)]);
+        return plain?.DeclaringType == typeof(CommandHandler) && withContext?.DeclaringType == typeof(CommandHandler);
     }
 
     static bool IsCandidate(Type t) =>

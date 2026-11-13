@@ -11,11 +11,11 @@ internal sealed class SaveScope
 {
     public SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline,
         string? modelCommit = null, PlatformUser? initiatingActor = null)
-        : this(connection, transaction, caller, pipeline, 0, [], null, null, modelCommit, initiatingActor, new ApprovalChainState(), null) { }
+        : this(connection, transaction, caller, pipeline, 0, [], null, null, modelCommit, initiatingActor, new ApprovalChainState(), null, new RequestState()) { }
 
     private SaveScope(DbConnection connection, DbTransaction transaction, Caller caller, SavePipeline pipeline,
         int depth, IReadOnlyList<string> events, string? subscriber, TrustedExecution? platformOrigin,
-        string? modelCommit, PlatformUser? initiatingActor, ApprovalChainState approvalChain, long? causeEntryId)
+        string? modelCommit, PlatformUser? initiatingActor, ApprovalChainState approvalChain, long? causeEntryId, RequestState request)
     {
         Connection = connection;
         Transaction = transaction;
@@ -29,6 +29,7 @@ internal sealed class SaveScope
         InitiatingActor = initiatingActor;
         ApprovalChain = approvalChain;
         CauseEntryId = causeEntryId;
+        Request = request;
     }
 
     public DbConnection Connection { get; }
@@ -46,25 +47,27 @@ internal sealed class SaveScope
     /// <summary>The audit entry of the write that caused this scope's writes (a subscriber's, via the emitting core's
     /// entry); null for a request's own writes. Carried into nested scopes (add-conditions-audit-row-filter D11).</summary>
     public long? CauseEntryId { get; }
+    /// <summary>The root write's request id and handler-run counter, shared by every nested scope (connector-ports D10).</summary>
+    public RequestState Request { get; }
     internal TrustedExecution? PlatformOrigin { get; }
     internal sealed record TrustedExecution(string? InitiatingSubject, string? ModelCommit, long? AuditCorrelation);
 
     public SaveScope Nested(string? @event = null, string? subscriber = null) =>
         new(Connection, Transaction, Caller, Pipeline, Depth + 1, @event is null ? Events : [.. Events, @event],
-            subscriber ?? Subscriber, PlatformOrigin, ModelCommit, InitiatingActor, ApprovalChain, CauseEntryId);
+            subscriber ?? Subscriber, PlatformOrigin, ModelCommit, InitiatingActor, ApprovalChain, CauseEntryId, Request);
 
     /// <summary>Only platform code can select this origin. It bypasses authorization only, not business checks.
     /// It never increments event depth, changes the actor, opens a connection or commits.</summary>
     internal SaveScope AsTrustedPlatform(long? requestId = null) =>
         new(Connection, Transaction, Caller, Pipeline, Depth, Events, Subscriber,
             new TrustedExecution(InitiatingActor?.Subject, ModelCommit, requestId ?? PlatformOrigin?.AuditCorrelation),
-            ModelCommit, InitiatingActor, ApprovalChain, CauseEntryId);
+            ModelCommit, InitiatingActor, ApprovalChain, CauseEntryId, Request);
 
     /// <summary>The same scope whose nested scopes name <paramref name="entryId"/> as their cause; this scope itself
     /// when it is null. Used by the cores to fire events after their audit entry.</summary>
     internal SaveScope WithCause(long? entryId) =>
         entryId is null ? this : new(Connection, Transaction, Caller, Pipeline, Depth, Events, Subscriber, PlatformOrigin,
-            ModelCommit, InitiatingActor, ApprovalChain, entryId);
+            ModelCommit, InitiatingActor, ApprovalChain, entryId, Request);
 }
 
 /// <summary>Total approval activations/completions in a root transaction, shared by every nested scope.
@@ -80,4 +83,14 @@ internal sealed class ApprovalChainState
             throw new ExtensionFailedException(definition,
                 $"Approval chain exceeds {Maximum} activations/completions: {string.Join(" → ", _chain)}");
     }
+}
+
+/// <summary>The identity of one root write: a request id (a version 7 GUID, 32 hex digits) and the count of handler runs
+/// made so far, shared by every nested scope (connector-ports D10).</summary>
+internal sealed class RequestState
+{
+    private int _invocations;
+    public string Id { get; } = Guid.CreateVersion7().ToString("N");
+    /// <summary>1 for the first handler run of the root write, then 2, 3 ...</summary>
+    public int NextInvocation() => ++_invocations;
 }

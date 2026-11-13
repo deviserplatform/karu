@@ -105,8 +105,9 @@ internal sealed class Event
 
 internal sealed class Contract
 {
-    internal Contract(string name, string kind, string input, string output, ModelYamlNode node, ModelYamlNode? inputNode)
-    { Name = name; Kind = kind; Input = input; Output = output; Node = node; InputNode = inputNode; }
+    internal Contract(string name, string kind, string input, string output, ModelYamlNode node, ModelYamlNode? inputNode, IEnumerable<string>? uses = null)
+    { Name = name; Kind = kind; Input = input; Output = output; Node = node; InputNode = inputNode; Uses = (uses ?? Enumerable.Empty<string>()).ToImmutableArray(); }
+    internal ImmutableArray<string> Uses { get; }
     internal string Name { get; }
     internal string Kind { get; }
     internal string Input { get; }
@@ -198,7 +199,11 @@ internal static class Projection
                 feature.Diagnostics.Add(Errors.Shape(input, output ?? entry.Key, qualified, "calculation output must be string, int, decimal, bool, date or datetime"));
             if (kind.Value != "calculation" && output != null)
                 feature.Diagnostics.Add(Errors.Shape(input, output, qualified, "only calculations have an output"));
-            feature.Contracts.Add(new Contract(entry.Key.Value, kind.Value, entityInput?.Value ?? "", output?.Value ?? "", entry.Key, entityInput));
+            var uses = kind.Value == "commandHandler" ? Find(entry.Value, "uses") : null;
+            var usedPorts = uses != null && uses.Kind == ModelYamlNodeKind.Sequence
+                ? uses.Items.Where(item => item.Kind == ModelYamlNodeKind.Scalar && item.Value.Length != 0).Select(item => item.Value).ToArray()
+                : new string[0];
+            feature.Contracts.Add(new Contract(entry.Key.Value, kind.Value, entityInput?.Value ?? "", output?.Value ?? "", entry.Key, entityInput, usedPorts));
         }
         var declarations = Find(parsed.Root, "commands");
         if (declarations != null && Map(feature, declarations, feature.Qualifier + ".commands")) foreach (var entry in declarations.Entries)

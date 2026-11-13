@@ -19,8 +19,10 @@ public sealed record ContractDef
     /// (a declaration only); empty when absent.</param>
     /// <param name="event">An event handler's event, qualified (e.g. Catalogue.ProductRepriced); null for the other
     /// kinds.</param>
+    /// <param name="uses">Qualified names of the ports a command handler calls (e.g. Customers.TaxRegistry), in declaration
+    /// order, each once; only a command handler may have any. Null or empty when absent.</param>
     public ContractDef(string name, string feature, ContractKind kind, string input, FieldType? output, IReadOnlyList<string> reads,
-        string? @event = null)
+        string? @event = null, IReadOnlyList<string>? uses = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         switch (kind)
@@ -61,6 +63,15 @@ public sealed record ContractDef
         }
         if (reads.Any(r => !r.Contains('.')))
             throw new ArgumentException($"Contract {name}: reads must be qualified entity names, e.g. Catalogue.Product", nameof(reads));
+        if (uses is { Count: > 0 })
+        {
+            if (kind != ContractKind.CommandHandler)
+                throw new ArgumentException($"Contract {name} is not a command handler; only a command handler uses ports", nameof(uses));
+            if (uses.Any(u => string.IsNullOrEmpty(u) || !u.Contains('.')))
+                throw new ArgumentException($"Contract {name}: uses must be qualified port names, e.g. Customers.TaxRegistry", nameof(uses));
+            if (uses.Distinct().Count() != uses.Count)
+                throw new ArgumentException($"Contract {name}: uses lists a port twice", nameof(uses));
+        }
         if (output is FieldType.Id or FieldType.Ref or FieldType.Enum)
             throw new ArgumentException($"Contract {name}: a calculation's output is string, int, decimal, bool, date or datetime, not {output}", nameof(output));
         Name = name;
@@ -70,6 +81,7 @@ public sealed record ContractDef
         Output = output;
         Reads = reads.ToArray();
         Event = @event;
+        Uses = (uses ?? []).ToArray();
     }
 
     static void RequireInputWithoutEvent(string name, string kind, string input, string? @event)
@@ -103,6 +115,10 @@ public sealed record ContractDef
     public FieldType? Output { get; }
     /// <summary>Qualified names of the entities named in <c>reads</c>, in declaration order.</summary>
     public IReadOnlyList<string> Reads { get; }
+
+    /// <summary>Qualified names of the ports a command handler calls, in declaration order; empty when absent and for every
+    /// other kind.</summary>
+    public IReadOnlyList<string> Uses { get; }
 
     /// <summary>e.g. Catalogue.IsPremium.</summary>
     public string QualifiedName => $"{Naming.PascalCase(Feature)}.{Name}";

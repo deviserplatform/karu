@@ -1,0 +1,2 @@
+error features/customers/customers.app.yaml:22:63 KARU929
+error features/customers/customers.app.yaml:22:106 KARU929

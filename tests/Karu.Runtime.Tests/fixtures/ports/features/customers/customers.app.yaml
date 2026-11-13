@@ -1,0 +1,93 @@
+# Runtime test fixture (add-connector-ports group 10): handlers that call the port Customers.TaxRegistry, with and
+# without catching its failure, a handler that asks for a port it does not use, a subscriber that runs such a command
+# (refused, ADR-0028) and an approval whose completion command calls the port. The adapters are in
+# extensions/Ports.Runtime. Migrations are generated into a temp copy at test setup and are not committed.
+entities:
+  Customer:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      taxNumber: { type: string, max: 40 }
+  Lead:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      taxNumber: { type: string, max: 40 }
+  Onboarding:
+    fields:
+      name:      { type: string, required: true, max: 200 }
+      taxNumber: { type: string, max: 40 }
+      status:    { type: enum, values: [Draft, Active], required: true, default: Draft }
+      note:      { type: string, max: 2000 }
+
+ports:
+  TaxRegistry:
+    kind: connector
+    operations:
+      Verify:
+        input: { taxNumber: string, country: string }
+        output: { valid: bool, taxNumber: string }
+
+contracts:
+  CheckTaxNumber:       { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+  CheckTaxNumberSafely: { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+  CheckWrongPort:       { kind: commandHandler, input: Customer, uses: [TaxRegistry] }
+  CheckLead:            { kind: commandHandler, input: Lead, uses: [TaxRegistry] }
+  ConfirmOnboarding:    { kind: commandHandler, input: Onboarding, uses: [TaxRegistry] }
+  RunLeadCheck:         { kind: eventHandler, event: LeadCreated }
+
+commands:
+  VerifyTaxNumber:       { on: Customer, handler: CheckTaxNumber }
+  VerifyTaxNumberSafely: { on: Customer, handler: CheckTaxNumberSafely }
+  VerifyWrongPort:       { on: Customer, handler: CheckWrongPort }
+  VerifyLead:            { on: Lead, handler: CheckLead }
+  CreateLead:            { on: Lead, kind: create, emits: LeadCreated }
+  CompleteOnboarding:
+    on: Onboarding
+    transition: { from: Draft, to: Active }
+    input: { reason: { type: string, max: 2000 } }
+    handler: ConfirmOnboarding
+    sets: { note: $input.reason }
+  RejectOnboarding:
+    on: Onboarding
+    input: { reason: { type: string, max: 2000 } }
+    sets: { note: $input.reason }
+  ExitOnboarding:
+    on: Onboarding
+    transition: { from: Draft, to: Active }
+  ReenterOnboarding:
+    on: Onboarding
+    transition: { from: Active, to: Draft }
+
+events:
+  LeadCreated: { fields: { name: string } }
+
+subscribers:
+  - { on: LeadCreated, handler: RunLeadCheck }
+
+stateMachines:
+  Onboarding.status:
+    Draft: [Active]
+    Active: [Draft]
+
+approvals:
+  ReviewOnboarding:
+    on: Onboarding
+    trigger: { enters: Draft }
+    steps:
+      - name: Review
+        approvers: { role: Manager }
+        rule: any
+    onApproved: { command: CompleteOnboarding, input: { reason: $comment } }
+    onRejected: { command: RejectOnboarding, input: { reason: $comment } }
+
+permissions:
+  Customer:   { read: [Clerk, Manager], create: [Manager], update: [Manager] }
+  Lead:       { read: [Clerk, Manager], create: [Manager], update: [Manager] }
+  Onboarding: { read: [Clerk, Manager], create: [Manager], update: [Manager] }
+  VerifyTaxNumber:       [Manager]
+  VerifyTaxNumberSafely: [Manager]
+  VerifyWrongPort:       [Manager]
+  VerifyLead:            [Manager]
+  CompleteOnboarding:    [System]
+  RejectOnboarding:      [System]
+  ExitOnboarding:        [Manager]
+  ReenterOnboarding:     [Manager]

@@ -22,6 +22,11 @@ public sealed record BuildResult(AppModel? Model, IReadOnlyList<Diagnostic> Diag
     /// <see cref="NotificationBindingDef.Default"/> when building failed.</summary>
     public NotificationBindingDef Notifications { get; init; } = NotificationBindingDef.Default;
 
+    /// <summary>The port bindings from infra/connectors.yaml, or <see cref="ConnectorBindingDef.Empty"/> when the model has no
+    /// such file. Kept apart from the application metamodel; never null, and <see cref="ConnectorBindingDef.Empty"/> when
+    /// building failed.</summary>
+    public ConnectorBindingDef Connectors { get; init; } = ConnectorBindingDef.Empty;
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -41,7 +46,7 @@ public static partial class MetamodelBuilder
         if (loaded.HasErrors) return new BuildResult(null, diagnostics);
         var model = BuildModel(loaded);
         return new BuildResult(model, diagnostics) { Ui = BuildUi(loaded, model), Identity = BuildIdentity(loaded),
-            Notifications = BuildNotificationBinding(loaded) };
+            Notifications = BuildNotificationBinding(loaded), Connectors = BuildConnectorBinding(loaded) };
     }
 
     // ---- UI overrides (the UI rules have already checked every reference) ----
@@ -255,6 +260,7 @@ public static partial class MetamodelBuilder
                 Approvals = f.App!.Root is YMap approvalRoot
                     ? BuildApprovals(f.Folder, approvalRoot, byName, contracts) : [],
                 Notifications = f.App!.Root is YMap notificationRoot ? BuildNotifications(f.Folder, notificationRoot) : [],
+                Ports = f.App!.Root is YMap portRoot ? BuildPorts(f.Folder, portRoot, valueObjects) : [],
             });
         }
 
@@ -565,7 +571,8 @@ public static partial class MetamodelBuilder
             _ => throw new InvalidOperationException($"Unvalidated contract kind {kind} of contract '{name}'"),
         };
         if (input == null) return null;
-        return new ContractDef(name, feature, kind, input, output, RuleNames(feature, c["reads"]), @event);
+        return new ContractDef(name, feature, kind, input, output, RuleNames(feature, c["reads"]), @event,
+            kind == ContractKind.CommandHandler ? PortUses(feature, c["uses"]) : null);
     }
 
     // ---- events and subscribers (validated by EventRules) ----
