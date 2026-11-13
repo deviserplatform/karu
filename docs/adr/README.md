@@ -22,7 +22,7 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0016](0016-model-format-versioning.md) | Schema version field from day one; upgrade tooling at the first breaking change | Accepted |
 | [0017](0017-testing-model-logic.md) | YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template | Accepted |
 | [0018](0018-cross-cutting-scope.md) | MVP cross-cutting scope: audit trail, localisation-ready labels, row-level filter hook | Accepted |
-| [0019](0019-scale-performance-targets.md) | Scale and performance targets | Proposed |
+| [0019](0019-scale-performance-targets.md) | Scale and performance targets | Deferred: no targets for the MVP |
 | [0020](0020-pilot-app-exit-criteria.md) | Pilot app and MVP exit criteria | Accepted |
 | [0021](0021-database-dialect-provider.md) | One dialect provider per database; engines stay database-neutral | Accepted |
 | [0022](0022-soft-delete.md) | Every delete is a soft delete: a platform `deletedAt` field | Accepted |
@@ -30,5 +30,5 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0024](0024-ui-actions-and-views.md) | Buttons follow record state and role; reusable views; the UI file carries hints only | Accepted |
 | [0025](0025-multi-step-approvals.md) | Multi-step approvals as platform records declared in the application model | Accepted; built (add-approvals-engine, add-approvals-ui). Open: escalation (Phase 4), delegation (out of the MVP) |
 | [0026](0026-connector-ports-in-application-model.md) | Connector contracts are declared in the application model; the infrastructure model binds adapters | Accepted |
-| [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted; in-app and `log` built (add-notifications). Open: external channels |
+| [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted; in-app and `log` built (add-notifications). Email is the first external channel (after the MVP) |
 | [0028](0028-same-transaction-event-subscribers.md) | Event subscribers run in the command's transaction; the outbox is the exit | Accepted |

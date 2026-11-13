@@ -32,7 +32,7 @@ Karu (Tamil கரு, "core") is a .NET runtime that interprets version-control
 | Data access | SqlKata compiles queries to SQL; Dapper executes all SQL and maps platform models from persistence |
 | Libraries | Open source only; no commercial licences or paid tiers |
 
-All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 26 of 27 are decided (D21 to D27 were added on 29 October 2026) and D19 is open.
+All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 26 of 27 are decided (D21 to D27 were added on 29 October 2026) and D19 is deferred: the MVP sets no scale targets (13 November 2026).
 
 ## Design principles
 
@@ -378,7 +378,7 @@ The slice-by-slice backlog is the [build order in the pilot model](pilot-model/R
 
 ## Decisions
 
-Twenty-six of twenty-seven decisions are made. Only D19 stays open: its scale targets are set with the pilot, the back office of a consumer-electronics web shop. D21 to D27 were added on 29 October 2026 while drafting the pilot model and have ADRs 0021 to 0027; their "Needed by" phases are proposals.
+Twenty-six of twenty-seven decisions are made. D19 is deferred: on 13 November 2026 you chose to set no scale and performance targets for the MVP. D21 to D27 were added on 29 October 2026 while drafting the pilot model and have ADRs 0021 to 0027; their "Needed by" phases are proposals.
 
 | # | Decision | Choice (options while open) | Needed by | Status |
 | --- | --- | --- | --- | --- |
@@ -400,7 +400,7 @@ Twenty-six of twenty-seven decisions are made. Only D19 stays open: its scale ta
 | D16 | Model format versioning (Q20) | Schema version field from day one; upgrade tooling at the first breaking change | Phase 1 | Decided |
 | D17 | Testing model logic (Q21) | YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template | Phase 2 | Decided |
 | D18 | Cross-cutting scope (Q22) | MVP: audit trail, localisation-ready labels, row-level filter hook. Later: multi-tenancy, offline, export | Phase 0 | Decided |
-| D19 | Scale and performance targets (Q23) | Users, record volumes, response times; set with the pilot | Phase 2 | Open |
+| D19 | Scale and performance targets (Q23) | Users, record volumes, response times; none for the MVP, revisit after it | After the MVP | Deferred (13 November 2026) |
 | D20 | Pilot app and MVP exit criteria (Q24) | Exit criteria agreed: a BA adds a feature without a developer; a developer adds a calculation without touching the platform; running behaviour traces to a commit. Pilot: the back office of a consumer-electronics web shop (proposed features: catalogue, inventory, orders, customers, returns); the storefront comes later | Phase 0 | Decided |
 | D21 | Database dialect provider | One provider per database (connection, query compiler, value converter, type mapper, DDL generator, write builder); engines stay database-neutral | Phase 1 | Decided ([ADR-0021](../adr/0021-database-dialect-provider.md)) |
 | D22 | Deletes | Always soft: a platform `deletedAt` field; unique fields unique among live records; a purge for personal data to be decided | Phase 2 | Decided ([ADR-0022](../adr/0022-soft-delete.md)) |
@@ -412,7 +412,7 @@ Twenty-six of twenty-seven decisions are made. Only D19 stays open: its scale ta
 
 ## Recommendations
 
-My preferences follow three tests: keep logic out of YAML, keep the MVP small, and keep every exit open. You accepted all of them on 27 October 2026; D19 stays open. D21 to D27 came from the pilot-model review on 29 October 2026.
+My preferences follow three tests: keep logic out of YAML, keep the MVP small, and keep every exit open. You accepted all of them on 27 October 2026; D19 is deferred past the MVP. D21 to D27 came from the pilot-model review on 29 October 2026.
 
 - **D1 · A, one file per layer per feature.** Req 3 asks for separate models, and per-layer files let the validator, CODEOWNERS and diffs work per layer. With D7, most features need no UI file at all. Not B: one file mixes layers, so every review and merge crosses them.
 - **D2 · Structured conditions, with named C# rules for anything more.** The query `where` grammar (field, operator, value; all, any, not) is needed anyway, so reusing it for guards and visibility adds no new syntax. It translates to SQL and also runs in the browser. Not rules only: BAs would need a developer for "visible when status is Draft", which breaks answer 4. Not CEL or JSONLogic: expression strings are a DSL in disguise, and JSONLogic's arithmetic and array operations invite logic into YAML.
@@ -432,7 +432,7 @@ My preferences follow three tests: keep logic out of YAML, keep the MVP small, a
 - **D16 · A schema version field from day one; upgrade tooling at the first breaking change.** One line in `app.yaml` now makes every later upgrade detectable, and upgraders cost nothing until a format breaks. Not "no versioning": once models live in several repositories, old and new files become indistinguishable.
 - **D17 · YAML scenario tests, C# unit tests for extensions, a few browser smoke tests.** BAs own the model, so they need tests without code; a given/when/expect scenario is data, not logic. The runtime runs scenarios against a fresh SQLite database in CI, and Playwright smoke tests cover each page template. Not generated tests: they test the generator, not the intent. Not external only: developers would own every test.
 - **D18 · In MVP: audit trail, localisation-ready labels, a row-level filter hook. Later: multi-tenancy, offline, export.** The rule is to include what is expensive to retrofit. An audit trail is cheap inside the command engine and serves your traceability goal. Label keys now spare touching every page later, and a filter hook spares redesigning the query engine.
-- **D19 · No preference; yours to set with the pilot.** Needed: concurrent users, largest table size and a response-time target. SQLite allows one writer at a time, so MVP targets should stay modest until PostgreSQL arrives.
+- **D19 · Deferred: no targets for the MVP (13 November 2026).** Earlier note: Needed: concurrent users, largest table size and a response-time target. SQLite allows one writer at a time, so MVP targets should stay modest until PostgreSQL arrives.
 - **D20 · A real internal app with three to five features, one workflow and one calculation, that is not business-critical.** Proposed exit criteria: a BA adds a feature without a developer; a developer adds a calculation without touching the platform; any running behaviour traces to a commit. If your portfolio management app is still active, its existing specs make it a strong candidate.
 - **D21 · One dialect provider per database.** Differences between SQLite, PostgreSQL and SQL Server go beyond query SQL: value storage, column types, schema changes and returning new keys. Keeping them in one place per database means a new database adds a provider and no engine changes. Not per-concern switches on a provider name, which scatter one database over many files, and not an ORM, which hides the SQL that people must review. See [ADR-0021](../adr/0021-database-dialect-provider.md). Built: SQLite (walking skeleton) and PostgreSQL (change add-postgresql-dialect, 30 October 2026); one process serves one named data source.
 - **D22 · Always soft delete.** The engine adds one condition to every query and an audit trail already records who deleted what, so the cost is small now and large to add after real data exists. Costs: partial unique indexes, a purge path for personal data, and `.sql` queries that must filter by hand. Not hard delete: nothing could be restored. See [ADR-0022](../adr/0022-soft-delete.md).

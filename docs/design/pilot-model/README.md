@@ -176,6 +176,7 @@ tension, found while writing these files.
     into `true`, and values such as `yes`/`no` too. The validator spike's workspace settings already select
     YAML 1.2, where `on` is plain text, and YamlDotNet read it correctly there. Keep YAML 1.2 mandatory
     (state it in the agent guide and the editor settings), or rename the key (`entity:`) to remove the trap.
+    **Decided (2026-11-13):** YAML 1.2 is mandatory and `on:` keeps its name. The agent guide and editor settings still need to say so.
 
 14. **Soft delete consequences** (decided: always soft delete with `deletedAt`):
     - The walking skeleton's table and unique index on `sku` have no `deletedAt` and a plain unique index.
@@ -226,6 +227,8 @@ tension, found while writing these files.
     and how its settings and secrets are written, per-user channel preferences, digests, a delivery admin view for
     `Failed` rows, choosing channels per rule without naming infrastructure in the application model, retention of
     read notifications, and whether a message can carry a one-click approve link (not in the MVP).
+    **Decided (2026-11-13):** email is the first external channel (after the MVP, D27); notifications stay on their own
+    My notifications page, and read notifications are kept, with no retention purge. The other points stay open.
 22. ~~**Message placeholders** (`{number}`, `{total}`) are plain substitution of the triggering record's fields.~~
     **Settled and built (change add-notifications, 2026-11-12):** the text is rendered once, when the notification is stored, from
     `id`, the record's stored scalar fields and value parts (`{billing.city}`), in the API text form (decimals with their
