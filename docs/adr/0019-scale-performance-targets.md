@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: deferred
 date: 2026-10-27
 decision-makers: Karthick
 ---
@@ -48,3 +48,4 @@ Open. No preference was recorded; the targets for concurrent users, largest tabl
 
 * Source: design plan decision D19, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 2.
 * The items under Considered Options are the targets to be set, not alternatives.
+* Deferred 2026-11-13: the MVP sets no scale or performance targets; revisit after the MVP, before production use.
