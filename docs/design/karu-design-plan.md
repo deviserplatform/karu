@@ -269,7 +269,7 @@ The SDK ships as a NuGet package with the contract interfaces and test helpers. 
 
 Follow-up 2 November 2026 (change add-extension-sdk): calculations (computed and stored fields) and rules are built. For now the SDK is a project reference, not a NuGet package: `src/Karu.Extensions.Sdk` (the `EntityRecord` record API, `Calculation<T>`, `Rule`, `[KaruContract]`, the invoker interface), the in-process host `src/Karu.Extensions`, and the test helpers `src/Karu.Extensions.Testing` (`ExtensionTestHost`: load a model folder and an extension assembly, build records by field name, run calculations and rules through the runtime's invoker, with no database). Extension projects live in `<model>/extensions/<Project>/`; Karu loads their build output and never builds them. The sample's `Catalogue.Extensions` and its `Catalogue.Extensions.Tests` show the pattern ([src/Karu.Extensions.Sdk/README.md](../../src/Karu.Extensions.Sdk/README.md)). Handlers, events and subscribers followed (below); the typed generator is described in the later implementation follow-up.
 
-Follow-up 2 November 2026 (change add-handlers-and-events): command handlers, domain events and event subscribers are built. A command (custom, or the explicit create, update or delete form) names a `commandHandler` contract in `handler:`, which returns changes to its record or errors (`CommandHandler`, `HandlerResult`); `emits:` lists the events it fires, and a feature's `subscribers:` bind `eventHandler` contracts (`EventSubscriber`, `EventRecord`, `SubscriberResult`) that create records or run custom commands of their own feature. Subscribers run in the command's transaction, and any failure rolls everything back ([ADR-0028](../adr/0028-same-transaction-event-subscribers.md)); the outbox is the named exit. The test helpers gain `Handle` and `Dispatch`.
+Follow-up 3 November 2026 (change add-handlers-and-events): command handlers, domain events and event subscribers are built. A command (custom, or the explicit create, update or delete form) names a `commandHandler` contract in `handler:`, which returns changes to its record or errors (`CommandHandler`, `HandlerResult`); `emits:` lists the events it fires, and a feature's `subscribers:` bind `eventHandler` contracts (`EventSubscriber`, `EventRecord`, `SubscriberResult`) that create records or run custom commands of their own feature. Subscribers run in the command's transaction, and any failure rolls everything back ([ADR-0028](../adr/0028-same-transaction-event-subscribers.md)); the outbox is the named exit. The test helpers gain `Handle` and `Dispatch`.
 
 Implementation follow-up (add-typed-records): extension projects can opt into the separate Roslyn generator using application `*.app.yaml` AdditionalFiles. It emits compiler-only read-only entity views, command/event inputs and contract bases; no generated source is maintained, committed, or used by runtime interpretation. The backoffice sample uses this API for calculations, rules, a command handler and an event subscriber. The dependency-free SDK and untyped extension path remain supported; event values and calculation outputs preserve nullable runtime semantics.
 
@@ -340,6 +340,8 @@ flowchart TB
 
 *Each phase ends in a runnable app; the MVP lands after phase 5.*
 
+Follow-up 13 November 2026: Phase 3 is done; its nine changes are archived (build status below). Escalation moves to Phase 4; delegation and external notification channels stay open.
+
 Answer 8 makes every concept MVP scope, so phases 1 to 4 are internal milestones. The gates are proposals for you to adjust. A pilot app (D20) should run from Phase 1 so each gate is tested against real requirements.
 
 Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
@@ -351,7 +353,7 @@ Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
 
 No ADR is superseded. The spikes proposed amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018). All were applied on 29 October 2026; ADR-0011 stays open until the VS Code check is done.
 
-Build status (updated 1 November 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
+Build status (updated 13 November 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
 
 | Phase | Change | Status |
 | --- | --- | --- |
@@ -360,10 +362,19 @@ Build status (updated 1 November 2026). Each slice is one OpenSpec change; the a
 | 2 · Application core | `add-references-and-queries` (build step 1) | Done and archived: `ref` fields, lookups, named queries, soft-delete storage |
 | 2 · Application core | `add-ui-overrides` (build step 2) | Done and archived: `*.ui.yaml` list and detail pages, query columns and user filters, form sections, navigation, record read and update, `karu ui` |
 | 2 · Application core | `add-commands-and-state-machines` (build step 3) | Done and archived: commands and state machines, roles and permissions, dev identity, effective UI per user, record action buttons, `actions` hints, `karu ui --user`, and the sample with roles, the Product lifecycle and six dev users |
-| 2 · Application core | `add-views` (build step 4) | Done, not yet archived: `views` on list pages (`where` on the page's `userFilters`), navigation items with a `view`, the `view` parameter of `/api/list`, views in the metadata and `karu ui`, the renderer's view links and picker, and the sample's `DraftProducts`, `ActiveProducts` and `DiscontinuedProducts` |
-| 3 to 5 | Build steps 5 to 9 | Not started |
+| 2 · Application core | `add-views` (build step 4) | Done and archived: `views` on list pages (`where` on the page's `userFilters`), navigation items with a `view`, the `view` parameter of `/api/list`, views in the metadata and `karu ui`, the renderer's view links and picker, and the sample's `DraftProducts`, `ActiveProducts` and `DiscontinuedProducts` |
+| 3 · Logic and workflows | `add-alter-migrations` (stage 3.1) | Done and archived 2026-11-02: add, drop, rename (`renamedFrom`) and type-change migrations that keep rows; index changes |
+| 3 · Logic and workflows | `add-extension-sdk` (stage 3.2, build step 5) | Done and archived 2026-11-02: `contracts` (calculation, rule), `computed` and `stored` fields, `rules`, `reads`, the SDK, in-process host and test helpers |
+| 3 · Logic and workflows | `add-handlers-and-events` (stage 3.3, build step 5) | Done and archived 2026-11-03: `handler`, `emits`, `events`, `subscribers` in the command's transaction (ADR-0028) |
+| 3 · Logic and workflows | `add-typed-records` (stage 3.4) | Done and archived 2026-11-04: Roslyn generator for compiler-only typed views and contract bases (ADR-0004) |
+| 3 · Logic and workflows | `add-approvals-engine` (stage 3.5, build step 6) | Done and archived 2026-11-06: platform tables, `approvals`, `[System]`, `$comment`, `approverResolver`, decision API, one-transaction rule |
+| 3 · Logic and workflows | `add-approvals-ui` (stage 3.6, build step 6) | Done and archived 2026-11-09: My approvals page, the record's Approvals list, decision dialog, the sample's `ProductApproval` |
+| 3 · Logic and workflows | `add-children-and-value-objects` (stage 3.7, build step 7) | Done and archived 2026-11-10: `children`, child grids, collection `readonlyWhen`, soft-delete cascade, `valueObjects` |
+| 3 · Logic and workflows | `add-conditions-audit-row-filter` (stage 3.8, build step 7) | Done and archived 2026-11-11: `requiredWhen`, field `readonlyWhen`, audit trail, `rowFilter` |
+| 3 · Logic and workflows | `add-notifications` (stage 3.9, in-app part of build step 8) | Done and archived 2026-11-12: `notifications`, platform tables, `inApp` and `log` channels, bell and My notifications |
+| 4 to 5 | Build steps 8 (rest) and 9 | Not started |
 
-The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter migrations are built (change `add-alter-migrations`, 2026-11-01; pilot-model questions 9 and 14): a slice that changes existing tables generates an alter script with `karu migrations add` and keeps the rows, instead of recreating the dev database as `add-references-and-queries` did. Dropping and renaming entities still need a recreated dev database.
+The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter migrations are built (change `add-alter-migrations`, 2026-11-02; pilot-model questions 9 and 14): a slice that changes existing tables generates an alter script with `karu migrations add` and keeps the rows, instead of recreating the dev database as `add-references-and-queries` did. Dropping and renaming entities still need a recreated dev database.
 
 ## Decisions
 
