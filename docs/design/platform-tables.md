@@ -1,10 +1,11 @@
-# Platform tables (design)
+# Platform tables
 
 Tables the platform owns, apart from the tables of model entities. All names start with `karu_` (a reserved
 prefix, see the metamodel naming rule). They back approvals ([ADR-0025](../adr/0025-multi-step-approvals.md)),
 notifications ([ADR-0027](../adr/0027-notifications.md)) and the audit trail
-([ADR-0018](../adr/0018-cross-cutting-scope.md)). This is a design draft; migrations for them are written with the
-change that builds each feature.
+([ADR-0018](../adr/0018-cross-cutting-scope.md)). All of them are built: the runtime applies three platform migrations
+per provider (`0001_approvals.sql`, `0002_audit.sql`, `0003_notifications.sql` in `src/Karu.Data.Sqlite` and
+`src/Karu.Data.PostgreSql`), written by add-approvals-engine, add-conditions-audit-row-filter and add-notifications.
 
 ## Rules
 

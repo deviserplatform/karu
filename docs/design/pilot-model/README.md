@@ -80,11 +80,11 @@ infra/                            datasources, identity, connectors, jobs
 | Queries | `queries` (`select`, `where`, `orderBy`, `params`, `sql`) | `select`, `where`, `orderBy` built (add-references-and-queries); `params`, `sql` not yet |
 | Commands, state | `commands` (`input`, `rules`, `handler`, `sets`, `emits`), `stateMachines`, `events`, `subscribers` | `commands` (`on`, `transition`, `field`, `availableWhen`, `input`, `sets` with the tokens `$input.<name>`, `$now` and `$user`) and `stateMachines` built (add-commands-and-state-machines); `rules` built (add-extension-sdk); `handler`, `emits`, `events` and `subscribers` built (add-handlers-and-events; subscribers run in the command's transaction, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)) |
 | Access | `roles`, `permissions`, `rowFilter` | `roles` and `permissions` (entity `read`, `create`, `update`, `delete`; command role lists; deny by default once roles are declared) built (add-commands-and-state-machines); `rowFilter` built (add-conditions-audit-row-filter, 2026-11-11; the sample's `ProductsForRole`) |
-| Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), and `reads` as a declaration; `ports`, `uses` and the kinds `rowFilter` (add-conditions-audit-row-filter) and `approverResolver` not yet |
-| Field options | `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-01; the migration generator renames the column); `readonlyWhen` on child collections built (add-children-and-value-objects); `requiredWhen` and `readonlyWhen` on fields built (add-conditions-audit-row-filter, 2026-11-11; the sample's `Customer.taxNumber` and `Product.price`); audit is built as a platform trail written by the command engine, with no per-field `audit:` option; `stored`, `pattern` not yet |
+| Extensions | `contracts`, `ports` | `contracts` built with the four kinds `calculation`, `rule` (add-extension-sdk), `commandHandler` and `eventHandler` (add-handlers-and-events), `approverResolver` (add-approvals-engine) and `rowFilter` (add-conditions-audit-row-filter), and `reads` as a declaration; `ports` and `uses` not yet |
+| Field options | `computed`, `stored`, `requiredWhen`, `readonlyWhen`, `pattern`, `default`, `renamedFrom`, `audit` | `default` (enum fields only) and entity-level `readonlyWhen` built (add-commands-and-state-machines); `computed` and `stored` built (add-extension-sdk, 2026-11-02; the sample's `Product.premium`); `renamedFrom` on entity fields built (add-alter-migrations, 2026-11-02; the migration generator renames the column); `readonlyWhen` on child collections built (add-children-and-value-objects); `requiredWhen` and `readonlyWhen` on fields built (add-conditions-audit-row-filter, 2026-11-11; the sample's `Customer.taxNumber` and `Product.price`); audit is built as a platform trail written by the command engine, with no per-field `audit:` option; `pattern` not yet |
 | Standard commands | `kind` (create, update or delete), `availableWhen` | built (add-commands-and-state-machines): implicit create, update and delete, the explicit `kind` form with `availableWhen` (not on create), delete as a soft delete refused while referenced, per-record `_actions`; `rules` on the explicit create and update forms built (add-extension-sdk; not on delete yet); `handler` and `emits` on the explicit create, update and delete forms built (add-handlers-and-events) |
 | UI | `*.ui.yaml` pages, `views`, `visibleWhen`, `parameters`, `actions` hints, `navigation` | `*.ui.yaml` pages (`list` and `detail`; grid `query`, `columns`, `userFilters`; form `sections`) and `navigation` built (add-ui-overrides); `actions` hints (`intent`, `confirm`, `hidden`) built (add-commands-and-state-machines); `views` on list pages (`where` only, on the page's `userFilters`) and navigation items with a `view` built (add-views); `visibleWhen`, `parameters`, `placement` hints not yet |
-| Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | `approvals` (`trigger`, `steps` with role or resolver approvers, `rule`, `when`, `onApproved`, `onRejected`), permission `[System]` and token `$comment` built (add-approvals-engine; decisions over the API); the My approvals page, the record Approvals list and the decision dialog built (add-approvals-ui); `escalate` not yet |
+| Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | `approvals` (`trigger`, `steps` with role or resolver approvers, `rule`, `when`, `onApproved`, `onRejected`), permission `[System]` and token `$comment` built (add-approvals-engine, 2026-11-06; decisions over the API); the My approvals page, the record Approvals list and the decision dialog built (add-approvals-ui, 2026-11-09; the sample's `ProductApproval`); `escalate` not yet |
 | Notifications | `notifications` (`trigger`, `to`, `message`, `channels`), `infra/notifications.yaml` | `notifications` (`trigger` on an event or an approval `requested`, `decided` or `completed` with an optional `step`; `to` with `role`, `approvers` or `requester`; `message`; `renamedFrom`) and `infra/notifications.yaml` (`channels`, `defaults`) built (add-notifications, 2026-11-12); `channels` on a rule is left out (layer rule), `escalated` waits for escalation |
 | Infrastructure | identity, connector bindings, jobs | `infra/identity.yaml` `devIdentity` (development only) built (add-commands-and-state-machines); identity `provider` (OIDC), connector bindings, jobs not yet |
 | Tests | `scenarios` | not yet |
@@ -119,12 +119,11 @@ tension, found while writing these files.
    **Settled and built (change add-children-and-value-objects, 2026-11-10):** flattened columns, as proposed. The
    sample's `Address` is used by `Customer.billing` and `CustomerAddress.address`; a part is read, validated and
    reported as `billing.city`; a value field is never a default list column.
-4. **D2 cannot compare two fields or do arithmetic.** "Low stock" means `onHand - reserved <= reorderLevel`.
+4. ~~**D2 cannot compare two fields or do arithmetic.** "Low stock" means `onHand - reserved <= reorderLevel`.
    This draft stores calculated values (`stored: true`) and filters on a stored bool (`lowStock`). That
    needs a rule for when stored values are recalculated (on save of the aggregate?) and how stale values are
    avoided when a referenced record changes. The alternative is a field-to-field operator, which moves
-   toward a DSL.
-   **Settled and built (change add-extension-sdk, 2026-11-02):** calculated values are C# calculations behind
+   toward a DSL.~~ **Settled and built (change add-extension-sdk, 2026-11-02):** calculated values are C# calculations behind
    `contracts`, and a field declares `computed: <Calculation>` and optionally `stored: true`. A stored field is a
    nullable column, recalculated on every save of its own record in the same transaction, so queries, filters and
    views can use it; a field that is not stored is calculated on read and may not appear in queries, conditions,
@@ -137,10 +136,9 @@ tension, found while writing these files.
    three tokens. `sets` takes exactly `$input.<name>` (a declared input of the same type), `$now` (date or datetime
    fields) and `$user` (string fields, only when roles are declared); anything else is a load error. An assignment
    that needs logic goes to a command handler (`handler:`, built in change add-handlers-and-events).
-6. **Rules that read other features' data** (`StockIsAvailable` reads inventory, `WithinCreditLimit`
+6. ~~**Rules that read other features' data** (`StockIsAvailable` reads inventory, `WithinCreditLimit`
    reads customers) create hidden dependencies. Proposal: a contract may declare `reads: [Inventory.StockItem]`
-   so the validator can check layer rules and cycles. The draft has no cycles today.
-   **Settled and built (change add-extension-sdk, 2026-11-02):** as proposed. A contract may declare
+   so the validator can check layer rules and cycles. The draft has no cycles today.~~ **Settled and built (change add-extension-sdk, 2026-11-02):** as proposed. A contract may declare
    `reads: [<Entity>, ...]` (application-model entities only, possibly of other features); the validator checks it
    for layer rules and feature cycles. It is a declaration only: an extension still receives only its input record,
    and a data-read API for `reads` is left to a later change. Rules attach with `rules: [...]` to entities and
@@ -152,7 +150,7 @@ tension, found while writing these files.
 8. ~~**Event subscribers:** the draft assumes in-process, after the command commits. If a subscriber fails
    (stock reservation), the order is already approved. Decide between same-transaction subscribers and a
    stored event queue (outbox) before the first subscriber is built.~~ **Settled and built
-   ([ADR-0028](../../adr/0028-same-transaction-event-subscribers.md), change add-handlers-and-events, 2026-11-02):**
+   ([ADR-0028](../../adr/0028-same-transaction-event-subscribers.md), change add-handlers-and-events, 2026-11-03):**
    subscribers run synchronously inside the emitting command's transaction, after its write, in model order. Their
    writes (create a record, run a custom command, both in the subscriber's own feature) go through the normal
    pipeline, nested events up to 5 levels deep. Any failure rolls back everything, the command included: a refusal
@@ -164,7 +162,7 @@ tension, found while writing these files.
    alter-column migrations or is done by recreating the table in development.
    **Settled for development (change add-references-and-queries):** the sample's migrations were regenerated
    from an empty schema and the dev database is recreated.
-   **Settled for alter migrations (change add-alter-migrations, 2026-11-01):** `karu migrations add` now writes
+   **Settled for alter migrations (change add-alter-migrations, 2026-11-02):** `karu migrations add` now writes
    alter scripts for type changes of existing fields. Enum to reference gets a `karu_review(...)` placeholder that
    the reviewer replaces with a lookup of the category id by name, and existing rows are kept.
 10. ~~Navigation mixes pages and entity names~~ (`items: [ProductList, Brand, Category]`). **Settled
@@ -186,7 +184,7 @@ tension, found while writing these files.
       (filtered) unique indexes, so the dialect providers can emit `UNIQUE ... WHERE deletedAt IS NULL`.
       **Settled for development (change add-references-and-queries):** every table now has `deleted_at` and
       partial unique indexes, by recreating the dev database.
-      **Settled for alter migrations (change add-alter-migrations, 2026-11-01):** alter-column and index
+      **Settled for alter migrations (change add-alter-migrations, 2026-11-02):** alter-column and index
       migrations are built: columns are added, dropped, renamed and converted with existing rows (soft-deleted
       ones included) kept, and partial unique indexes are created and dropped as `unique` changes.
     - Personal data: a soft-deleted customer is still stored. If erasure requests apply, Customer needs a
@@ -208,7 +206,7 @@ tension, found while writing these files.
     as adapters bound in `infra/notifications.yaml`. The MVP delivers in-app only (plus a log channel for
     development, refused outside Development); email, Teams, Slack and Discord come later as adapters. The sample
     tells the Managers when a product awaits approval (`ProductAwaitsApproval`).
-18. ~~Approver resolution beyond roles.~~ **Settled (change add-approvals-engine):** `approvers: { role: Manager }`
+18. ~~Approver resolution beyond roles.~~ **Settled and built (change add-approvals-engine, 2026-11-06):** `approvers: { role: Manager }`
     covers the pilot, and the backoffice sample uses it (ProductApproval, one Manager `any` step, publishing on
     approval). "The customer's account manager" or "the requester's manager" is a contract of kind
     `approverResolver` (`approvers: { resolver: AccountManagerOf }`) in C#, returning stable subjects of persisted,
@@ -228,8 +226,8 @@ tension, found while writing these files.
     and how its settings and secrets are written, per-user channel preferences, digests, a delivery admin view for
     `Failed` rows, choosing channels per rule without naming infrastructure in the application model, retention of
     read notifications, and whether a message can carry a one-click approve link (not in the MVP).
-22. **Message placeholders** (`{number}`, `{total}`) are plain substitution of the triggering record's fields.
-    **Settled as built (change add-notifications):** the text is rendered once, when the notification is stored, from
+22. ~~**Message placeholders** (`{number}`, `{total}`) are plain substitution of the triggering record's fields.~~
+    **Settled and built (change add-notifications, 2026-11-12):** the text is rendered once, when the notification is stored, from
     `id`, the record's stored scalar fields and value parts (`{billing.city}`), in the API text form (decimals with their
     scale, ISO dates), and is never rendered again; the record is also linked. Still open: formats in the recipient's
     language (ADR-0018), which wait for localisation.
@@ -243,12 +241,12 @@ tension, found while writing these files.
    followed with step 7 (change add-children-and-value-objects).
 3. **Commands and state machines (done, archived 1 November 2026):** `commands`, `stateMachines`, `permissions`, dev
    identity, default buttons by state and role, `actions` hints (change add-commands-and-state-machines).
-4. **Views (done, change add-views):** `views` on list pages and navigation entries that use them.
+4. **Views (done, archived 1 November 2026, change add-views):** `views` on list pages and navigation entries that use them.
 5. **Extensions (done, changes add-extension-sdk and add-handlers-and-events):** contracts, calculations (computed and
    stored fields), rules, the Extension SDK and its test helpers (Q4, Q6), then command handlers, events and
    same-transaction subscribers (Q8, [ADR-0028](../../adr/0028-same-transaction-event-subscribers.md)).
-6. **Approvals:** `karu_approval`, steps, My approvals page, system-run commands, cancel on leaving the state
-   (Q18, Q19), with the platform tables and the transaction rule. Needs 3 and 5.
+6. **Approvals (done, changes add-approvals-engine and add-approvals-ui):** the approval platform tables, steps, My approvals
+   page, system-run commands, cancel on leaving the state (Q18), and the transaction rule. Escalation (Q19) moved to step 8.
 7. **Children and value objects (done, change add-children-and-value-objects, 2026-11-10; Q3), then `requiredWhen`, audit,
    row filter (done, change add-conditions-audit-row-filter, 2026-11-11; Q7 recorded as open for Phase 4).**
 8. **Jobs, connectors, OIDC, escalation, notifications** (Q19, Q21). Ports first (ADR-0026), then the in-app channel (ADR-0027).

@@ -7,7 +7,7 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0001](0001-feature-file-layout.md) | One YAML file per layer per feature | Accepted |
 | [0002](0002-structured-conditions.md) | Structured conditions in YAML, named C# rules for anything more | Accepted |
 | [0003](0003-data-access-sqlkata-dapper.md) | SqlKata compiles SQL, Dapper executes it, behind a query-compiler interface | Accepted |
-| [0004](0004-extension-model-data-access.md) | Untyped record API first, typed C# from a Roslyn source generator in Phase 3 | Accepted |
+| [0004](0004-extension-model-data-access.md) | Untyped record API first, typed C# from a Roslyn source generator in Phase 3 | Accepted; built (add-extension-sdk, add-typed-records) |
 | [0005](0005-in-process-extensions.md) | Run extension code in-process behind one invoker interface | Accepted |
 | [0006](0006-generated-sql-migrations.md) | Generate SQL migrations from the model diff; people or agents review | Accepted |
 | [0007](0007-computed-default-ui.md) | Compute the default UI at runtime; UI YAML holds overrides only | Accepted |
@@ -28,7 +28,7 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0022](0022-soft-delete.md) | Every delete is a soft delete: a platform `deletedAt` field | Accepted |
 | [0023](0023-standard-commands-and-conditions.md) | Implicit create, update and delete; transitions on commands; conditions enforced on the server | Accepted |
 | [0024](0024-ui-actions-and-views.md) | Buttons follow record state and role; reusable views; the UI file carries hints only | Accepted |
-| [0025](0025-multi-step-approvals.md) | Multi-step approvals as platform records declared in the application model | Accepted |
+| [0025](0025-multi-step-approvals.md) | Multi-step approvals as platform records declared in the application model | Accepted; built (add-approvals-engine, add-approvals-ui). Open: escalation (Phase 4), delegation (out of the MVP) |
 | [0026](0026-connector-ports-in-application-model.md) | Connector contracts are declared in the application model; the infrastructure model binds adapters | Accepted |
-| [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted |
+| [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted; in-app and `log` built (add-notifications). Open: external channels |
 | [0028](0028-same-transaction-event-subscribers.md) | Event subscribers run in the command's transaction; the outbox is the exit | Accepted |
