@@ -21,7 +21,7 @@ public class PilotModelTests
     {
         var result = MetamodelBuilder.Build(Pilot);
         Assert.Empty(result.Diagnostics);
-        var rule = Assert.Single(result.Model!.Notifications);
+        var rule = Assert.Single(result.Model!.Notifications, n => n.Name == "ProductAwaitsApproval");
         Assert.Equal(("Catalogue.ProductAwaitsApproval", "catalogue"), (rule.QualifiedName, rule.Feature));
         Assert.Equal((NotificationTriggerKind.Approval, "Catalogue.ProductApproval", ApprovalNotificationEvent.Requested, (string?)null),
             (rule.Trigger.Kind, rule.Trigger.Source, rule.Trigger.ApprovalEvent, rule.Trigger.Step));
@@ -126,9 +126,9 @@ public class PilotModelTests
         var app = build.Model!;
         var feature = app.Features.Single(f => f.Name == "catalogue");
         Assert.Equal(["Catalogue.IsPremium", "Catalogue.PremiumNeedsWarranty", "Catalogue.ApplyPriceChange", "Catalogue.RecordPriceChange",
-            "Catalogue.RecordRejection", "Catalogue.ProductsForRole"], feature.Contracts.Select(c => c.QualifiedName));
+            "Catalogue.RecordRejection", "Catalogue.ProductsForRole", "Catalogue.RecalculatePremium"], feature.Contracts.Select(c => c.QualifiedName));
         Assert.Equal([ContractKind.Calculation, ContractKind.Rule, ContractKind.CommandHandler, ContractKind.EventHandler, ContractKind.CommandHandler,
-            ContractKind.RowFilter],
+            ContractKind.RowFilter, ContractKind.CommandHandler],
             feature.Contracts.Select(c => c.Kind));
         var handler = app.FindContract("Catalogue.ApplyPriceChange")!;
         Assert.Equal(("Catalogue.Product", (FieldType?)null, (string?)null), (handler.Input, handler.Output, handler.Event));
@@ -203,7 +203,7 @@ public class PilotModelTests
         Assert.Equal(new CondCompare("status", CondOp.Eq, "Discontinued"), product.ReadonlyWhen);
 
         var feature = app.Features.Single(f => f.Name == "catalogue");
-        Assert.Equal(["PublishProduct", "RejectPublication", "DiscontinueProduct", "RepriceProduct"], feature.Commands.Select(c => c.Name));
+        Assert.Equal(["PublishProduct", "RejectPublication", "DiscontinueProduct", "RepriceProduct", "RefreshPremium"], feature.Commands.Select(c => c.Name));
         var publish = feature.Commands[0];
         Assert.Equal((CommandKind.Custom, "Catalogue.Product", "status", "Active"),
             (publish.Kind, publish.Entity, publish.Transition!.Field, publish.Transition.To));
@@ -236,7 +236,7 @@ public class PilotModelTests
         // access-control "Pilot roles" and the catalogue permissions (design D13: Brand and Category delete: [Admin])
         Assert.Equal(["Sales", "Warehouse", "Support", "Manager", "Finance", "Admin"], app.Roles);
         Assert.True(app.AccessChecks);
-        Assert.Equal(["Sales", "Warehouse", "Support", "Manager"], product.Permissions.Read);
+        Assert.Equal(["Sales", "Warehouse", "Support", "Manager", "Admin"], product.Permissions.Read);
         Assert.Equal(["Manager"], product.Permissions.Create);
         Assert.Equal(["Manager"], product.Permissions.Update);
         Assert.Equal(["Admin"], product.Permissions.Delete);
@@ -250,7 +250,7 @@ public class PilotModelTests
         }
         // User-runnable commands are Manager-only; the two approval completions are [System] with no user role.
         Assert.All(feature.Commands.Where(c => !c.SystemOnly), c => Assert.Equal(["Manager"], c.Roles));
-        Assert.Equal(["PublishProduct", "RejectPublication"], feature.Commands.Where(c => c.SystemOnly).Select(c => c.Name));
+        Assert.Equal(["PublishProduct", "RejectPublication", "RefreshPremium"], feature.Commands.Where(c => c.SystemOnly).Select(c => c.Name));
         Assert.All(feature.Commands.Where(c => c.SystemOnly), c => Assert.Empty(c.Roles));
     }
 
@@ -289,11 +289,12 @@ public class PilotModelTests
         var build = MetamodelBuilder.Build(Pilot);
         Assert.Empty(build.Diagnostics);
         var identity = build.Identity!;
-        Assert.Equal(6, identity.DevUsers.Count);
-        Assert.Equal(["sales.dev", "warehouse.dev", "support.dev", "manager.dev", "finance.dev", "admin.dev"],
+        Assert.Equal(7, identity.DevUsers.Count);
+        Assert.Equal(["sales.dev", "warehouse.dev", "support.dev", "manager.dev", "finance.dev", "admin.dev", "owner.dev"],
             identity.DevUsers.Select(u => u.Name));
         Assert.Equal(["Manager", "Sales"], identity.DevUsers.Single(u => u.Name == "manager.dev").Roles);
         Assert.Equal(["Admin", "Manager"], identity.DevUsers.Single(u => u.Name == "admin.dev").Roles);
+        Assert.Equal(["Admin"], identity.DevUsers.Single(u => u.Name == "owner.dev").Roles);
     }
 
     [Fact]

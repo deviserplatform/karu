@@ -414,7 +414,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var entityId = scope.Connection.QuerySingle<long>(entityQuery.Sql, entityQuery.Parameters, scope.Transaction);
         ApprovalAudit.Append(scope.Connection, scope.Transaction, new ApprovalAuditEntry(requestId, null, action,
             scope.InitiatingActor?.Id, "System", command, entityId, id, null, request.ModelCommit,
-            scope.ModelCommit ?? throw new InvalidOperationException("Approval audit requires the running model commit."), DateTime.UtcNow));
+            scope.ModelCommit ?? throw new InvalidOperationException("Approval audit requires the running model commit."), Now()));
     }
 
     /// <summary>The error code of a handler's refusal (command-handlers \"Handler errors\").</summary>

@@ -35,9 +35,11 @@ public sealed class ExtensionTestHost
     readonly Dictionary<string, ContractSchema> _bound;
     readonly string _assembly;
     readonly IReadOnlyList<BoundContract> _contracts;
+    readonly JobBindingDef _jobs;
 
-    ExtensionTestHost(AppModel model, string root, string assembly, IReadOnlyList<BoundContract> bound)
+    ExtensionTestHost(AppModel model, string root, string assembly, IReadOnlyList<BoundContract> bound, JobBindingDef jobs)
     {
+        _jobs = jobs;
         _model = model;
         ModelRoot = root;
         _assembly = assembly;
@@ -77,7 +79,45 @@ public sealed class ExtensionTestHost
             throw new ExtensionTestException(
                 Lines($"Assembly {assembly.GetName().Name} does not match the model at {loaded.Root}:", problems), problems);
         }
-        return new ExtensionTestHost(model, loaded.Root, assembly.GetName().Name!, match.Bound);
+        return new ExtensionTestHost(model, loaded.Root, assembly.GetName().Name!, match.Bound, build.Jobs);
+    }
+
+    /// <summary>The fake context of job contract <paramref name="contract"/> (its name in <c>infra/jobs.yaml</c>, e.g.
+    /// <c>RefreshPremiumFlags</c>), listing the queries and commands of that contract (design D13). <c>Job</c> is the first job
+    /// bound to the contract (the contract's name when no job uses it). An unknown contract throws
+    /// <see cref="ExtensionTestException"/> naming the declared job contracts (did-you-mean).</summary>
+    public FakeJobContext JobContext(string contract)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        var def = _jobs.FindContract(contract);
+        if (def is null)
+        {
+            var declared = _jobs.Contracts.Select(c => c.Name).ToArray();
+            throw new ExtensionTestException(
+                $"The model declares no job contract '{contract}'.{Hint(contract, declared)} Declared job contracts: {(declared.Length == 0 ? "none" : string.Join(", ", declared))}.");
+        }
+        var job = _jobs.Jobs.FirstOrDefault(j => j.Contract == def.Name)?.Name ?? def.Name;
+        return new FakeJobContext(job, def.Name, def.Queries, def.Commands);
+    }
+
+    /// <summary>Runs <paramref name="job"/> with <paramref name="context"/> and awaits it. A job that throws fails with
+    /// <see cref="ExtensionTestException"/> whose message is the runtime's run summary: the first inner exception of any
+    /// <see cref="AggregateException"/>, then <c>TypeName: message</c>, cut to the first 1000 characters. The context keeps what the job did (<see cref="FakeJobContext.Calls"/>).</summary>
+    public async Task RunJob(ScheduledJob job, FakeJobContext context)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(context);
+        try
+        {
+            await job.Run(context).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            var inner = e;
+            while (inner is AggregateException a && a.InnerExceptions.Count > 0) inner = a.InnerExceptions[0];
+            var summary = $"{inner.GetType().Name}: {inner.Message}";
+            throw new ExtensionTestException(summary.Length > 1000 ? summary[..1000] : summary);
+        }
     }
 
     /// <summary>Builds a record of <paramref name="entity"/> (qualified, e.g. <c>Catalogue.Product</c>) with

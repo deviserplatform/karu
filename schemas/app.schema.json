@@ -460,6 +460,33 @@
               },
               "when": {
                 "$ref": "#/definitions/condition"
+              },
+              "escalate": {
+                "type": "object",
+                "description": "Overdue step: after this ISO 8601 duration (days, hours, minutes) the role's users are added as approvers (ADR-0025).",
+                "properties": {
+                  "after": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "to": {
+                    "type": "object",
+                    "properties": {
+                      "role": {
+                        "$ref": "#/definitions/role"
+                      }
+                    },
+                    "required": [
+                      "role"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "after",
+                  "to"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [

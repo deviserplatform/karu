@@ -62,6 +62,16 @@ erDiagram
 | `karu_approval_assignment` | `id` PK, `step_id` FK, `approver_id` FK→user, `status`, `comment`, `decided_at` | The approval decision assignment: one per approver and step. UNIQUE `(step_id, approver_id)`. `status`: Pending, Approved, Rejected, Cancelled. |
 | `karu_approval_audit` | `id` PK, `request_id` FK, `assignment_id` FK NULL, `action`, `actor_id` FK NULL, `actor_kind`, `command_name` NULL, `target_entity_type_id` FK NULL, `target_record_id` NULL, `comment` NULL, `request_model_commit`, `execution_model_commit`, `occurred_at` | Append-only scoped approval audit. Action and actor kind are checked closed sets; target ID fields are both null or both present. No credentials or arbitrary record/input payloads. |
 
+Platform migration 4 (`0004_jobs_and_escalation.sql`, change add-jobs-and-escalation) adds to these tables, see
+[Jobs and escalation](#jobs-and-escalation-change-add-jobs-and-escalation):
+
+- `karu_approval_step`: `escalate_after` (the ISO 8601 duration), `escalate_role`, `escalate_at` (when the step is due,
+  set when it activates) and `escalated_at` (set once when it escalated), all NULL for a step without `escalate`
+  (`escalate_role` and `escalate_at` are null exactly when `escalate_after` is; `escalated_at` needs `escalate_at`).
+  Index `ix_karu_approval_step_due (status, escalated_at, escalate_at)` finds the due steps.
+- `karu_approval_assignment`: `source`, `Approver` (default, every earlier row) or `Escalation`; checked.
+- `karu_approval_audit.action` also allows `Escalated`.
+
 Reading it: "what is waiting for me" is `assignment` where `approver_id` is me and `status = Pending` and its step is
 Active; "approvals on this record" joins `request` by `(definition_id, record_id)`.
 
@@ -149,6 +159,21 @@ Ids are 64-bit and times are UTC with millisecond precision (`yyyy-MM-dd HH:mm:s
 - A notification is private to `recipient_id`: every list, count, read and mark filters by it. Marking read changes only
   `read_at`, and only while it is null (the first time is kept).
 - Registry rows are never deleted; a rule's `renamedFrom` renames its definition row so the notifications keep it.
+
+## Jobs and escalation (change: add-jobs-and-escalation)
+
+Platform migration 4 (`0004_jobs_and_escalation.sql`, one per provider) adds one table and the escalation columns above.
+
+| Table | Columns | Notes |
+| --- | --- | --- |
+| `karu_job_run` | `id` PK, `job_name`, `started_at`, `finished_at` NULL, `status`, `error_summary` NULL, `model_commit` | One row per recorded run of a job. `status`: Running, Succeeded, Failed. Checks: `(status = 'Running') = (finished_at IS NULL)`, `status <> 'Succeeded' OR error_summary IS NULL`, `error_summary` at most 1000 characters. Index `ix_karu_job_run_job (job_name, started_at)`. No foreign keys, no soft delete. |
+
+- **Stale rows:** a row left `Running` by a stopped runtime is marked `Failed` at the next startup.
+- **Quiet runs:** the platform job `karu.ApprovalEscalation` (every minute) writes no row when it found nothing to do.
+- **Escalation:** one transaction per step adds the `Escalation` assignments, the `Escalated` audit entry
+  (`actor_kind` `System`) and the `escalated` notification rows; `escalated_at` is set in the same transaction, which is
+  why a step escalates once. A step with nobody to add keeps `escalated_at` NULL and is tried again at the next run.
+- Not built: a run admin view or API, retention of run rows, a job store shared by several runtimes.
 
 ## Transaction rule
 

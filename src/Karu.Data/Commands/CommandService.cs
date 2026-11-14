@@ -66,4 +66,45 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
                 return CommandResult.Ok(record);
             }, BeforeGate, AfterGate);
     }
+
+    /// <summary>
+    /// Runs a platform-only command for the scheduled job <paramref name="job"/> (scheduled-jobs D8): the same transaction,
+    /// row filter, availability, input, rules, calculations, handlers, audit, events and notifications as <see cref="Run"/>,
+    /// with the caller <see cref="Karu.Data.Jobs.PlatformJobContext.JobCaller"/> and a job scope (actor <c>System</c>, no user).
+    /// A record the row filter hides from System is <c>notFound</c>. A write that would start an approval is rolled back
+    /// whole and answers <c>approvalUnavailable</c> (a run started by System has no requester).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The command is not a custom command listed for System only.</exception>
+    internal JobCommandResult RunForJob(CommandDef command, long id, JsonElement input, string job)
+    {
+        // The builder turns a [System] permission into SystemOnly with no roles; a code-built command may list System instead.
+        if (command.Kind != CommandKind.Custom || !(command.SystemOnly || (command.Roles.Count == 1 && command.Roles[0] == "System")))
+            throw new InvalidOperationException($"Command {command.Name} is not a custom command with exactly [System] permission; a job runs those only.");
+        var entity = model.FindEntity(command.Entity)
+            ?? throw new InvalidOperationException($"Command {command.Name} runs on {command.Entity}, which the model does not hold.");
+        try
+        {
+            return RootSave.Execute(dialect, _pipeline, approvals, Karu.Data.Jobs.PlatformJobContext.JobCaller,
+                scope => _records.Hidden(scope, entity, id)
+                    ? WriteOutcome.Failed(WriteStatus.NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id.ToString(System.Globalization.CultureInfo.InvariantCulture)} was not found.")])
+                    : _pipeline.Run(scope.AsJob(job), command, id, input), (_, outcome) =>
+                {
+                    if (outcome.IsOk) return JobCommandResult.Success();
+                    var status = outcome.Status switch
+                    {
+                        WriteStatus.NotFound => JobCommandStatus.NotFound,
+                        WriteStatus.NotAvailable => JobCommandStatus.NotAvailable,
+                        WriteStatus.Invalid => JobCommandStatus.Invalid,
+                        _ => throw new InvalidOperationException($"A command ended as {outcome.Status}."),
+                    };
+                    return new JobCommandResult(status, [.. outcome.Errors.Select(e => new JobFieldError(e.Field, e.Code, e.Message))]);
+                }, BeforeGate, AfterGate);
+        }
+        catch (Karu.Data.Approvals.ApprovalUnavailableException unavailable)
+        {
+            // The root transaction was rolled back when the exception unwound RootSave: nothing of the command is written.
+            return new JobCommandResult(JobCommandStatus.ApprovalUnavailable,
+                [new JobFieldError(null, JobCommandStatus.ApprovalUnavailable, unavailable.Message)]);
+        }
+    }
 }

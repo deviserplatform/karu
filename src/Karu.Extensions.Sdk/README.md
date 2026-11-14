@@ -868,6 +868,94 @@ Assert.Equal("DE", Assert.Single(registry.Calls).Input.Get<string>("country"));
   KARU931/KARU932 text of `karu validate`. Dispose the client when you are done. Use a made-up key in tests, never a
   real secret.
 
+## Jobs
+
+A scheduled job is a class that derives from `ScheduledJob`. It is public, non-abstract, has a public parameterless
+constructor and is named like its contract in `infra/jobs.yaml`; the platform creates a new instance for every run and
+calls `Run(JobContext)` once.
+
+```csharp
+using Karu.Extensions.Sdk;
+
+public sealed class RefreshPremiumFlags : ScheduledJob
+{
+    public override Task Run(JobContext context)
+    {
+        for (var page = 1; ; page++)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            var rows = context.Query("Catalogue.ActiveProducts", page, 100);
+            foreach (var row in rows.Rows)
+            {
+                var result = context.Run("Catalogue.RefreshPremium", row.Id);
+                if (!result.Ok)
+                    throw new InvalidOperationException($"{row.Get<string>("sku")}: {result.Status}");
+            }
+            if (page * rows.Size >= rows.Total) break;
+        }
+        return Task.CompletedTask;
+    }
+}
+```
+
+`JobContext` gives `Job` (the job's name), `Contract`, `RunId`, `UtcNow` (the platform clock, UTC),
+`CancellationToken` (it fires when the host stops), `Query(name, page, size)` and `Run(command, id, input)`. It exposes
+no connection, service or model.
+
+- **Listed names only.** A contract lists the queries it may read and the commands it may run. Any other name throws
+  `JobUsageException`, for example `RefreshPremiumFlags may not run Catalogue.PublishProduct; its contract lists the
+  commands Catalogue.RefreshPremium.` A page size outside 1 to 100 throws `Page size must be from 1 to 100.`
+- **Rows.** `JobRow` has `Id`, `Paths` (in select order), `this[path]` and `Get<T>(path)`. Values use the wire format's
+  CLR types: exact `decimal`, `DateOnly`, UTC `DateTime`, references as the target's `long` id, and paths such as
+  `brand.name` as selected. An unknown path throws `UnknownFieldException` with a did-you-mean; the wrong type throws
+  `FieldTypeException`.
+- **Commands run as System.** A command run by a job needs exactly `[System]` permission and is a custom command;
+  the row filters of System apply. Each command runs in **one transaction** of its own, with availability, rules,
+  calculations, handlers, audit, events and notifications as for any command. A refused command is a result, not an
+  exception: `Ok` is true only for status `ok`; the other statuses are `invalid` (with `Errors`), `notAvailable`,
+  `notFound` and `approvalUnavailable`.
+- **Schedule.** A job's `cron` is a Quartz expression **with a seconds field**, read in **UTC**
+  (`0 0 2 * * ?` is 02:00:00 UTC every day). There is **no catch-up**: a run missed while the host was down is not made
+  up, and a job never overlaps itself (a firing that finds the previous run still going is skipped).
+- **Failure.** An exception from `Run` ends the run as failed with a short summary on the run's row; the next firing
+  runs as usual.
+
+### Testing a job
+
+`ExtensionTestHost.JobContext(contract)` (in `Karu.Extensions.Testing`) returns a `FakeJobContext` for a job contract of
+the model's `infra/jobs.yaml`, and `RunJob(job, context)` runs a job against it. The job class is any `ScheduledJob`:
+a test needs no extension assembly for it.
+
+```csharp
+var host = ExtensionTestHost.Load("<model folder>", typeof(IsPremium).Assembly);
+var context = host.JobContext("RefreshPremiumFlags");
+context.Clock = new DateTime(2026, 3, 1, 2, 0, 0, DateTimeKind.Utc);
+context.OnQuery("Catalogue.ActiveProducts",
+    new Dictionary<string, object?> { ["id"] = 7L, ["sku"] = "TV-55" },
+    new Dictionary<string, object?> { ["id"] = 8L, ["sku"] = "TV-65" });
+context.OnRun("Catalogue.RefreshPremium", (id, input) => id == 8
+    ? new JobCommandResult(JobCommandStatus.Invalid, [new JobFieldError(null, "rule", "Not available.")])
+    : JobCommandResult.Success());
+
+await host.RunJob(new RefreshPremiumFlags(), context);   // a failing job throws ExtensionTestException
+// context.Calls is [("Catalogue.RefreshPremium", 7, null), ("Catalogue.RefreshPremium", 8, null)]
+```
+
+- `OnQuery(name, rows)` sets the canned rows of a listed query; each row is a dictionary of path to value, where `id`
+  is the record id (rows without one are numbered from 1). `OnQuery(name, IEnumerable<JobRow>)` takes ready rows. The
+  fake pages them: `Query(name, page, size)` returns the slice and the total, and a bad page or size throws
+  `JobUsageException`, as at runtime. A listed query without canned rows is empty.
+- `OnRun(name, answer)` answers a listed command from its id and input; without it the command is ok. `Calls` holds
+  `(Command, Id, Input)` of every run in order; `QueryCalls` holds `(Query, Page, Size)` of every page read.
+- `Clock` (UTC, default 2026-01-01T00:00:00Z), `Cancellation` (a token, default none) and `Id` (the run id, default 0)
+  are settable; the job sees them as `UtcNow`, `CancellationToken` and `RunId`. `Job` is the first job bound to the
+  contract in `infra/jobs.yaml`.
+- A name the contract does not list throws `JobUsageException` with the runtime's text, also from `OnQuery` and
+  `OnRun`. An unknown contract name throws `ExtensionTestException` naming the declared job contracts.
+- `RunJob` awaits the job. An exception becomes `ExtensionTestException` whose message is the run summary of the
+  platform: `TypeName: message` of the exception (the first inner one of an `AggregateException`), cut to 1000
+  characters. The fake runs no model, command or database: commands and queries are only what the test sets.
+
 ## Testing extensions
 
 `src/Karu.Extensions.Testing` holds test helpers that work with any test framework (it references no test framework).

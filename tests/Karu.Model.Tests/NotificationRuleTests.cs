@@ -116,11 +116,11 @@ public class NotificationRuleTests
     }
 
     [Fact]
-    public void Escalation_trigger_says_escalation_is_not_built()
+    public void Escalation_trigger_names_the_steps_that_would_need_escalate()
     {
         using var f = new NotificationFixture();
         f.Edit(Cat, "approval: ProductApproval, event: completed", "approval: ProductApproval, event: escalated");
-        Assert.Equal("Escalation notifications wait for escalation, which is not built yet; use requested, decided or completed.",
+        Assert.Equal("No step of ProductApproval escalates; add escalate to a step (ManagerReview) to notify on escalated.",
             f.Single(Codes.NotificationTrigger, Cat, "escalated").Message);
         // the rule is left out of the metamodel (design D3) and a model with errors is never built
         Assert.Null(MetamodelBuilder.Build(f.Dir).Model);
@@ -149,7 +149,7 @@ public class NotificationRuleTests
     {
         using var f = new NotificationFixture();
         f.Edit(Cat, "approval: ProductApproval, event: decided", "approval: ProductApproval, event: approved");
-        Assert.Equal("'approved' is not an approval event; use requested, decided or completed.",
+        Assert.Equal("'approved' is not an approval event; use requested, decided, escalated or completed.",
             f.Single(Codes.NotificationTrigger, Cat, "approved").Message);
     }
 
@@ -158,7 +158,7 @@ public class NotificationRuleTests
     {
         using var f = new NotificationFixture();
         f.Edit(Cat, "approval: ProductApproval, event: completed }", "approval: ProductApproval, event: completed, step: ManagerReview }");
-        Assert.Equal("step applies to requested and decided only.",
+        Assert.Equal("step applies to requested, decided and escalated only.",
             f.Single(Codes.NotificationTrigger, Cat, "ManagerReview }", 2).Message);
     }
 
@@ -207,7 +207,7 @@ public class NotificationRuleTests
     {
         using var f = new NotificationFixture();
         f.Edit(Cat, "to: { role: Manager }", "to: { approvers: true }");
-        Assert.Equal("Approvers are told only when a step asks them; use approvers with event requested.",
+        Assert.Equal("Approvers are told only when a step asks them; use approvers with event requested or escalated.",
             f.Single(Codes.NotificationRecipient, Cat, "approvers: true", 2).Message);
     }
 

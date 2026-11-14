@@ -56,8 +56,9 @@ are never recorded. A create records fields with a value; a delete records none.
 
 ### Requirement: Actors
 An entry's actor SHALL be `User` with the user id when the caller is a signed-in persisted user, `System` with the
-initiating user (if any) for platform-run completions, and `Unidentified` without a user otherwise. Writing an entry
-MUST NOT create a user row.
+initiating user (if any) for platform-run completions, `System` without a user for commands run by a scheduled job
+and their subscribers' writes, and `Unidentified` without a user otherwise. Writing an entry MUST NOT create a user
+row.
 
 #### Scenario: Approval completion
 - **WHEN** a Manager approves ProductApproval and `PublishProduct` runs
@@ -67,6 +68,11 @@ MUST NOT create a user row.
 - **GIVEN** a model without roles, so access checks are off
 - **WHEN** an anonymous caller creates a record
 - **THEN** its entry has actor kind `Unidentified`, no user, and no `karu_user` row is created
+
+#### Scenario: Job command
+- **GIVEN** the sample job `RefreshPremiumFlags`
+- **WHEN** it runs `Catalogue.RefreshPremium` on product 7
+- **THEN** the entry has action `Command`, command `Catalogue.RefreshPremium`, actor kind `System` and no user
 
 ### Requirement: Audit in the write's transaction
 Entries and changes SHALL be written in the transaction of the write, before its events fire. A refused, invalid or

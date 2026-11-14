@@ -174,6 +174,14 @@ public static class Codes
     /// configuration, the environment or (in Development) the user secrets store. Names the key or variable, never a
     /// value.</summary>
     public const string SettingMissing = "KARU709";
+    /// <summary>infra/jobs.yaml names something that does not exist or may not be used: a job whose contract the file does
+    /// not declare, a listed query that is no named query, a listed command that is no custom command, is not written
+    /// Feature.Name, needs other than exactly [System] permission, completes an approval (onApproved/onRejected) or is
+    /// listed twice (errors); a contract that no job uses (warning).</summary>
+    public const string JobReference = "KARU710";
+    /// <summary>A job's <c>cron</c> is not a Quartz cron expression (it starts with a seconds field); the message suggests
+    /// a fix for a five-field expression.</summary>
+    public const string JobSchedule = "KARU711";
 
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>
@@ -214,8 +222,8 @@ public static class Codes
     public const string ApprovalCompletion = "KARU816";
     /// <summary>An unknown/non-string completion binding or an unbound required command input.</summary>
     public const string ApprovalInput = "KARU817";
-    /// <summary>A notification trigger: an unknown event or approval, an unknown approval event (escalated is not built
-    /// yet), an unknown step, a step on completed or on an event trigger.</summary>
+    /// <summary>A notification trigger: an unknown event or approval, an unknown approval event (use requested,
+    /// decided, escalated or completed; escalated needs a step that escalates), an unknown step, a step on completed or on an event trigger.</summary>
     public const string NotificationTrigger = "KARU818";
     /// <summary>A notification recipient: approvers without approval event requested, requester without an approval
     /// trigger, a role that is undeclared or System, or a role when the model declares no roles.</summary>
@@ -223,6 +231,10 @@ public static class Codes
     /// <summary>A notification message placeholder: a reference, an unknown or non-stored computed field, an unclosed or
     /// stray brace, or a field the triggering event's record does not carry.</summary>
     public const string NotificationPlaceholder = "KARU820";
+    /// <summary>A step's <c>escalate</c>: an <c>after</c> that is not an ISO 8601 duration in days, hours and minutes of at
+    /// least PT1M, or a role that is undeclared, System, the step's own approver role, or not allowed to read the
+    /// approval's entity.</summary>
+    public const string ApprovalEscalation = "KARU821";
 
     // 9xx contracts and extensions: the model side (901-908, YAML), the implementation side (911-920, extensions/) and
     // 921-927 handlers, events and subscribers (YAML)
@@ -315,4 +327,8 @@ public static class Codes
     /// <summary>An adapter class whose methods do not fit the port's operations: a missing operation, a duplicate method, a
     /// wrong signature, or input and output types that do not match the declared fields (reported at the adapter source).</summary>
     public const string AdapterOperation = "KARU932";
+    /// <summary>A job contract (infra/jobs.yaml) that no extension project provides as a usable class deriving from
+    /// ScheduledJob: unknown (with a did-you-mean hint), ambiguous, not public, abstract or without a public parameterless
+    /// constructor, or failing to construct. Reported at the contract key.</summary>
+    public const string JobClass = "KARU933";
 }

@@ -27,6 +27,11 @@ public sealed record BuildResult(AppModel? Model, IReadOnlyList<Diagnostic> Diag
     /// building failed.</summary>
     public ConnectorBindingDef Connectors { get; init; } = ConnectorBindingDef.Empty;
 
+    /// <summary>The jobs and job contracts from infra/jobs.yaml, or <see cref="JobBindingDef.Empty"/> when the model has no
+    /// such file. Kept apart from the application metamodel; never null, and <see cref="JobBindingDef.Empty"/> when building
+    /// failed.</summary>
+    public JobBindingDef Jobs { get; init; } = JobBindingDef.Empty;
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -46,7 +51,8 @@ public static partial class MetamodelBuilder
         if (loaded.HasErrors) return new BuildResult(null, diagnostics);
         var model = BuildModel(loaded);
         return new BuildResult(model, diagnostics) { Ui = BuildUi(loaded, model), Identity = BuildIdentity(loaded),
-            Notifications = BuildNotificationBinding(loaded), Connectors = BuildConnectorBinding(loaded) };
+            Notifications = BuildNotificationBinding(loaded), Connectors = BuildConnectorBinding(loaded),
+            Jobs = BuildJobBinding(loaded) };
     }
 
     // ---- UI overrides (the UI rules have already checked every reference) ----
@@ -509,7 +515,7 @@ public static partial class MetamodelBuilder
                     _ => throw new InvalidOperationException($"Unvalidated rule of approval '{key.Value}'"),
                 };
                 var condition = step["when"] is { } when ? Condition(entity, when, $"approval '{key.Value}'", entities) : null;
-                steps.Add(new ApprovalStepDef(Text(step["name"]), rule, approver, condition));
+                steps.Add(new ApprovalStepDef(Text(step["name"]), rule, approver, condition, Escalation(step["escalate"])));
             }
             approvals.Add(new ApprovalDef(key.Value, feature, entity.QualifiedName, triggerField, trigger, steps,
                 Completion(approval["onApproved"]!), Completion(approval["onRejected"]!),

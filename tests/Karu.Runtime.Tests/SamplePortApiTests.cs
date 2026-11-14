@@ -169,6 +169,7 @@ internal static class SamplePortCases
         File.WriteAllText(app, Regex.Replace(yaml, @"^roles:.*\r?\n", "", RegexOptions.Multiline));
         File.Delete(Path.Combine(model, "infra", "identity.yaml"));
         File.Delete(Path.Combine(model, "infra", "notifications.yaml")); // the LogChannel runs in Development only
+        File.Delete(Path.Combine(model, "infra", "jobs.yaml")); // its job names Catalogue elements (KARU710)
         Directory.Delete(Path.Combine(model, "features", "catalogue"), true);
         foreach (var e in new[] { "Catalogue.Extensions", "Catalogue.Extensions.Tests" })
             Directory.Delete(Path.Combine(model, "extensions", e), true);

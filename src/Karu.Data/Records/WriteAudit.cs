@@ -80,11 +80,12 @@ internal sealed class WriteAudit(SavePipeline pipeline)
 
     /// <summary>Appends one entry (actor, time and commit from the scope) and returns its id. The actor (audit-trail
     /// spec, Actors): <c>System</c> with the initiating user for a platform-run approval completion and the writes of its
-    /// subscribers (a trusted scope carrying an approval request); otherwise <c>User</c> for a persisted initiating user,
+    /// subscribers (a trusted scope carrying an approval request), and <c>System</c> without a user for a command run by a
+    /// scheduled job and its subscribers' writes (a trusted scope carrying a job); otherwise <c>User</c> for a persisted initiating user,
     /// also in subscriber writes, else <c>Unidentified</c>.</summary>
     public long Append(SaveScope scope, EntityDef entity, long id, string action, string? command, IReadOnlyList<AuditChange> changes, long? cause)
     {
-        var (kind, actor) = scope.PlatformOrigin is { AuditCorrelation: not null }
+        var (kind, actor) = scope.PlatformOrigin is { AuditCorrelation: not null } or { Job: not null }
             ? (AuditActorKinds.System, scope.InitiatingActor?.Id)
             : scope.InitiatingActor is { } user ? (AuditActorKinds.User, (long?)user.Id) : (AuditActorKinds.Unidentified, null);
         return pipeline.Audit!.Append(scope.Connection, scope.Transaction,

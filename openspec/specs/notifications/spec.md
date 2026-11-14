@@ -29,8 +29,9 @@ A feature SHALL support `notifications:` keyed by unique PascalCase rule names, 
 
 ### Requirement: Triggers checked at load
 `trigger` SHALL be `{ event: E }` naming a declared event (own feature or qualified), or `{ approval: A, event: X }`
-naming a declared approval with X one of `requested`, `decided`, `completed`. An optional `step` MUST name a step of A
-and is allowed with `requested` and `decided` only. `escalated` MUST be an error saying escalation is not built yet.
+naming a declared approval with X one of `requested`, `decided`, `escalated`, `completed`. An optional `step` MUST name
+a step of A and is allowed with `requested`, `decided` and `escalated` only. `escalated` MUST name an approval with a
+step that escalates, and its `step` MUST be such a step.
 
 #### Scenario: Misspelt event
 - **GIVEN** `trigger: { event: ProductRepricd }`
@@ -38,24 +39,29 @@ and is allowed with `requested` and `decided` only. `escalated` MUST be an error
 - **THEN** KARU818 at the event name says no event `Catalogue.ProductRepricd` exists and suggests `ProductRepriced`
 
 #### Scenario: Escalation trigger
-- **GIVEN** `trigger: { approval: ProductApproval, event: escalated }`
+- **GIVEN** `trigger: { approval: ProductApproval, event: escalated }` and a ProductApproval none of whose steps declares `escalate`
 - **WHEN** the model loads
-- **THEN** KARU818 at `escalated` says escalation notifications wait for escalation and lists `requested`, `decided` and `completed`
+- **THEN** KARU818 at `escalated` says no step of ProductApproval escalates and names the steps that would need `escalate`
 
 #### Scenario: Unknown step
 - **GIVEN** `trigger: { approval: ProductApproval, event: requested, step: FinanceReview }`
 - **WHEN** the model loads
 - **THEN** KARU818 at the step says ProductApproval has no step `FinanceReview` and lists `ManagerReview`
 
+#### Scenario: Escalated trigger loads
+- **GIVEN** `trigger: { approval: ProductApproval, event: escalated, step: ManagerReview }` and ManagerReview with `escalate: { after: P2D, to: { role: Admin } }`
+- **WHEN** the model loads
+- **THEN** it loads without errors and the rule's trigger is the approval event `escalated` limited to ManagerReview
+
 ### Requirement: Recipients checked at load
 `to: { role: R }` MUST name a declared application role other than `System`. `approvers: true` MUST be used only with
-approval event `requested`. `requester: true` MUST be used only with an approval trigger. A model without roles MUST
-NOT use `role`.
+approval events `requested` and `escalated`. `requester: true` MUST be used only with an approval trigger. A model
+without roles MUST NOT use `role`.
 
 #### Scenario: Approvers of a completed run
 - **GIVEN** `trigger: { approval: ProductApproval, event: completed }` and `to: { approvers: true }`
 - **WHEN** the model loads
-- **THEN** KARU819 at `approvers` says approvers are told only when a step asks them (`requested`)
+- **THEN** KARU819 at `approvers` says approvers are told only when a step asks them (`requested` or `escalated`)
 
 #### Scenario: Requester of an event
 - **GIVEN** `trigger: { event: ProductRepriced }` and `to: { requester: true }`
@@ -99,8 +105,9 @@ command wrote it (for a delete, as it was before). Implicit create, update and d
 
 ### Requirement: Approval triggers
 `requested` SHALL fire each time a step of the approval becomes active, `decided` each time an approver approves or
-rejects, and `completed` once the run is approved or rejected, after its completion command ran. `step` limits
-`requested` and `decided` to that step. The triggering record is the approval's record read in the transaction then.
+rejects, `escalated` once when a step escalates, and `completed` once the run is approved or rejected, after its
+completion command ran. `step` limits `requested`, `decided` and `escalated` to that step. The triggering record is the
+approval's record read in the transaction then.
 
 #### Scenario: Step activation
 - **GIVEN** the sample rule and signed-in Managers manager.dev and admin.dev
@@ -117,10 +124,16 @@ rejects, and `completed` once the run is approved or rejected, after its complet
 - **WHEN** a record enters its trigger state
 - **THEN** only the `completed` rule fires
 
+#### Scenario: Escalated fires once
+- **GIVEN** an `escalated` rule with `to: { role: Manager }` and an overdue ManagerReview step
+- **WHEN** the escalation job runs twice
+- **THEN** each signed-in Manager gets one notification, written in the escalation's transaction
+
 ### Requirement: Recipient resolution
 `role` SHALL resolve to persisted users currently configured with the role, `approvers` to the assignees of the step
-just activated, and `requester` to the run's initiating user. Each recipient SHALL get one notification per firing, the
-acting user included. Having no recipient MUST NOT be an error; users who never signed in get none.
+just activated, or for `escalated` to the assignees the escalation added, and `requester` to the run's initiating user.
+Each recipient SHALL get one notification per firing, the acting user included. Having no recipient MUST NOT be an
+error; users who never signed in get none.
 
 #### Scenario: Role member who never signed in
 - **GIVEN** two configured Sales users of whom only sales.dev has signed in
@@ -131,6 +144,11 @@ acting user included. Having no recipient MUST NOT be an error; users who never 
 - **GIVEN** a role rule whose role no persisted user holds
 - **WHEN** it fires
 - **THEN** no notification row is written and the triggering write succeeds
+
+#### Scenario: Escalation approvers
+- **GIVEN** the sample rule `ProductApprovalOverdue` with `to: { approvers: true }`, and an overdue step with original assignees manager.dev and admin.dev
+- **WHEN** the step escalates and adds owner.dev
+- **THEN** only owner.dev gets `Product <sku> (<name>) is overdue for approval`
 
 ### Requirement: Rendered message snapshot
 Each notification SHALL store the message key and the text with placeholders replaced by the triggering record's
@@ -174,12 +192,12 @@ set or both empty, delivery status `Pending`, `Sent` or `Failed`, and one delive
 
 #### Scenario: Fresh database
 - **WHEN** the runtime starts on an empty database with the application migrations applied
-- **THEN** `karu_platform_migrations` lists versions 1, 2 and 3 and the four tables exist with their checks and indexes
+- **THEN** `karu_platform_migrations` includes versions 1, 2 and 3 and the four tables exist with their checks and indexes
 
 #### Scenario: Existing audit tables
 - **GIVEN** a database where platform migrations 1 and 2 were applied by an earlier runtime
 - **WHEN** the runtime starts
-- **THEN** only migration 3 runs and earlier platform rows are unchanged
+- **THEN** migration 3 runs before any later platform migration and earlier platform rows are unchanged
 
 ### Requirement: Notification registries
 Startup SHALL insert missing `karu_notification_definition` rows for every rule and `karu_notification_channel` rows

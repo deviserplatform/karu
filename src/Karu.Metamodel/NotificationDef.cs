@@ -3,8 +3,9 @@ namespace Karu.Metamodel;
 /// <summary>What fires a notification rule: a domain event, or an event of an approval run.</summary>
 public enum NotificationTriggerKind { Event, Approval }
 
-/// <summary>The approval events a rule can name (<c>escalated</c> waits for escalation and is a load error).</summary>
-public enum ApprovalNotificationEvent { Requested, Decided, Completed }
+/// <summary>The approval events a rule can name. <c>Escalated</c> is appended last so the integer values of the others
+/// never shift; it fires when an overdue step is escalated and applies to steps that declare <c>escalate</c>.</summary>
+public enum ApprovalNotificationEvent { Requested, Decided, Completed, Escalated }
 
 /// <summary>Who a rule tells: the holders of a role, the approvers of the step just activated, or the user who started the run.</summary>
 public enum NotificationRecipientKind { Role, Approvers, Requester }

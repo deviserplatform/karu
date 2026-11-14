@@ -48,7 +48,7 @@ public class ApprovalSchemaTests
     [InlineData("reason: $comment", "reason: $input.reason")]
     [InlineData("command: RejectProduct", "unknown: RejectProduct")]
     [InlineData("trigger: { enters: Draft }", "trigger: { enters: Draft, field: status }")]
-    [InlineData("rule: any", "rule: any\n        escalate: { after: P3D }")]
+    [InlineData("rule: any", "rule: any\n        delegate: { to: { role: Admin } }")]
     [InlineData("rule: any", "rule: any\n        delegation: true")]
     [InlineData("rule: any", "rule: any\n        reassignment: true")]
     public void Invalid_shapes_have_positioned_schema_errors(string from, string to)

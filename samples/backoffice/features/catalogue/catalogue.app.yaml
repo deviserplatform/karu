@@ -46,6 +46,7 @@ contracts:
   RecordPriceChange:    { kind: eventHandler, event: ProductRepriced }
   RecordRejection:      { kind: commandHandler, input: Product }
   ProductsForRole:      { kind: rowFilter, entity: Product }
+  RecalculatePremium:   { kind: commandHandler, input: Product }
 
 stateMachines:
   Product.status:
@@ -71,6 +72,11 @@ commands:
     input: { percent: { type: decimal, required: true, min: -50, max: 100, precision: 5, scale: 2 } }
     handler: ApplyPriceChange
     emits: ProductRepriced
+  # Platform-only: run nightly by the job RefreshPremiumFlags (infra/jobs.yaml) so the stored premium flag follows
+  # the current IsPremium code.
+  RefreshPremium:
+    on: Product
+    handler: RecalculatePremium
 
 events:
   ProductRepriced: { fields: { sku: string, price: decimal, percent: decimal } }
@@ -89,6 +95,7 @@ approvals:
       - name: ManagerReview
         approvers: { role: Manager }
         rule: any
+        escalate: { after: P2D, to: { role: Admin } }
     onApproved: PublishProduct
     onRejected: { command: RejectPublication, input: { reason: $comment } }
 
@@ -100,8 +107,14 @@ notifications:
     to: { approvers: true }
     message: { key: catalogue.notifications.productAwaitsApproval, text: 'Product {sku} ({name}) awaits your approval' }
 
+  # Tells the approvers when the approval has waited too long and the step was escalated (change add-jobs-and-escalation).
+  ProductApprovalOverdue:
+    trigger: { approval: ProductApproval, event: escalated }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.productApprovalOverdue, text: 'Product {sku} ({name}) is overdue for approval' }
+
 permissions:
-  Product:            { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Product:            { read: [Sales, Warehouse, Support, Manager, Admin], create: [Manager], update: [Manager], delete: [Admin] }
   Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   Category:           { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   PublishProduct:     [System]
@@ -109,3 +122,4 @@ permissions:
   DiscontinueProduct: [Manager]
   PriceChange:        { read: [Manager] }
   RepriceProduct:     [Manager]
+  RefreshPremium:     [System]

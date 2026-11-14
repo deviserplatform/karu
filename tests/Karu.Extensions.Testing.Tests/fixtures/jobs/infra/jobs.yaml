@@ -1,0 +1,16 @@
+jobs:
+  NightlyPremiumRefresh:
+    schedule: { cron: '0 0 2 * * ?' }
+    contract: RefreshPremiumFlags
+  WeeklyReport:
+    schedule: { cron: '0 0 6 ? * MON' }
+    contract: ReadOnlyReport
+
+contracts:
+  RefreshPremiumFlags:
+    kind: job
+    queries: [Catalogue.ActiveProducts]
+    commands: [Catalogue.RefreshPremium]
+  ReadOnlyReport:
+    kind: job
+    queries: [Catalogue.ActiveProducts, Catalogue.AllProducts]

@@ -54,7 +54,7 @@ internal sealed class ApprovalStateHooks(ApprovalRepository repository, Approval
 
     private void Cancel(SaveScope scope, ApprovalRequest request, long entityId, string? command)
     {
-        var now = DateTime.UtcNow;
+        var now = scope.Pipeline.Now();
         if (!repository.TransitionRequest(scope.Connection, scope.Transaction, request.Id, "Pending", "Cancelled", now))
             throw new InvalidOperationException("Approval cancellation conflicted with a terminal transition.");
         foreach (var step in repository.Steps(scope.Connection, scope.Transaction, request.Id))

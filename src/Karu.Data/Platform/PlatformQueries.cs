@@ -1,10 +1,11 @@
 namespace Karu.Data.Platform;
 
-public enum PlatformTable { User, EntityType, ApprovalDefinition, ApprovalRequest, ApprovalStep, ApprovalAssignment, ApprovalAudit, AuditEntry, AuditChange, NotificationChannel, NotificationDefinition, Notification, NotificationDelivery }
+public enum PlatformTable { User, EntityType, ApprovalDefinition, ApprovalRequest, ApprovalStep, ApprovalAssignment, ApprovalAudit, AuditEntry, AuditChange, NotificationChannel, NotificationDefinition, Notification, NotificationDelivery, JobRun }
 public enum PlatformColumn
 {
     Id, Subject, DisplayName, Email, FirstSeenAt, LastSeenAt, QualifiedName, EntityTypeId, DefinitionId, RecordId, Status, ModelCommit, RequestedBy, RequestedAt, CompletedAt, TriggerField, TriggerState, RequestId, StepNo, StepName, Rule, ActivatedAt, ApproverKind, ApproverRole, StepId, ApproverId, Comment, DecidedAt, AssignmentId, Action, ActorId, ActorKind, CommandName, TargetEntityTypeId, TargetRecordId, RequestModelCommit, ExecutionModelCommit, OccurredAt, CauseEntryId, EntryId, FieldName, OldValue, NewValue, ErasedAt,
-    Name, RecipientId, MessageKey, MessageText, CreatedAt, ReadAt, NotificationId, ChannelId, Attempts, LastError, NextAttemptAt, SentAt
+    Name, RecipientId, MessageKey, MessageText, CreatedAt, ReadAt, NotificationId, ChannelId, Attempts, LastError, NextAttemptAt, SentAt,
+    JobName, StartedAt, FinishedAt, ErrorSummary, EscalateAfter, EscalateRole, EscalateAt, EscalatedAt, Source
 }
 
 public enum PlatformOperator { LessThan, LessOrEqual, GreaterThan, GreaterOrEqual }
@@ -32,8 +33,8 @@ public static class PlatformSchema
         [PlatformTable.EntityType] = [PlatformColumn.Id, PlatformColumn.QualifiedName],
         [PlatformTable.ApprovalDefinition] = [PlatformColumn.Id, PlatformColumn.QualifiedName, PlatformColumn.EntityTypeId],
         [PlatformTable.ApprovalRequest] = [PlatformColumn.Id, PlatformColumn.DefinitionId, PlatformColumn.RecordId, PlatformColumn.Status, PlatformColumn.ModelCommit, PlatformColumn.RequestedBy, PlatformColumn.RequestedAt, PlatformColumn.CompletedAt, PlatformColumn.TriggerField, PlatformColumn.TriggerState],
-        [PlatformTable.ApprovalStep] = [PlatformColumn.Id, PlatformColumn.RequestId, PlatformColumn.StepNo, PlatformColumn.StepName, PlatformColumn.Rule, PlatformColumn.Status, PlatformColumn.ActivatedAt, PlatformColumn.CompletedAt, PlatformColumn.ApproverKind, PlatformColumn.ApproverRole],
-        [PlatformTable.ApprovalAssignment] = [PlatformColumn.Id, PlatformColumn.StepId, PlatformColumn.ApproverId, PlatformColumn.Status, PlatformColumn.Comment, PlatformColumn.DecidedAt],
+        [PlatformTable.ApprovalStep] = [PlatformColumn.Id, PlatformColumn.RequestId, PlatformColumn.StepNo, PlatformColumn.StepName, PlatformColumn.Rule, PlatformColumn.Status, PlatformColumn.ActivatedAt, PlatformColumn.CompletedAt, PlatformColumn.ApproverKind, PlatformColumn.ApproverRole, PlatformColumn.EscalateAfter, PlatformColumn.EscalateRole, PlatformColumn.EscalateAt, PlatformColumn.EscalatedAt],
+        [PlatformTable.ApprovalAssignment] = [PlatformColumn.Id, PlatformColumn.StepId, PlatformColumn.ApproverId, PlatformColumn.Status, PlatformColumn.Comment, PlatformColumn.DecidedAt, PlatformColumn.Source],
         [PlatformTable.ApprovalAudit] = [PlatformColumn.Id, PlatformColumn.RequestId, PlatformColumn.AssignmentId, PlatformColumn.Action, PlatformColumn.ActorId, PlatformColumn.ActorKind, PlatformColumn.CommandName, PlatformColumn.TargetEntityTypeId, PlatformColumn.TargetRecordId, PlatformColumn.Comment, PlatformColumn.RequestModelCommit, PlatformColumn.ExecutionModelCommit, PlatformColumn.OccurredAt],
         [PlatformTable.AuditEntry] = [PlatformColumn.Id, PlatformColumn.EntityTypeId, PlatformColumn.RecordId, PlatformColumn.Action, PlatformColumn.CommandName, PlatformColumn.ActorKind, PlatformColumn.ActorId, PlatformColumn.CauseEntryId, PlatformColumn.ModelCommit, PlatformColumn.OccurredAt],
         [PlatformTable.AuditChange] = [PlatformColumn.Id, PlatformColumn.EntryId, PlatformColumn.FieldName, PlatformColumn.OldValue, PlatformColumn.NewValue, PlatformColumn.ErasedAt],
@@ -41,6 +42,7 @@ public static class PlatformSchema
         [PlatformTable.NotificationDefinition] = [PlatformColumn.Id, PlatformColumn.QualifiedName],
         [PlatformTable.Notification] = [PlatformColumn.Id, PlatformColumn.DefinitionId, PlatformColumn.RecipientId, PlatformColumn.EntityTypeId, PlatformColumn.RecordId, PlatformColumn.MessageKey, PlatformColumn.MessageText, PlatformColumn.CreatedAt, PlatformColumn.ReadAt],
         [PlatformTable.NotificationDelivery] = [PlatformColumn.Id, PlatformColumn.NotificationId, PlatformColumn.ChannelId, PlatformColumn.Status, PlatformColumn.Attempts, PlatformColumn.LastError, PlatformColumn.NextAttemptAt, PlatformColumn.SentAt],
+        [PlatformTable.JobRun] = [PlatformColumn.Id, PlatformColumn.JobName, PlatformColumn.StartedAt, PlatformColumn.FinishedAt, PlatformColumn.Status, PlatformColumn.ErrorSummary, PlatformColumn.ModelCommit],
     };
     public static IReadOnlyList<PlatformColumn> ColumnsFor(PlatformTable table) =>
         Columns.TryGetValue(table, out var columns) ? Array.AsReadOnly(columns) : throw new ArgumentException("Unknown platform table.", nameof(table));
@@ -60,6 +62,7 @@ public static class PlatformSchema
         PlatformTable.NotificationDefinition => "karu_notification_definition",
         PlatformTable.Notification => "karu_notification",
         PlatformTable.NotificationDelivery => "karu_notification_delivery",
+        PlatformTable.JobRun => "karu_job_run",
         _ => throw new ArgumentException("Unknown platform table.", nameof(table))
     };
     public static string ColumnName(PlatformColumn column) => column switch
@@ -120,6 +123,15 @@ public static class PlatformSchema
         PlatformColumn.LastError => "last_error",
         PlatformColumn.NextAttemptAt => "next_attempt_at",
         PlatformColumn.SentAt => "sent_at",
+        PlatformColumn.JobName => "job_name",
+        PlatformColumn.StartedAt => "started_at",
+        PlatformColumn.FinishedAt => "finished_at",
+        PlatformColumn.ErrorSummary => "error_summary",
+        PlatformColumn.EscalateAfter => "escalate_after",
+        PlatformColumn.EscalateRole => "escalate_role",
+        PlatformColumn.EscalateAt => "escalate_at",
+        PlatformColumn.EscalatedAt => "escalated_at",
+        PlatformColumn.Source => "source",
         _ => throw new ArgumentException("Unknown platform column.", nameof(column))
     };
     public static void Validate(PlatformTable table, IEnumerable<PlatformColumn> columns)
@@ -133,11 +145,12 @@ public static class PlatformSchema
         PlatformColumn[] mutable = update.Table switch
         {
             PlatformTable.ApprovalRequest => [PlatformColumn.Status, PlatformColumn.CompletedAt],
-            PlatformTable.ApprovalStep => [PlatformColumn.Status, PlatformColumn.ActivatedAt, PlatformColumn.CompletedAt],
+            PlatformTable.ApprovalStep => [PlatformColumn.Status, PlatformColumn.ActivatedAt, PlatformColumn.CompletedAt, PlatformColumn.EscalateAfter, PlatformColumn.EscalateRole, PlatformColumn.EscalateAt, PlatformColumn.EscalatedAt],
             PlatformTable.ApprovalAssignment => [PlatformColumn.Status, PlatformColumn.Comment, PlatformColumn.DecidedAt],
             // A notification is only ever marked read; a delivery only moves through its claim/send/retry/fail states.
             PlatformTable.Notification => [PlatformColumn.ReadAt],
             PlatformTable.NotificationDelivery => [PlatformColumn.Status, PlatformColumn.Attempts, PlatformColumn.LastError, PlatformColumn.NextAttemptAt, PlatformColumn.SentAt],
+            PlatformTable.JobRun => [PlatformColumn.Status, PlatformColumn.FinishedAt, PlatformColumn.ErrorSummary],
             _ => throw new ArgumentException("Only approval lifecycle and notification state rows may be updated.", nameof(update))
         };
         if (update.Values.Count == 0 || update.Values.Keys.Any(column => !mutable.Contains(column)))

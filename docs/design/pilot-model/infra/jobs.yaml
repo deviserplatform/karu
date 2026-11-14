@@ -1,11 +1,17 @@
-# Quartz.NET cron has a leading seconds field (ADR-0013).
+# Quartz.NET cron has a leading seconds field and is always UTC (ADR-0013). A job runs as System and may use only the
+# queries and commands its contract lists (built: add-jobs-and-escalation).
 jobs:
   NightlyStockReconciliation:
-    schedule: { cron: '0 0 2 * * ?' }       # 02:00 daily
+    schedule: { cron: '0 0 2 * * ?' }       # 02:00 UTC daily
     contract: ReconcileStock
   LowStockCheck:
     schedule: { cron: '0 0 * * * ?' }       # hourly
     contract: DetectLowStock                # emits Inventory.LowStockDetected
 contracts:
-  ReconcileStock:  { kind: job }
-  DetectLowStock:  { kind: job }
+  ReconcileStock:
+    kind: job
+    queries: [Inventory.StockLevels]        # the queries and commands the job may use, nothing else
+    commands: [Inventory.AdjustStock]
+  DetectLowStock:
+    kind: job
+    queries: [Inventory.LowStockProducts]

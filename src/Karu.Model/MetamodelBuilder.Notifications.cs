@@ -9,8 +9,8 @@ public static partial class MetamodelBuilder
 {
     // ---- notifications (the schema has checked the shape; the notification rules check the meaning) ----
     // Semantically invalid input (unknown event, bad placeholder, unbound default) never throws: names are resolved but
-    // not looked up, placeholders are taken as written. Only a rule whose approval event is not requested/decided/completed
-    // (for example escalated) cannot be expressed and is left out; the model rules report it (KARU818), and a model with
+    // not looked up, placeholders are taken as written. Only a rule whose approval event is not requested/decided/completed/
+    // escalated cannot be expressed and is left out; the model rules report it (KARU818), and a model with
     // errors is never built.
 
     static readonly Regex PlaceholderPattern = new(@"\{([^{}]+)\}", RegexOptions.Compiled);
@@ -33,6 +33,7 @@ public static partial class MetamodelBuilder
                     "requested" => ApprovalNotificationEvent.Requested,
                     "decided" => ApprovalNotificationEvent.Decided,
                     "completed" => ApprovalNotificationEvent.Completed,
+                    "escalated" => ApprovalNotificationEvent.Escalated,
                     _ => null,
                 };
                 if (approvalEvent == null) continue;

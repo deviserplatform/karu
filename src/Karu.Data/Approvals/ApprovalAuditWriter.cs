@@ -17,8 +17,11 @@ public sealed record ApprovalAuditRecord(long Id, ApprovalAuditEntry Entry);
 /// The root rolls back on any error, including an audit storage failure, before further PostgreSQL reads.</summary>
 public sealed class ApprovalAuditWriter(IDialectProvider provider)
 {
+    /// <summary>Audit action of an overdue step reaching its escalation role (D10).</summary>
+    public const string Escalated = "Escalated";
+
     private static readonly IReadOnlySet<string> Actions = new HashSet<string>(StringComparer.Ordinal)
-    { "Requested", "StepActivated", "StepSkipped", "Decided", "Completed", "Cancelled", "CommandExecuted", "RecordCreated", "RecordUpdated", "RecordDeleted" };
+    { "Requested", "StepActivated", "StepSkipped", "Decided", "Completed", "Cancelled", "CommandExecuted", "RecordCreated", "RecordUpdated", "RecordDeleted", Escalated };
 
     public long Append(DbConnection connection, DbTransaction transaction, ApprovalAuditEntry entry)
     {

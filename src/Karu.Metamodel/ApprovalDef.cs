@@ -7,9 +7,39 @@ public sealed record ApprovalDef(string Name, string Feature, string Entity, str
     private readonly IReadOnlyList<ApprovalStepDef> _steps = Array.AsReadOnly(Steps.ToArray());
     public IReadOnlyList<ApprovalStepDef> Steps { get => _steps; init => _steps = Array.AsReadOnly(value.ToArray()); }
     public string QualifiedName => $"{Naming.PascalCase(Feature)}.{Name}";
+
+    /// <summary>True when any step declares <c>escalate</c> (the built-in escalation job runs then).</summary>
+    public bool Escalates => Steps.Any(s => s.Escalate != null);
 }
 
-public sealed record ApprovalStepDef(string Name, ApprovalRuleDef Rule, ApprovalApproverDef Approver, ConditionDef? When = null);
+/// <param name="Escalate">The step's escalation, or null when the step never escalates.</param>
+public sealed record ApprovalStepDef(string Name, ApprovalRuleDef Rule, ApprovalApproverDef Approver, ConditionDef? When = null,
+    ApprovalEscalationDef? Escalate = null);
+
+/// <summary>An overdue step's escalation: after <see cref="After"/> the users of <see cref="Role"/> are added as approvers.</summary>
+public sealed record ApprovalEscalationDef
+{
+    /// <summary>The shortest delay: the escalation job runs once a minute.</summary>
+    public static TimeSpan MinAfter { get; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Refuses a delay under one minute, an empty <paramref name="afterText"/> or role, and role <c>System</c>
+    /// (not a role people hold). Whether the role is declared or may read the entity is a model rule (KARU821).</summary>
+    /// <param name="after">The delay.</param>
+    /// <param name="afterText">The canonical ISO 8601 text of the delay, for example <c>P2D</c>, stored with the step.</param>
+    /// <param name="role">The role whose users are added.</param>
+    public ApprovalEscalationDef(TimeSpan after, string afterText, string role)
+    {
+        if (after < MinAfter) throw new ArgumentOutOfRangeException(nameof(after), after, "An escalation delay is at least one minute");
+        if (string.IsNullOrEmpty(afterText)) throw new ArgumentException("An escalation keeps its delay as ISO 8601 text", nameof(afterText));
+        if (string.IsNullOrEmpty(role)) throw new ArgumentException("An escalation names its role", nameof(role));
+        if (role == "System") throw new ArgumentException("System is not a role people hold; name an application role", nameof(role));
+        After = after; AfterText = afterText; Role = role;
+    }
+
+    public TimeSpan After { get; }
+    public string AfterText { get; }
+    public string Role { get; }
+}
 
 
 public sealed record ApprovalRuleDef

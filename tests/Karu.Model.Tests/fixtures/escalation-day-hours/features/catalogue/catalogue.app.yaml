@@ -1,0 +1,44 @@
+entities:
+  Product:
+    fields:
+      sku:     { type: string, required: true, unique: true, max: 32 }
+      name:    { type: string, required: true, max: 200 }
+      price:   { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      status:  { type: enum, required: true, values: [Draft, Active], default: Draft }
+      refreshedAt: { type: datetime }
+
+queries:
+  ActiveProducts:
+    from: Product
+    select: [sku, name, price, status]
+    where: { status: Active }
+    orderBy: [name]
+
+stateMachines:
+  Product.status:
+    Draft: [Active]
+
+commands:
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  RefreshPremium:
+    on: Product
+    sets: { refreshedAt: $now }
+
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: ManagerReview
+        approvers: { role: Manager }
+        rule: any
+        escalate: { after: P1DT12H, to: { role: Admin } }
+    onApproved: PublishProduct
+    onRejected: PublishProduct
+
+permissions:
+  Product:        { read: [Manager, Admin], create: [Manager], update: [Manager] }
+  PublishProduct: [System]
+  RefreshPremium: [System]

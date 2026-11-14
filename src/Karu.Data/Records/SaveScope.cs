@@ -50,7 +50,9 @@ internal sealed class SaveScope
     /// <summary>The root write's request id and handler-run counter, shared by every nested scope (connector-ports D10).</summary>
     public RequestState Request { get; }
     internal TrustedExecution? PlatformOrigin { get; }
-    internal sealed record TrustedExecution(string? InitiatingSubject, string? ModelCommit, long? AuditCorrelation);
+    /// <summary><paramref name="Job"/> names the scheduled job that started a job scope (scheduled-jobs D8); it never carries an
+    /// approval correlation, so a job scope can run System commands but never complete an approval.</summary>
+    internal sealed record TrustedExecution(string? InitiatingSubject, string? ModelCommit, long? AuditCorrelation, string? Job = null);
 
     public SaveScope Nested(string? @event = null, string? subscriber = null) =>
         new(Connection, Transaction, Caller, Pipeline, Depth + 1, @event is null ? Events : [.. Events, @event],
@@ -60,8 +62,17 @@ internal sealed class SaveScope
     /// It never increments event depth, changes the actor, opens a connection or commits.</summary>
     internal SaveScope AsTrustedPlatform(long? requestId = null) =>
         new(Connection, Transaction, Caller, Pipeline, Depth, Events, Subscriber,
-            new TrustedExecution(InitiatingActor?.Subject, ModelCommit, requestId ?? PlatformOrigin?.AuditCorrelation),
+            new TrustedExecution(InitiatingActor?.Subject, ModelCommit, requestId ?? PlatformOrigin?.AuditCorrelation, PlatformOrigin?.Job),
             ModelCommit, InitiatingActor, ApprovalChain, CauseEntryId, Request);
+
+    /// <summary>The scope of a command run by the scheduled job <paramref name="job"/>: platform origin without an initiating
+    /// actor or approval correlation. Subscribers' nested scopes keep the origin, so their writes are audited as System.</summary>
+    internal SaveScope AsJob(string job)
+    {
+        if (string.IsNullOrEmpty(job)) throw new ArgumentException("A job name is required.", nameof(job));
+        return new(Connection, Transaction, Caller, Pipeline, Depth, Events, Subscriber,
+            new TrustedExecution(null, ModelCommit, null, job), ModelCommit, null, ApprovalChain, CauseEntryId, Request);
+    }
 
     /// <summary>The same scope whose nested scopes name <paramref name="entryId"/> as their cause; this scope itself
     /// when it is null. Used by the cores to fire events after their audit entry.</summary>

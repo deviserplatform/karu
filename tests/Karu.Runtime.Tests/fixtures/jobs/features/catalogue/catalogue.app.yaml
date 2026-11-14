@@ -1,0 +1,26 @@
+# Runtime test fixture (add-jobs-and-escalation group 12): Product with a query and a System command the three fixture jobs use.
+# Migrations are generated into a temp copy at test setup and are not committed.
+entities:
+  Product:
+    fields:
+      sku:         { type: string, required: true, unique: true, max: 32 }
+      name:        { type: string, required: true, max: 200 }
+      price:       { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      status:      { type: enum, required: true, values: [Draft, Active], default: Active }
+      refreshedAt: { type: datetime }
+
+queries:
+  ActiveProducts:
+    from: Product
+    select: [sku, name, price, status]
+    where: { status: Active }
+    orderBy: [name]
+
+commands:
+  RefreshPremium:
+    on: Product
+    sets: { refreshedAt: $now }
+
+permissions:
+  Product:        { read: [Manager], create: [Manager], update: [Manager] }
+  RefreshPremium: [System]

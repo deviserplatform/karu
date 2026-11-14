@@ -774,6 +774,54 @@ the audit trail. Before an adapter's failure text is logged, every resolved valu
 `***`, longest first; shorter values are not redacted. An adapter's settings object prints the names only
 (`PortSettings(apiKey, baseUrl)`).
 
+## Jobs and escalation (change add-jobs-and-escalation)
+
+A model with `infra/jobs.yaml` runs C# job classes on a schedule, and an approval step with `escalate` is watched by a built-in
+job. The runtime starts a Quartz scheduler only when the model declares a job or an escalating step; otherwise nothing of this
+section exists (no scheduler service, no `karu_job_run` row) and every answer is as before.
+
+```yaml
+# infra/jobs.yaml
+jobs:
+  NightlyPremiumRefresh:                    # PascalCase job name
+    schedule: { cron: '0 0 2 * * ?' }       # Quartz cron: seconds first, always UTC
+    contract: RefreshPremiumFlags
+contracts:
+  RefreshPremiumFlags:                      # the class RefreshPremiumFlags : ScheduledJob in an extension project
+    kind: job
+    queries: [Catalogue.ActiveProducts]     # the only queries the job may read (Feature.Name)
+    commands: [Catalogue.RefreshPremium]    # the only commands it may run: custom commands with exactly [System] permission
+```
+
+- **Schedule.** `schedule.cron` is a Quartz expression with a leading seconds field (`0 0 2 * * ?`; `'* * * * * ?'` is every
+  second) and an optional year. It is read in UTC whatever the host's local zone. `karu validate` and the runtime parse it with the
+  same Quartz parser (KARU711); a job class that is missing, ambiguous or unusable is KARU933 and stops the start with exit 2.
+- **No overlap, no catch-up.** A job never runs while its previous run is going; the fire that finds it busy is skipped (logged:
+  `Job X skipped: its previous run is still going.`, no row). A fire missed while the host was down or the job was busy is not
+  run late: the next run is the next fire time after the job is free.
+- **Each run is a new instance** of the class, so a job keeps no state between runs. It runs as `System` through the normal
+  engines: a query goes through the query engine with the row filter of a caller without a name and the single role `System`;
+  a command runs in its own transaction with availability, input, rules, calculations, handlers, audit, events and notifications.
+  A refused command returns its errors to the job and does not fail the run. Reading a query or running a command the contract
+  does not list fails the run, naming the lists.
+- **History.** Every run is a row of `karu_job_run`: job name, UTC start and finish, status `Running`, `Succeeded` or `Failed`, the
+  error summary of a failed run (`<ExceptionType>: <message>`, at most 1000 characters) and the model commit. A failed run does not
+  stop later runs. At startup, before the scheduler starts, rows an earlier host left `Running` become `Failed` with
+  `The host stopped during the run.` Each finished run logs `Job {Job} {Outcome} in {Elapsed} ms; run {RunId}`.
+- **Escalation.** When any step declares `escalate`, the job `karu.ApprovalEscalation` runs every minute (`0 * * * * ?`): it adds
+  the escalation role's users to each step that is overdue and notifies them (at most 100 steps per run, oldest due first, the rest
+  wait a minute). It writes a `karu_job_run` row only when it escalated a step or failed, so a quiet minute leaves no row. Limits:
+  a step with nobody to add (no signed-in user holds the role) is not escalated and is tried on every run, with one warning per
+  step per host run; a request started under an older model commit is not escalated (its decisions would answer `modelChanged`,
+  an Admin cancels it); and a command a job runs cannot start an approval (`approvalUnavailable`: a run started by System has no
+  requester).
+- **Reschedule.** `JobScheduleApplier.Apply` makes a running scheduler hold exactly a job set: removed jobs are deleted, new ones
+  added, and a changed cron replaces the trigger under the same job key, so a run in progress finishes and the job still never
+  overlaps itself. Startup uses it; the Development hot reload will call it.
+- **Clock and tests.** `RuntimeHost.Build(..., TimeProvider? time = null)` gives one clock to the services, Quartz and the delivery
+  worker. Tests call `app.Services.GetRequiredService<JobHost>().TriggerNow("Name")`, which runs a job at once and returns its
+  `JobRunOutcome` when the run is done.
+
 ## Run on PostgreSQL
 
 The sample declares a second data source, `postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }`;

@@ -116,6 +116,7 @@ public static class PlatformSqlBuilder
             PlatformTable.User or PlatformTable.ApprovalRequest or PlatformTable.ApprovalStep or PlatformTable.ApprovalAssignment
                 or PlatformTable.ApprovalAudit or PlatformTable.AuditEntry or PlatformTable.AuditChange
                 or PlatformTable.NotificationChannel or PlatformTable.Notification or PlatformTable.NotificationDelivery
+                or PlatformTable.JobRun
                 => throw new ArgumentException("Only registry tables may be renamed.", nameof(table)),
             _ => throw new ArgumentException("Only registry tables may be renamed.", nameof(table))
         };
@@ -131,8 +132,8 @@ public static class PlatformSqlBuilder
             "karu_entity_type" => new HashSet<string>(StringComparer.Ordinal) { "qualified_name" },
             "karu_approval_definition" => new HashSet<string>(StringComparer.Ordinal) { "qualified_name", "entity_type_id" },
             "karu_approval_request" => new HashSet<string>(StringComparer.Ordinal) { "definition_id", "record_id", "status", "model_commit", "requested_by", "requested_at", "completed_at", "trigger_field", "trigger_state" },
-            "karu_approval_step" => new HashSet<string>(StringComparer.Ordinal) { "request_id", "step_no", "step_name", "rule", "status", "activated_at", "completed_at", "approver_kind", "approver_role" },
-            "karu_approval_assignment" => new HashSet<string>(StringComparer.Ordinal) { "step_id", "approver_id", "status", "comment", "decided_at" },
+            "karu_approval_step" => new HashSet<string>(StringComparer.Ordinal) { "request_id", "step_no", "step_name", "rule", "status", "activated_at", "completed_at", "approver_kind", "approver_role", "escalate_after", "escalate_role", "escalate_at", "escalated_at" },
+            "karu_approval_assignment" => new HashSet<string>(StringComparer.Ordinal) { "step_id", "approver_id", "status", "comment", "decided_at", "source" },
             "karu_approval_audit" => new HashSet<string>(StringComparer.Ordinal) { "request_id", "assignment_id", "action", "actor_id", "actor_kind", "command_name", "target_entity_type_id", "target_record_id", "comment", "request_model_commit", "execution_model_commit", "occurred_at" },
             "karu_audit_entry" => new HashSet<string>(StringComparer.Ordinal) { "entity_type_id", "record_id", "action", "command_name", "actor_kind", "actor_id", "cause_entry_id", "model_commit", "occurred_at" },
             "karu_audit_change" => new HashSet<string>(StringComparer.Ordinal) { "entry_id", "field_name", "old_value", "new_value", "erased_at" },
@@ -140,6 +141,7 @@ public static class PlatformSqlBuilder
             "karu_notification_definition" => new HashSet<string>(StringComparer.Ordinal) { "qualified_name" },
             "karu_notification" => new HashSet<string>(StringComparer.Ordinal) { "definition_id", "recipient_id", "entity_type_id", "record_id", "message_key", "message_text", "created_at", "read_at" },
             "karu_notification_delivery" => new HashSet<string>(StringComparer.Ordinal) { "notification_id", "channel_id", "status", "attempts", "last_error", "next_attempt_at", "sent_at" },
+            "karu_job_run" => new HashSet<string>(StringComparer.Ordinal) { "job_name", "started_at", "finished_at", "status", "error_summary", "model_commit" },
             _ => throw new ArgumentException("Unknown platform table.", nameof(insert))
         };
         if (insert.Values.Count == 0) throw new ArgumentException("Platform insert requires values.", nameof(insert));
