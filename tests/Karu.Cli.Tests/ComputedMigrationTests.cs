@@ -58,6 +58,7 @@ public sealed class ComputedMigrationTests : IDisposable
     void RewindTo0001()
     {
         File.WriteAllText(Catalogue, SampleApprovals.Remove(File.ReadAllText(Catalogue)));
+        SampleApprovals.RemoveJobs(Model); // infra/jobs.yaml names RefreshPremium, absent from the rewound catalogue (KARU710).
         foreach (var text in SamplePriceChanges) Edit(Catalogue, text, "");
         SampleRowFilter.Remove(Catalogue); // add-conditions-audit-row-filter: no row filter at script 0001
         foreach (var f in Directory.GetFiles(Migrations, "0003_*.sql", SearchOption.AllDirectories)) File.Delete(f);

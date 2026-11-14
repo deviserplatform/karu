@@ -50,10 +50,10 @@ const navLinks = (page: Page) => page.getByTestId('nav').getByRole('link');
 const navLink = (page: Page, name: string) => page.getByTestId('nav').getByRole('link', { name, exact: true });
 
 test('sign in as manager.dev; the start page shows Products and navigation', async ({ page }) => {
-  // No session yet: the sign-in page lists the sample's six dev users.
+  // No session yet: the sign-in page lists the sample's seven dev users.
   await page.goto('/');
   await expect(page.getByTestId('sign-in-page')).toBeVisible();
-  await expect(page.getByTestId('dev-users').getByRole('button')).toHaveCount(6);
+  await expect(page.getByTestId('dev-users').getByRole('button')).toHaveCount(7);
   await expect(page.getByTestId('sign-in-manager.dev').getByTestId('dev-user-roles')).toHaveText('Manager, Sales');
   await page.getByTestId('sign-in-manager.dev').click();
   await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
@@ -855,4 +855,17 @@ test('Verify a tax number on the real runtime', async ({ page }, ti) => {
   await expect(page.getByTestId('field-taxNumber')).toHaveValue('DE123456789');
   const read = await (await request.get(`/api/data/customers/Customer/${id}`)).json();
   expect(read.taxNumber).toBe('DE123456789');
+});
+
+// ---- add-jobs-and-escalation group 15: owner.dev (Admin only) is the sample's escalation approver ----------------------
+// Escalation needs two days of waiting (no test clock here), so owner.dev has nothing to decide, but the escalation role
+// still gets the My approvals page.
+test('owner.dev signs in and sees My approvals empty', async ({ page }) => {
+  await signIn(page, 'owner.dev');
+  await page.goto('/');
+  await expect(page.getByTestId('user-name')).toHaveText('owner.dev');
+  await navLink(page, 'My approvals').click();
+  await expect(page).toHaveURL(/\/approvals$/);
+  await expect(page.getByTestId('page-title')).toHaveText('My approvals');
+  await expect(page.getByTestId('approvals-empty')).toHaveText('No approvals are waiting for you.');
 });

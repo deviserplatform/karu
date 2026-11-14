@@ -188,6 +188,17 @@ static partial class NameRules
         return false;
     }
 
+    /// <summary>Checks the key of a job or of a job contract in infra/jobs.yaml: PascalCase (KARU305; add-jobs-and-escalation
+    /// D4, "Reused: KARU305 for job and contract names"). <paramref name="what"/> is "job" or "job contract". Returns
+    /// false when the name is reported.</summary>
+    public static bool CheckJobFileName(YScalar key, string what, List<Diagnostic> diags)
+    {
+        if (PascalRx().IsMatch(key.Value)) return true;
+        diags.Add(Diagnostic.Error(key, Codes.NameCasing,
+            $"{what} name '{key.Value}' must be PascalCase, e.g. {Suggest(key.Value, pascal: true)}"));
+        return false;
+    }
+
     /// <summary>Checks an event name (add-handlers-and-events D3): PascalCase (KARU305), and not the name of an
     /// entity, query, command, contract or computed default page (&lt;Entity&gt;List, Detail, Create) of its feature
     /// (KARU505). A clash is reported once, at the event; a declared page named like an event is reported at the page

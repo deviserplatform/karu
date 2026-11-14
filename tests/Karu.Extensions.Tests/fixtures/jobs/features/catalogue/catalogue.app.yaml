@@ -1,0 +1,23 @@
+entities:
+  Product:
+    fields:
+      name:        { type: string, required: true, max: 200 }
+      price:       { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      status:      { type: enum, required: true, values: [Draft, Active], default: Draft }
+      refreshedAt: { type: datetime }
+
+queries:
+  ActiveProducts:
+    from: Product
+    select: [name, price, status]
+    where: { status: Active }
+    orderBy: [name]
+
+commands:
+  RefreshPremium:
+    on: Product
+    sets: { refreshedAt: $now }
+
+permissions:
+  Product:        { read: [Manager], create: [Manager], update: [Manager] }
+  RefreshPremium: [System]

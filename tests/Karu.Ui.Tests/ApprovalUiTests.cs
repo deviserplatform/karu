@@ -71,6 +71,20 @@ public sealed class ApprovalUiTests
     }
 
     [Fact]
+    public void Escalation_role_sees_my_approvals()
+    {
+        var plain = Definition();
+        var step = plain.Steps.Single() with { Escalate = new ApprovalEscalationDef(TimeSpan.FromDays(2), "P2D", "Admin") };
+        var escalating = plain with { Steps = [step] };
+        var owner = new Caller("owner.dev", new HashSet<string> { "Admin" });
+        Assert.Contains(Compute(Model(escalating), owner).Pages, p => p.Name == "karu.MyApprovals");
+        Assert.Contains(Compute(Model(escalating), owner).Navigation, g => g.Label.Text == "Approvals");
+        Assert.DoesNotContain(Compute(Model(plain), owner).Pages, p => p.Name == "karu.MyApprovals");
+        var warehouse = new Caller("warehouse.dev", new HashSet<string> { "Warehouse" });
+        Assert.DoesNotContain(Compute(Model(escalating), warehouse).Pages, p => p.Name == "karu.MyApprovals");
+    }
+
+    [Fact]
     public void Visibility_resolver_unrestricted_no_approval_and_feature_output()
     {
         var approvalModel = Model(Definition());

@@ -281,7 +281,7 @@ public class NotificationLoadingTests
     public void An_unknown_approval_event_leaves_the_rule_out()
     {
         using var t = new Temp("notifications-valid");
-        t.Edit(Catalogue, "approval: ProductApproval, event: decided", "approval: ProductApproval, event: escalated");
+        t.Edit(Catalogue, "approval: ProductApproval, event: decided", "approval: ProductApproval, event: rejected");
         var model = BuildIgnoringErrors(t.Dir).Model!;
         Assert.DoesNotContain(model.Notifications, n => n.Name == "ProductDecided");
         Assert.Equal(5, model.Notifications.Count());

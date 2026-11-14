@@ -30,6 +30,10 @@ public sealed record ExtensionLoadResult(IReadOnlyList<Diagnostic> Diagnostics, 
     /// there are errors.</summary>
     public IReadOnlyList<BoundContract> Contracts { get; init; } = [];
 
+    /// <summary>The bound job classes by contract name (e.g. <c>RefreshPremiumFlags</c>); empty without job contracts and
+    /// when there are errors. <see cref="BoundJob.Type"/> comes from the extension's load context.</summary>
+    public IReadOnlyDictionary<string, BoundJob> Jobs { get; init; } = new Dictionary<string, BoundJob>();
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -58,12 +62,20 @@ public static class ExtensionLoader
     /// key in <c>infra/connectors.yaml</c>, KARU932 at the adapter class source); the bound adapters are in
     /// <see cref="ExtensionLoadResult.Ports"/> and the matched contracts in <see cref="ExtensionLoadResult.Contracts"/>.
     /// A model without bindings needs no assembly for ports.</summary>
-    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors)
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors) =>
+        Load(loaded, model, binding, connectors, JobBindingDef.Empty);
+
+    /// <summary>Like <see cref="Load(LoadedModel, AppModel, NotificationBindingDef, ConnectorBindingDef)"/>, and binds the
+    /// job contracts of <paramref name="jobs"/> to classes deriving from <c>ScheduledJob</c> after the ports (KARU933 at the
+    /// contract key in <c>infra/jobs.yaml</c>); the bound jobs are in <see cref="ExtensionLoadResult.Jobs"/>. A model
+    /// without job contracts needs no assembly for jobs.</summary>
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors, JobBindingDef jobs)
     {
         ArgumentNullException.ThrowIfNull(loaded);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(connectors);
+        ArgumentNullException.ThrowIfNull(jobs);
         var diagnostics = new List<Diagnostic>();
         var projects = Discover(loaded.Root, diagnostics);
 
@@ -94,6 +106,9 @@ public static class ExtensionLoader
         var ports = PortAdapterMatcher.Match(model, connectors, assemblies, requireAll: complete);
         diagnostics.AddRange(ports.Problems.Select(p => Diagnose(p, loaded)));
 
+        var jobMatch = JobMatcher.Match(jobs, assemblies, requireAll: complete);
+        diagnostics.AddRange(jobMatch.Problems.Select(p => Diagnose(p, loaded)));
+
         var sorted = Sort(diagnostics);
         var failed = sorted.Any(d => d.Severity == Severity.Error);
         var invoker = failed ? null : new InProcessInvoker(match.Bound);
@@ -103,6 +118,7 @@ public static class ExtensionLoader
             Channels = failed ? new Dictionary<string, INotificationChannel>() : channels.Bound,
             Ports = failed ? new Dictionary<string, BoundAdapter>() : ports.Bound,
             Contracts = failed ? [] : match.Bound,
+            Jobs = failed ? new Dictionary<string, BoundJob>() : jobMatch.Bound,
         };
     }
 
@@ -250,6 +266,19 @@ public static class ExtensionLoader
         return node is not null
             ? Diagnostic.Error(node, Codes.PortAdapter, problem.Message)
             : Diagnostic.FileError(file?.Path ?? "infra/connectors.yaml", Codes.PortAdapter, problem.Message);
+    }
+
+    /// <summary>The KARU933 diagnostic of a job problem, at the contract key in <c>infra/jobs.yaml</c> (the file at 1:1 when
+    /// it cannot be found).</summary>
+    public static Diagnostic Diagnose(JobProblem problem, LoadedModel loaded)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        ArgumentNullException.ThrowIfNull(loaded);
+        var file = loaded.Jobs;
+        var key = (file?.Root as YMap)?["contracts"] is YMap contracts ? contracts.KeyOf(problem.Contract) : null;
+        return key is not null
+            ? Diagnostic.Error(key, Codes.JobClass, problem.Message)
+            : Diagnostic.FileError(file?.Path ?? "infra/jobs.yaml", Codes.JobClass, problem.Message);
     }
 
     /// <summary>Sorts and de-duplicates diagnostics as the loader does: file (ordinal), line, column, code.</summary>

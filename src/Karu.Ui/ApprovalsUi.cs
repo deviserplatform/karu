@@ -70,7 +70,9 @@ internal static class ApprovalsUi
     internal static bool Visible(AppModel model, Caller caller) => model.Approvals.Any() &&
         (caller.IsUnrestricted || model.Approvals.SelectMany(a => a.Steps).Any(s =>
             s.Approver.Kind == ApprovalApproverKind.Resolver ||
-            caller.Roles.Contains(s.Approver.Name, StringComparer.OrdinalIgnoreCase)));
+            caller.Roles.Contains(s.Approver.Name, StringComparer.OrdinalIgnoreCase) ||
+            // add-jobs-and-escalation: an escalation role's users become approvers of overdue steps.
+            (s.Escalate is { } escalate && caller.Roles.Contains(escalate.Role, StringComparer.OrdinalIgnoreCase))));
 
     internal static (UiPage Page, UiNavGroup Group) MyApprovals(AppModel model, Caller caller)
     {

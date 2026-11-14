@@ -14,7 +14,7 @@ public sealed record ApprovalPendingResult(IReadOnlyList<ApprovalPendingItem> It
 
 /// <summary>Read-only owned-assignment snapshots. Never provisions identities or executes old model code. Status,
 /// source-role, live and readable-target filters are compiled before both count and paging; no page-then-filter leaks.</summary>
-public sealed class ApprovalPendingService(IDialectProvider dialect, AppModel model, ApprovalRuntimeContext runtime)
+public sealed class ApprovalPendingService(IDialectProvider dialect, AppModel model, ApprovalRuntimeContext runtime, TimeProvider? time = null)
 {
     /// <summary>Authenticate before parsing endpoint parameters. List independently rechecks in its own consistent
     /// read snapshot, so this preflight is not treated as durable authorization.</summary>
@@ -52,7 +52,7 @@ public sealed class ApprovalPendingService(IDialectProvider dialect, AppModel mo
         {
             using var connection = dialect.Connections.Open();
             using var transaction = dialect.BeginReadTransaction(connection);
-            var scope = runtime.Scope(connection, transaction, caller, new SavePipeline(dialect, model));
+            var scope = runtime.Scope(connection, transaction, caller, new SavePipeline(dialect, model, time: time));
             if (scope.InitiatingActor is null) throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
             return read(scope);
         }

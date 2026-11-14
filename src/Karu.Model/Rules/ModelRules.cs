@@ -44,6 +44,8 @@ public static class ModelRules
         EventRules.Check(model, diags);
         AccessRules.Check(model, diags);
         ApprovalRules.Check(model, diags);
+        EscalationRules.Check(model, diags);
+        JobRules.Check(model, diags);
         NotificationRules.Check(model, diags);
         NotificationBindingRules.Check(model, diags);
         RenameRules.CheckRegistries(model, diags);

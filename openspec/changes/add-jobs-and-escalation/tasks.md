@@ -68,18 +68,18 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Model.Tests`,
 then the backend gate.
 
-- [ ] 1.1 Extend the schemas per design D2. Verify in `JobSchemaTests` and `EscalationSchemaTests`: "Misspelt schedule
+- [x] 1.1 Extend the schemas per design D2. Verify in `JobSchemaTests` and `EscalationSchemaTests`: "Misspelt schedule
       key", "Contract of another kind", "Top-level key misspelt" (model-loading delta), a contract with neither list,
       a job without `contract`, "Unsupported escalation" (`to: { resolver }` lists `role`), `escalate` without `after`,
       and that `SchemaKeywordTests` passes with eight files and no forbidden keyword.
-- [ ] 1.2 Add the metamodel types of design D3. Verify in `JobMetamodelTests` the constructor refusals (an escalation
+- [x] 1.2 Add the metamodel types of design D3. Verify in `JobMetamodelTests` the constructor refusals (an escalation
       under one minute, role `System`, an empty role), `JobBindingDef.Empty`, `FindJob`, `FindContract`,
       `ApprovalDef.Escalates`, the appended enum member's value, and the layer boundary test.
-- [ ] 1.3 Build both from YAML. Verify "Sample jobs file loads" (on `jobs-valid`), "Escalation loads" (two days, Admin,
+- [x] 1.3 Build both from YAML. Verify "Sample jobs file loads" (on `jobs-valid`), "Escalation loads" (two days, Admin,
       canonical text `P2D`), no file giving `Empty`, an invalid `after` leaving the step without escalation (no
       exception), `escalated` building `ApprovalNotificationEvent.Escalated`, and that a model without jobs or
       `escalate` builds exactly as before.
-- [ ] 1.4 Add the codes. Verify `dotnet build Karu.slnx`, the generic `expected.txt` fixture test and the switched
+- [x] 1.4 Add the codes. Verify `dotnet build Karu.slnx`, the generic `expected.txt` fixture test and the switched
       approval tests pass, and the backend gate is green.
 
 ## 2. SDK job types
@@ -92,12 +92,12 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~JobSdk|FullyQualifiedName~SdkBoundary|FullyQualifiedName~Wire"`,
 then the backend gate.
 
-- [ ] 2.1 `ScheduledJob`, `JobContext`, `JobQueryPage`, `JobCommandResult`, `JobFieldError`, `JobUsageException` (with
+- [x] 2.1 `ScheduledJob`, `JobContext`, `JobQueryPage`, `JobCommandResult`, `JobFieldError`, `JobUsageException` (with
       the shared `Unlisted` message builder of design D4). Verify "Refused command result" with a hand-written context,
       `Ok` per status, and the unlisted-name messages for commands, queries and an empty list.
-- [ ] 2.2 `JobRow`. Verify "Query row values" (exact decimal, `DateOnly`, UTC `DateTime`, reference as id, `brand.name`),
+- [x] 2.2 `JobRow`. Verify "Query row values" (exact decimal, `DateOnly`, UTC `DateTime`, reference as id, `brand.name`),
       `UnknownFieldException` with did-you-mean, `FieldTypeException`, and the JSON round trip.
-- [ ] 2.3 Boundary and docs. Verify `SdkBoundaryTests` still passes (no new references) and the README's job example
+- [x] 2.3 Boundary and docs. Verify `SdkBoundaryTests` still passes (no new references) and the README's job example
       compiles in `JobSdkTests` and states listed names, System, one transaction per command, UTC cron with seconds
       and no catch-up.
 
@@ -121,16 +121,16 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~PlatformMigration|FullyQualifiedName~PlatformSql|FullyQualifiedName~JobRunStore|FullyQualifiedName~ApprovalEscalationStorage|FullyQualifiedName~ApprovalRepository" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~PlatformMigration|FullyQualifiedName~JobRunStore|FullyQualifiedName~ApprovalEscalationStorage|FullyQualifiedName~ApprovalRepository"`,
 then the backend gate.
 
-- [ ] 3.1 Migration 4 on both dialects. Verify "Upgrade with history" (migrations 1–3 with rows, then 4: sources
+- [x] 3.1 Migration 4 on both dialects. Verify "Upgrade with history" (migrations 1–3 with rows, then 4: sources
       `Approver`, no escalation, audit ids unchanged, a new audit id above them, the index recreated,
       `foreign_key_check` empty on SQLite) and "Checks on new columns" on SQLite and PostgreSQL.
-- [ ] 3.2 Repository. Verify `ActivateStep` stores the snapshot and due time, `AddAssignment` with both sources,
+- [x] 3.2 Repository. Verify `ActivateStep` stores the snapshot and due time, `AddAssignment` with both sources,
       `MarkEscalated` true once then false (and false on a non-Active step), `DueSteps` ordering, limit and the
       `escalate_at <= now` boundary, and that existing callers and records compile unchanged.
-- [ ] 3.3 `JobRunStore`. Verify start/finish for both outcomes, a summary over 1000 characters refused by the caller's
+- [x] 3.3 `JobRunStore`. Verify start/finish for both outcomes, a summary over 1000 characters refused by the caller's
       cut (store asserts length), `FailStale` with "Host stopped during a run" text, and "Same history on every
       provider".
-- [ ] 3.4 `TestClock`. Verify `Set`, `Advance`, UTC kind and that timers still fire in real time.
+- [x] 3.4 `TestClock`. Verify `Set`, `Advance`, UTC kind and that timers still fire in real time.
 
 ## 4. Model rules for jobs and escalation
 
@@ -146,17 +146,17 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~ProjectBoundary"`,
 then the backend gate.
 
-- [ ] 4.1 Job references (KARU710). Verify "Unknown query with suggestion", "Command a user may run", "Approval
+- [x] 4.1 Job references (KARU710). Verify "Unknown query with suggestion", "Command a user may run", "Approval
       completion command", "Unqualified name", "Unused contract" (warning), an unknown contract with did-you-mean, a
       `kind: create` command, a name listed twice, and a camelCase job name (KARU305), each with position and the D4
       message.
-- [ ] 4.2 Cron (KARU711). Verify "Five-field cron" (suggestion `0 0 2 * * ?`), "Invalid field", a five-field cron with a
+- [x] 4.2 Cron (KARU711). Verify "Five-field cron" (suggestion `0 0 2 * * ?`), "Invalid field", a five-field cron with a
       day-of-week (`0 2 * * 1` → `0 0 2 ? * 1`), a seven-field cron with a year, and that `0 0 2 * * ?` and
       `0 */15 * * * ?` pass.
-- [ ] 4.3 Escalation (KARU821). Verify "Escalation loads", "Month duration", "Role that cannot read the record", "Same
+- [x] 4.3 Escalation (KARU821). Verify "Escalation loads", "Month duration", "Role that cannot read the record", "Same
       role as the step", `P1W`, `PT30S`, `PT0M`, an undeclared role, role `System`, `P1DT12H` accepted, and no read
       check when the model declares no roles.
-- [ ] 4.4 Boundary. Verify `ProjectBoundaryTests` with Quartz in Karu.Model (compile assets private) and the whole
+- [x] 4.4 Boundary. Verify `ProjectBoundaryTests` with Quartz in Karu.Model (compile assets private) and the whole
       Karu.Model.Tests project, including the generic `expected.txt` test.
 
 ## 5. Notification rules for escalated
@@ -172,12 +172,12 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests --filter "FullyQualifiedName~Notification|FullyQualifiedName~EscalatedTrigger|FullyQualifiedName~Fixture"`,
 then the backend gate.
 
-- [ ] 5.1 Triggers. Verify "Escalation trigger" (no escalating step), "Escalated trigger loads" (with `step`), a `step`
+- [x] 5.1 Triggers. Verify "Escalation trigger" (no escalating step), "Escalated trigger loads" (with `step`), a `step`
       naming a non-escalating step, the new invalid-event and `completed`-with-step texts, and "Misspelt event" and
       "Unknown step" unchanged.
-- [ ] 5.2 Recipients. Verify `approvers` accepted with `escalated`, "Approvers of a completed run" with the new text,
+- [x] 5.2 Recipients. Verify `approvers` accepted with `escalated`, "Approvers of a completed run" with the new text,
       and `requester` and `role` with `escalated` accepted.
-- [ ] 5.3 Fixtures. Verify the generic `expected.txt` test passes with `notifications-invalid-rules` unchanged.
+- [x] 5.3 Fixtures. Verify the generic `expected.txt` test passes with `notifications-invalid-rules` unchanged.
 
 ## 6. Job matching and extension loading
 
@@ -193,11 +193,11 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~JobMatcher|FullyQualifiedName~ExtensionLoader|FullyQualifiedName~ContractMatcher" && dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~JobValidate|FullyQualifiedName~Validate"`,
 then the backend gate.
 
-- [ ] 6.1 Matching (KARU933). Verify "Missing job class" (with suggestion), "Two classes with the contract's name"
+- [x] 6.1 Matching (KARU933). Verify "Missing job class" (with suggestion), "Two classes with the contract's name"
       (both projects named), abstract, not public, no parameterless constructor, a throwing constructor, and a class
       named like a contract that does not derive from `ScheduledJob`, through `karu validate` with positions in
       `infra/jobs.yaml`.
-- [ ] 6.2 Loader. Verify `ExtensionLoadResult.Jobs` for the good case, a model without job contracts needing no
+- [x] 6.2 Loader. Verify `ExtensionLoadResult.Jobs` for the good case, a model without job contracts needing no
       assembly, no KARU908/KARU916 warning or error for job classes, and older overloads unchanged.
 
 ## 7. Approval engine: clock, snapshots and counting
@@ -214,11 +214,11 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Approval" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Approval"`,
 then the backend gate.
 
-- [ ] 7.1 Clock. Verify request, step, assignment and audit times come from the test clock (`ApprovalClockTests`) and
+- [x] 7.1 Clock. Verify request, step, assignment and audit times come from the test clock (`ApprovalClockTests`) and
       existing approval tests still pass with the system clock.
-- [ ] 7.2 Snapshot. Verify "Due time", a step without `escalate` storing nothing, the snapshot on the second step's
+- [x] 7.2 Snapshot. Verify "Due time", a step without `escalate` storing nothing, the snapshot on the second step's
       activation during progression, and the decision refused as stale when an Active step's snapshot differs.
-- [ ] 7.3 Counting. Verify "All rule after escalation", "Escalation approval completes the run", "Original approver
+- [x] 7.3 Counting. Verify "All rule after escalation", "Escalation approval completes the run", "Original approver
       after escalation", an escalation rejection ending the run (onRejected once), and atLeast 2 with one original
       approval plus a pending escalation assignment staying Active, on SQLite and PostgreSQL.
 
@@ -236,15 +236,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Job|FullyQualifiedName~Audit|FullyQualifiedName~Command" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Job|FullyQualifiedName~Audit|FullyQualifiedName~Command"`,
 then the backend gate.
 
-- [ ] 8.1 Context. Verify "Listed query and command", "Unlisted command" (nothing read or written), an unlisted query,
+- [x] 8.1 Context. Verify "Listed query and command", "Unlisted command" (nothing read or written), an unlisted query,
       "Row filter applies to System", a hidden record answering `notFound` to a job command, page and size limits, and
       input conversion errors returned as `invalid`.
-- [ ] 8.2 System commands. Verify "Each command in its own transaction", "Command that would start an approval"
+- [x] 8.2 System commands. Verify "Each command in its own transaction", "Command that would start an approval"
       (`approvalUnavailable`, nothing written), a subscriber write inside a job command, a notification fired by a job
       command's event, and that a job scope cannot run an approval completion (`ApprovalDecisionService.Complete`
       check), on SQLite and PostgreSQL.
-- [ ] 8.3 Audit. Verify "Job command" (actor `System`, no user) and that subscriber writes inside it are `System`.
-- [ ] 8.4 Runner. Verify "Failing job records Failed" (with the test clock), the summary cut to 1000 characters and an
+- [x] 8.3 Audit. Verify "Job command" (actor `System`, no user) and that subscriber writes inside it are `System`.
+- [x] 8.4 Runner. Verify "Failing job records Failed" (with the test clock), the summary cut to 1000 characters and an
       `AggregateException` unwrapped, a busy job skipped without a row, `recordAlways: false` writing no row for a
       quiet run and a row for a run that calls `Record()` or throws, and `FailStale`.
 
@@ -262,11 +262,11 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Testing.Tests`,
 then the backend gate.
 
-- [ ] 9.1 Fake context. Verify canned rows paged by the fake, recorded calls in order, a configured refusal, the clock
+- [x] 9.1 Fake context. Verify canned rows paged by the fake, recorded calls in order, a configured refusal, the clock
       and token, and "Unlisted name in a test" with the runtime's message.
-- [ ] 9.2 `RunJob`. Verify a job exception becoming `ExtensionTestException` with the D8 summary, and an unknown
+- [x] 9.2 `RunJob`. Verify a job exception becoming `ExtensionTestException` with the D8 summary, and an unknown
       contract name throwing with the declared contracts.
-- [ ] 9.3 Document the helpers in the SDK README. Verify the example compiles in `JobHelperTests`.
+- [x] 9.3 Document the helpers in the SDK README. Verify the example compiles in `JobHelperTests`.
 
 ## 10. Escalation service
 
@@ -280,15 +280,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~ApprovalEscalation" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~ApprovalEscalation"`,
 then the backend gate.
 
-- [ ] 10.1 Escalation. Verify "Overdue step escalates", "Second run does nothing", "Step decided in time", "Run of an
+- [x] 10.1 Escalation. Verify "Overdue step escalates", "Second run does nothing", "Step decided in time", "Run of an
       older model", a cancelled request not escalated, the 100-step limit with oldest due first, and the `Escalated`
       audit row (System, no user, no assignment).
-- [ ] 10.2 Nobody to add. Verify "No Admin has signed in" (one warning for two runs, then escalation) and "Admin already
+- [x] 10.2 Nobody to add. Verify "No Admin has signed in" (one warning for two runs, then escalation) and "Admin already
       an approver".
-- [ ] 10.3 Transactions. Verify "Notification insert fails" and "Other steps continue" on SQLite and PostgreSQL, and
+- [x] 10.3 Transactions. Verify "Notification insert fails" and "Other steps continue" on SQLite and PostgreSQL, and
       "Decision races escalation" with two connections on both (the step is escalated and decided at most once, no
       assignment on a non-Active step).
-- [ ] 10.4 Notifications. Verify "Escalated fires once" and "Escalation approvers" on a code-built copy of the sample's
+- [x] 10.4 Notifications. Verify "Escalated fires once" and "Escalation approvers" on a code-built copy of the sample's
       approval, with the rows written in the escalation's transaction and the delivery signal woken after commit.
 
 ## 11. Escalation eligibility
@@ -304,12 +304,12 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Approval" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Approval" && dotnet test tests/Karu.Data.Providers.Tests`,
 then the backend gate.
 
-- [ ] 11.1 Pending list. Verify "Escalation approver lists and decides" at the service level (pending list, total and
+- [x] 11.1 Pending list. Verify "Escalation approver lists and decides" at the service level (pending list, total and
       paging), an escalation assignment on a resolver step, and "Escalation role revoked" (omitted).
-- [ ] 11.2 Record API and decisions. Verify `canDecide` true for the escalation owner and false for others, the decision
+- [x] 11.2 Record API and decisions. Verify `canDecide` true for the escalation owner and false for others, the decision
       allowed by the escalation role and 403 after it is revoked, and "Escalation role changed later"
       (platform-records delta).
-- [ ] 11.3 Goldens. Verify the pending SQL goldens on both dialects and that results for original assignments are
+- [x] 11.3 Goldens. Verify the pending SQL goldens on both dialects and that results for original assignments are
       unchanged.
 
 ## 12. Runtime: Quartz host, job startup and clock
@@ -331,14 +331,14 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Job|FullyQualifiedName~Startup|FullyQualifiedName~Notification" && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~ProjectBoundary"`,
 then the backend gate.
 
-- [ ] 12.1 Schedules. Verify "Runs on its schedule", "No overlap", "Schedule in UTC" (next fire time from the trigger
+- [x] 12.1 Schedules. Verify "Runs on its schedule", "No overlap", "Schedule in UTC" (next fire time from the trigger
       with a clock whose local zone is UTC+01:00), and that a fire missed while a run was going is not run late.
-- [ ] 12.2 History and startup. Verify "Failing job records Failed" through the runtime, "Host stopped during a run"
+- [x] 12.2 History and startup. Verify "Failing job records Failed" through the runtime, "Host stopped during a run"
       (stale row failed before the first fire), a job refused at startup by KARU933 (exit 2), and "Model without jobs
       or escalation" (no scheduler service registered, no row).
-- [ ] 12.3 Reschedule. Verify "Changed schedule" and "Removed job" against a running scheduler, with no overlap while a
+- [x] 12.3 Reschedule. Verify "Changed schedule" and "Removed job" against a running scheduler, with no overlap while a
       run is in progress.
-- [ ] 12.4 Document jobs and escalation in the runtime README. Verify it names the file keys, cron with seconds and
+- [x] 12.4 Document jobs and escalation in the runtime README. Verify it names the file keys, cron with seconds and
       UTC, no overlap, no catch-up, the run table and stale rows, System and the listed names, the escalation job's
       schedule and its limits (nobody to add, older model commits, job commands cannot start approvals).
 
@@ -354,11 +354,11 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Escalation|FullyQualifiedName~Approval"`,
 then the backend gate.
 
-- [ ] 13.1 Through the API. Verify on SQLite and PostgreSQL: a product overdue by the test clock escalates when the job
+- [x] 13.1 Through the API. Verify on SQLite and PostgreSQL: a product overdue by the test clock escalates when the job
       is triggered, the escalation approver sees it in GET /api/approvals/pending with `canDecide` true in the record
       approvals API, decides it with POST /api/approvals/{id}/decision, the run completes, and the escalation approver
       has the in-app notification in GET /api/notifications.
-- [ ] 13.2 Quiet and failing runs. Verify "Quiet escalation runs" (no row) and a failing escalation recording
+- [x] 13.2 Quiet and failing runs. Verify "Quiet escalation runs" (no row) and a failing escalation recording
       `Failed` with the step id, then succeeding on the next trigger.
 
 ## 14. Sample model, job and sample-based test fixes
@@ -378,13 +378,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet test samples/backoffice/extensions/Catalogue.Extensions.Tests && dotnet run --project src/Karu.Cli -- migrations add samples/backoffice check-no-change`
 (must report no change and write nothing), then the backend gate and the frontend gate.
 
-- [ ] 14.1 Sample keywords. Verify `karu validate samples/backoffice` exits 0 with no warnings, "Pilot model loads"
+- [x] 14.1 Sample keywords. Verify `karu validate samples/backoffice` exits 0 with no warnings, "Pilot model loads"
       (model-loading delta), and `karu migrations add` writes no migration.
-- [ ] 14.2 Job class tests. Verify "Unit test of the sample job" (two rows, two calls in order), paging over two pages
+- [x] 14.2 Job class tests. Verify "Unit test of the sample job" (two rows, two calls in order), paging over two pages
       of 100 and 3 rows, a refused command counted and not thrown, and a cancelled token stopping between pages.
-- [ ] 14.3 Handler. Verify `RecalculatePremium` returns no change and the stored `premium` follows `IsPremium` after
+- [x] 14.3 Handler. Verify `RecalculatePremium` returns no change and the stored `premium` follows `IsPremium` after
       `Catalogue.RefreshPremium` runs (through `ExtensionTestHost` with the handler).
-- [ ] 14.4 Fix the sample-based assertions. Verify the backend gate and the frontend gate are green, with the smoke test
+- [x] 14.4 Fix the sample-based assertions. Verify the backend gate and the frontend gate are green, with the smoke test
       counting seven dev users and every other smoke test unchanged.
 
 ## 15. Sample escalation and job tests, docs
@@ -404,21 +404,21 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet test Karu.slnx`,
 then `cd web && npm ci && npm run build && npx playwright test`.
 
-- [ ] 15.1 Sample escalation. Verify "Overdue product approval on the sample" and "Escalation approvers" on SQLite and
+- [x] 15.1 Sample escalation. Verify "Overdue product approval on the sample" and "Escalation approvers" on SQLite and
       PostgreSQL.
-- [ ] 15.2 Sample job. Verify `NightlyPremiumRefresh` triggered on the sample runtime records a `Succeeded` run and
+- [x] 15.2 Sample job. Verify `NightlyPremiumRefresh` triggered on the sample runtime records a `Succeeded` run and
       "Job command" audit entries, and that a product whose `premium` was set wrong in the database is corrected.
-- [ ] 15.3 Docs. Verify the amendments and the pilot README match the built keywords and say what stays open
+- [x] 15.3 Docs. Verify the amendments and the pilot README match the built keywords and say what stays open
       (persistent store, clustering, catch-up, run admin view, System requester, renderer marker for escalation).
 
 ## 16. Integration
 
-- [ ] 16.1 Run `openspec validate add-jobs-and-escalation --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
+- [x] 16.1 Run `openspec validate add-jobs-and-escalation --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
       PostgreSQL test skipped) and the frontend gate on the merged branch. Verify all pass.
-- [ ] 16.2 Start the sample runtime in Development on SQLite and on PostgreSQL; verify the log shows the scheduler with
+- [x] 16.2 Start the sample runtime in Development on SQLite and on PostgreSQL; verify the log shows the scheduler with
       `NightlyPremiumRefresh` and `karu.ApprovalEscalation`, an upgraded database applies platform migration 4 once,
       and a restart marks a deliberately interrupted run `Failed`.
-- [ ] 16.3 Walk the review focus of the phase-4 plan: jobs running twice or overlapping after a reschedule; a job
+- [x] 16.3 Walk the review focus of the phase-4 plan: jobs running twice or overlapping after a reschedule; a job
       running an unlisted command or query; row filters and permissions for System; cron seconds and time zones;
       escalating twice or after a decision; an escalation role with no users; any, all and atLeast with escalation
       approvers; escalation, audit and notification rows in one transaction on both dialects. Verify each by a named

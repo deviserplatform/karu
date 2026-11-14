@@ -43,9 +43,9 @@ public sealed class ApprovalFailedException(Exception cause) : Exception("Approv
 /// <summary>Root decision owner. The deliberately coarse database writer gate serializes final decisions with all
 /// runtime writes, including nested subscriber effects. It trades throughput for one lock order and a five-second bound.
 /// No extension work is retried. Only this owner commits or rolls back; completion uses the existing pipeline core.</summary>
-public sealed class ApprovalDecisionService(IDialectProvider dialect, AppModel model, ApprovalRuntimeContext runtime, IExtensionInvoker? extensions = null)
+public sealed class ApprovalDecisionService(IDialectProvider dialect, AppModel model, ApprovalRuntimeContext runtime, IExtensionInvoker? extensions = null, TimeProvider? time = null)
 {
-    private readonly SavePipeline pipeline = new(dialect, model, extensions);
+    private readonly SavePipeline pipeline = new(dialect, model, extensions, time);
     private readonly ApprovalRepository repository = new(dialect);
     private readonly ApprovalEngine engine = new(new ApprovalRepository(dialect), new ApprovalAuditWriter(dialect));
 
@@ -112,7 +112,7 @@ public sealed class ApprovalDecisionService(IDialectProvider dialect, AppModel m
         try
         {
             using var connection = dialect.Connections.Open(); using var transaction = dialect.BeginReadTransaction(connection);
-            var scope = runtime.Scope(connection, transaction, caller, new SavePipeline(dialect, model));
+            var scope = runtime.Scope(connection, transaction, caller, new SavePipeline(dialect, model, time: time));
             _ = RequireAuthorization(scope, assignmentId);
         }
         catch (DbException failure) { throw new ApprovalFailedException(failure); }
@@ -135,9 +135,13 @@ public sealed class ApprovalDecisionService(IDialectProvider dialect, AppModel m
         var entityIdentity = registered is null ? null : repository.GetEntityType(connection, transaction, registered.EntityTypeId);
         var entity = entityIdentity is null ? null : model.FindEntity(entityIdentity.QualifiedName);
         var currentCaller = identity is null ? null : new Caller(scope.Caller.Name, identity.Roles.ToHashSet(StringComparer.Ordinal));
-        if (identity is null || entity is null || currentCaller is null ||
-            step.ApproverKind == "Role" && !identity.Roles.Contains(step.ApproverRole!, StringComparer.Ordinal) ||
-            step.ApproverKind is not ("Role" or "Resolver") || !Access.Allows(model, entity, StandardAction.Read, currentCaller))
+        // Design D9: an escalation assignment needs the step's snapshotted escalation role (any approver kind);
+        // an original assignment keeps the step's own approver rule.
+        var roleDenied = identity is null || (assignment.Source == "Escalation"
+            ? step.EscalateRole is null || !identity.Roles.Contains(step.EscalateRole, StringComparer.Ordinal)
+            : step.ApproverKind == "Role" && !identity.Roles.Contains(step.ApproverRole!, StringComparer.Ordinal) ||
+              step.ApproverKind is not ("Role" or "Resolver"));
+        if (roleDenied || entity is null || currentCaller is null || !Access.Allows(model, entity, StandardAction.Read, currentCaller))
             throw new ApprovalDecisionException(ApprovalDecisionError.Forbidden);
         return new(assignment, step, request, registered!, entity);
     }

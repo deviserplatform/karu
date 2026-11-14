@@ -10,6 +10,8 @@ internal static class ApprovalEligibility
         long callerUserId, IReadOnlySet<string> currentRoles, bool targetReadable) =>
         targetReadable && assignment.ApproverId == callerUserId
         && assignment.Status == "Pending" && step.Status == "Active" && request.Status == "Pending"
-        && (step.ApproverKind == "Resolver"
-            || step.ApproverKind == "Role" && step.ApproverRole is { } role && currentRoles.Contains(role));
+        && (assignment.Source == "Escalation"
+            ? step.EscalateRole is { } escalateRole && currentRoles.Contains(escalateRole)
+            : step.ApproverKind == "Resolver"
+              || step.ApproverKind == "Role" && step.ApproverRole is { } role && currentRoles.Contains(role));
 }

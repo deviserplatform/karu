@@ -10,8 +10,11 @@ namespace Karu.Data.Approvals;
 public sealed record ApprovalRequestCreate(long DefinitionId, long RecordId, string Status, string ModelCommit, long RequestedBy, DateTime RequestedAt, string TriggerField, string TriggerState);
 public sealed record ApprovalStepCreate(int StepNo, string StepName, string Rule, string ApproverKind, string? ApproverRole);
 public sealed record ApprovalRequest(long Id, long DefinitionId, long RecordId, string Status, string ModelCommit, long RequestedBy, DateTime RequestedAt, DateTime? CompletedAt, string TriggerField, string TriggerState);
-public sealed record ApprovalStep(long Id, long RequestId, int StepNo, string StepName, string Rule, string Status, DateTime? ActivatedAt, DateTime? CompletedAt, string ApproverKind, string? ApproverRole);
-public sealed record ApprovalAssignment(long Id, long StepId, long ApproverId, string Status, string? Comment, DateTime? DecidedAt);
+public sealed record ApprovalStep(long Id, long RequestId, int StepNo, string StepName, string Rule, string Status, DateTime? ActivatedAt, DateTime? CompletedAt, string ApproverKind, string? ApproverRole,
+    string? EscalateAfter = null, string? EscalateRole = null, DateTime? EscalateAt = null, DateTime? EscalatedAt = null);
+public sealed record ApprovalAssignment(long Id, long StepId, long ApproverId, string Status, string? Comment, DateTime? DecidedAt, string Source = "Approver");
+/// <summary>The escalation snapshot a step stores when it activates: the ISO 8601 duration text, the escalation role and the due time (UTC).</summary>
+public sealed record ApprovalStepEscalation(string AfterText, string Role, DateTime At);
 public sealed record ApprovalDefinitionIdentity(long Id, string QualifiedName, long EntityTypeId);
 public sealed record ApprovalEntityIdentity(long Id, string QualifiedName);
 
@@ -74,9 +77,52 @@ public sealed class ApprovalRepository(IDialectProvider provider)
         return Array.AsReadOnly(Rows(connection, transaction, T.ApprovalAssignment, conditions, [(C.Id, false)]).Select(Assignment).ToArray());
     }
 
-    public long AddAssignment(DbConnection connection, DbTransaction transaction, long stepId, long approverId) =>
-        Insert(provider, connection, transaction, "karu_approval_assignment", new Dictionary<string, object?>
-        { ["step_id"] = stepId, ["approver_id"] = approverId, ["status"] = "Pending" });
+    /// <param name="source"><c>Approver</c> (default) or <c>Escalation</c>.</param>
+    public long AddAssignment(DbConnection connection, DbTransaction transaction, long stepId, long approverId, string source = "Approver")
+    {
+        if (source is not ("Approver" or "Escalation")) throw new ArgumentException("Assignment source must be Approver or Escalation.", nameof(source));
+        return Insert(provider, connection, transaction, "karu_approval_assignment", new Dictionary<string, object?>
+        { ["step_id"] = stepId, ["approver_id"] = approverId, ["status"] = "Pending", ["source"] = source });
+    }
+
+    /// <summary>Waiting to Active, stamping the activation time and, when given, the escalation snapshot (duration text, role, due time).
+    /// False when the step is not Waiting. A null escalation stores none.</summary>
+    public bool ActivateStep(DbConnection connection, DbTransaction transaction, long stepId, DateTime at, ApprovalStepEscalation? escalation = null)
+    {
+        CheckScope(connection, transaction);
+        var values = new Dictionary<C, object?> { [C.Status] = "Active", [C.ActivatedAt] = Timestamp(provider, at) };
+        if (escalation is not null)
+        {
+            if (string.IsNullOrEmpty(escalation.AfterText) || string.IsNullOrEmpty(escalation.Role))
+                throw new ArgumentException("An escalation snapshot needs a duration text and a role.", nameof(escalation));
+            values[C.EscalateAfter] = escalation.AfterText;
+            values[C.EscalateRole] = escalation.Role;
+            values[C.EscalateAt] = Timestamp(provider, escalation.At);
+        }
+        return Change(connection, transaction, T.ApprovalStep, stepId, "Waiting", values);
+    }
+
+    /// <summary>Stamps <c>escalated_at</c> on an Active step that has a snapshot and has not escalated. False when it changed nothing
+    /// (not Active, no snapshot, or already escalated), so a step escalates at most once.</summary>
+    public bool MarkEscalated(DbConnection connection, DbTransaction transaction, long stepId, DateTime at)
+    {
+        CheckScope(connection, transaction);
+        var stamp = Timestamp(provider, at);
+        if (GetStep(connection, transaction, stepId) is not { Status: "Active", EscalatedAt: null, EscalateAt: not null }) return false;
+        return Update(provider, connection, transaction, new PlatformUpdate(T.ApprovalStep, new Dictionary<C, object?> { [C.EscalatedAt] = stamp },
+            [(C.Id, stepId), (C.Status, "Active"), (C.EscalatedAt, null)])) == 1;
+    }
+
+    /// <summary>Active steps that have a due time at or before <paramref name="now"/> and have not escalated, earliest due time first
+    /// (then step id), at most <paramref name="limit"/>. The request's status and model commit are for the caller to check.</summary>
+    public IReadOnlyList<ApprovalStep> DueSteps(DbConnection connection, DbTransaction transaction, DateTime now, int limit)
+    {
+        CheckScope(connection, transaction);
+        if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
+        var query = new PlatformQuery(T.ApprovalStep, PlatformSchema.ColumnsFor(T.ApprovalStep), OrderBy: [(C.EscalateAt, false), (C.Id, false)], Limit: limit,
+            Conditions: [(C.Status, "Active"), (C.EscalatedAt, null)], Ranges: [new PlatformRange(C.EscalateAt, PlatformOperator.LessOrEqual, Timestamp(provider, now))]);
+        return Array.AsReadOnly(Read(provider, connection, transaction, query).Select(Step).ToArray());
+    }
 
     public bool TransitionRequest(DbConnection connection, DbTransaction transaction, long id, string expectedStatus, string nextStatus, DateTime? completedAt = null)
     {
@@ -142,7 +188,8 @@ public sealed class ApprovalRepository(IDialectProvider provider)
     private static ApprovalRequest Request(IDictionary<string, object?> row) => new(Id(row), Id(row, "definition_id"), Id(row, "record_id"),
         Text(row, "status"), Text(row, "model_commit"), Id(row, "requested_by"), Utc(row["requested_at"]!), OptionalTime(row, "completed_at"), Text(row, "trigger_field"), Text(row, "trigger_state"));
     private static ApprovalStep Step(IDictionary<string, object?> row) => new(Id(row), Id(row, "request_id"), checked((int)Id(row, "step_no")),
-        Text(row, "step_name"), Text(row, "rule"), Text(row, "status"), OptionalTime(row, "activated_at"), OptionalTime(row, "completed_at"), Text(row, "approver_kind"), row["approver_role"] as string);
-    private static ApprovalAssignment Assignment(IDictionary<string, object?> row) => new(Id(row), Id(row, "step_id"), Id(row, "approver_id"), Text(row, "status"), row["comment"] as string, OptionalTime(row, "decided_at"));
+        Text(row, "step_name"), Text(row, "rule"), Text(row, "status"), OptionalTime(row, "activated_at"), OptionalTime(row, "completed_at"), Text(row, "approver_kind"), row["approver_role"] as string,
+        row["escalate_after"] as string, row["escalate_role"] as string, OptionalTime(row, "escalate_at"), OptionalTime(row, "escalated_at"));
+    private static ApprovalAssignment Assignment(IDictionary<string, object?> row) => new(Id(row), Id(row, "step_id"), Id(row, "approver_id"), Text(row, "status"), row["comment"] as string, OptionalTime(row, "decided_at"), Text(row, "source"));
     private static ApprovalDefinitionIdentity Definition(IDictionary<string, object?> row) => new(Id(row), Text(row, "qualified_name"), Id(row, "entity_type_id"));
 }

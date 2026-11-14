@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu job bindings (infra/jobs.yaml)",
+  "description": "Scheduled jobs and the job contracts that grant them the queries and commands they may use. A job runs a class of the extension projects on a Quartz cron schedule.",
+  "type": "object",
+  "properties": {
+    "jobs": {
+      "type": "object",
+      "description": "Jobs by name (PascalCase).",
+      "additionalProperties": { "$ref": "#/definitions/job" }
+    },
+    "contracts": {
+      "type": "object",
+      "description": "Job contracts by name (PascalCase): the queries and commands a job class may use.",
+      "additionalProperties": { "$ref": "#/definitions/jobContract" }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "job": {
+      "type": "object",
+      "description": "A schedule and the contract the job runs under.",
+      "properties": {
+        "schedule": {
+          "type": "object",
+          "properties": {
+            "cron": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A Quartz cron expression with a seconds field, for example '0 0 2 * * ?' (every day at 02:00)."
+            }
+          },
+          "required": ["cron"],
+          "additionalProperties": false
+        },
+        "contract": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "description": "Name of a contract of this file; also the name of the job class deriving from ScheduledJob."
+        }
+      },
+      "required": ["schedule", "contract"],
+      "additionalProperties": false
+    },
+    "jobContract": {
+      "type": "object",
+      "description": "The queries and commands a job class may use.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["job"],
+          "description": "job contracts take kind: job"
+        },
+        "queries": { "$ref": "#/definitions/names" },
+        "commands": { "$ref": "#/definitions/names" }
+      },
+      "required": ["kind"],
+      "anyOf": [
+        { "required": ["queries"] },
+        { "required": ["commands"] }
+      ],
+      "additionalProperties": false
+    },
+    "names": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Names written Feature.Name."
+    }
+  }
+}

@@ -59,8 +59,10 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
             .Join("karu_entity_type as e", "e.id", "d.entity_type_id")
             .Where("a.approver_id", query.ApproverId).Where("a.status", "Pending")
             .Where("s.status", "Active").Where("r.status", "Pending")
-            .Where(source => source.Where("s.approver_kind", "Resolver").OrWhere(role =>
-                role.Where("s.approver_kind", "Role").WhereIn("s.approver_role", query.CurrentRoles)));
+            .Where(eligible => eligible.Where(approver => approver.Where("a.source", "Approver").Where(source =>
+                    source.Where("s.approver_kind", "Resolver").OrWhere(role =>
+                        role.Where("s.approver_kind", "Role").WhereIn("s.approver_role", query.CurrentRoles))))
+                .OrWhere(escalation => escalation.Where("a.source", "Escalation").WhereIn("s.escalate_role", query.CurrentRoles)));
         if (query.ReadableEntities.Count == 0) q.WhereIn("e.id", Array.Empty<long>());
         else q.Where(targets =>
         {

@@ -24,9 +24,9 @@ namespace Karu.Data.Records;
 /// return in rule order and nothing is written. An entity with rules and no invoker throws
 /// <see cref="InvalidOperationException"/> like one with computed fields.</para>
 /// </summary>
-public sealed class RecordService(IDialectProvider dialect, AppModel model, IExtensionInvoker? extensions = null, Karu.Data.Approvals.ApprovalRuntimeContext? approvals = null)
+public sealed class RecordService(IDialectProvider dialect, AppModel model, IExtensionInvoker? extensions = null, Karu.Data.Approvals.ApprovalRuntimeContext? approvals = null, TimeProvider? time = null)
 {
-    private readonly SavePipeline _pipeline = new(dialect, model, extensions);
+    private readonly SavePipeline _pipeline = new(dialect, model, extensions, time);
     private readonly RowFilterSource _rowFilters = new(model, extensions);
 
     // Boundary observation only; production still acquires the real provider gate before any actor/target reads.

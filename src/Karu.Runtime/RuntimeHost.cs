@@ -19,15 +19,18 @@ public static class RuntimeHost
     /// <summary>Logged as a warning at startup when the model declares no roles (design D4).</summary>
     public const string NoRolesWarning = "the model declares no roles: access checks are off";
 
+    /// <param name="time">The platform clock (add-jobs-and-escalation D12): registered as a singleton and given to every service that
+    /// takes one, to Quartz and to the delivery worker; <see cref="TimeProvider.System"/> when null. Tests pass a fake.</param>
     /// <param name="env">Environment lookup (model commit, the KARU_DATASOURCE fallback, the data source's connection
     /// variable); null reads the process environment.</param>
     /// <exception cref="RuntimeStartupException">Exit 2 for option, model and data source selection errors; exit 3 for
     /// migration status problems, including a data source that cannot be reached. Exit 2 also when infra/identity.yaml
     /// declares devIdentity and the environment (args <c>--environment</c>, ASPNETCORE_ENVIRONMENT) is not Development.</exception>
     public static WebApplication Build(RuntimeOptions options, string[]? args = null, Action<ILoggingBuilder>? configureLogging = null,
-        Func<string, string?>? env = null)
+        Func<string, string?>? env = null, TimeProvider? time = null)
     {
         env ??= Environment.GetEnvironmentVariable;
+        time ??= TimeProvider.System;
         var root = Path.GetFullPath(options.ModelFolder);
         if (!Directory.Exists(root))
             throw new RuntimeStartupException(2, [$"Model folder '{root}' does not exist."]);
@@ -40,7 +43,7 @@ public static class RuntimeHost
         if (build.HasErrors || build.Model is null) throw ModelErrors(build.Diagnostics);
         var model = build.Model;
 
-        var extensions = ExtensionLoader.Load(loaded, model, build.Notifications, build.Connectors);
+        var extensions = ExtensionLoader.Load(loaded, model, build.Notifications, build.Connectors, build.Jobs);
         var diagnostics = ExtensionLoader.Sort(build.Diagnostics.Concat(extensions.Diagnostics));
         if (extensions.HasErrors || extensions.Invoker is null) throw ModelErrors(diagnostics);
 
@@ -71,6 +74,7 @@ public static class RuntimeHost
             // Design D11 (add-connector-ports): the settings the bound adapters need are resolved here, so a missing value
             // stops the start (exit 2) before any migration check; the gateway and the invoker are registered.
             ConnectorStartup.Configure(builder, loaded, model, build.Connectors, extensions, env);
+            builder.Services.AddSingleton(time);
 
             var problems = MigrationStatus.Check(
                 provider, active.DatabaseFile,
@@ -110,7 +114,7 @@ public static class RuntimeHost
             configureLogging?.Invoke(builder.Logging);
             // A factory registration: the container disposes what its factories return (not instances given to AddSingleton).
             builder.Services.AddSingleton(_ => active);
-            builder.Services.AddSingleton(sp => new PlatformUserStore(sp.GetRequiredService<ActiveDataSource>().Provider));
+            builder.Services.AddSingleton(sp => new PlatformUserStore(sp.GetRequiredService<ActiveDataSource>().Provider, time));
             builder.Services.AddSingleton<IApproverDirectory>(new DevApproverDirectory(build.Identity));
             // Design D10: the delivery worker exists when the model declares a rule or the binding has a channel beyond in-app (Pending
             // rows of an earlier model may wait for it). It is also the context's wake signal, so a committed write wakes it.
@@ -124,7 +128,7 @@ public static class RuntimeHost
                         channels[channel.Name] = new LogChannel(loggers.CreateLogger(LogChannel.Category));
                     var runner = new DeliveryRunner(sp.GetRequiredService<ActiveDataSource>().Provider, build.Notifications, channels,
                         NotificationDeliveryWorker.LinkBuilder(model, build.Ui), onError: (id, error) => loggers.CreateLogger("Karu.Runtime").LogError(error, "Delivery {Delivery} failed unexpectedly; it is tried again later.", id));
-                    return new NotificationDeliveryWorker(runner, loggers.CreateLogger("Karu.Runtime"));
+                    return new NotificationDeliveryWorker(runner, loggers.CreateLogger("Karu.Runtime"), time: time);
                 });
                 builder.Services.AddHostedService(sp => sp.GetRequiredService<NotificationDeliveryWorker>());
             }
@@ -135,19 +139,21 @@ public static class RuntimeHost
             // Design D11: the extension invoker (with no contracts for a model without extensions) computes fields and
             // runs rules; RecordActions evaluates conditions only.
             builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<InProcessInvoker>(),
+                sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), time));
+            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model, time, sp.GetRequiredService<InProcessInvoker>(),
                 sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
-            builder.Services.AddSingleton(sp => new CommandService(sp.GetRequiredService<ActiveDataSource>().Provider, model, extensions: sp.GetRequiredService<InProcessInvoker>(),
-                approvals: sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalDecisionService(
-                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), sp.GetRequiredService<InProcessInvoker>()));
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), sp.GetRequiredService<InProcessInvoker>(), time));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalPendingService(
-                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), time));
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalRecordService(
-                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), time));
             builder.Services.AddSingleton(sp => new Karu.Data.Notifications.NotificationInboxService(
-                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>()));
+                sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), time));
             builder.Services.AddSingleton(sp => new RecordActions(sp.GetRequiredService<ActiveDataSource>().Provider, model));
             builder.Services.AddSingleton(metadata);
+            // add-jobs-and-escalation D12: the scheduler, job runner and escalation exist only for a model with a job or an escalating step.
+            JobStartup.Configure(builder, model, build.Jobs, extensions, commit.Commit, time);
             if (build.Identity is { } identity) builder.Services.AddDevIdentity(identity);
             var built = builder.Build();
             _ = built.Services.GetRequiredService<ActiveDataSource>(); // resolved now, so the container owns it from here

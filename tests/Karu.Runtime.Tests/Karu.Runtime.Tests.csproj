@@ -37,9 +37,14 @@
     <ProjectReference Include="fixtures/customers-aggregate/extensions/Runtime.Aggregates/Runtime.Aggregates.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/value-extensions/extensions/Runtime.ValueExtensions/Runtime.ValueExtensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/ports/extensions/Ports.Runtime/Ports.Runtime.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/jobs/extensions/JobFixture.Extensions/JobFixture.Extensions.csproj" ReferenceOutputAssembly="false" />
     <!-- The sample's extension project: every runtime over a copy of samples/backoffice loads its build output. -->
     <ProjectReference Include="..\..\samples\backoffice\extensions\Catalogue.Extensions\Catalogue.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\samples\backoffice\extensions\Customers.Extensions\Customers.Extensions.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\shared\TestClock.cs" Link="shared\TestClock.cs" />
   </ItemGroup>
 
   <ItemGroup>

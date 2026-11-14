@@ -1,0 +1,2 @@
+error infra/jobs.yaml:9:15 KARU710
+error infra/jobs.yaml:10:16 KARU710

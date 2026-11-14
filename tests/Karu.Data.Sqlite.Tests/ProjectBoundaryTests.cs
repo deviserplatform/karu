@@ -9,13 +9,25 @@ namespace Karu.Data.Sqlite.Tests;
 /// </summary>
 public class ProjectBoundaryTests
 {
-    /// <summary>Package prefix → the only project allowed to reference it.</summary>
-    private static readonly (string Package, string Project)[] Allowed =
+    /// <summary>One package prefix and a project allowed to reference it. A prefix may have several rules (Quartz: the
+    /// model project and the runtime host); a project not named by any rule of the prefix may not reference it.
+    /// <paramref name="PrivateCompile"/> demands <c>PrivateAssets</c> of <c>compile</c> or <c>all</c> (the project hides the
+    /// package's types from its dependents); a top-level host that nothing references needs no such hiding.</summary>
+    private sealed record Rule(string Package, string Project, bool PrivateCompile = true, bool Exact = false);
+
+    /// <summary>Packages of a prefix that no project may reference (design D1.2).</summary>
+    private static readonly string[] Never = ["Quartz.Extensions"];
+
+    private static readonly Rule[] Allowed =
     [
-        ("SqlKata", "Karu.Data.SqlKata"),
-        ("Microsoft.Data.Sqlite", "Karu.Data.Sqlite"),
-        ("SQLitePCLRaw", "Karu.Data.Sqlite"),
-        ("Npgsql", "Karu.Data.PostgreSql"),
+        new("SqlKata", "Karu.Data.SqlKata"),
+        new("Microsoft.Data.Sqlite", "Karu.Data.Sqlite"),
+        new("SQLitePCLRaw", "Karu.Data.Sqlite"),
+        new("Npgsql", "Karu.Data.PostgreSql"),
+        // add-jobs-and-escalation D1.17: Karu.Model reads cron expressions with Quartz's own parser (only JobRules.cs does),
+        // and hides the package from its dependents. Group 12 adds: new("Quartz", "Karu.Runtime", PrivateCompile: false, Exact: true).
+        new("Quartz", "Karu.Model", Exact: true),
+        new("Quartz", "Karu.Runtime", PrivateCompile: false, Exact: true),
     ];
 
     [Fact]
@@ -59,6 +71,52 @@ public class ProjectBoundaryTests
     }
 
     [Fact]
+    public void Quartz_is_allowed_in_the_model_project_with_private_compile_assets()
+    {
+        Assert.Empty(ViolationsOf("Karu.Model", """
+            <PackageReference Include="Quartz" Version="4.7.3" PrivateAssets="compile" />
+            """));
+        var bare = Assert.Single(ViolationsOf("Karu.Model", """
+            <PackageReference Include="Quartz" Version="4.7.3" />
+            """));
+        Assert.Contains("PrivateAssets", bare);
+    }
+
+    [Fact]
+    public void Quartz_is_refused_in_other_projects()
+    {
+        var engine = Assert.Single(ViolationsOf("Karu.Data", """
+            <PackageReference Include="Quartz" Version="4.7.3" PrivateAssets="compile" />
+            """));
+        Assert.Contains("Karu.Data", engine);
+        Assert.Contains("only Karu.Model and Karu.Runtime may", engine);
+    }
+
+    [Fact]
+    public void Quartz_companion_packages_are_refused_everywhere()
+    {
+        // Design D1.2: Quartz.Extensions.Hosting is empty in 4.x and its 3.x line has a static clock.
+        var line = Assert.Single(ViolationsOf("Karu.Model", """
+            <PackageReference Include="Quartz.Extensions.Hosting" Version="3.22.10" PrivateAssets="compile" />
+            """));
+        Assert.Contains("Quartz.Extensions.Hosting", line);
+        Assert.Contains("not allowed", line);
+    }
+
+    [Fact]
+    public void A_second_project_listed_for_a_package_is_allowed_with_its_own_asset_rule()
+    {
+        // Group 12 added one entry, new("Quartz", "Karu.Runtime", PrivateCompile: false, Exact: true), to Allowed; this exercises
+        // exactly that shape with the two rules in place.
+        Rule[] rules = [.. Allowed];
+        const string bare = """<PackageReference Include="Quartz" Version="4.7.3" />""";
+        Assert.Empty(ViolationsOf("Karu.Runtime", bare, rules));
+        Assert.Single(ViolationsOf("Karu.Model", bare, rules));          // the model project still hides it
+        var other = Assert.Single(ViolationsOf("Karu.Cli", bare, rules));
+        Assert.Contains("only Karu.Model and Karu.Runtime may", other);
+    }
+
+    [Fact]
     public void Accepts_private_assets_all_or_as_a_child_element()
     {
         Assert.Empty(ViolationsOf("Karu.Data.SqlKata", """
@@ -69,19 +127,19 @@ public class ProjectBoundaryTests
             """));
     }
 
-    private static List<string> ViolationsOf(string project, string itemGroup)
+    private static List<string> ViolationsOf(string project, string itemGroup, Rule[]? rules = null)
     {
         var dir = Directory.CreateTempSubdirectory("karu-boundary").FullName;
         try
         {
             var csproj = Path.Combine(dir, project + ".csproj");
             File.WriteAllText(csproj, $"<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>{itemGroup}</ItemGroup></Project>");
-            return Violations([csproj]);
+            return Violations([csproj], rules);
         }
         finally { Directory.Delete(dir, true); }
     }
 
-    private static List<string> Violations(IEnumerable<string> csprojFiles)
+    private static List<string> Violations(IEnumerable<string> csprojFiles, Rule[]? allowed = null)
     {
         var result = new List<string>();
         foreach (var file in csprojFiles)
@@ -90,11 +148,19 @@ public class ProjectBoundaryTests
             foreach (var r in XDocument.Load(file).Descendants().Where(e => e.Name.LocalName == "PackageReference"))
             {
                 var name = (string?)r.Attribute("Include") ?? (string?)r.Attribute("Update") ?? "";
-                var rule = Allowed.FirstOrDefault(a => name.StartsWith(a.Package, StringComparison.OrdinalIgnoreCase));
-                if (rule.Package is null) continue;
-                if (!string.Equals(rule.Project, project, StringComparison.Ordinal))
-                    result.Add($"{project} references {name} (only {rule.Project} may)");
-                else if (!HidesCompileAssets(r))
+                if (Never.Any(n => name.StartsWith(n, StringComparison.OrdinalIgnoreCase)))
+                {
+                    result.Add($"{project} references {name}, which is not allowed in any project");
+                    continue;
+                }
+                var rules = (allowed ?? Allowed).Where(a => a.Exact
+                    ? string.Equals(name, a.Package, StringComparison.OrdinalIgnoreCase)
+                    : name.StartsWith(a.Package, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (rules.Count == 0) continue;
+                var rule = rules.FirstOrDefault(a => string.Equals(a.Project, project, StringComparison.Ordinal));
+                if (rule is null)
+                    result.Add($"{project} references {name} (only {string.Join(" and ", rules.Select(a => a.Project))} may)");
+                else if (rule.PrivateCompile && !HidesCompileAssets(r))
                     result.Add($"{project} references {name} without PrivateAssets=\"compile\" or \"all\"");
             }
         }

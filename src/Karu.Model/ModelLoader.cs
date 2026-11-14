@@ -26,6 +26,8 @@ public sealed class LoadedModel
     /// <summary>The parsed <c>infra/connectors.yaml</c>, or null when the model has no binding file (not an error here;
     /// a used port without a binding is KARU708).</summary>
     public YamlFile? Connectors { get; set; }
+    /// <summary>The parsed <c>infra/jobs.yaml</c>, or null when the model has no job file (not an error).</summary>
+    public YamlFile? Jobs { get; set; }
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -147,6 +149,12 @@ public static class ModelLoader
         {
             model.Connectors = YamlTreeLoader.Load(connectorsPath, "infra/connectors.yaml", diags);
             ValidateFile(model.Connectors, SchemaCheck.Connectors, diags);
+        }
+        var jobsPath = Path.Combine(folder, "infra", "jobs.yaml");
+        if (File.Exists(jobsPath))
+        {
+            model.Jobs = YamlTreeLoader.Load(jobsPath, "infra/jobs.yaml", diags);
+            ValidateFile(model.Jobs, SchemaCheck.Jobs, diags);
         }
 
         // 4. Rules the schemas cannot express.

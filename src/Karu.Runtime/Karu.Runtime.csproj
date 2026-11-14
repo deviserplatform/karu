@@ -4,6 +4,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- add-jobs-and-escalation D1.2/D12: Quartz 4.7.3 alone (its scheduler takes a TimeProvider); no Quartz.Extensions.* package. -->
+    <PackageReference Include="Quartz" Version="4.7.3" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Karu.Model\Karu.Model.csproj" />
     <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />
     <ProjectReference Include="..\Karu.Data.Providers\Karu.Data.Providers.csproj" />

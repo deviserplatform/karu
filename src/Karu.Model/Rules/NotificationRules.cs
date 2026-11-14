@@ -11,7 +11,7 @@ namespace Karu.Model.Rules;
 /// The metamodel builder never throws on what fails here: a model with errors is simply never built.</summary>
 static class NotificationRules
 {
-    static readonly string[] ApprovalEvents = ["requested", "decided", "completed"];
+    static readonly string[] ApprovalEvents = ["requested", "decided", "escalated", "completed"];
 
     /// <summary>What a trigger resolved to; every part is null/empty when it did not resolve (already reported).</summary>
     sealed record Trigger(bool IsApproval, string? Event, List<EntitySymbol> Entities, string EventName, bool Resolved);
@@ -79,14 +79,11 @@ static class NotificationRules
         var none = new Trigger(true, null, [], "", false);
         string? approvalEvent = null;
         if (ApprovalEvents.Contains(eventNode.Value)) approvalEvent = eventNode.Value;
-        else if (eventNode.Value == "escalated")
-            diags.Add(Diagnostic.Error(eventNode, Codes.NotificationTrigger,
-                "Escalation notifications wait for escalation, which is not built yet; use requested, decided or completed."));
         else
             diags.Add(Diagnostic.Error(eventNode, Codes.NotificationTrigger,
-                $"'{eventNode.Value}' is not an approval event; use requested, decided or completed."));
+                $"'{eventNode.Value}' is not an approval event; use requested, decided, escalated or completed."));
         if (step != null && approvalEvent == "completed")
-            diags.Add(Diagnostic.Error(step, Codes.NotificationTrigger, "step applies to requested and decided only."));
+            diags.Add(Diagnostic.Error(step, Codes.NotificationTrigger, "step applies to requested, decided and escalated only."));
 
         var (target, name) = Split(table, f, approvalNode.Value);
         if (target == null)
@@ -102,6 +99,21 @@ static class NotificationRules
             diags.Add(Diagnostic.Error(approvalNode, Codes.NotificationTrigger,
                 Unknown("approval", $"{target.Qualifier}.{name}", name, approvals?.Entries.Select(e => e.Key.Value).ToList() ?? [])));
             return none with { Event = approvalEvent };
+        }
+        if (approvalEvent == "escalated")
+        {
+            var stepMaps = ((approval["steps"] as YSeq)?.Items ?? []).OfType<YMap>()
+                .Select(s => (Name: (s["name"] as YScalar)?.Value, Escalates: s.KeyOf("escalate") != null))
+                .Where(s => s.Name != null).ToList();
+            var escalating = stepMaps.Where(s => s.Escalates).Select(s => s.Name!).ToList();
+            if (escalating.Count == 0)
+                diags.Add(Diagnostic.Error(eventNode, Codes.NotificationTrigger,
+                    $"No step of {name} escalates; add escalate to a step ({string.Join(", ", stepMaps.Select(s => s.Name))}) to notify on escalated."));
+            // a step that does not exist is reported below as an unknown step
+            if (step != null && stepMaps.Any(s => s.Name == step.Value && !s.Escalates))
+                diags.Add(Diagnostic.Error(step, Codes.NotificationTrigger,
+                    $"{step.Value} does not escalate; escalated applies to steps with escalate " +
+                    $"({(escalating.Count == 0 ? $"none in {name}" : string.Join(", ", escalating))})."));
         }
         if (step != null && approvalEvent != "completed")
         {
@@ -152,9 +164,9 @@ static class NotificationRules
                     $"Role '{role.Value}' is not declared in app.yaml; declared roles: {string.Join(", ", roles)}"));
         }
         // An approval trigger whose event is not valid is reported (KARU818) and judged no further.
-        if (to.KeyOf("approvers") is { } approvers && (!trigger.IsApproval || trigger.Event != null && trigger.Event != "requested"))
+        if (to.KeyOf("approvers") is { } approvers && (!trigger.IsApproval || trigger.Event is not (null or "requested" or "escalated")))
             diags.Add(Diagnostic.Error(approvers, Codes.NotificationRecipient,
-                "Approvers are told only when a step asks them; use approvers with event requested."));
+                "Approvers are told only when a step asks them; use approvers with event requested or escalated."));
         if (to.KeyOf("requester") is { } requester && !trigger.IsApproval)
             diags.Add(Diagnostic.Error(requester, Codes.NotificationRecipient, "Only approval triggers have a requester."));
     }

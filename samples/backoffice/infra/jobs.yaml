@@ -1,0 +1,11 @@
+# Scheduled jobs (ADR-0013). Quartz cron with a leading seconds field, always UTC. A job runs as System and may use only
+# the queries and commands its contract lists.
+jobs:
+  NightlyPremiumRefresh:
+    schedule: { cron: '0 0 2 * * ?' }   # 02:00 UTC daily
+    contract: RefreshPremiumFlags
+contracts:
+  RefreshPremiumFlags:
+    kind: job
+    queries: [Catalogue.ActiveProducts]
+    commands: [Catalogue.RefreshPremium]

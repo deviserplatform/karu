@@ -18,7 +18,7 @@ public sealed record ApprovalRecordResult(IReadOnlyList<ApprovalRecordRequest> I
 /// <summary>Read-only approval history of one live record (design D4), in one read snapshot. Every request of every
 /// definition registered for the entity type is listed, including definitions no longer in the model, newest first;
 /// steps by number, assignments by id. Never provisions identities, writes or executes model code.</summary>
-public sealed class ApprovalRecordService(IDialectProvider dialect, AppModel model, ApprovalRuntimeContext runtime)
+public sealed class ApprovalRecordService(IDialectProvider dialect, AppModel model, ApprovalRuntimeContext runtime, TimeProvider? time = null)
 {
     private readonly ApprovalRepository repository = new(dialect);
 
@@ -72,7 +72,7 @@ public sealed class ApprovalRecordService(IDialectProvider dialect, AppModel mod
         {
             using var connection = dialect.Connections.Open();
             using var transaction = dialect.BeginReadTransaction(connection);
-            var scope = runtime.Scope(connection, transaction, caller, new SavePipeline(dialect, model));
+            var scope = runtime.Scope(connection, transaction, caller, new SavePipeline(dialect, model, time: time));
             if (scope.InitiatingActor is null) throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
             return read(scope);
         }

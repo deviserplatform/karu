@@ -42,7 +42,7 @@ public class NotificationSchemaTests
     [InlineData("to: { approvers: true }", "to: { requester: true }")]
     [InlineData("trigger: { approval: ProductApproval, event: requested, step: ManagerReview }", "trigger: { event: ProductRepriced }")]
     [InlineData("trigger: { approval: ProductApproval, event: requested, step: ManagerReview }", "trigger: { approval: Catalogue.ProductApproval, event: completed }")]
-    // escalated is a schema-valid string: KARU818 gives it a specific message (group 4)
+    // escalated is a schema-valid string; KARU818 checks that the approval has a step that escalates (add-jobs-and-escalation group 5)
     [InlineData("event: requested, step: ManagerReview", "event: escalated")]
     public void Valid_variants_pass(string from, string to)
     {

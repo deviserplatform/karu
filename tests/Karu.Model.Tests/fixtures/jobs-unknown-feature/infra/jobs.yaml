@@ -1,0 +1,10 @@
+jobs:
+  NightlyPremiumRefresh:
+    schedule: { cron: '0 0 2 * * ?' }
+    contract: RefreshPremiumFlags
+
+contracts:
+  RefreshPremiumFlags:
+    kind: job
+    queries: [Catalog.ActiveProducts]
+    commands: [Catalogue.RefreshPremium]

@@ -7,3 +7,4 @@ devIdentity:
     - { name: manager.dev,   roles: [Manager, Sales] }
     - { name: finance.dev,   roles: [Finance] }
     - { name: admin.dev,     roles: [Admin, Manager] }
+    - { name: owner.dev,     roles: [Admin] }

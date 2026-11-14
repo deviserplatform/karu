@@ -356,7 +356,7 @@ public class ApprovalRuleTests
 
     [Theory]
     [InlineData("input: { reason: $comment }", "input: { reason: $input.reason }")]
-    [InlineData("rule: any", "rule: any\n        escalate: { after: P3D }")]
+    [InlineData("rule: any", "rule: any\n        delegate: { to: { role: Admin } }")]
     [InlineData("rule: any", "rule: any\n        delegation: true")]
     [InlineData("rule: any", "rule: any\n        reassignment: true")]
     [InlineData("rule: any", "rule: { atLeast: 0 }")]

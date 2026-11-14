@@ -365,6 +365,7 @@ public sealed class CliTests : IDisposable
         ];
         var current = File.ReadAllText(Catalogue);
         var rewound = SampleApprovals.Remove(current); // Schema-neutral, but not present at 0002 (add-approvals-engine).
+        SampleApprovals.RemoveJobs(Model); // infra/jobs.yaml names RefreshPremium, absent from the rewound catalogue (KARU710).
         foreach (var text in added)
         {
             Assert.Contains(text, rewound);

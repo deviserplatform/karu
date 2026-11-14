@@ -1,0 +1,40 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true, max: 40 }
+      name: { type: string, required: true, max: 200 }
+      price: { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+stateMachines:
+  Product.status: { Draft: [Active] }
+commands:
+  Publish: { on: Product, transition: { from: Draft, to: Active } }
+  Reject: { on: Product, sets: { name: $input.reason }, input: { reason: { type: string, required: true, max: 200 } } }
+permissions:
+  Product: { read: [Sales, Manager, Admin], create: [Sales], update: [Sales] }
+  Publish: [System]
+  Reject: [System]
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - name: ManagerReview
+        approvers: { role: Manager }
+        rule: any
+        escalate: { after: P2D, to: { role: Admin } }
+    onApproved: Publish
+    onRejected: { command: Reject, input: { reason: $comment } }
+notifications:
+  ProductAwaitsApproval:
+    trigger: { approval: ProductApproval, event: requested, step: ManagerReview }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.productAwaitsApproval, text: 'Product {sku} ({name}) awaits your approval' }
+  ProductOverdue:
+    trigger: { approval: ProductApproval, event: escalated, step: ManagerReview }
+    to: { approvers: true }
+    message: { key: catalogue.notifications.productOverdue, text: 'Product {sku} ({name}) is overdue for approval' }
+  ProductOverdueForRequester:
+    trigger: { approval: ProductApproval, event: escalated }
+    to: { requester: true }
+    message: { key: catalogue.notifications.productOverdueRequester, text: '{name} is overdue' }

@@ -16,13 +16,14 @@ public sealed class SchemaCheck
     public const string Identity = "identity";
     public const string Notifications = "notifications";
     public const string Connectors = "connectors";
+    public const string Jobs = "jobs";
 
     readonly Dictionary<string, JsonSchema> _schemas = new();
 
     /// <summary>Loads the schemas embedded in this assembly (the files under schemas/ that editors use).</summary>
     public SchemaCheck()
     {
-        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications, Connectors })
+        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications, Connectors, Jobs })
             _schemas[name] = JsonSchema.FromJsonAsync(ReadEmbedded(name + ".schema.json")).GetAwaiter().GetResult();
     }
 
@@ -272,7 +273,7 @@ public sealed class SchemaCheck
         ["notifications"] = "notification",
         ["ports"] = "port", ["operations"] = "operation",
         // infra/connectors.yaml
-        ["bindings"] = "binding", ["settings"] = "setting",
+        ["bindings"] = "binding", ["jobs"] = "job", ["settings"] = "setting",
     };
 
     /// <summary>Human breadcrumb for a token, e.g. " in field 'number' of entity 'Order'" or " in query 'OpenOrders' > where".</summary>
