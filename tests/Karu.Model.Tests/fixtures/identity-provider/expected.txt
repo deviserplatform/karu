@@ -1,1 +1,1 @@
-error infra/identity.yaml:1:1 KARU201
+error infra/identity.yaml:2:9 KARU204

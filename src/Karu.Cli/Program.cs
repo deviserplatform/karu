@@ -71,7 +71,7 @@ public static class Program
         if (!loaded.HasErrors)
         {
             var built = MetamodelBuilder.Build(loaded);
-            diagnostics = ExtensionLoader.Sort(loaded.Diagnostics.Concat(ExtensionLoader.Load(loaded, built.Model!, built.Notifications, built.Connectors, built.Jobs).Diagnostics));
+            diagnostics = ExtensionLoader.Sort(loaded.Diagnostics.Concat(ExtensionLoader.Load(loaded, built.Model!, built.Notifications, built.Connectors, built.Jobs, built.Identity).Diagnostics));
         }
         var errors = PrintDiagnostics(diagnostics, io.Out, summary: diagnostics.Count > 0);
         if (errors > 0) return 1;

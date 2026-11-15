@@ -33,6 +33,7 @@ public class SessionApiTests(AccessRuntimeFactory factory) : IClassFixture<Acces
         var body = await Json(r);
         Assert.True(body.GetProperty("accessChecks").GetBoolean());
         Assert.Equal("""{"name":"manager.dev","roles":["Manager","Sales"]}""", body.GetProperty("user").GetRawText());
+        Assert.Equal("dev", body.GetProperty("identity").GetString());
         Assert.Equal(6, body.GetProperty("devUsers").GetArrayLength());
 
         var cookie = SetCookie(r);
@@ -54,6 +55,7 @@ public class SessionApiTests(AccessRuntimeFactory factory) : IClassFixture<Acces
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         var body = await Json(r);
         Assert.True(body.GetProperty("accessChecks").GetBoolean());
+        Assert.Equal("dev", body.GetProperty("identity").GetString());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("user").ValueKind);
         Assert.Equal(["sales.dev", "warehouse.dev", "support.dev", "manager.dev", "finance.dev", "admin.dev"],
             body.GetProperty("devUsers").EnumerateArray().Select(u => u.GetProperty("name").GetString()!).ToArray());
@@ -170,7 +172,7 @@ public class NoRolesSessionTests(NoRolesRuntimeFactory factory) : IClassFixture<
     {
         var r = await factory.CreateClient().GetAsync("/api/session");
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
-        Assert.Equal("""{"accessChecks":false,"user":null,"devUsers":[]}""", await r.Content.ReadAsStringAsync());
+        Assert.Equal("""{"accessChecks":false,"identity":null,"user":null,"devUsers":[]}""", await r.Content.ReadAsStringAsync());
     }
 
     [Fact]

@@ -198,7 +198,7 @@ internal sealed class ApprovalEngine(ApprovalRepository repository, ApprovalAudi
         foreach (var subject in subjects)
         {
             var user = scope.Pipeline.ApprovalUsers?.Find(subject, scope.Connection, scope.Transaction);
-            if (user is null || scope.Pipeline.ApproverDirectory?.Find(subject) is null)
+            if (user is null || scope.Pipeline.ApproverDirectory?.Find(subject, scope.Connection, scope.Transaction) is null)
                 throw new ExtensionFailedException(contract.QualifiedName, "Resolver selected an unknown or unprovisioned subject.");
             users.Add(user);
         }

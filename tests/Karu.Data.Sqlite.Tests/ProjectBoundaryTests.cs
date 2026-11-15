@@ -16,7 +16,8 @@ public class ProjectBoundaryTests
     private sealed record Rule(string Package, string Project, bool PrivateCompile = true, bool Exact = false);
 
     /// <summary>Packages of a prefix that no project may reference (design D1.2).</summary>
-    private static readonly string[] Never = ["Quartz.Extensions"];
+    /// <summary>add-oidc-sign-in shared rules: no project takes its own reference on the JWT library (the OIDC package brings it).</summary>
+    private static readonly string[] Never = ["Quartz.Extensions", "System.IdentityModel.Tokens.Jwt"];
 
     private static readonly Rule[] Allowed =
     [
@@ -28,6 +29,11 @@ public class ProjectBoundaryTests
         // and hides the package from its dependents. Group 12 adds: new("Quartz", "Karu.Runtime", PrivateCompile: false, Exact: true).
         new("Quartz", "Karu.Model", Exact: true),
         new("Quartz", "Karu.Runtime", PrivateCompile: false, Exact: true),
+        // add-oidc-sign-in D11/D1.17: OpenIddict (degraded mode, no store) lives in the development identity server only; nothing
+        // references that project but its own test project, so its types need no hiding.
+        new("OpenIddict", "Karu.DevIdentityServer", PrivateCompile: false),
+        // add-oidc-sign-in D9: the OpenID Connect handler lives in the runtime host only (nothing references the host, so no hiding).
+        new("Microsoft.AspNetCore.Authentication.OpenIdConnect", "Karu.Runtime", PrivateCompile: false),
     ];
 
     [Fact]
@@ -35,6 +41,71 @@ public class ProjectBoundaryTests
     {
         var violations = Violations(Directory.GetFiles(Path.Combine(RepoRoot(), "src"), "*.csproj", SearchOption.AllDirectories));
         Assert.True(violations.Count == 0, "Forbidden package references:\n" + string.Join("\n", violations));
+    }
+
+    [Fact]
+    public void Only_the_development_identity_server_references_OpenIddict()
+    {
+        var all = Directory.GetFiles(Path.Combine(RepoRoot(), "src"), "*.csproj", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(Path.Combine(RepoRoot(), "tests"), "*.csproj", SearchOption.AllDirectories))
+            .Concat(Directory.GetFiles(Path.Combine(RepoRoot(), "samples"), "*.csproj", SearchOption.AllDirectories)).ToList();
+        var holders = all.Where(f => XDocument.Load(f).Descendants().Any(e => e.Name.LocalName == "PackageReference"
+                && ((string?)e.Attribute("Include") ?? "").StartsWith("OpenIddict", StringComparison.OrdinalIgnoreCase)))
+            .Select(Path.GetFileNameWithoutExtension).ToList();
+        Assert.Equal(["Karu.DevIdentityServer"], holders);
+        Assert.Empty(Violations(all));
+    }
+
+    [Fact]
+    public void Only_the_development_identity_server_tests_reference_the_development_identity_server()
+    {
+        var all = Directory.GetFiles(RepoRoot(), "*.csproj", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}")).ToList();
+        var referrers = all.Where(f => XDocument.Load(f).Descendants().Any(e => e.Name.LocalName == "ProjectReference"
+                && ((string?)e.Attribute("Include") ?? "").Replace('\\', '/').Contains("Karu.DevIdentityServer", StringComparison.Ordinal)))
+            .Select(f => Path.GetRelativePath(RepoRoot(), f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(["tests/Karu.DevIdentityServer.Tests/Karu.DevIdentityServer.Tests.csproj"], referrers);
+    }
+
+    [Fact]
+    public void Only_the_runtime_references_the_OpenIdConnect_handler()
+    {
+        var all = Directory.GetFiles(Path.Combine(RepoRoot(), "src"), "*.csproj", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(Path.Combine(RepoRoot(), "tests"), "*.csproj", SearchOption.AllDirectories))
+            .Concat(Directory.GetFiles(Path.Combine(RepoRoot(), "samples"), "*.csproj", SearchOption.AllDirectories)).ToList();
+        var holders = all.Where(f => XDocument.Load(f).Descendants().Any(e => e.Name.LocalName == "PackageReference"
+                && ((string?)e.Attribute("Include") ?? "").StartsWith("Microsoft.AspNetCore.Authentication.OpenIdConnect", StringComparison.OrdinalIgnoreCase)))
+            .Select(Path.GetFileNameWithoutExtension).ToList();
+        Assert.Equal(["Karu.Runtime"], holders);
+        Assert.Empty(Violations(all));
+    }
+
+    [Fact]
+    public void No_project_references_the_JWT_library_itself()
+    {
+        var all = Directory.GetFiles(Path.Combine(RepoRoot(), "src"), "*.csproj", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(Path.Combine(RepoRoot(), "tests"), "*.csproj", SearchOption.AllDirectories))
+            .Concat(Directory.GetFiles(Path.Combine(RepoRoot(), "samples"), "*.csproj", SearchOption.AllDirectories)).ToList();
+        Assert.DoesNotContain(all, f => XDocument.Load(f).Descendants().Any(e => e.Name.LocalName == "PackageReference"
+            && ((string?)e.Attribute("Include") ?? "").StartsWith("System.IdentityModel.Tokens.Jwt", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public void Detects_the_OpenIdConnect_handler_in_another_project()
+    {
+        const string reference = "<PackageReference Include=\"Microsoft.AspNetCore.Authentication.OpenIdConnect\" Version=\"10.0.14\" />";
+        var line = Assert.Single(ViolationsOf("Karu.Data", reference));
+        Assert.Contains("only Karu.Runtime may", line);
+        Assert.Empty(ViolationsOf("Karu.Runtime", reference));
+        Assert.Single(ViolationsOf("Karu.Runtime", "<PackageReference Include=\"System.IdentityModel.Tokens.Jwt\" Version=\"8.0.0\" />"));
+    }
+
+    [Fact]
+    public void Detects_OpenIddict_in_another_project()
+    {
+        var line = Assert.Single(ViolationsOf("Karu.Runtime", "<PackageReference Include=\"OpenIddict.AspNetCore\" Version=\"7.8.0\" />"));
+        Assert.Contains("only Karu.DevIdentityServer may", line);
+        Assert.Empty(ViolationsOf("Karu.DevIdentityServer", "<PackageReference Include=\"OpenIddict.AspNetCore\" Version=\"7.8.0\" />"));
     }
 
     [Fact]

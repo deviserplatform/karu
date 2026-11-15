@@ -40,8 +40,8 @@ public class IdentityLoadingTests
     }
 
     [Theory]
-    [InlineData("identity-provider", 1, 1, Codes.UnknownKey,
-        "unknown key 'provider' at the top level of the file. Allowed keys: devIdentity")]
+    [InlineData("identity-provider", 2, 9, Codes.NotAllowedValue,
+        "'saml' is not allowed as 'kind' in 'provider'. Use one of: oidc")]
     [InlineData("identity-user-without-roles", 3, 7, Codes.MissingRequired,
         "missing required key 'roles' in dev user 1")]
     [InlineData("identity-unknown-user-key", 3, 42, Codes.UnknownKey,

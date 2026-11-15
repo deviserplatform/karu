@@ -84,9 +84,9 @@ listed (`["update","delete"]` plus the available commands).
 
 Options (argument, else environment): `--model`/`KARU_MODEL` (required), `--datasource`/`KARU_DATASOURCE` (a name
 from `infra/datasources.yaml`, default `default`), `--database`/`KARU_DATABASE` (SQLite file override; refused for a
-postgresql data source), `--web-root`/`KARU_WEB_ROOT`, `--urls`; `KARU_MODEL_COMMIT` overrides the Git lookup.
+postgresql data source), `--web-root`/`KARU_WEB_ROOT`, `--identity`/`KARU_IDENTITY` (`dev` or `oidc`, see [Which identity runs](#which-identity-runs)), `--urls`; `KARU_MODEL_COMMIT` overrides the Git lookup.
 Exit codes: 2 = bad options, model errors, data source selection errors (unknown name, unset connection variable,
-`--database` on postgresql), or `infra/identity.yaml` declaring `devIdentity` outside Development, 3 = migration status problems, including a data source that cannot be reached (run
+`--database` on postgresql), `infra/identity.yaml` declaring `devIdentity` outside Development, an identity choice the model does not allow, or a provider setting without a value, 3 = migration status problems, including a data source that cannot be reached (run
 `karu migrate` / `karu migrations add`). The startup log names the data source and its dialect.
 
 ## Recreate the development database (change add-references-and-queries)
@@ -241,6 +241,28 @@ is 200 with `"price":"1199.00"`; the PUT without `name` is 422 with `{"field":"n
 
 ## Development identity
 
+### Which identity runs
+
+`infra/identity.yaml` may declare `devIdentity`, a `provider` (OpenID Connect), or both. One identity runs, chosen by
+`--identity dev|oidc`, else `KARU_IDENTITY`; without a choice the runtime runs `dev` when `devIdentity` is declared, else
+`oidc` when a `provider` is, else none (access checks off for a model without roles). Only the running identity's
+endpoints and schemes exist. When `oidc` runs, `authority`, `clientId` and `clientSecret` are resolved at startup like
+connector settings (configuration keys; the environment; in Development the user secrets store `karu-<model name>` for
+secrets) and the provider's values are not read when `dev` runs. Exit 2 with these lines on stdout/stderr:
+
+| Case | Message |
+| --- | --- |
+| unknown value | `--identity takes dev or oidc, not 'saml'.` |
+| `oidc` without a `provider` | `--identity oidc needs a provider in infra/identity.yaml.` |
+| `dev` without `devIdentity` | `--identity dev needs devIdentity in infra/identity.yaml.` |
+| `dev` outside Development | `--identity dev runs in Development only.` |
+| `devIdentity` declared outside Development | the `infra/identity.yaml declares devIdentity, ...` line below |
+| a model with roles, outside Development, without a `provider` | `The model declares roles, so outside Development infra/identity.yaml must declare a provider.` |
+| a provider setting without a value | KARU709 at the lookup in `infra/identity.yaml`, e.g. `provider needs 'clientSecret' from the environment variable KARU_OIDC_CLIENT_SECRET, which is not set; set it in the environment, or in Development run dotnet user-secrets set KARU_OIDC_CLIENT_SECRET <value> --id karu-backoffice.` or `provider needs 'authority' from the configuration key Identity:Authority, which has no value; set it in configuration, e.g. the environment variable Identity__Authority.` (never a value) |
+| `claimMapping` without a matching class | KARU934 at `claimMapping`, e.g. `No class MapGroups deriving from IdentityAdapter is in the extension projects.` |
+
+The provider's sign-in (`/auth/sign-in`, the session cookie) is described in "Sign-in with an OpenID Connect provider" below.
+
 ### Platform initialization and persisted approvers
 
 After the existing application-migration and environment gates pass, the runtime automatically applies its versioned
@@ -250,12 +272,15 @@ registry `renamedFrom` hints preserve registry identity only and never rename an
 or failed platform initialization aborts startup with exit 3 and rolls back the initialization transaction.
 
 Development users are persisted only by a successful `POST /api/session`. The store uses subject `dev:<exact-name>`,
-sets display name to the configured name, leaves email null, preserves ID/first-seen time on later sign-ins, and refreshes
-last-seen time. `GET /api/session`, user enumeration, logout, and approval/list reads do not provision identities. Users
+sets display name to the configured name, leaves email null, preserves ID/first-seen time on later sign-ins, refreshes
+last-seen time, and replaces the user's stored roles (`karu_user_role`) with the roles configured for that user, in one
+transaction before the cookie is issued. `GET /api/session`, user enumeration, logout, and approval/list reads do not provision identities. Users
 must sign in at least once before they can be assigned as approvers. Cookies issued before platform identity storage was
 introduced must sign in again; they are not implicitly provisioned. If persistence fails, sign-in returns an error and
-does not issue a cookie. Role membership is read from the current development identity configuration, not stored in the
-platform user row.
+does not issue a cookie. Everything that looks users up by role (approval assignment, escalation, notification recipients,
+deciding an approval) reads the roles stored at the user's latest sign-in; ordinary permissions of a dev user still read
+`infra/identity.yaml` on every request. **After editing `infra/identity.yaml`, sign in again** (one `POST /api/session` per
+dev user): a dev cookie set without signing in no longer gives approval rights.
 
 `infra/identity.yaml` declares `devIdentity.users`, each with a `name` and its `roles`. It is for development only:
 the runtime refuses to start with exit 2 unless the environment is Development, printing
@@ -264,10 +289,10 @@ Development (or ASPNETCORE_ENVIRONMENT=Development)`. A signed-in dev user is th
 the user name; HttpOnly, SameSite=Strict, Path=/), read by authentication scheme `KaruDev`. The cookie is not signed:
 anyone can pick any dev user, which is the point of a development identity.
 
-- `GET /api/session`: `{ "accessChecks", "user": { "name", "roles" } | null, "devUsers": [{ "name", "roles" }] }`.
-  A model without roles gives `{"accessChecks":false,"user":null,"devUsers":[]}`.
+- `GET /api/session`: `{ "accessChecks", "identity": "dev" | "oidc" | null, "user": { "name", "roles" } | null, "devUsers": [{ "name", "roles" }] }`;
+  `devUsers` is empty unless the dev identity runs. A model without roles gives `{"accessChecks":false,"identity":null,"user":null,"devUsers":[]}`.
 - `POST /api/session` with `{ "user": "<name>" }`: sets the cookie and returns the same shape. An unknown name is 422
-  `{"errors":[{"field":"user","code":"unknownUser",...}]}`; a model without `infra/identity.yaml` is 404.
+  `{"errors":[{"field":"user","code":"unknownUser",...}]}`; 404 `notFound` when the dev identity does not run (no `devIdentity`, or `--identity oidc`), with no cookie.
 - `DELETE /api/session`: clears the cookie, 204.
 
 Run the test fixture `tests/Karu.Runtime.Tests/fixtures/catalogue-access` (the catalogue with the pilot roles,
@@ -821,6 +846,166 @@ contracts:
 - **Clock and tests.** `RuntimeHost.Build(..., TimeProvider? time = null)` gives one clock to the services, Quartz and the delivery
   worker. Tests call `app.Services.GetRequiredService<JobHost>().TriggerNow("Name")`, which runs a job at once and returns its
   `JobRunOutcome` when the run is done.
+
+## Development identity server (change add-oidc-sign-in)
+
+`src/Karu.DevIdentityServer` is a small OpenID Connect server that signs in the `devIdentity` users of a model folder, so
+the runtime's provider sign-in can be tried locally without a real identity provider. It is for development only: it starts
+in the Development environment and refuses anything else (exit 2). It has no passwords, no database and no consent screen;
+keys are generated at start and never written to disk.
+
+```bash
+export PATH=$HOME/.dotnet:$PATH
+export KARU_OIDC_CLIENT_SECRET=<client-secret>      # choose any value; the runtime must use the same one
+dotnet run --project src/Karu.DevIdentityServer -- --model $PWD/samples/backoffice --environment Development --urls http://localhost:5190
+curl -s http://localhost:5190/.well-known/openid-configuration
+```
+
+`dotnet run` resolves relative paths against the project folder, so pass `--model` as an absolute path (`$PWD/samples/backoffice`
+from the repository root). The server only reads the model folder.
+
+Options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--model <folder>` | required | model folder whose `infra/identity.yaml` lists the `devIdentity` users |
+| `--client-id <id>` | `karu-dev` | the one accepted client |
+| `--redirect-uri <uri>` | `http://localhost:5180/signin-oidc` | the one accepted redirect URI (exact match) |
+| `--urls <url>` | `http://localhost:5190` with `dotnet run` (launch profile) | ASP.NET Core listen address; the base URL is the token issuer |
+| `KARU_OIDC_CLIENT_SECRET` | required | the client secret; it is read from the environment only and never printed |
+
+Startup stops with exit 2 outside Development, without `--model`, without the secret, for a model with errors (its
+diagnostics are printed) and for a model without `devIdentity` users.
+
+The server supports the authorization code flow with PKCE (`S256`) only. An authorization request shows a page with one
+button per dev user (file order, roles shown, no password field); picking a user completes the request. The ID token and
+access token carry `sub` and `name` (the user name) and a `roles` claim with the user's roles in file order.
+
+## Sign-in with an OpenID Connect provider (change add-oidc-sign-in)
+
+Declare the provider in `infra/identity.yaml` and run with `--identity oidc` (or `KARU_IDENTITY=oidc`; a model with a provider
+and no `devIdentity` runs it by default):
+
+```yaml
+provider:
+  kind: oidc
+  authority:    { setting: "Identity:Authority" }      # the issuer; the runtime reads <authority>/.well-known/openid-configuration
+  clientId:     { setting: "Identity:ClientId" }
+  clientSecret: { secret: KARU_OIDC_CLIENT_SECRET }    # an environment variable (in Development also user secrets); never a literal
+  # scopes: [openid, profile]    rolesClaim: roles    nameClaim: name    claimMapping: <IdentityAdapter class>
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `authority`, `clientId` | required | `{ setting }` (configuration key, e.g. the environment variable `Identity__Authority`) or `{ secret }` |
+| `clientSecret` | required | `{ secret: NAME }` only |
+| `scopes` | `[openid, profile]` | must include `openid`, no repeats |
+| `rolesClaim` | `roles` | ID-token claim whose values are the user's roles |
+| `nameClaim` | `name` | ID-token claim shown as the user's name (the `sub` when missing) |
+
+Register `<origin>/signin-oidc` as the redirect URI at the provider (for example `http://localhost:5180/signin-oidc`).
+Outside Development the authority must be an `https` URL.
+
+How it works:
+
+- `GET /auth/sign-in?returnUrl=/path` starts the authorization code flow with PKCE (`S256`) and a `state` and `nonce`; the
+  callback is `/signin-oidc` (the only other sign-in path). `returnUrl` is kept only as a local path (one leading `/`, not `//`
+  or `/\`, no control character); anything else, or none, goes to `/`.
+- The ID token's signature, issuer, audience and nonce are validated. Only the ID token is read (no userinfo call, no refresh
+  token); no token is kept, logged, or sent to the browser.
+- Roles are the `rolesClaim` values, compared exactly (case-sensitive), kept only when `app.yaml` declares them, in
+  declaration order, without duplicates. `System` and undeclared values are dropped and logged as a warning with the user id
+  (role names only). A user with no kept role can sign in and sees nothing until a role is assigned.
+- The user is stored as subject `oidc:<issuer>|<sub>` with the display name, email (`email` claim) and roles in one transaction
+  before the session exists; a failure issues no session and sends the browser to `/?signInError=1`. A changed authority
+  (new issuer) makes new users.
+- The session is the cookie `karu_session` (HttpOnly, SameSite=Lax, `Secure` outside Development; a browser-session cookie, so it
+  also ends when the browser closes) holding a random key to a
+  server-side session in memory: 8 hours idle (sliding), no absolute limit. A restart signs everyone out, and one runtime
+  instance only (a shared store comes later). The correlation and nonce cookies are SameSite=Lax (response mode `query`) so
+  sign-in works on `http://localhost`.
+- `DELETE /api/session` (Sign out) removes the server-side session and deletes the cookie (204); a copy of the old cookie is
+  refused. The provider's own session stays, so signing in again may be instant.
+- Without a session every `/api` request except `/api/session` is 401 `unauthenticated` (never a redirect); the renderer
+  sends the browser to `/auth/sign-in` on such a 401. `POST /api/session` is 404 while the provider runs.
+
+### Antiforgery
+
+A request authenticated by the provider session (cookie `karu_session`) must prove it comes from the page:
+
+- `GET /api/session` sets the script-readable cookie `XSRF-TOKEN` (not HttpOnly, SameSite=Strict, Path `/`, `Secure` outside
+  Development) and the framework's own cookie `karu_antiforgery` (HttpOnly, SameSite=Strict, `Secure` outside Development).
+  The renderer copies the `XSRF-TOKEN` value into the header `X-XSRF-TOKEN` of every `POST`, `PUT`, `PATCH` and `DELETE`
+  (including `DELETE /api/session`, Sign out). `GET` needs no token. Read the session again after signing in: a token is bound
+  to the user it was issued to, so another session's token is refused.
+- A call to `/api` without a valid pair is 400 before any endpoint runs, and nothing is written:
+  `{"errors":[{"field":null,"code":"antiforgery","message":"The request has no valid antiforgery token; reload the page."}]}`.
+- The development identity is exempt (it exists in Development only, its cookie is SameSite=Strict), so curl flows against a
+  dev-identity runtime need no token. With the provider, send both cookies and the header, e.g.
+  `curl -b "karu_session=...; karu_antiforgery=..." -H "X-XSRF-TOKEN: <XSRF-TOKEN value>" ...`.
+- Outside Development the cookies are `Secure`, so the runtime must see the request as https (TLS, or a proxy that forwards the
+  scheme: `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`). For a request it sees as http it issues no token and refuses unsafe calls
+  of a provider session as 400 `antiforgery`.
+
+### Identity adapters
+
+`claimMapping: <Class>` names a public class deriving from the SDK's `IdentityAdapter` in an extension project (one instance per
+runtime, constructed once at startup, called synchronously at each sign-in). The runtime hands it the issuer, the subject, the
+ID token's claims in token order and the roles `app.yaml` declares; `Map` returns the roles and optionally the display name and
+email, which replace the roles claim, the `nameClaim` value and the `email` claim (a `null` name or email keeps the claim's
+value). The returned roles are filtered like claim roles: only declared roles, `System` dropped, declaration order, dropped
+names logged as a warning with the user id. An adapter that throws fails the sign-in: no session, nothing stored (the user row
+and roles stay as they were), the browser goes to `/?signInError=1`, and the log names the adapter class and the exception type
+(never its message, which may quote a claim).
+
+```csharp
+public sealed class MapGroups : IdentityAdapter
+{
+    public override IdentityMapping Map(IdentityClaims claims) =>
+        new(claims.ValuesOf("groups").Where(g => g == "g-42").Select(_ => "Manager").ToList());
+}
+```
+
+### Hand verification with the development server (sample)
+
+The sample declares both identities (`devIdentity` and the `provider` of design D13), so it runs the dev identity unless
+`--identity oidc` is given. Two terminals, a temp copy of the sample, a placeholder secret (any value; both processes must use
+the same one, and it is never committed). The runtime listens on another port than the development server, and the dev
+server's `--redirect-uri` must be the runtime's `<origin>/signin-oidc`:
+
+```bash
+# terminal 1: the development identity server on 5190, accepting the runtime on 5181
+export PATH=$HOME/.dotnet:$PATH
+export KARU_OIDC_CLIENT_SECRET=sk-placeholder-not-a-secret
+dotnet run --project src/Karu.DevIdentityServer -- --model $PWD/samples/backoffice --environment Development \
+  --urls http://localhost:5190 --redirect-uri http://localhost:5181/signin-oidc
+
+# terminal 2: the runtime over a temp copy, with the provider identity (build the web app first: cd web && npm run build)
+export PATH=$HOME/.dotnet:$PATH
+export KARU_OIDC_CLIENT_SECRET=sk-placeholder-not-a-secret
+T=$(mktemp -d) && cp -r samples/backoffice $T/backoffice && rm -rf $T/backoffice/data
+dotnet run --project src/Karu.Cli -- migrate $T/backoffice
+Identity__Authority=http://localhost:5190 Identity__ClientId=karu-dev \
+  dotnet run --project src/Karu.Runtime -- --model $T/backoffice --environment Development --identity oidc \
+  --urls http://localhost:5181 --web-root $PWD/web/dist/karu-web/browser
+```
+
+1. Open `http://localhost:5181/`: the sign-in page has one **Sign in** button (no dev user list), and
+   `curl -s localhost:5181/api/session` shows `"identity":"oidc"` and `"devUsers":[]`; `POST /api/session` is 404.
+2. **Sign in** goes to the development server; pick `manager.dev`. Back on the runtime, the header shows `manager.dev`, the
+   Switch user item is gone, and `karu_user` holds `oidc:http://localhost:5190|<sub>` with the roles Manager and Sales
+   (the sign-in's roles replace the stored ones every time).
+3. Create a brand, a category and a product, open **My approvals**, and approve it: the assignment is listed and the product
+   turns Active, as with the dev identity. Another browser profile signed in as `sales.dev` has no approvals.
+4. **Sign out** returns to the sign-in page. The development server has no session of its own, so **Sign in** asks for a user
+   again; against a real provider with a session of its own the sign-in may be instant (no provider logout, by design).
+5. Restart the runtime: the session is gone (it lives in memory) and the browser is signed out.
+6. A wrong secret (restart the runtime with another `KARU_OIDC_CLIENT_SECRET`) ends in the sign-in page with
+   "Sign-in failed. Try again." (`/?signInError=1`); the log names the failure and never a value.
+
+Calls with curl need the antiforgery pair for unsafe methods (see "Antiforgery" above); the dev identity needs none. A database
+used by the dev identity before this change has users without stored roles: each dev user must sign in again (one
+`POST /api/session`) before approvals see them.
 
 ## Run on PostgreSQL
 

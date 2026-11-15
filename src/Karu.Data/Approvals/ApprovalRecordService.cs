@@ -32,7 +32,7 @@ public sealed class ApprovalRecordService(IDialectProvider dialect, AppModel mod
         var (connection, transaction) = (scope.Connection, scope.Transaction);
         if (new RecordReader(dialect, model).Read(connection, transaction, entity, id) is null) return null;
         var actor = scope.InitiatingActor!;
-        var identity = runtime.Directory.Find(actor.Subject) ?? throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
+        var identity = runtime.Directory.Find(actor.Subject, scope.Connection, scope.Transaction) ?? throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
         var roles = identity.Roles.ToHashSet(StringComparer.Ordinal);
         var readable = Access.Allows(model, entity, StandardAction.Read, new Caller(caller.Name, roles));
         var type = repository.FindEntityType(connection, transaction, entity.QualifiedName);

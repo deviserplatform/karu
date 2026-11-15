@@ -295,6 +295,12 @@ public class PilotModelTests
         Assert.Equal(["Manager", "Sales"], identity.DevUsers.Single(u => u.Name == "manager.dev").Roles);
         Assert.Equal(["Admin", "Manager"], identity.DevUsers.Single(u => u.Name == "admin.dev").Roles);
         Assert.Equal(["Admin"], identity.DevUsers.Single(u => u.Name == "owner.dev").Roles);
+        // add-oidc-sign-in D13: the provider sits beside the dev users
+        var provider = identity.Provider!;
+        Assert.Equal("Identity:Authority", provider.Authority.Name);
+        Assert.Equal("Identity:ClientId", provider.ClientId.Name);
+        Assert.Equal("KARU_OIDC_CLIENT_SECRET", provider.ClientSecret.Name);
+        Assert.Null(provider.ClaimMapping);
     }
 
     [Fact]

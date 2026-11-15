@@ -24,7 +24,7 @@ public sealed class ApprovalPendingService(IDialectProvider dialect, AppModel mo
     {
         if (page < 1 || size is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(page));
         var actor = scope.InitiatingActor!;
-        var identity = runtime.Directory.Find(actor.Subject) ?? throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
+        var identity = runtime.Directory.Find(actor.Subject, scope.Connection, scope.Transaction) ?? throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
         var current = new Caller(caller.Name, identity.Roles.ToHashSet(StringComparer.Ordinal));
         var query = new ApprovalPendingQuery(actor.Id, identity.Roles.ToArray(),
             model.Entities.Where(entity => Access.Allows(model, entity, StandardAction.Read, current)).ToArray(), page, size);

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Karu.DevIdentityServer\Karu.DevIdentityServer.csproj" />
+    <!-- add-oidc-sign-in group 12: the runtime signs in through the development server (RuntimeFullFlowTests). -->
+    <ProjectReference Include="..\..\src\Karu.Runtime\Karu.Runtime.csproj" />
+    <!-- The sample's extension projects: a runtime over a copy of samples/backoffice loads their build output. -->
+    <ProjectReference Include="..\..\samples\backoffice\extensions\Catalogue.Extensions\Catalogue.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\samples\backoffice\extensions\Customers.Extensions\Customers.Extensions.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="fixtures/**" />
+    <None Remove="fixtures/**" />
+    <EmbeddedResource Remove="fixtures/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

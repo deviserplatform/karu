@@ -1,0 +1,2 @@
+error infra/identity.yaml:6:3 KARU712
+error infra/identity.yaml:6:28 KARU712

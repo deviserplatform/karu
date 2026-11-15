@@ -8,3 +8,11 @@ devIdentity:
     - { name: finance.dev,   roles: [Finance] }
     - { name: admin.dev,     roles: [Admin, Manager] }
     - { name: owner.dev,     roles: [Admin] }
+
+# OpenID Connect provider (ADR-0012): each deployment points authority at its own provider. In Development run
+# src/Karu.DevIdentityServer and start the runtime with --identity oidc (src/Karu.Runtime/README.md).
+provider:
+  kind: oidc
+  authority:    { setting: "Identity:Authority" }
+  clientId:     { setting: "Identity:ClientId" }
+  clientSecret: { secret: KARU_OIDC_CLIENT_SECRET }

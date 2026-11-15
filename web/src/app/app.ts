@@ -117,7 +117,7 @@ export class App {
     if (n && this.session.user()) untracked(() => this.notifications.start(n));
   });
   /** The dev users the switch offers: everyone but the signed-in user. */
-  protected others = computed(() => this.session.devUsers().filter((u) => u.name !== this.user()?.name));
+  protected others = computed(() => this.session.identity() !== 'dev' ? [] : this.session.devUsers().filter((u) => u.name !== this.user()?.name));
   protected switchTo(name: string) {
     this.menuOpen.set(false);
     void this.session.switchTo(name);

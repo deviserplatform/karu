@@ -43,6 +43,7 @@ public static class ModelRules
         RowFilterRules.Check(model, diags);
         EventRules.Check(model, diags);
         AccessRules.Check(model, diags);
+        IdentityRules.Check(model, diags);
         ApprovalRules.Check(model, diags);
         EscalationRules.Check(model, diags);
         JobRules.Check(model, diags);

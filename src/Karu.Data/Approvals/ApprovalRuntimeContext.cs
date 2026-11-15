@@ -32,8 +32,8 @@ public sealed class ApprovalRuntimeContext(PlatformUserStore users, IApproverDir
         pipeline.Notifications ??= _service ??= new NotificationService(pipeline.Dialect, Notifications);
         pipeline.ApprovalUsers = Users;
         pipeline.ApproverDirectory = Directory;
-        var subject = !caller.IsUnrestricted && caller.Name is { } name ? subjectForName(name) : null;
-        var actor = subject is not null && Directory.Find(subject) is not null
+        var subject = caller.IsUnrestricted ? null : caller.Subject ?? (caller.Name is { } name ? subjectForName(name) : null);
+        var actor = subject is not null && Directory.Find(subject, connection, transaction) is not null
             ? Users.Find(subject, connection, transaction) : null;
         return new SaveScope(connection, transaction, caller, pipeline, ModelCommit, actor);
     }

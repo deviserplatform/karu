@@ -34,6 +34,10 @@ public sealed record ExtensionLoadResult(IReadOnlyList<Diagnostic> Diagnostics, 
     /// when there are errors. <see cref="BoundJob.Type"/> comes from the extension's load context.</summary>
     public IReadOnlyDictionary<string, BoundJob> Jobs { get; init; } = new Dictionary<string, BoundJob>();
 
+    /// <summary>The one instance of the <c>claimMapping</c> adapter (a class deriving from the SDK's <c>IdentityAdapter</c>);
+    /// null without a provider, without <c>claimMapping</c> and when there are errors.</summary>
+    public IdentityAdapter? IdentityAdapter { get; init; }
+
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -69,7 +73,15 @@ public static class ExtensionLoader
     /// job contracts of <paramref name="jobs"/> to classes deriving from <c>ScheduledJob</c> after the ports (KARU933 at the
     /// contract key in <c>infra/jobs.yaml</c>); the bound jobs are in <see cref="ExtensionLoadResult.Jobs"/>. A model
     /// without job contracts needs no assembly for jobs.</summary>
-    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors, JobBindingDef jobs)
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors, JobBindingDef jobs) =>
+        Load(loaded, model, binding, connectors, jobs, null);
+
+    /// <summary>Like <see cref="Load(LoadedModel, AppModel, NotificationBindingDef, ConnectorBindingDef, JobBindingDef)"/>, and
+    /// binds <c>claimMapping</c> of <paramref name="identity"/> to a class deriving from <c>IdentityAdapter</c> after the jobs
+    /// (KARU934 at <c>claimMapping</c> in <c>infra/identity.yaml</c>); the instance is in
+    /// <see cref="ExtensionLoadResult.IdentityAdapter"/>. A null identity, or a provider without <c>claimMapping</c>, needs no
+    /// assembly for it.</summary>
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors, JobBindingDef jobs, IdentityDef? identity)
     {
         ArgumentNullException.ThrowIfNull(loaded);
         ArgumentNullException.ThrowIfNull(model);
@@ -109,6 +121,9 @@ public static class ExtensionLoader
         var jobMatch = JobMatcher.Match(jobs, assemblies, requireAll: complete);
         diagnostics.AddRange(jobMatch.Problems.Select(p => Diagnose(p, loaded)));
 
+        var adapter = IdentityAdapterMatcher.Match(identity, assemblies, requireAll: complete);
+        diagnostics.AddRange(adapter.Problems.Select(p => Diagnose(p, loaded)));
+
         var sorted = Sort(diagnostics);
         var failed = sorted.Any(d => d.Severity == Severity.Error);
         var invoker = failed ? null : new InProcessInvoker(match.Bound);
@@ -119,6 +134,7 @@ public static class ExtensionLoader
             Ports = failed ? new Dictionary<string, BoundAdapter>() : ports.Bound,
             Contracts = failed ? [] : match.Bound,
             Jobs = failed ? new Dictionary<string, BoundJob>() : jobMatch.Bound,
+            IdentityAdapter = failed ? null : adapter.Adapter,
         };
     }
 
@@ -279,6 +295,18 @@ public static class ExtensionLoader
         return key is not null
             ? Diagnostic.Error(key, Codes.JobClass, problem.Message)
             : Diagnostic.FileError(file?.Path ?? "infra/jobs.yaml", Codes.JobClass, problem.Message);
+    }
+
+    /// <summary>The KARU934 diagnostic of an adapter problem, at the <c>claimMapping</c> value in <c>infra/identity.yaml</c> (the
+    /// file at 1:1 when it cannot be found).</summary>
+    public static Diagnostic Diagnose(IdentityAdapterProblem problem, LoadedModel loaded)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        ArgumentNullException.ThrowIfNull(loaded);
+        var node = IdentityPositions.ProviderValue(loaded, "claimMapping");
+        return node is not null
+            ? Diagnostic.Error(node, Codes.IdentityAdapterClass, problem.Message)
+            : Diagnostic.FileError(loaded.Identity?.Path ?? IdentityPositions.File, Codes.IdentityAdapterClass, problem.Message);
     }
 
     /// <summary>Sorts and de-duplicates diagnostics as the loader does: file (ordinal), line, column, code.</summary>

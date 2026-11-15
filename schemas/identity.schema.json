@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Karu identity (infra/identity.yaml)",
-  "description": "How users sign in. This change supports the development identity only: named dev users with their roles, picked in the renderer. The runtime refuses devIdentity outside Development.",
+  "description": "How users sign in: the development identity, an OpenID Connect provider, or both (the dev identity runs in Development only).",
   "type": "object",
   "properties": {
     "devIdentity": {
@@ -42,10 +42,98 @@
         "users"
       ],
       "additionalProperties": false
+    },
+    "provider": {
+      "$ref": "#/definitions/provider"
     }
   },
-  "required": [
-    "devIdentity"
-  ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "definitions": {
+    "provider": {
+      "type": "object",
+      "description": "An OpenID Connect provider users sign in through (authorization code flow with PKCE).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "oidc"
+          ],
+          "description": "Provider kind; only oidc (OpenID Connect) is supported."
+        },
+        "authority": {
+          "$ref": "#/definitions/settingValue"
+        },
+        "clientId": {
+          "$ref": "#/definitions/settingValue"
+        },
+        "clientSecret": {
+          "$ref": "#/definitions/secretValue"
+        },
+        "scopes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[!#-\\[\\]-~]+$"
+          },
+          "description": "Scopes to request (default [openid, profile]); must include openid."
+        },
+        "rolesClaim": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:/-]+$",
+          "description": "ID token claim that holds the roles (default roles)."
+        },
+        "nameClaim": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:/-]+$",
+          "description": "ID token claim that holds the display name (default name)."
+        },
+        "claimMapping": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "description": "Class name of an identity adapter (deriving from IdentityAdapter) in the extension projects."
+        }
+      },
+      "required": [
+        "kind",
+        "authority",
+        "clientId",
+        "clientSecret"
+      ],
+      "additionalProperties": false
+    },
+    "settingValue": {
+      "type": "object",
+      "description": "exactly one of setting or secret: { setting: Name } or { secret: NAME }; literal values are not allowed",
+      "properties": {
+        "setting": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(:[A-Za-z][A-Za-z0-9_]*)*$",
+          "description": "A configuration key, e.g. TaxRegistry:BaseUrl."
+        },
+        "secret": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "An environment variable name, e.g. TAX_REGISTRY_API_KEY."
+        }
+      },
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false
+    },
+    "secretValue": {
+      "type": "object",
+      "description": "clientSecret takes { secret: NAME }, an environment variable; literal values and { setting } are not allowed",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "An environment variable name, e.g. KARU_OIDC_CLIENT_SECRET."
+        }
+      },
+      "required": [
+        "secret"
+      ],
+      "additionalProperties": false
+    }
+  }
 }

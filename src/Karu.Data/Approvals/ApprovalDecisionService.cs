@@ -130,7 +130,7 @@ public sealed class ApprovalDecisionService(IDialectProvider dialect, AppModel m
         var step = repository.GetStep(connection, transaction, assignment.StepId);
         var request = step is null ? null : repository.GetRequest(connection, transaction, step.RequestId);
         if (step is null || request is null) throw new ApprovalDecisionException(ApprovalDecisionError.NotFound);
-        var identity = runtime.Directory.Find(actor.Subject);
+        var identity = runtime.Directory.Find(actor.Subject, scope.Connection, scope.Transaction);
         var registered = repository.GetDefinition(connection, transaction, request.DefinitionId);
         var entityIdentity = registered is null ? null : repository.GetEntityType(connection, transaction, registered.EntityTypeId);
         var entity = entityIdentity is null ? null : model.FindEntity(entityIdentity.QualifiedName);
