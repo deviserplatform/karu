@@ -1,15 +1,19 @@
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { provideHttpClient, withFetch, withInterceptors, withXsrfConfiguration } from '@angular/common/http';
 import { ApplicationConfig, inject, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { MetadataService } from './core/metadata';
-import { SessionService } from './core/session';
+import { SessionService, sessionExpiry } from './core/session';
 import { buildRoutes } from './templates/registry';
 import { SignIn } from './templates/sign-in';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(withFetch()),
+    provideHttpClient(
+      withFetch(),
+      withXsrfConfiguration({ cookieName: 'XSRF-TOKEN', headerName: 'X-XSRF-TOKEN' }),
+      withInterceptors([sessionExpiry]),
+    ),
     // Start with no routes; the real table is built from metadata before first navigation.
     provideRouter([], withComponentInputBinding()),
     provideAppInitializer(async () => {

@@ -98,6 +98,8 @@ public class ConnectorSchemaTests
         Assert.Contains("'baseUrl'", d.Message);
         Assert.Contains("{ setting: Name } or { secret: NAME }", d.Message);
         Assert.Contains("literal values are not allowed", d.Message);
+        Assert.DoesNotContain("https://registry.example", d.Message);
+        Assert.Contains("but is a text value", d.Message);
     }
 
     [Fact]

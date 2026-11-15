@@ -13,6 +13,11 @@ public static class DevIdentity
 {
     public const string Scheme = "KaruDev";
     public const string CookieName = "karu_dev_user";
+    /// <summary>The claim that carries the persisted subject (<c>dev:&lt;name&gt;</c>), read by the access gate.</summary>
+    public const string SubjectClaim = "karu:subject";
+
+    /// <summary>The persisted subject of a dev user, ordinal on the exact name.</summary>
+    public static string SubjectFor(string exactName) => "dev:" + exactName;
 
     /// <summary>The startup refusal (exit 2) when <c>infra/identity.yaml</c> declares devIdentity outside Development.</summary>
     public const string RefusedMessage =
@@ -41,7 +46,7 @@ public sealed class DevIdentityHandler(
         if (!Request.Cookies.TryGetValue(DevIdentity.CookieName, out var name) || string.IsNullOrEmpty(name)
             || identity.FindDevUser(name) is not { } user)
             return Task.FromResult(AuthenticateResult.NoResult());
-        var claims = new List<Claim> { new(ClaimTypes.Name, user.Name) };
+        var claims = new List<Claim> { new(ClaimTypes.Name, user.Name), new(DevIdentity.SubjectClaim, DevIdentity.SubjectFor(user.Name)) };
         claims.AddRange(user.Roles.Select(r => new Claim(ClaimTypes.Role, r)));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, DevIdentity.Scheme));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, DevIdentity.Scheme)));

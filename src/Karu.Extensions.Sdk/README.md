@@ -956,6 +956,39 @@ await host.RunJob(new RefreshPremiumFlags(), context);   // a failing job throws
   platform: `TypeName: message` of the exception (the first inner one of an `AggregateException`), cut to 1000
   characters. The fake runs no model, command or database: commands and queries are only what the test sets.
 
+## Identity adapters
+
+With `claimMapping: MapGroups` under the model's `provider`, the runtime calls an identity adapter at every OIDC
+sign-in. It is a public, non-abstract class deriving from `IdentityAdapter` with a public parameterless constructor and
+the name given in `claimMapping`. The runtime makes one instance per process.
+
+```csharp
+using Karu.Extensions.Sdk;
+
+public sealed class MapGroups : IdentityAdapter
+{
+    public override IdentityMapping Map(IdentityClaims claims)
+    {
+        var roles = new List<string>();
+        foreach (var group in claims.ValuesOf("groups"))
+            if (group == "g-42") roles.Add("Manager");
+        return new IdentityMapping(roles);
+    }
+}
+```
+
+`IdentityClaims` has `Issuer`, `Subject`, `Claims` (each claim value as an `IdentityClaim(Type, Value)` pair, in token
+order), `DeclaredRoles` (the roles the model declares) and `ValuesOf(type)` (the values of that claim type, compared
+ordinally, in token order; empty when the type is absent). `IdentityMapping` has `Roles`, an optional `DisplayName` and an
+optional `Email`. The lists are copied read-only, so neither the runtime nor the adapter can change the other's list.
+
+- **Pure and synchronous.** `Map` returns a result from its arguments and does nothing else. It has no settings, no
+  services, no connection and no model, and makes no outside calls.
+- **Roles are filtered after mapping.** The runtime keeps only the declared roles (`System` and undeclared names are
+  dropped and logged), exactly as for roles read from a claim.
+- **A failure fails the sign-in.** An exception from `Map` ends the sign-in with no session and no stored change; the
+  browser goes to `/?signInError=1` and the log names the adapter class, not the token values.
+
 ## Testing extensions
 
 `src/Karu.Extensions.Testing` holds test helpers that work with any test framework (it references no test framework).

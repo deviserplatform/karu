@@ -3,9 +3,10 @@
 Tables the platform owns, apart from the tables of model entities. All names start with `karu_` (a reserved
 prefix, see the metamodel naming rule). They back approvals ([ADR-0025](../adr/0025-multi-step-approvals.md)),
 notifications ([ADR-0027](../adr/0027-notifications.md)) and the audit trail
-([ADR-0018](../adr/0018-cross-cutting-scope.md)). All of them are built: the runtime applies three platform migrations
-per provider (`0001_approvals.sql`, `0002_audit.sql`, `0003_notifications.sql` in `src/Karu.Data.Sqlite` and
-`src/Karu.Data.PostgreSql`), written by add-approvals-engine, add-conditions-audit-row-filter and add-notifications.
+([ADR-0018](../adr/0018-cross-cutting-scope.md)). All of them are built: the runtime applies five platform migrations
+per provider (`0001_approvals.sql`, `0002_audit.sql`, `0003_notifications.sql`, `0004_jobs_and_escalation.sql`,
+`0005_user_roles.sql` in `src/Karu.Data.Sqlite` and `src/Karu.Data.PostgreSql`), written by add-approvals-engine,
+add-conditions-audit-row-filter, add-notifications, add-jobs-and-escalation and add-oidc-sign-in.
 
 ## Rules
 
@@ -32,6 +33,7 @@ erDiagram
     karu_user ||--o{ karu_approval_assignment : "is approver"
     karu_user ||--o{ karu_notification : "is recipient"
     karu_user |o--o{ karu_audit_entry : "acts in"
+    karu_user ||--o{ karu_user_role : "holds"
     karu_entity_type ||--o{ karu_audit_entry : "audited record of"
     karu_audit_entry |o--o{ karu_audit_entry : "caused"
     karu_audit_entry ||--o{ karu_audit_change : "changes"
@@ -50,6 +52,7 @@ erDiagram
 | Table | Columns | Notes |
 | --- | --- | --- |
 | `karu_user` | `id` PK, `subject` UNIQUE, `display_name`, `email`, `first_seen_at`, `last_seen_at` | One row per identity-provider subject (ADR-0012), created at first sign-in. Also used by the audit trail. |
+| `karu_user_role` | `user_id` FK→`karu_user`, `role`, PK `(user_id, role)` | The roles a user had at the latest sign-in (platform migration 5, add-oidc-sign-in), compared case-sensitively. They are replaced at each sign-in (never merged) and are what assignment, escalation, notifications and approval eligibility use. Checks: `role` is not empty and not `System`. Index `ix_karu_user_role_role (role, user_id)`. No soft delete. A user who signed in before migration 5 has no rows until the next sign-in. |
 | `karu_entity_type` | `id` PK, `qualified_name` UNIQUE | `Orders.Order`. Registry of model entities that platform rows point at. |
 
 ## Approvals

@@ -9,6 +9,7 @@ using Karu.Metamodel;
 using Karu.Metamodel.Infra;
 using Karu.Model;
 using Karu.Model.Extensions;
+using Karu.Runtime.Identity;
 using Microsoft.Extensions.FileProviders;
 
 namespace Karu.Runtime;
@@ -43,7 +44,7 @@ public static class RuntimeHost
         if (build.HasErrors || build.Model is null) throw ModelErrors(build.Diagnostics);
         var model = build.Model;
 
-        var extensions = ExtensionLoader.Load(loaded, model, build.Notifications, build.Connectors, build.Jobs);
+        var extensions = ExtensionLoader.Load(loaded, model, build.Notifications, build.Connectors, build.Jobs, build.Identity);
         var diagnostics = ExtensionLoader.Sort(build.Diagnostics.Concat(extensions.Diagnostics));
         if (extensions.HasErrors || extensions.Invoker is null) throw ModelErrors(diagnostics);
 
@@ -75,6 +76,12 @@ public static class RuntimeHost
             // stops the start (exit 2) before any migration check; the gateway and the invoker are registered.
             ConnectorStartup.Configure(builder, loaded, model, build.Connectors, extensions, env);
             builder.Services.AddSingleton(time);
+            // Design D8 (add-oidc-sign-in): one identity runs; the provider's settings are resolved here (exit 2 before
+            // any migration check) and only when the provider runs.
+            var identityMode = IdentityStartup.Select(build.Identity, options.Identity, builder.Environment.IsDevelopment(), model.AccessChecks);
+            var identityValues = identityMode == IdentityMode.Oidc
+                ? IdentityStartup.ResolveProvider(builder, loaded, model.Name, build.Identity!.Provider!, env)
+                : null;
 
             var problems = MigrationStatus.Check(
                 provider, active.DatabaseFile,
@@ -115,7 +122,7 @@ public static class RuntimeHost
             // A factory registration: the container disposes what its factories return (not instances given to AddSingleton).
             builder.Services.AddSingleton(_ => active);
             builder.Services.AddSingleton(sp => new PlatformUserStore(sp.GetRequiredService<ActiveDataSource>().Provider, time));
-            builder.Services.AddSingleton<IApproverDirectory>(new DevApproverDirectory(build.Identity));
+            builder.Services.AddSingleton<IApproverDirectory>(sp => new PlatformUserDirectory(sp.GetRequiredService<ActiveDataSource>().Provider, sp.GetRequiredService<PlatformUserStore>()));
             // Design D10: the delivery worker exists when the model declares a rule or the binding has a channel beyond in-app (Pending
             // rows of an earlier model may wait for it). It is also the context's wake signal, so a committed write wakes it.
             if (model.Notifications.Any() || build.Notifications.Channels.Any(c => c.Adapter != NotificationBindingDef.InAppAdapter))
@@ -135,7 +142,7 @@ public static class RuntimeHost
             // Enable the gate for every runtime write, not just models with current definitions (history survives removal).
             builder.Services.AddSingleton(sp => new Karu.Data.Approvals.ApprovalRuntimeContext(
                 sp.GetRequiredService<PlatformUserStore>(), sp.GetRequiredService<IApproverDirectory>(), commit.Commit,
-                DevApproverDirectory.SubjectFor, build.Notifications, sp.GetService<NotificationDeliveryWorker>()));
+                DevIdentity.SubjectFor, build.Notifications, sp.GetService<NotificationDeliveryWorker>()));
             // Design D11: the extension invoker (with no contracts for a model without extensions) computes fields and
             // runs rules; RecordActions evaluates conditions only.
             builder.Services.AddSingleton(sp => new RecordService(sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<InProcessInvoker>(),
@@ -154,7 +161,7 @@ public static class RuntimeHost
             builder.Services.AddSingleton(metadata);
             // add-jobs-and-escalation D12: the scheduler, job runner and escalation exist only for a model with a job or an escalating step.
             JobStartup.Configure(builder, model, build.Jobs, extensions, commit.Commit, time);
-            if (build.Identity is { } identity) builder.Services.AddDevIdentity(identity);
+            IdentityStartup.Configure(builder, identityMode, model, build.Identity, identityValues, extensions.IdentityAdapter, time);
             var built = builder.Build();
             _ = built.Services.GetRequiredService<ActiveDataSource>(); // resolved now, so the container owns it from here
             app = built;
@@ -183,9 +190,11 @@ public static class RuntimeHost
                     await result.ExecuteAsync(context);
                 }
             });
-            if (build.Identity is not null) app.UseAuthentication();
+            IdentityStartup.UseBeforeGate(app, identityMode);
             app.UseAccessGate(model);
-            SessionEndpoints.Map(app, model, build.Identity);
+            IdentityStartup.UseAfterGate(app, identityMode);
+            IdentityStartup.MapEndpoints(app, identityMode);
+            SessionEndpoints.Map(app, model, build.Identity, identityMode);
             ApiEndpoints.Map(app, model, build.Ui, metadata);
             ApprovalEndpoints.Map(app, model);
             NotificationEndpoints.Map(app, model);

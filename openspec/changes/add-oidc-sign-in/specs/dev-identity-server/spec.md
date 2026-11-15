@@ -91,4 +91,4 @@ generated at start and never written to disk.
 #### Scenario: Runtime signs in through the server
 - **GIVEN** the runtime over the sample with `--identity oidc` pointed at the server
 - **WHEN** manager.dev completes sign-in
-- **THEN** `GET /api/session` on the runtime has user `{ "name": "manager.dev", "roles": ["Manager", "Sales"] }` and `"identity":"oidc"`
+- **THEN** `GET /api/session` on the runtime has user `{ "name": "manager.dev", "roles": ["Sales", "Manager"] }` (kept roles follow the declaration order of `app.yaml`; decided during apply) and `"identity":"oidc"`

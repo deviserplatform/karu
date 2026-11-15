@@ -20,7 +20,7 @@ public static class AccessGate
         if (user.Identity is not { IsAuthenticated: true } id)
             return model.AccessChecks ? new Caller(null, new HashSet<string>(StringComparer.Ordinal)) : Caller.Unrestricted;
         var roles = user.FindAll(ClaimTypes.Role).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-        return new Caller(id.Name, roles);
+        return new Caller(id.Name, roles) { Subject = user.FindFirst(DevIdentity.SubjectClaim)?.Value };
     }
 
     /// <summary>With access checks on, answers every <c>/api</c> request other than <c>/api/session</c> without a

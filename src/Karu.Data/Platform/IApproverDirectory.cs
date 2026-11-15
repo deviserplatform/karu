@@ -1,3 +1,5 @@
+using System.Data.Common;
+
 namespace Karu.Data.Platform;
 
 /// <summary>Current configured identity, not a persisted user or an assignment snapshot. Subjects/roles are ordinal.</summary>
@@ -14,4 +16,11 @@ public interface IApproverDirectory
     ApproverIdentity? Find(string subject);
     IReadOnlyList<ApproverIdentity> ForRole(string role);
     bool HasRole(string subject, string role);
+
+    /// <summary>Same as <see cref="Find(string)"/> inside the caller's connection and transaction. Directories without a
+    /// store ignore both.</summary>
+    ApproverIdentity? Find(string subject, DbConnection connection, DbTransaction? transaction) => Find(subject);
+
+    /// <summary>Same as <see cref="ForRole(string)"/> inside the caller's connection and transaction.</summary>
+    IReadOnlyList<ApproverIdentity> ForRole(string role, DbConnection connection, DbTransaction? transaction) => ForRole(role);
 }

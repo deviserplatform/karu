@@ -70,7 +70,7 @@ public sealed class NotificationInboxService(IDialectProvider dialect, AppModel 
             var scope = runtime.Scope(connection, transaction, caller, new SavePipeline(dialect, model));
             if (scope.InitiatingActor is not { } actor) throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
             // The roles now, from the directory, decide the link (a role removed since sign-in stops it).
-            var identity = runtime.Directory.Find(actor.Subject) ?? throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
+            var identity = runtime.Directory.Find(actor.Subject, scope.Connection, scope.Transaction) ?? throw new ApprovalDecisionException(ApprovalDecisionError.Unauthenticated);
             return read(scope, actor, new Caller(caller.Name, identity.Roles.ToHashSet(StringComparer.Ordinal)));
         }
         catch (DbException error) { throw new ApprovalFailedException(error); }

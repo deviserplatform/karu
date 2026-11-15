@@ -65,17 +65,17 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Model.Tests`,
 then the backend gate.
 
-- [ ] 1.1 Extend the schema per design D2. Verify in `IdentityProviderSchemaTests`: "Literal client secret" (message
+- [x] 1.1 Extend the schema per design D2. Verify in `IdentityProviderSchemaTests`: "Literal client secret" (message
       without the value), "Client secret from configuration", "OIDC provider not supported yet" (`kind: saml`), a
       misspelt provider key with did-you-mean, `scopes: []`, a `claimMapping` in camelCase, the copied `settingValue`
       equal to the one in `connectors.schema.json`, and a literal connector setting whose message no longer contains
       its value.
-- [ ] 1.2 Add the metamodel types and `Caller.Subject`. Verify in `IdentityProviderMetamodelTests` the constructor
+- [x] 1.2 Add the metamodel types and `Caller.Subject`. Verify in `IdentityProviderMetamodelTests` the constructor
       refusals (secret from a setting, empty claim, scopes without openid), the defaults, `Caller.Subject` default null
       and not used by `Access`, and the layer boundary test.
-- [ ] 1.3 Build the provider. Verify "Provider loads with defaults", "Provider only" (metamodel delta), a model with
+- [x] 1.3 Build the provider. Verify "Provider loads with defaults", "Provider only" (metamodel delta), a model with
       only `devIdentity` building no provider, and that the sample (unchanged) builds exactly as before.
-- [ ] 1.4 Rules and codes. Verify "Scopes without openid", "Repeated scope", "Identity file with neither" (KARU706
+- [x] 1.4 Rules and codes. Verify "Scopes without openid", "Repeated scope", "Identity file with neither" (KARU706
       text), "Roles without identity" unchanged, and the generic `expected.txt` fixture test.
 
 ## 2. SDK identity adapter
@@ -87,9 +87,9 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~IdentitySdk|FullyQualifiedName~SdkBoundary"`,
 then the backend gate.
 
-- [ ] 2.1 Add the types. Verify "Adapter compiles against the SDK alone", "Claims in token order", `ValuesOf` with an
+- [x] 2.1 Add the types. Verify "Adapter compiles against the SDK alone", "Claims in token order", `ValuesOf` with an
       absent type, and that the returned and given lists cannot be changed by the caller.
-- [ ] 2.2 Document the adapter. Verify the README example compiles in `IdentitySdkTests` and states: pure, synchronous,
+- [x] 2.2 Document the adapter. Verify the README example compiles in `IdentitySdkTests` and states: pure, synchronous,
       no settings or outside calls, roles filtered to declared roles after mapping, an exception fails the sign-in.
 
 ## 3. Platform migration 5 and the user role store
@@ -108,13 +108,13 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~PlatformMigration|FullyQualifiedName~PlatformSql|FullyQualifiedName~UserRoleStore" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~PlatformMigration|FullyQualifiedName~UserRoleStore" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~PlatformStartup"`,
 then the backend gate.
 
-- [ ] 3.1 Migration 5 on both dialects. Verify "Upgrade with history" (users, approvals, notifications at version 4,
+- [x] 3.1 Migration 5 on both dialects. Verify "Upgrade with history" (users, approvals, notifications at version 4,
       then 5: rows unchanged, table empty, `foreign_key_check` empty on SQLite) and "System refused by the table"
       plus an empty role, on SQLite and PostgreSQL.
-- [ ] 3.2 `SignIn`. Verify "Roles replaced", the user's id and `first_seen_at` kept, `System` and empty roles refused
+- [x] 3.2 `SignIn`. Verify "Roles replaced", the user's id and `first_seen_at` kept, `System` and empty roles refused
       by the store before SQL, a failure in the role insert rolling the user upsert back, and "Concurrent sign-ins of
       one user" with two connections on both dialects.
-- [ ] 3.3 Reads. Verify `RolesOf` ordinal order, "Case kept", `UsersWithRole` ordered by id inside a caller's
+- [x] 3.3 Reads. Verify `RolesOf` ordinal order, "Case kept", `UsersWithRole` ordered by id inside a caller's
       transaction (sees that transaction's uncommitted sign-in), and that `Upsert` alone leaves roles unchanged.
 
 ## 4. Development identity server
@@ -135,15 +135,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.DevIdentityServer.Tests && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~ProjectBoundary"`,
 then the backend gate.
 
-- [ ] 4.1 Host and options. Verify "Refused in Production", "No secret" (and that a set secret is never printed),
+- [x] 4.1 Host and options. Verify "Refused in Production", "No secret" (and that a set secret is never printed),
       "Model without dev users", a model with errors printing its diagnostics, and the option defaults.
-- [ ] 4.2 Discovery and sign-in page. Verify the discovery document (issuer, endpoints, `code` only, `S256` only, a
+- [x] 4.2 Discovery and sign-in page. Verify the discovery document (issuer, endpoints, `code` only, `S256` only, a
       signing key), "Users listed" over `samples/backoffice` (read-only use), HTML encoding of names, and "Unknown
       user posted".
-- [ ] 4.3 Code flow. Verify "Manager signs in" (ID token `sub`, `name`, `roles`, signature checked against the JWKS
+- [x] 4.3 Code flow. Verify "Manager signs in" (ID token `sub`, `name`, `roles`, signature checked against the JWKS
       key), "Wrong code verifier", "Missing code challenge", "Implicit flow refused", "Unknown client", "Other
       redirect URI" and "Wrong client secret".
-- [ ] 4.4 Boundary and docs. Verify `ProjectBoundaryTests` and that the README commands run as written (start, sign
+- [x] 4.4 Boundary and docs. Verify `ProjectBoundaryTests` and that the README commands run as written (start, sign
       in by hand with curl to the discovery document).
 
 ## 5. Stored-role directory for approvals, escalation and notifications
@@ -163,15 +163,15 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Approval|FullyQualifiedName~Notification|FullyQualifiedName~StoredRole|FullyQualifiedName~PlatformUserDirectory" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Approval|FullyQualifiedName~Notification|FullyQualifiedName~StoredRole|FullyQualifiedName~PlatformUserDirectory"`,
 then the backend gate.
 
-- [ ] 5.1 Directory. Verify `Find` (unknown subject null, roles from the table), `ForRole` inside the caller's
+- [x] 5.1 Directory. Verify `Find` (unknown subject null, roles from the table), `ForRole` inside the caller's
       transaction, and the default overloads delegating for an in-memory directory.
-- [ ] 5.2 Approvals. Verify "Unsigned-in and newly signed-in users", "Role revoked" (sign in again without Manager:
+- [x] 5.2 Approvals. Verify "Unsigned-in and newly signed-in users", "Role revoked" (sign in again without Manager:
       pending list omits it, decision 403), `canDecide` false after revocation, and a resolver subject accepted only
       when its user row exists, on SQLite and PostgreSQL.
-- [ ] 5.3 Escalation and notifications. Verify "No Admin has signed in", "Escalation role revoked", "Role member who
+- [x] 5.3 Escalation and notifications. Verify "No Admin has signed in", "Escalation role revoked", "Role member who
       never signed in", "Nobody to tell" and "Role stored at sign-in, not configured" (a directory whose stored roles
       differ from a configured list), on both dialects.
-- [ ] 5.4 Actor. Verify a caller with `Subject` set resolves its actor by subject even when its name differs, and a
+- [x] 5.4 Actor. Verify a caller with `Subject` set resolves its actor by subject even when its name differs, and a
       caller without `Subject` still resolves through `subjectForName`.
 
 ## 6. Identity adapter matching and extension loading
@@ -189,10 +189,10 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests --filter "FullyQualifiedName~IdentityAdapter|FullyQualifiedName~ExtensionLoader|FullyQualifiedName~JobMatcher" && dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~IdentityValidate|FullyQualifiedName~Validate"`,
 then the backend gate.
 
-- [ ] 6.1 Matching (KARU934). Verify "Missing adapter class" (with did-you-mean), "Two adapter classes", abstract,
+- [x] 6.1 Matching (KARU934). Verify "Missing adapter class" (with did-you-mean), "Two adapter classes", abstract,
       not public, no parameterless constructor and a throwing constructor, through `karu validate` with positions in
       `infra/identity.yaml`.
-- [ ] 6.2 Loader. Verify `ExtensionLoadResult.IdentityAdapter` for the good case, a provider without `claimMapping`
+- [x] 6.2 Loader. Verify `ExtensionLoadResult.IdentityAdapter` for the good case, a provider without `claimMapping`
       and a model without a provider needing no assembly, no KARU908/KARU916 for adapter classes, and the older
       overloads unchanged.
 
@@ -209,11 +209,11 @@ Files:
 Test: `cd web && npm ci && npm run build && npx playwright test e2e/provider-sign-in.spec.ts e2e/session.spec.ts e2e/my-approvals.spec.ts e2e/notifications.spec.ts`,
 then the frontend gate and the backend gate.
 
-- [ ] 7.1 Session contract. Verify a session body without `identity` behaves as today (dev when dev users are listed,
+- [x] 7.1 Session contract. Verify a session body without `identity` behaves as today (dev when dev users are listed,
       access checks off on 404), and "Sign in as a dev user", "Switch user" and "Runtime without sessions" unchanged.
-- [ ] 7.2 Provider sign-in page and header. Verify "Sign in button" (exact encoded URL, no POST), "Failed sign-in
+- [x] 7.2 Provider sign-in page and header. Verify "Sign in button" (exact encoded URL, no POST), "Failed sign-in
       shown", and "Sign out" (no Switch user, one DELETE, sign-in page shown).
-- [ ] 7.3 401 and XSRF. Verify "Expired provider session" (exactly one navigation), "Without the provider unchanged",
+- [x] 7.3 401 and XSRF. Verify "Expired provider session" (exactly one navigation), "Without the provider unchanged",
       and "Header sent" (POST carries `X-XSRF-TOKEN: abc`, GET does not), in both viewport projects.
 
 ## 8. Runtime identity selection, settings and dev sign-in
@@ -235,18 +235,18 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Session|FullyQualifiedName~Identity|FullyQualifiedName~StoredRole|FullyQualifiedName~Approval|FullyQualifiedName~Startup"`,
 then the backend gate.
 
-- [ ] 8.1 Selection. Verify "Default is the dev identity" (on `oidc-and-dev`), "Provider selected" (`POST
+- [x] 8.1 Selection. Verify "Default is the dev identity" (on `oidc-and-dev`), "Provider selected" (`POST
       /api/session` 404, `devUsers` empty), "Undeclared choice", "Unknown value", "Dev identity asked for in
       Production", "Roles without a provider in Production", "Both declared in Production", and the argument winning
       over `KARU_IDENTITY`.
-- [ ] 8.2 Settings. Verify "Missing secret" (KARU709 at `clientSecret`, value never printed), a missing setting at
+- [x] 8.2 Settings. Verify "Missing secret" (KARU709 at `clientSecret`, value never printed), a missing setting at
       `authority`, "Dev identity needs no provider values", and a secret read from the user secrets store in
       Development only.
-- [ ] 8.3 Dev sign-in and directory. Verify "Sign in" with `"identity":"dev"`, "Access checks off" with
+- [x] 8.3 Dev sign-in and directory. Verify "Sign in" with `"identity":"dev"`, "Access checks off" with
       `"identity":null`, "Roles stored at dev sign-in", "Dev sign-in with the provider running", that `RuntimeHost`
       registers `PlatformUserDirectory` and no type named `DevApproverDirectory` exists, and "Configuration is read at
       sign-in only" through the API (restart with an edited identity file).
-- [ ] 8.4 KARU934 at startup. Verify a fixture with a missing adapter class exits 2 with KARU934, and the README
+- [x] 8.4 KARU934 at startup. Verify a fixture with a missing adapter class exits 2 with KARU934, and the README
       section matches the implemented messages.
 
 ## 9. Provider session: OIDC handler, cookie session and sign-in completion
@@ -268,16 +268,16 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Oidc|FullyQualifiedName~ReturnUrl|FullyQualifiedName~Session" && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~ProjectBoundary"`,
 then the backend gate.
 
-- [ ] 9.1 Challenge. Verify "Challenge parameters" with a static configuration (no network), the cookie options
+- [x] 9.1 Challenge. Verify "Challenge parameters" with a static configuration (no network), the cookie options
       (`karu_session` HttpOnly, SameSite=Lax, Secure in Production), and Lax correlation and nonce cookies.
-- [ ] 9.2 Completion. Verify "Undeclared role dropped", "Other roles claim", "No role", "Same person twice", "Persistence
+- [x] 9.2 Completion. Verify "Undeclared role dropped", "Other roles claim", "No role", "Same person twice", "Persistence
       fails" (no cookie, `/?signInError=1`), and the principal holding only Karu claims, through the test scheme on
       SQLite and PostgreSQL.
-- [ ] 9.3 Session. Verify "No session" (401, no `Location`), "Expired session" with the test clock, "Restart ends
+- [x] 9.3 Session. Verify "No session" (401, no `Location`), "Expired session" with the test clock, "Restart ends
       sessions", "Replayed cookie after sign-out", and `GET /api/session` showing the display name and roles.
-- [ ] 9.4 Return URL. Verify "Local path kept", "Open redirect refused" (four forms) and a missing `returnUrl`, at
+- [x] 9.4 Return URL. Verify "Local path kept", "Open redirect refused" (four forms) and a missing `returnUrl`, at
       `ReturnUrl.Local` and through sign-in.
-- [ ] 9.5 Boundary and docs. Verify `ProjectBoundaryTests` and that the README section matches the options and paths.
+- [x] 9.5 Boundary and docs. Verify `ProjectBoundaryTests` and that the README section matches the options and paths.
 
 ## 10. Antiforgery, identity adapter at sign-in and failed sign-in
 
@@ -295,12 +295,12 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Oidc|FullyQualifiedName~Session"`,
 then the backend gate.
 
-- [ ] 10.1 Antiforgery. Verify "Missing token" (exact body, nothing written), "Token from another session", "Valid
+- [x] 10.1 Antiforgery. Verify "Missing token" (exact body, nothing written), "Token from another session", "Valid
       token", "Dev identity exempt", `PUT`, `DELETE` and `DELETE /api/session` with a provider session, and that `GET`
       needs no token.
-- [ ] 10.2 Adapter. Verify "Adapter maps groups", "Adapter returns an undeclared role" and "Adapter throws" (no
+- [x] 10.2 Adapter. Verify "Adapter maps groups", "Adapter returns an undeclared role" and "Adapter throws" (no
       session, user and roles unchanged, log names the class).
-- [ ] 10.3 Failures and leaks. Verify "Provider error", a state mismatch, and "Values never printed" (`sk-test-123`
+- [x] 10.3 Failures and leaks. Verify "Provider error", a state mismatch, and "Values never printed" (`sk-test-123`
       and a fake token absent from logs, bodies and headers).
 
 ## 11. Sample, sample-based tests and docs
@@ -326,12 +326,12 @@ Files:
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~Sample"`,
 then the backend gate and the frontend gate.
 
-- [ ] 11.1 Sample. Verify `karu validate samples/backoffice` exits 0 with no warnings, "Pilot model loads", "Pilot dev
+- [x] 11.1 Sample. Verify `karu validate samples/backoffice` exits 0 with no warnings, "Pilot model loads", "Pilot dev
       users" (metamodel delta), and `karu migrations add samples/backoffice check-no-change` reports no change and
       writes nothing.
-- [ ] 11.2 Sample API. Verify "Provider Manager approves" and "Signed in before the upgrade" on SQLite and PostgreSQL,
+- [x] 11.2 Sample API. Verify "Provider Manager approves" and "Signed in before the upgrade" on SQLite and PostgreSQL,
       and that the dev identity still is the Development default for the sample.
-- [ ] 11.3 Docs. Verify each amendment matches the built behaviour and names what stays open, and that the backend and
+- [x] 11.3 Docs. Verify each amendment matches the built behaviour and names what stays open, and that the backend and
       frontend gates are green with the smoke suite unchanged.
 
 ## 12. Provider sign-in end to end
@@ -350,20 +350,20 @@ Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localh
 then `cd web && npm ci && npm run build && npx playwright test e2e/oidc.spec.ts`, then the backend gate and the
 frontend gate.
 
-- [ ] 12.1 Backend full flow. Verify "Runtime signs in through the server", "Code redeemed" (code verifier and secret
+- [x] 12.1 Backend full flow. Verify "Runtime signs in through the server", "Code redeemed" (code verifier and secret
       sent), and "Nothing token-like in the browser" (`karu_session` is HttpOnly and no cookie or body holds a JWT).
-- [ ] 12.2 Playwright. Verify "Manager signs in through the development server" in both viewport projects, with the
+- [x] 12.2 Playwright. Verify "Manager signs in through the development server" in both viewport projects, with the
       main smoke runtime on 5180 untouched and every process stopped after the run.
 
 ## 13. Integration
 
-- [ ] 13.1 Run `openspec validate add-oidc-sign-in --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
+- [x] 13.1 Run `openspec validate add-oidc-sign-in --strict`, the backend gate with `KARU_TEST_POSTGRES` set (no
       PostgreSQL test skipped) and the frontend gate on the merged branch. Verify all pass.
-- [ ] 13.2 By hand, following `src/Karu.Runtime/README.md`: start the development server and the sample runtime with
-      `--identity oidc`; sign in as manager.dev, approve a product created by sales.dev, sign out and check that the
+- [x] 13.2 By hand, following `src/Karu.Runtime/README.md`: start the development server and the sample runtime with
+      `--identity oidc`; sign in as manager.dev, approve a product created by admin.dev (only Manager may create products; decided during apply), sign out and check that the
       old cookie is refused; start with the dev identity in Production and check exit 2; call `/api/data` without a
       session and check 401. Record the commands and results in the group report.
-- [ ] 13.3 Walk the review focus of the phase-4 plan: the dev identity outside Development; CSRF on POST, PUT and
+- [x] 13.3 Walk the review focus of the phase-4 plan: the dev identity outside Development; CSRF on POST, PUT and
       DELETE; open redirects; tokens or secrets in the browser or logs; undeclared roles; sign-out; duplicate
       `karu_user` rows; role lookups reading the dev configuration; the development server outside Development or
       referenced by the runtime; provider-specific code in the runtime. Verify each by a named test or a recorded

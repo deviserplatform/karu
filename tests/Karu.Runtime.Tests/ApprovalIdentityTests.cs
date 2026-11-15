@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
 using Karu.Data.Platform;
-using Karu.Metamodel.Infra;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Karu.Runtime.Tests;
@@ -18,42 +17,57 @@ public sealed class ApprovalIdentityTests
         using var fixture = new PlatformRuntimeFixture(postgres, identity: true);
         using var app = fixture.Build();
         var directory = app.Services.GetRequiredService<IApproverDirectory>();
+        Assert.IsType<PlatformUserDirectory>(directory);
         var store = app.Services.GetRequiredService<PlatformUserStore>();
-        Assert.Equal(new[] { "dev:manager.dev", "dev:admin.dev" }, directory.ForRole("Manager").Select(u => u.Subject));
-        Assert.Empty(directory.ForRole("manager"));
-        Assert.Null(directory.Find("dev:Manager.dev"));
-        Assert.True(directory.HasRole("dev:manager.dev", "Manager"));
-        Assert.False(directory.HasRole("dev:manager.dev", "manager"));
+        // Nobody has signed in yet: the directory knows no one, whatever infra/identity.yaml says.
+        Assert.Empty(directory.ForRole("Manager"));
         using var db = fixture.Provider.Connections.Open();
         using var transaction = db.BeginTransaction();
         Assert.Empty(store.ForRole("Manager", directory, db, transaction));
         Assert.Null(store.Find("dev:manager.dev", db, transaction)); // Pre-upgrade cookies need POST again.
         transaction.Rollback();
-        var manager = store.Upsert("dev:manager.dev", "manager.dev", null);
-        store.Upsert("dev:removed.dev", "removed.dev", null); // Historical persisted subject is not current configuration.
-        using var active = db.BeginTransaction();
-        Assert.Equal(manager.Id, Assert.Single(store.ForRole("Manager", directory, db, active)).Id);
-        Assert.Equal(2, db.QuerySingle<int>("SELECT count(*) FROM karu_user", transaction: active)); // Enumeration did not provision admin.
-        var revoked = new DevApproverDirectory(new IdentityDef([new("manager.dev", ["Sales"])]));
-        Assert.Empty(store.ForRole("Manager", revoked, db, active));
-        Assert.False(revoked.HasRole("dev:manager.dev", "Manager"));
-        Assert.Null(revoked.Find("dev:removed.dev"));
-        active.Rollback();
+        var manager = store.SignIn("dev:manager.dev", "manager.dev", null, ["Manager", "Sales"]);
+        store.SignIn("dev:admin.dev", "admin.dev", null, ["Admin", "Manager"]);
+        store.SignIn("dev:removed.dev", "removed.dev", null, ["Sales"]); // Historical persisted subject is not current configuration.
+        Assert.Equal(new[] { "dev:manager.dev", "dev:admin.dev" }, directory.ForRole("Manager").Select(u => u.Subject));
+        Assert.Empty(directory.ForRole("manager"));
+        Assert.Null(directory.Find("dev:Manager.dev"));
+        Assert.True(directory.HasRole("dev:manager.dev", "Manager"));
+        Assert.False(directory.HasRole("dev:manager.dev", "manager"));
+        using (var active = db.BeginTransaction())
+        {
+            Assert.Equal(new[] { manager.Id }, store.ForRole("Manager", directory, db, active).Take(1).Select(u => u.Id));
+            Assert.Equal(3, db.QuerySingle<int>("SELECT count(*) FROM karu_user", transaction: active));
+            active.Rollback();
+        }
+        // A later sign-in replaces the stored roles; the directory follows the table, not the configuration.
+        store.SignIn("dev:manager.dev", "manager.dev", null, ["Sales"]);
+        using var revoked = db.BeginTransaction();
+        Assert.Equal(new[] { "dev:admin.dev" }, store.ForRole("Manager", directory, db, revoked).Select(u => u.Subject));
+        Assert.False(directory.HasRole("dev:manager.dev", "Manager"));
+        Assert.Equal(new[] { "Sales" }, directory.Find("dev:removed.dev")!.Roles);
+        revoked.Rollback();
     }
 
     [Fact]
-    public void Directory_without_identity_is_empty_and_defensive()
+    public void Directory_is_defensive_and_ordinal()
     {
-        Assert.Empty(new DevApproverDirectory(null).ForRole("Manager"));
-        Assert.Null(new DevApproverDirectory(null).Find("dev:manager.dev"));
+        using var db = new PlatformTestDatabase(false);
+        db.Sync(RegistrySyncTests.Model());
+        var store = new PlatformUserStore(db.Provider, TimeProvider.System);
+        var directory = new PlatformUserDirectory(db.Provider, store);
+        Assert.Empty(directory.ForRole("Manager"));
+        Assert.Null(directory.Find("dev:Case.dev"));
         var roles = new List<string> { "Manager" };
-        var users = new List<DevUserDef> { new("Case.dev", roles), new("case.dev", ["Sales"]) };
-        var directory = new DevApproverDirectory(new(users));
-        roles.Clear(); users.Clear();
+        store.SignIn("dev:Case.dev", "Case.dev", null, roles);
+        store.SignIn("dev:case.dev", "case.dev", null, ["Sales"]);
+        store.SignIn("dev:norole.dev", "norole.dev", null, []);
+        roles.Clear();
         Assert.True(directory.HasRole("dev:Case.dev", "Manager"));
         Assert.False(directory.HasRole("dev:case.dev", "Manager"));
         Assert.Equal("Case.dev", directory.Find("dev:Case.dev")!.DisplayName);
-        Assert.Equal("dev:Case.dev", DevApproverDirectory.SubjectFor("Case.dev"));
+        Assert.Empty(directory.Find("dev:norole.dev")!.Roles); // found with zero roles
+        Assert.Equal("dev:Case.dev", DevIdentity.SubjectFor("Case.dev"));
     }
 
     [Fact] public Task Sqlite_failed_commit_issues_no_cookie_and_retry_succeeds() => FailedCommit(false);
@@ -160,7 +174,7 @@ public sealed class ApprovalIdentityTests
         using var client = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = new(app.Urls.Single()) };
         using var db = fixture.Provider.Connections.Open();
         var anonymous = await client.GetFromJsonAsync<JsonElement>("/api/session");
-        Assert.Equal(new[] { "accessChecks", "user", "devUsers" }, anonymous.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(new[] { "accessChecks", "identity", "user", "devUsers" }, anonymous.EnumerateObject().Select(p => p.Name));
         Assert.Equal(6, anonymous.GetProperty("devUsers").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, anonymous.GetProperty("user").ValueKind);
         using var oldCookie = new HttpRequestMessage(HttpMethod.Get, "/api/session");
@@ -175,8 +189,10 @@ public sealed class ApprovalIdentityTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith("karu_dev_user=manager.dev;", StringComparison.Ordinal));
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(new[] { "accessChecks", "user", "devUsers" }, json.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(new[] { "accessChecks", "identity", "user", "devUsers" }, json.EnumerateObject().Select(p => p.Name));
         Assert.Equal("""{"name":"manager.dev","roles":["Manager","Sales"]}""", json.GetProperty("user").GetRawText());
+        Assert.Equal("dev", json.GetProperty("identity").GetString());
+        Assert.Equal(new[] { "Manager", "Sales" }, db.Query<string>("SELECT r.role FROM karu_user_role r JOIN karu_user u ON u.id = r.user_id WHERE u.subject = 'dev:manager.dev' ORDER BY r.role"));
         var first = db.QuerySingle("SELECT * FROM karu_user");
         Assert.Equal("dev:manager.dev", (string)first.subject);
         Assert.Equal("manager.dev", (string)first.display_name);

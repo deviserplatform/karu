@@ -1,11 +1,12 @@
 namespace Karu.Data.Platform;
 
-public enum PlatformTable { User, EntityType, ApprovalDefinition, ApprovalRequest, ApprovalStep, ApprovalAssignment, ApprovalAudit, AuditEntry, AuditChange, NotificationChannel, NotificationDefinition, Notification, NotificationDelivery, JobRun }
+public enum PlatformTable { User, EntityType, ApprovalDefinition, ApprovalRequest, ApprovalStep, ApprovalAssignment, ApprovalAudit, AuditEntry, AuditChange, NotificationChannel, NotificationDefinition, Notification, NotificationDelivery, JobRun, UserRole }
 public enum PlatformColumn
 {
     Id, Subject, DisplayName, Email, FirstSeenAt, LastSeenAt, QualifiedName, EntityTypeId, DefinitionId, RecordId, Status, ModelCommit, RequestedBy, RequestedAt, CompletedAt, TriggerField, TriggerState, RequestId, StepNo, StepName, Rule, ActivatedAt, ApproverKind, ApproverRole, StepId, ApproverId, Comment, DecidedAt, AssignmentId, Action, ActorId, ActorKind, CommandName, TargetEntityTypeId, TargetRecordId, RequestModelCommit, ExecutionModelCommit, OccurredAt, CauseEntryId, EntryId, FieldName, OldValue, NewValue, ErasedAt,
     Name, RecipientId, MessageKey, MessageText, CreatedAt, ReadAt, NotificationId, ChannelId, Attempts, LastError, NextAttemptAt, SentAt,
-    JobName, StartedAt, FinishedAt, ErrorSummary, EscalateAfter, EscalateRole, EscalateAt, EscalatedAt, Source
+    JobName, StartedAt, FinishedAt, ErrorSummary, EscalateAfter, EscalateRole, EscalateAt, EscalatedAt, Source,
+    UserId, Role
 }
 
 public enum PlatformOperator { LessThan, LessOrEqual, GreaterThan, GreaterOrEqual }
@@ -43,6 +44,7 @@ public static class PlatformSchema
         [PlatformTable.Notification] = [PlatformColumn.Id, PlatformColumn.DefinitionId, PlatformColumn.RecipientId, PlatformColumn.EntityTypeId, PlatformColumn.RecordId, PlatformColumn.MessageKey, PlatformColumn.MessageText, PlatformColumn.CreatedAt, PlatformColumn.ReadAt],
         [PlatformTable.NotificationDelivery] = [PlatformColumn.Id, PlatformColumn.NotificationId, PlatformColumn.ChannelId, PlatformColumn.Status, PlatformColumn.Attempts, PlatformColumn.LastError, PlatformColumn.NextAttemptAt, PlatformColumn.SentAt],
         [PlatformTable.JobRun] = [PlatformColumn.Id, PlatformColumn.JobName, PlatformColumn.StartedAt, PlatformColumn.FinishedAt, PlatformColumn.Status, PlatformColumn.ErrorSummary, PlatformColumn.ModelCommit],
+        [PlatformTable.UserRole] = [PlatformColumn.UserId, PlatformColumn.Role],
     };
     public static IReadOnlyList<PlatformColumn> ColumnsFor(PlatformTable table) =>
         Columns.TryGetValue(table, out var columns) ? Array.AsReadOnly(columns) : throw new ArgumentException("Unknown platform table.", nameof(table));
@@ -63,6 +65,7 @@ public static class PlatformSchema
         PlatformTable.Notification => "karu_notification",
         PlatformTable.NotificationDelivery => "karu_notification_delivery",
         PlatformTable.JobRun => "karu_job_run",
+        PlatformTable.UserRole => "karu_user_role",
         _ => throw new ArgumentException("Unknown platform table.", nameof(table))
     };
     public static string ColumnName(PlatformColumn column) => column switch
@@ -132,6 +135,8 @@ public static class PlatformSchema
         PlatformColumn.EscalateAt => "escalate_at",
         PlatformColumn.EscalatedAt => "escalated_at",
         PlatformColumn.Source => "source",
+        PlatformColumn.UserId => "user_id",
+        PlatformColumn.Role => "role",
         _ => throw new ArgumentException("Unknown platform column.", nameof(column))
     };
     public static void Validate(PlatformTable table, IEnumerable<PlatformColumn> columns)

@@ -81,8 +81,18 @@ public class LayerBoundaryTests
     {
         var infra = typeof(AppModel).Assembly.GetTypes().Where(t => t.Namespace == InfraNamespace && t.IsPublic).Select(t => t.Name).ToHashSet();
         foreach (var name in new[] { "IdentityDef", "DevUserDef", "NotificationBindingDef", "ChannelBindingDef",
-            "ConnectorBindingDef", "PortBindingDef", "SettingRefDef", "SettingSource", "JobBindingDef", "JobDef", "JobContractDef" })
+            "ConnectorBindingDef", "PortBindingDef", "SettingRefDef", "SettingSource", "JobBindingDef", "JobDef", "JobContractDef", "IdentityProviderDef" })
             Assert.Contains(name, infra);
+    }
+
+    [Fact]
+    public void The_identity_provider_stays_off_the_application_model()
+    {
+        var all = typeof(AppModel).Assembly.GetTypes().Where(t => t.IsPublic).ToDictionary(t => t.Name, t => t.Namespace);
+        Assert.Equal(InfraNamespace, all["IdentityProviderDef"]);
+        Assert.DoesNotContain(Violations(ApplicationTypes()), v => v.Contains("IdentityProvider") || v.StartsWith("AppModel") || v.StartsWith("Caller"));
+        Assert.DoesNotContain(typeof(AppModel).GetProperties(), p => p.PropertyType.Name.Contains("Identity"));
+        Assert.DoesNotContain(typeof(AppModel).GetConstructors().SelectMany(c => c.GetParameters()), p => p.ParameterType.Name.Contains("Identity"));
     }
 
     [Fact]
@@ -104,6 +114,7 @@ public class LayerBoundaryTests
     public sealed class PlantedBinding { public NotificationBindingDef? Binding { get; init; } public PlantedBinding(IReadOnlyList<ChannelBindingDef> channels) { _ = channels; } }
     public sealed class PlantedConnectors { public ConnectorBindingDef? Binding { get; init; } public PortBindingDef? Find(string port) { _ = port; return null; } public PlantedConnectors(SettingRefDef[] settings) { _ = settings; } }
     public sealed class PlantedJobs { public JobBindingDef? Binding { get; init; } public JobDef? Find(string job) { _ = job; return null; } public PlantedJobs(IReadOnlyList<JobContractDef> contracts) { _ = contracts; } }
+    public sealed class PlantedProvider { public IdentityProviderDef? Provider { get; init; } public PlantedProvider(IdentityProviderDef provider) { _ = provider; } }
     public sealed class PlantedDevUsers { public PlantedDevUsers(IReadOnlyList<DevUserDef> users) { _ = users; } public DevUserDef? Find(string name) => null; }
 
     [Fact]
@@ -120,6 +131,7 @@ public class LayerBoundaryTests
             Violations([typeof(PlantedConnectors)]).Order(StringComparer.Ordinal).ToList());
         Assert.Equal(["PlantedJobs..ctor(contracts)", "PlantedJobs.Binding", "PlantedJobs.Find (returns)"],
             Violations([typeof(PlantedJobs)]).Order(StringComparer.Ordinal).ToList());
+        Assert.Equal(["PlantedProvider..ctor(provider)", "PlantedProvider.Provider"], Violations([typeof(PlantedProvider)]).Order(StringComparer.Ordinal).ToList());
         Assert.Equal(["PlantedDevUsers..ctor(users)", "PlantedDevUsers.Find (returns)"], Violations([typeof(PlantedDevUsers)]).Order().ToList());
     }
 }

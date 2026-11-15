@@ -29,6 +29,10 @@ public sealed record Caller(string? Name, IReadOnlySet<string> Roles)
     /// System commands remain denied; this caller is neither a persisted actor nor trusted platform authority.</summary>
     public static Caller Unrestricted { get; } = new(null, new HashSet<string>()) { IsUnrestricted = true };
 
+    /// <summary>The persisted subject of an authenticated caller (<c>dev:name</c> or <c>oidc:iss|sub</c>), null otherwise. It
+    /// identifies the platform user and is not part of any permission decision.</summary>
+    public string? Subject { get; init; }
+
     /// <summary>True only for <see cref="Unrestricted"/>.</summary>
     public bool IsUnrestricted { get; private init; }
 

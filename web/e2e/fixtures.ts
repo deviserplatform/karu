@@ -633,6 +633,8 @@ export interface SessionMockOptions {
   status?: number;
   /** Default true. */
   accessChecks?: boolean;
+  /** The `identity` the session reports; default 'dev'. */
+  identity?: 'dev' | 'oidc' | null;
   /** The signed-in user's name at start; default null (no session). */
   user?: string | null;
   /** Default DEV_USERS. */
@@ -655,6 +657,8 @@ export interface SessionMock {
   posts: Record<string, unknown>[];
   /** DELETE /api/session requests. */
   deletes: number;
+  /** Requested `/auth/sign-in` URLs (path and query); the mock answers a blank page. */
+  signInUrls: string[];
   /** /api/metadata requests, with the user signed in at that time. */
   metadataRequests: (string | null)[];
 }
@@ -667,9 +671,10 @@ export async function mockSession(page: Page, o: SessionMockOptions = {}): Promi
   const users = o.devUsers ?? DEV_USERS;
   // A runtime without sessions (status 404) has no access checks.
   const accessChecks = o.status && o.status !== 200 ? false : (o.accessChecks ?? true);
-  const s: SessionMock = { user: o.user ?? null, gets: 0, posts: [], deletes: 0, metadataRequests: [] };
+  const s: SessionMock = { user: o.user ?? null, gets: 0, posts: [], deletes: 0, signInUrls: [], metadataRequests: [] };
   const find = (name: string | null) => users.find((u) => u.name === name) ?? null;
-  const body = () => ({ accessChecks, user: find(s.user), devUsers: users });
+  const identity = o.identity === undefined ? 'dev' : o.identity;
+  const body = () => ({ accessChecks, identity, user: find(s.user), devUsers: users });
   await page.route('**/api/session', async (r) => {
     const req = r.request();
     if (req.method() === 'POST') {
@@ -688,6 +693,11 @@ export async function mockSession(page: Page, o: SessionMockOptions = {}): Promi
     s.gets++;
     if (o.status && o.status !== 200) return r.fulfill({ status: o.status, json: { errors: [{ field: null, code: 'notFound', message: 'Not found.' }] } });
     return r.fulfill({ json: body() });
+  });
+  await page.route('**/auth/sign-in**', (r) => {
+    const u = new URL(r.request().url());
+    s.signInUrls.push(u.pathname + u.search);
+    return r.fulfill({ contentType: 'text/html', body: '<html><body>provider</body></html>' });
   });
   const metaFor = o.metadataFor ?? ((u: DevUser) => ({ brands: u.roles.some((x) => x !== 'Warehouse') }));
   const base = o.metadata ?? {};

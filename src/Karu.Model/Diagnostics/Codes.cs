@@ -161,7 +161,8 @@ public static class Codes
     public const string KeyOfOtherDialect = "KARU704";
     /// <summary>infra/datasources.yaml does not declare the data source named default.</summary>
     public const string DefaultDatasourceMissing = "KARU705";
-    /// <summary>app.yaml declares roles and infra/identity.yaml is missing.</summary>
+    /// <summary>app.yaml declares roles and infra/identity.yaml is missing, or infra/identity.yaml declares neither
+    /// devIdentity nor provider.</summary>
     public const string IdentityMissing = "KARU706";
     /// <summary>infra/notifications.yaml: a default channel that is not declared or is listed twice, no channel (or more
     /// than one) bound to InAppChannel, or the in-app channel missing from the defaults.</summary>
@@ -182,6 +183,9 @@ public static class Codes
     /// <summary>A job's <c>cron</c> is not a Quartz cron expression (it starts with a seconds field); the message suggests
     /// a fix for a five-field expression.</summary>
     public const string JobSchedule = "KARU711";
+    /// <summary>The <c>provider</c> of infra/identity.yaml is invalid in a way the schema cannot say: <c>scopes</c> without
+    /// openid, or a scope listed twice.</summary>
+    public const string IdentityProvider = "KARU712";
 
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>
@@ -331,4 +335,9 @@ public static class Codes
     /// ScheduledJob: unknown (with a did-you-mean hint), ambiguous, not public, abstract or without a public parameterless
     /// constructor, or failing to construct. Reported at the contract key.</summary>
     public const string JobClass = "KARU933";
+    /// <summary>The <c>claimMapping</c> of the provider in infra/identity.yaml names no usable identity adapter: no class of
+    /// that name deriving from IdentityAdapter in the extension projects (with a did-you-mean when one is close), two such
+    /// classes, a class that is not public, is abstract or has no public parameterless constructor, or a constructor that
+    /// throws.</summary>
+    public const string IdentityAdapterClass = "KARU934";
 }

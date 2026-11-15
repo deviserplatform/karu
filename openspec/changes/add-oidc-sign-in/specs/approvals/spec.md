@@ -55,6 +55,6 @@ Users signed in through the provider SHALL be assigned, notified, listed and all
 from their stored roles.
 
 #### Scenario: Provider Manager approves
-- **GIVEN** the sample with `--identity oidc`, a Manager who signed in through the provider, and a Sales user who creates a product
+- **GIVEN** the sample with `--identity oidc`, a Manager who signed in through the provider, and another provider user with Manager who creates a product (the sample lets only Manager create products; decided during apply)
 - **WHEN** the Manager lists pending approvals and approves it
 - **THEN** the assignment is listed, the decision succeeds, PublishProduct runs, and the approval audit names the Manager's persisted user

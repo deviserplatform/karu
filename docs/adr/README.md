@@ -15,7 +15,7 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0009](0009-domain-in-application-model.md) | Domain concepts live inside the application model | Accepted |
 | [0010](0010-applying-model-changes.md) | Hot reload in development; restart with migrations in production | Accepted |
 | [0011](0011-ba-authoring-vscode.md) | BAs author in VS Code with JSON Schemas and Git for the MVP | Accepted |
-| [0012](0012-identity-oidc.md) | External OpenID Connect provider plus a development-only fake identity | Accepted |
+| [0012](0012-identity-oidc.md) | External OpenID Connect provider plus a development-only fake identity | Accepted (provider sign-in built, add-oidc-sign-in) |
 | [0013](0013-job-scheduler-quartz.md) | Use Quartz.NET as the job scheduler | Accepted; built in process (add-jobs-and-escalation: in-memory store, `infra/jobs.yaml`, UTC, no overlap, no catch-up). Open: persistent store, clustering, catch-up, run admin view |
 | [0014](0014-dotnet-10-lts.md) | Target .NET 10 LTS | Accepted |
 | [0015](0015-references-by-name.md) | Reference model elements by name, qualified as Feature.Element across features | Accepted |

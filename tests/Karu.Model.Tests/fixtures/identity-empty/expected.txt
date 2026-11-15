@@ -1,0 +1,1 @@
+error infra/identity.yaml:1:1 KARU706

@@ -93,6 +93,9 @@ public interface IPlatformSql
     CompiledSql RenameRegistry(PlatformTable table, long id, string qualifiedName) => PlatformSqlBuilder.RenameRegistry(table, id, qualifiedName);
     CompiledSql UpsertUser(string subject, string displayName, string? email, DateTime utcNow) =>
         PlatformSqlBuilder.UpsertUser(subject, displayName, email, Timestamp(utcNow));
+    /// <summary>The only statements that write <c>karu_user_role</c>; used by <c>PlatformUserStore.SignIn</c>.</summary>
+    CompiledSql DeleteUserRoles(long userId) => PlatformSqlBuilder.DeleteUserRoles(userId);
+    CompiledSql InsertUserRole(long userId, string role) => PlatformSqlBuilder.InsertUserRole(userId, role);
     /// <summary>Native timestamptz binding avoids process-wide SQLite DateTime handlers; SQLite overrides with text.</summary>
     object Timestamp(DateTime utc) => new DateTimeOffset(utc);
     string GeneratedIdExpression { get; }
@@ -106,6 +109,14 @@ public static class PlatformSqlBuilder
         "ON CONFLICT (subject) DO UPDATE SET display_name = excluded.display_name, email = excluded.email, last_seen_at = excluded.last_seen_at RETURNING id",
         new Dictionary<string, object?> { ["subject"] = subject, ["displayName"] = displayName, ["email"] = email, ["now"] = timestamp });
 
+    public static CompiledSql DeleteUserRoles(long userId) => new(
+        "DELETE FROM karu_user_role WHERE user_id = @userId",
+        new Dictionary<string, object?> { ["userId"] = userId });
+
+    public static CompiledSql InsertUserRole(long userId, string role) => new(
+        "INSERT INTO karu_user_role (user_id, role) VALUES (@userId, @role)",
+        new Dictionary<string, object?> { ["userId"] = userId, ["role"] = role });
+
     public static CompiledSql RenameRegistry(PlatformTable table, long id, string qualifiedName)
     {
         var name = table switch
@@ -116,7 +127,7 @@ public static class PlatformSqlBuilder
             PlatformTable.User or PlatformTable.ApprovalRequest or PlatformTable.ApprovalStep or PlatformTable.ApprovalAssignment
                 or PlatformTable.ApprovalAudit or PlatformTable.AuditEntry or PlatformTable.AuditChange
                 or PlatformTable.NotificationChannel or PlatformTable.Notification or PlatformTable.NotificationDelivery
-                or PlatformTable.JobRun
+                or PlatformTable.JobRun or PlatformTable.UserRole
                 => throw new ArgumentException("Only registry tables may be renamed.", nameof(table)),
             _ => throw new ArgumentException("Only registry tables may be renamed.", nameof(table))
         };

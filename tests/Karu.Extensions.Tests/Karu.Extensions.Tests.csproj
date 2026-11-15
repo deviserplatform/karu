@@ -38,6 +38,8 @@
     <ProjectReference Include="fixtures/ports-neither/extensions/PortsNeither.Extensions/PortsNeither.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/jobs/extensions/Jobs.Extensions/Jobs.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/jobs/extensions/Jobs2.Extensions/Jobs2.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/identity/extensions/Identity.Extensions/Identity.Extensions.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/identity/extensions/Identity2.Extensions/Identity2.Extensions.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

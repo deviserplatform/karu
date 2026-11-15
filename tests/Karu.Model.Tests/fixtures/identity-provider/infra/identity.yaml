@@ -1,5 +1,8 @@
 provider:
-  kind: oidc
+  kind: saml
+  authority: { setting: "Identity:Authority" }
+  clientId: { setting: "Identity:ClientId" }
+  clientSecret: { secret: KARU_OIDC_CLIENT_SECRET }
 devIdentity:
   users:
     - { name: sales.dev,     roles: [Sales] }

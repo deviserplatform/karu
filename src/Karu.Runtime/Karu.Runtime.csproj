@@ -6,6 +6,8 @@
   <ItemGroup>
     <!-- add-jobs-and-escalation D1.2/D12: Quartz 4.7.3 alone (its scheduler takes a TimeProvider); no Quartz.Extensions.* package. -->
     <PackageReference Include="Quartz" Version="4.7.3" />
+    <!-- add-oidc-sign-in D9: the OpenID Connect handler (code flow with PKCE); the only package of group 9. -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.14" />
   </ItemGroup>
 
   <ItemGroup>

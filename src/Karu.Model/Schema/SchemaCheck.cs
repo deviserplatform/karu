@@ -139,10 +139,13 @@ public sealed class SchemaCheck
             case ValidationErrorKind.ObjectExpected:
             {
                 // A schema that describes its object form in words (settingValue) says it when a scalar stands in its place.
+                // A lookup (settingValue, secretValue) never echoes the value it was given: it may be a pasted secret.
                 var form = e.Schema?.ActualSchema.Description;
-                return form != null && form.StartsWith("exactly one of ", StringComparison.Ordinal)
-                    ? TypeError(e, file, "a block of keys (it takes " + form + ")")
-                    : TypeError(e, file, "a block of keys");
+                if (form != null && form.StartsWith("exactly one of ", StringComparison.Ordinal))
+                    return TypeError(e, file, "a block of keys (it takes " + form + ")", echo: false);
+                if (form != null && form.StartsWith(SecretForm, StringComparison.Ordinal))
+                    return TypeError(e, file, "a block of keys (" + form + ")", echo: false);
+                return TypeError(e, file, "a block of keys");
             }
             case ValidationErrorKind.NoTypeValidates:
                 // A UI navigation item and a child collection are the nodes typed [string, object]; the scalar message
@@ -196,8 +199,14 @@ public sealed class SchemaCheck
         }
     }
 
-    static Diagnostic TypeError(ValidationError e, YamlFile file, string expected) =>
-        Diag(null, file, e.Token, Codes.WrongType, $"{Subject(e.Token)} must be {expected}, but is {Show(e.Token)}");
+    /// <summary>Start of the description of <c>secretValue</c> in identity.schema.json.</summary>
+    const string SecretForm = "clientSecret takes ";
+
+    static Diagnostic TypeError(ValidationError e, YamlFile file, string expected, bool echo = true) =>
+        Diag(null, file, e.Token, Codes.WrongType, $"{Subject(e.Token)} must be {expected}, but is {(echo ? Show(e.Token) : ShowKind(e.Token))}");
+
+    /// <summary>What a value is, without the value itself.</summary>
+    static string ShowKind(JToken? t) => t?.Type == JTokenType.String ? "a text value" : Show(t);
 
     public static readonly Diagnostic Skip = new("", 0, 0, Severity.Error, "SKIP", "");
 
