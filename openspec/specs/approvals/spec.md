@@ -91,7 +91,7 @@ The engine SHALL consider steps in order, evaluate when on the current transacti
 - **THEN** the step is approved without the escalation assignee's decision, and that assignment is Cancelled
 
 ### Requirement: Approver eligibility and snapshots
-Role resolution SHALL use persisted users still configured in the dev identity with the required current role. Resolver results SHALL be distinct stable subjects of persisted, currently configured users. Only activation and escalation create assignments; later sign-ins MUST NOT change an active snapshot. Decisions SHALL recheck current role for role assignments and current configured identity for resolver assignments; resolvers MUST NOT be rerun to rewrite active assignments.
+Role resolution SHALL use persisted users whose roles stored at their latest sign-in include the required role. Resolver results SHALL be distinct stable subjects of persisted users. Only activation and escalation create assignments; later sign-ins MUST NOT change an active snapshot. Decisions SHALL recheck the stored role for role assignments and the persisted user for resolver assignments; resolvers MUST NOT be rerun to rewrite active assignments.
 
 #### Scenario: Unsigned-in and newly signed-in users
 - **GIVEN** two configured Managers but only one has signed in at activation
@@ -99,7 +99,7 @@ Role resolution SHALL use persisted users still configured in the dev identity w
 - **THEN** only the first has an assignment in that step; the other may be assigned at a later step's activation
 
 #### Scenario: Role revoked
-- **GIVEN** an assignment to a Manager who loses that role in the current dev identity
+- **GIVEN** an assignment to a Manager who signs in again without that role
 - **WHEN** the user lists pending approvals or attempts its decision
 - **THEN** the list omits it and the decision is 403 forbidden with no changes
 
@@ -330,9 +330,9 @@ If any part fails, none of it commits, the failure is logged and the step is tri
 - **THEN** the second step escalates and commits
 
 ### Requirement: Escalation with nobody to add
-Escalation SHALL add the persisted users currently configured with the escalation role who hold no assignment on the
-step. When there is nobody to add, the step MUST NOT be marked escalated, nothing is written, and the job tries again
-on its next run; it logs this once per step while the host runs.
+Escalation SHALL add the persisted users whose stored roles include the escalation role and who hold no assignment on
+the step. When there is nobody to add, the step MUST NOT be marked escalated, nothing is written, and the job tries
+again on its next run; it logs this once per step while the host runs.
 
 #### Scenario: No Admin has signed in
 - **GIVEN** an overdue step escalating to Admin and no Admin who has signed in
@@ -360,8 +360,8 @@ assignees can still decide while the step is Active.
 - **THEN** the step is Approved and owner.dev's assignment is Cancelled
 
 ### Requirement: Escalation assignment eligibility
-An escalation assignment SHALL be eligible while its owner is a persisted user currently configured with the step's
-snapshotted escalation role and may read the target, whatever the step's own approver source. The pending list, the
+An escalation assignment SHALL be eligible while its owner is a persisted user whose stored roles include the step's
+snapshotted escalation role and who may read the target, whatever the step's own approver source. The pending list, the
 record approvals API's `canDecide` and the decision API MUST apply this rule to escalation assignments.
 
 #### Scenario: Escalation approver lists and decides
@@ -370,7 +370,7 @@ record approvals API's `canDecide` and the decision API MUST apply this rule to 
 - **THEN** the assignment is listed, `canDecide` is true in the record approvals API, and the decision succeeds
 
 #### Scenario: Escalation role revoked
-- **GIVEN** an escalation assignment whose owner has lost the Admin role
+- **GIVEN** an escalation assignment whose owner has signed in again without the Admin role
 - **WHEN** they list pending approvals or decide it
 - **THEN** the list omits it and the decision is 403 forbidden
 
@@ -383,3 +383,12 @@ SHALL tell the escalation approvers `Product {sku} ({name}) is overdue for appro
 - **GIVEN** the sample, manager.dev and owner.dev signed in, and a product created at a test clock time T
 - **WHEN** the escalation job runs at T plus two days and one minute, and owner.dev approves
 - **THEN** owner.dev has the notification `Product <sku> (<name>) is overdue for approval`, the approval completes and the product is Active
+
+### Requirement: Approvals with provider users
+Users signed in through the provider SHALL be assigned, notified, listed and allowed to decide exactly like dev users,
+from their stored roles.
+
+#### Scenario: Provider Manager approves
+- **GIVEN** the sample with `--identity oidc`, a Manager who signed in through the provider, and another provider user with Manager who creates a product (the sample lets only Manager create products; decided during apply)
+- **WHEN** the Manager lists pending approvals and approves it
+- **THEN** the assignment is listed, the decision succeeds, PublishProduct runs, and the approval audit names the Manager's persisted user

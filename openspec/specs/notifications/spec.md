@@ -130,7 +130,7 @@ approval's record read in the transaction then.
 - **THEN** each signed-in Manager gets one notification, written in the escalation's transaction
 
 ### Requirement: Recipient resolution
-`role` SHALL resolve to persisted users currently configured with the role, `approvers` to the assignees of the step
+`role` SHALL resolve to persisted users whose stored roles include the role, `approvers` to the assignees of the step
 just activated, or for `escalated` to the assignees the escalation added, and `requester` to the run's initiating user.
 Each recipient SHALL get one notification per firing, the acting user included. Having no recipient MUST NOT be an
 error; users who never signed in get none.
@@ -149,6 +149,11 @@ error; users who never signed in get none.
 - **GIVEN** the sample rule `ProductApprovalOverdue` with `to: { approvers: true }`, and an overdue step with original assignees manager.dev and admin.dev
 - **WHEN** the step escalates and adds owner.dev
 - **THEN** only owner.dev gets `Product <sku> (<name>) is overdue for approval`
+
+#### Scenario: Role stored at sign-in, not configured
+- **GIVEN** manager.dev's stored roles are Sales only from a sign-in under an earlier `infra/identity.yaml`, which now gives it Manager too
+- **WHEN** a rule with `to: { role: Manager }` fires before manager.dev signs in again
+- **THEN** manager.dev gets no notification
 
 ### Requirement: Rendered message snapshot
 Each notification SHALL store the message key and the text with placeholders replaced by the triggering record's
