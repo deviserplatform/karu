@@ -418,7 +418,7 @@ flowchart TB
     subgraph ROW2[" "]
         direction LR
         P3["<b>3 · Logic and workflows</b><br/>C# SDK: calculations, rules,<br/>command and event handlers,<br/>state machines, approvals<br/><i>Gate: logic added without changing the platform</i>"]
-        P4["<b>4 · Infrastructure</b><br/>Identity provider, API connectors,<br/>data providers, jobs,<br/>custom SQL queries<br/><i>Gate: real sign-in and integrations work</i>"]
+        P4["<b>4 · Infrastructure</b><br/>Identity provider, API connectors,<br/>jobs, custom SQL queries<br/><i>Gate: real sign-in and integrations work</i>"]
         P5["<b>5 · MVP hardening</b><br/>UI overrides, themes and templates,<br/>CLI, schemas, CI,<br/>traceability rules<br/><i>Gate: MVP exit criteria met (agreed under D20)</i>"]
         P3 --> P4 --> P5
     end
@@ -431,6 +431,8 @@ flowchart TB
 
 Follow-up 13 November 2026: Phase 3 is done; its nine changes are archived (build status below). Escalation moves to Phase 4; delegation and external notification channels stay open.
 
+Follow-up 16 November 2026: Phase 4 is done; its four changes are archived (build status below). Data providers move to when a feature needs one.
+
 Answer 8 makes every concept MVP scope, so phases 1 to 4 are internal milestones. The gates are proposals for you to adjust. A pilot app (D20) should run from Phase 1 so each gate is tested against real requirements.
 
 Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
@@ -442,7 +444,7 @@ Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
 
 No ADR is superseded. The spikes proposed amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018). All were applied on 29 October 2026; ADR-0011 stays open until the VS Code check is done.
 
-Build status (updated 13 November 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
+Build status (updated 16 November 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
 
 | Phase | Change | Status |
 | --- | --- | --- |
@@ -461,7 +463,11 @@ Build status (updated 13 November 2026). Each slice is one OpenSpec change; the 
 | 3 · Logic and workflows | `add-children-and-value-objects` (stage 3.7, build step 7) | Done and archived 2026-11-10: `children`, child grids, collection `readonlyWhen`, soft-delete cascade, `valueObjects` |
 | 3 · Logic and workflows | `add-conditions-audit-row-filter` (stage 3.8, build step 7) | Done and archived 2026-11-11: `requiredWhen`, field `readonlyWhen`, audit trail, `rowFilter` |
 | 3 · Logic and workflows | `add-notifications` (stage 3.9, in-app part of build step 8) | Done and archived 2026-11-12: `notifications`, platform tables, `inApp` and `log` channels, bell and My notifications |
-| 4 to 5 | Build steps 8 (rest) and 9 | Not started |
+| 4 · Infrastructure | `add-connector-ports` (stage 4.1, build step 8) | Done and archived 2026-11-13: `ports`, `uses`, connector bindings, adapters, settings and secrets |
+| 4 · Infrastructure | `add-jobs-and-escalation` (stage 4.2, build step 8) | Done and archived 2026-11-14: Quartz in-memory scheduler, jobs, `karu_job_run`, `escalate` and the `escalated` trigger |
+| 4 · Infrastructure | `add-oidc-sign-in` (stage 4.3, build step 8) | Done and archived 2026-11-15: OIDC provider, cookie sessions, stored roles (`karu_user_role`), OpenIddict development server |
+| 4 · Infrastructure | `add-sql-queries` (stage 4.4) | Done and archived 2026-11-16: query `params`, per-dialect `sql` files, `unfiltered`, read-only sessions and report pages |
+| 5 · MVP hardening | Build step 9 | Not started: scenario tests; external notification channels remain after the MVP |
 
 The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter migrations are built (change `add-alter-migrations`, 2026-11-02; pilot-model questions 9 and 14): a slice that changes existing tables generates an alter script with `karu migrations add` and keeps the rows, instead of recreating the dev database as `add-references-and-queries` did. Dropping and renaming entities still need a recreated dev database.
 
@@ -482,7 +488,7 @@ Twenty-seven of twenty-eight decisions are made. D19 is deferred: on 13 November
 | D9 | Domain concepts | Inside the application model | Phase 0 | Decided |
 | D10 | Applying model changes | Hot reload in development; restart with migrations in production | Phase 1 | Decided |
 | D11 | BA authoring tool for MVP | VS Code with JSON Schemas and Git; revisit after the pilot | Phase 0 | Decided |
-| D12 | Identity provider for MVP | Your organisation's OpenID Connect provider, plus a development-only fake identity; the provider is still to name | Phase 4 | Decided |
+| D12 | Identity provider for MVP | Each app chooses its OpenID Connect provider; OpenIddict for development, alongside the development-only fake identity | Phase 4 | Decided; built (add-oidc-sign-in) |
 | D13 | Job scheduler | Quartz.NET | Phase 4 | Decided |
 | D14 | .NET version | .NET 10 LTS | Phase 0 | Decided |
 | D15 | Cross-references and safe renames (Q19) | By name, qualified as Feature.Element across features; a CLI rename command | Phase 1 | Decided |
@@ -495,7 +501,7 @@ Twenty-seven of twenty-eight decisions are made. D19 is deferred: on 13 November
 | D22 | Deletes | Always soft: a platform `deletedAt` field; unique fields unique among live records; a purge for personal data to be decided | Phase 2 | Decided ([ADR-0022](../adr/0022-soft-delete.md)) |
 | D23 | Standard commands and conditions | Create, update and delete are implicit, with an optional explicit command form; events only when declared in `emits`; state fields change only by command; `availableWhen` and `readonlyWhen` are enforced on the server | Phase 2 | Decided ([ADR-0023](../adr/0023-standard-commands-and-conditions.md)) |
 | D24 | UI actions and views | Buttons follow record state, role and `availableWhen`; the UI file carries hints only; named views (filter presets) feed navigation | Phase 2 | Decided ([ADR-0024](../adr/0024-ui-actions-and-views.md)) |
-| D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands completed in one transaction with the last decision; generic normalised tables | Phase 3 | Decided; delegation and escalation details open (pilot-model questions 18 and 19; [ADR-0025](../adr/0025-multi-step-approvals.md)) |
+| D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands completed in one transaction with the last decision; generic normalised tables | Phase 3 | Decided; escalation built, delegation out of MVP (pilot-model questions 18 and 19; [ADR-0025](../adr/0025-multi-step-approvals.md)) |
 | D26 | Connector ports | Connector contracts (ports) are declared in the application model and bound to adapters in the infrastructure model | Phase 3 | Decided ([ADR-0026](../adr/0026-connector-ports-in-application-model.md)) |
 | D27 | Notifications | A generic mechanism: rules in the application model, pluggable channel adapters bound in the infrastructure model; the MVP delivers in-app notifications only | Phase 3 | Decided ([ADR-0027](../adr/0027-notifications.md)) |
 | D28 | Logical types and entity identity | Language-neutral scalar catalog; user-defined ID types, default UUID/UUIDv7; reference types inherit target IDs; exact custom provider mappings; explicit date/time, offset, zone and DST semantics | Before logical-type implementation | Decided; implementation pending ([contract](#logical-types-and-entity-identity-d28)) |
@@ -528,7 +534,7 @@ My preferences follow three tests: keep logic out of YAML, keep the MVP small, a
 - **D22 · Always soft delete.** The engine adds one condition to every query and an audit trail already records who deleted what, so the cost is small now and large to add after real data exists. Costs: partial unique indexes, a purge path for personal data, and `.sql` queries that must filter by hand. Not hard delete: nothing could be restored. See [ADR-0022](../adr/0022-soft-delete.md).
 - **D23 · Implicit create, update and delete; events only when declared; the server enforces conditions.** Simple entities need no YAML for standard commands, and an explicit form exists where rules, handlers or events are needed. Making state fields change only by command stops a plain update from skipping the state machine. One condition, enforced on the server and reflected by the UI, avoids the browser-only rules that platforms such as ServiceNow must repeat on the server. See [ADR-0023](../adr/0023-standard-commands-and-conditions.md).
 - **D24 · Buttons follow state and role; views are reusable filters.** Listing buttons per page repeats what the model already knows and creates actions that can never apply. Views replace one near-duplicate query per state and fit the existing allow-list of user filters. Not scripted conditions on actions: they become a hidden programming language. See [ADR-0024](../adr/0024-ui-actions-and-views.md).
-- **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Each decision commits in one transaction with its on-approved command, so a failure rolls everything back. Open: delegation and what escalation does. See [ADR-0025](../adr/0025-multi-step-approvals.md).
+- **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Each decision commits in one transaction with its on-approved command, so a failure rolls everything back. Escalation is built: adds approvers once; delegation stays out of MVP. See [ADR-0025](../adr/0025-multi-step-approvals.md).
 - **D26 · Ports in the application model, adapters in the infrastructure model.** A command handler has to call a payment or carrier service, but the application model may not reference infrastructure. A named port in the application model, bound to an adapter in infra, satisfies both. This amends the extension table, which listed connectors under the infrastructure model. See [ADR-0026](../adr/0026-connector-ports-in-application-model.md).
 - **D27 · A generic notification mechanism; in-app only in the MVP.** People must be told when something needs them, and teams will want email, Teams, Slack or Discord later. Rules (who is told what) are configuration in the application model; channels are adapters, so a new channel is an extension and a binding. Notifications are stored with the business change, so a rolled-back change sends nothing. Not hard-coded in-app: every later channel would reshape the sending code. Not email only: it needs mail infrastructure on day one. See [ADR-0027](../adr/0027-notifications.md).
 

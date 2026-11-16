@@ -52,7 +52,7 @@ erDiagram
 | Table | Columns | Notes |
 | --- | --- | --- |
 | `karu_user` | `id` PK, `subject` UNIQUE, `display_name`, `email`, `first_seen_at`, `last_seen_at` | One row per identity-provider subject (ADR-0012), created at first sign-in. Also used by the audit trail. |
-| `karu_user_role` | `user_id` FK→`karu_user`, `role`, PK `(user_id, role)` | The roles a user had at the latest sign-in (platform migration 5, add-oidc-sign-in), compared case-sensitively. They are replaced at each sign-in (never merged) and are what assignment, escalation, notifications and approval eligibility use. Checks: `role` is not empty and not `System`. Index `ix_karu_user_role_role (role, user_id)`. No soft delete. A user who signed in before migration 5 has no rows until the next sign-in. |
+| `karu_user_role` | `user_id` FK→`karu_user`, `role`, PK `(user_id, role)` | Built on SQLite and PostgreSQL (add-oidc-sign-in, archived 2026-11-15). The roles a user had at the latest sign-in (platform migration 5), compared case-sensitively. They are replaced at each sign-in (never merged) and are what assignment, escalation, notifications and approval eligibility use. Checks: `role` is not empty and not `System`. Index `ix_karu_user_role_role (role, user_id)`. No soft delete. A user who signed in before migration 5 has no rows until the next sign-in. |
 | `karu_entity_type` | `id` PK, `qualified_name` UNIQUE | `Orders.Order`. Registry of model entities that platform rows point at. |
 
 ## Approvals
@@ -165,7 +165,7 @@ Ids are 64-bit and times are UTC with millisecond precision (`yyyy-MM-dd HH:mm:s
 
 ## Jobs and escalation (change: add-jobs-and-escalation)
 
-Platform migration 4 (`0004_jobs_and_escalation.sql`, one per provider) adds one table and the escalation columns above.
+Built on SQLite and PostgreSQL (add-jobs-and-escalation, archived 2026-11-14): platform migration 4 (`0004_jobs_and_escalation.sql`, one per provider) adds `karu_job_run` and the escalation columns above.
 
 | Table | Columns | Notes |
 | --- | --- | --- |

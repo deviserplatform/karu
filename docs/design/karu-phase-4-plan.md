@@ -81,6 +81,8 @@ Rules for every stage:
 
 ## Stage 4.1 — `add-connector-ports`
 
+**Status:** done and archived 2026-11-13; connector ports, bindings, settings and secrets built; data providers deferred until a feature needs one.
+
 **Why first.** Every later integration needs the settings and secrets syntax, and the pilot's orders and returns features need ports.
 
 **Scope.** `ports:` in a feature (`kind: connector`, `operations` with JSON-serialisable input and output), `uses: [Port]` on
@@ -168,6 +170,8 @@ Then open the pull request into `main` on GitHub and merge it.
 ---
 
 ## Stage 4.2 — `add-jobs-and-escalation`
+
+**Status:** done and archived 2026-11-14; jobs and escalation built with Quartz's in-memory store; persistent store and clustering stay open.
 
 **Scope.** Quartz.NET hosted in the runtime. `infra/jobs.yaml` declares `jobs:` (`schedule: { cron }` in Quartz's format with a leading
 seconds field, `contract`) and `contracts:` of kind `job`, each listing the queries and commands it may run. A job runs as `System`, never
@@ -260,6 +264,8 @@ Then open the pull request into `main` on GitHub and merge it.
 ---
 
 ## Stage 4.3 — `add-oidc-sign-in`
+
+**Status:** done and archived 2026-11-15; OIDC sign-in and stored roles built; each app chooses its provider, with OpenIddict for development.
 
 **Scope.** `provider` in `infra/identity.yaml` (`kind: oidc`, `authority`, `clientId`, `clientSecret`, `scopes`, `rolesClaim`,
 `nameClaim`, optional `claimMapping` naming an `identityAdapter` contract), with settings and secrets from 4.1. Server-side sign-in with a
@@ -363,6 +369,8 @@ Then open the pull request into `main` on GitHub and merge it.
 
 ## Stage 4.4 — `add-sql-queries`
 
+**Status:** done and archived 2026-11-16; query parameters and per-dialect SQL reports built.
+
 **Scope.** `params` on queries (typed or `ref`, `required`), used in `where` as `{ param: name }` and passed through `/api/list`; a list
 page shows a small parameter form above the grid. `sql: <Query>` queries with files `<Query>.<dialect>.sql` next to the feature file
 (ADR-0021), named parameters bound by Dapper, declared `columns` converted by type, and the Q7 rules as settled. A list page can show a
@@ -448,6 +456,8 @@ Then open the pull request into `main` on GitHub and merge it.
 ---
 
 ## Stage 4.5 — Phase 4 gate and documents
+
+**Status:** docs closed 2026-11-16 against code and all four archives; the gate checklist below is not rerun or ticked by this docs-only closeout.
 
 No OpenSpec change; a direct Hermes task.
 
