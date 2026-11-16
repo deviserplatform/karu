@@ -15,8 +15,8 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0009](0009-domain-in-application-model.md) | Domain concepts live inside the application model | Accepted |
 | [0010](0010-applying-model-changes.md) | Hot reload in development; restart with migrations in production | Accepted |
 | [0011](0011-ba-authoring-vscode.md) | BAs author in VS Code with JSON Schemas and Git for the MVP | Accepted |
-| [0012](0012-identity-oidc.md) | External OpenID Connect provider plus a development-only fake identity | Accepted (provider sign-in built, add-oidc-sign-in) |
-| [0013](0013-job-scheduler-quartz.md) | Use Quartz.NET as the job scheduler | Accepted; built in process (add-jobs-and-escalation: in-memory store, `infra/jobs.yaml`, UTC, no overlap, no catch-up). Open: persistent store, clustering, catch-up, run admin view |
+| [0012](0012-identity-oidc.md) | External OpenID Connect provider plus a development-only fake identity | Accepted; built (add-oidc-sign-in, archived 2026-11-15). Provider is each app's choice; OpenIddict for development. Open: provider logout, shared sessions/key ring, directory sync |
+| [0013](0013-job-scheduler-quartz.md) | Use Quartz.NET as the job scheduler | Accepted; built in process (add-jobs-and-escalation, archived 2026-11-14: in-memory store, `infra/jobs.yaml`, UTC, no overlap, no catch-up). Open: persistent Quartz store, clustering, catch-up, run admin view |
 | [0014](0014-dotnet-10-lts.md) | Target .NET 10 LTS | Accepted |
 | [0015](0015-references-by-name.md) | Reference model elements by name, qualified as Feature.Element across features | Accepted |
 | [0016](0016-model-format-versioning.md) | Schema version field from day one; upgrade tooling at the first breaking change | Accepted |
@@ -29,6 +29,6 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0023](0023-standard-commands-and-conditions.md) | Implicit create, update and delete; transitions on commands; conditions enforced on the server | Accepted |
 | [0024](0024-ui-actions-and-views.md) | Buttons follow record state and role; reusable views; the UI file carries hints only | Accepted |
 | [0025](0025-multi-step-approvals.md) | Multi-step approvals as platform records declared in the application model | Accepted; built (add-approvals-engine, add-approvals-ui, add-jobs-and-escalation: escalation). Open: repeated escalation, delegation (out of the MVP) |
-| [0026](0026-connector-ports-in-application-model.md) | Connector contracts are declared in the application model; the infrastructure model binds adapters | Accepted; built (add-connector-ports, 2026-11-13). Open: typed clients, client request ids, the outbox, data providers |
+| [0026](0026-connector-ports-in-application-model.md) | Connector contracts are declared in the application model; the infrastructure model binds adapters | Accepted; connector ports built (add-connector-ports, archived 2026-11-13). Open: typed clients, client-supplied request ids, the outbox, data providers (when a feature needs one) |
 | [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted; in-app and `log` built (add-notifications). `escalated` built (add-jobs-and-escalation). Email is the first external channel (after the MVP) |
 | [0028](0028-same-transaction-event-subscribers.md) | Event subscribers run in the command's transaction; the outbox is the exit | Accepted |
