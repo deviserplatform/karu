@@ -15,6 +15,10 @@ public sealed class SqliteValueConverter : IValueConverter
     public const string DateTimeFormat = "yyyy-MM-dd HH:mm:ss.fff";
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+    /// <summary>Query decimal thresholds keep their parsed precision, bound as REAL; stored values still use ToDb.</summary>
+    public object? ToQueryParameter(FieldDef field, object? value) =>
+        field.Type == FieldType.Decimal && value is decimal number ? (double)number : ToDb(field, value);
+
     public object? ToDb(FieldDef field, object? value)
     {
         if (value is null or DBNull) return null;
@@ -73,6 +77,18 @@ public sealed class SqliteValueConverter : IValueConverter
             throw new ValueConversionException($"Cannot convert '{stored}' ({stored.GetType().Name}) of '{field.Name}' to {field.Type}", ex);
         }
     }
+
+    /// <summary>String to String, Int/Ref/Id to Int64, Decimal to Double, Bool to Int64, Date and DateTime to String
+    /// (their storage forms, see <see cref="ToDb"/>).</summary>
+    public System.Data.DbType ParameterType(FieldType type) => type switch
+    {
+        FieldType.String => System.Data.DbType.String,
+        FieldType.Id or FieldType.Int or FieldType.Ref => System.Data.DbType.Int64,
+        FieldType.Decimal => System.Data.DbType.Double,
+        FieldType.Bool => System.Data.DbType.Int64,
+        FieldType.Date or FieldType.DateTime => System.Data.DbType.String,
+        _ => throw new NotSupportedException($"A {type} field is not a parameter type."),
+    };
 
     private static ValueConversionException Unexpected(object stored) =>
         new($"unexpected storage value '{stored}' of type {stored.GetType().Name}");

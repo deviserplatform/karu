@@ -119,7 +119,7 @@ Deviser Platform (`ISqlDialect`, `TypeMapper`, `DbConnectionFactory`, `DapperExt
 * Open points, not decided here:
   * SQLite money storage, REAL or scaled INTEGER (data-access spike, to decide in Phase 1 before the first migration).
     * Decided: SQLite decimals are stored as REAL (change add-walking-skeleton); SQL arithmetic on money stays inexact, so revisit before the first money `SUM`.
-  * Whether `.sql` queries are allowed on entities with a row-level filter (ADR-0018).
+  * ~~Whether `.sql` queries are allowed on entities with a row-level filter (ADR-0018).~~ Settled 2026-11-15, see the last amendment below.
 * Needed by: Phase 1. Built in the walking skeleton (change add-walking-skeleton): the SQLite provider's connection factory, value converter, type mapper, DDL generator, query compiler and write builder, with the golden-SQL test and a project-boundary test.
 * Amended 2026-10-30: the PostgreSQL provider was built in change add-postgresql-dialect (project `Karu.Data.PostgreSql`, with the shared SqlKata compiler moved to `Karu.Data.SqlKata`).
   * An application declares named data sources in `infra/datasources.yaml`; one process serves one, selected by `--datasource`, else `KARU_DATASOURCE`, else `default`.
@@ -127,4 +127,9 @@ Deviser Platform (`ISqlDialect`, `TypeMapper`, `DbConnectionFactory`, `DapperExt
   * ADR-0002 text matching is kept: `contains` and `startsWith` fold ASCII letters only, through `translate()` on the column and an ASCII-lowered pattern (not `ILIKE` or `lower()`, which fold non-ASCII letters too).
   * Sort results equal SQLite's: the compiler emits `NULLS FIRST` ascending and `DESC NULLS LAST` descending, and text columns are `text COLLATE "C"` (byte order, like SQLite's BINARY) on any server image.
   * Driver: Npgsql 10.0.3 (PostgreSQL Licence), referenced only by the PostgreSQL provider.
+* Amended 2026-11-15 with change add-sql-queries: `.sql` files per dialect are built.
+  * A query declares `sql: <File>` and the SQL lives in `<File>.<dialect>.sql` next to the feature file, one per dialect that `infra/datasources.yaml` declares. The loader checks every declared dialect's file (one `SELECT`/`WITH`, `@name` parameters, tables in `reads`); the runtime checks the active dialect's result column names against `columns` at startup (KARU713). Parameters are bound by Dapper through the provider's `ToQueryParameter`, decimals as REAL on SQLite and numeric on PostgreSQL without imposing stored-field precision or scale on query thresholds.
+  * The open point on `.sql` and row filters is settled: developer SQL is never filtered, it needs `unfiltered: true` when it reads a filtered entity and an explicit permission (ADR-0018). Soft-deleted rows are excluded by the developer's own conditions (ADR-0022).
+  * Developer SQL runs in a read-only session on both providers: SQLite a read-only connection with `query_only`, PostgreSQL a `READ ONLY` transaction on a second data source created with `default_transaction_read_only=on`.
+  * Still open: a separate read-only database login for developer SQL (a later optional `readOnlyConnectionEnv`; today the README advises a least-privilege role), SQL Server files, checking column types at startup (names only today), tables reached through database views or functions (the table check is lexical), and half-cent `AVG`/`SUM` rounding of SQLite REAL (ADR-0003 money storage).
 * Accepted 2026-10-29.

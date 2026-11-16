@@ -425,11 +425,7 @@ static class CommandRules
     /// (KARU320–322); <c>{ param: ... }</c> is KARU323, with a message saying that conditions take no parameters.</summary>
     internal static void CheckCondition(SymbolTable table, EntitySymbol entity, YNode node, string ctx, List<Diagnostic> diags)
     {
-        var found = new List<Diagnostic>();
-        QueryRules.ReadCondition(node, p => QueryRules.ResolvePath(table, entity, p, ctx, found), ctx, found);
-        foreach (var d in found)
-            diags.Add(d.Code == Codes.QueryParamNotSupported
-                ? d with { Message = d.Message.Replace("but query parameters are not supported yet", "but conditions take no parameters") }
-                : d);
+        QueryRules.ReadCondition(node, p => QueryRules.ResolvePath(table, entity, p, ctx, diags), ctx, diags,
+            "conditions take no parameters; write a value instead");
     }
 }

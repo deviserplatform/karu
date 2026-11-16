@@ -1,0 +1,28 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+queries:
+  AllProducts:
+    from: Product
+    select: [name, price]
+  BrandSummary:
+    sql: BrandSummary
+    params: { minPrice: { type: decimal, required: true } }
+    columns: { brand: string, products: int, averagePrice: { type: decimal, scale: 2 } }
+    reads: [Product, Brand]
+  BrandCount:
+    sql: BrandCount
+    columns: { brands: int }
+    reads: [Brand]
+    maxRows: 50
+permissions:
+  Brand: { read: [Manager, Sales] }
+  Product: { read: [Manager, Sales] }
+  BrandSummary: [Manager]
+  BrandCount: [Manager, Sales]

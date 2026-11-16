@@ -31,6 +31,8 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
 
     public IConnectionFactory Connections => _connections;
 
+    public ReadOnlySession OpenReadOnlySession() => _connections.OpenReadOnly();
+
     public DbTransaction BeginReadTransaction(DbConnection connection) => connection.BeginTransaction(System.Data.IsolationLevel.RepeatableRead);
 
     public DbTransaction BeginWriteTransaction(DbConnection connection, TimeSpan timeout)

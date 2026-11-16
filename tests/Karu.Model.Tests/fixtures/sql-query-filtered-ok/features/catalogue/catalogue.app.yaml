@@ -1,0 +1,23 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+    rowFilter: ProductsForRole
+contracts:
+  ProductsForRole: { kind: rowFilter, entity: Product }
+queries:
+  BrandSummary:
+    sql: BrandSummary
+    params: { minPrice: { type: decimal, required: true } }
+    columns: { brand: string, products: int, averagePrice: { type: decimal, scale: 2 } }
+    reads: [Product, Brand]
+    unfiltered: true
+permissions:
+  Brand: { read: [Manager, Sales] }
+  Product: { read: [Manager, Sales] }
+  BrandSummary: [Manager]

@@ -68,8 +68,21 @@ public static class Codes
     /// <summary>A registry-only entity/approval rename hint names itself, a current declaration, a duplicate old claim
     /// or a rename cycle. Local old names are qualified with the current feature.</summary>
     public const string RegistryRenameHint = "KARU314";
-    /// <summary>A query uses a { param: ... } value; query parameters are not supported yet.</summary>
+    /// <summary>A { param: ... } value where conditions take no parameters: views, field conditions, <c>availableWhen</c>
+    /// and approval <c>when</c>. Only a query's <c>where</c> reads parameters (see <see cref="QueryParam"/>).</summary>
     public const string QueryParamNotSupported = "KARU323";
+    /// <summary>A query parameter declaration or use: both or neither of <c>type</c> and <c>ref</c>, an unresolved
+    /// <c>ref</c>, an undeclared or unused parameter, a parameter used where its type does not fit, as a list of
+    /// <c>in</c> or against an enum field (design D6).</summary>
+    public const string QueryParam = "KARU325";
+    /// <summary>The keyword shape of a query: YAML keys (<c>from</c>, <c>select</c>, <c>where</c>, <c>orderBy</c>) on a
+    /// sql query, sql keys (<c>columns</c>, <c>reads</c>, <c>unfiltered</c>, <c>maxRows</c>) on a YAML query, or neither
+    /// <c>from</c> and <c>select</c> nor <c>sql</c>.</summary>
+    public const string SqlQueryShape = "KARU326";
+    /// <summary>A problem in a <c>.sql</c> file of a sql query: missing for a declared dialect, more than one statement,
+    /// not starting with <c>select</c> or <c>with</c>, an undeclared or unused <c>@name</c>, a table the query does not
+    /// list in <c>reads</c>, or a platform table (design D7).</summary>
+    public const string SqlFile = "KARU327";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";
@@ -122,6 +135,9 @@ public static class Codes
     /// <summary>A UI page or navigation item names a child entity, which has no pages; its collection is shown on the
     /// root's pages.</summary>
     public const string UiChildEntity = "KARU410";
+    /// <summary>A report page (a grid that names a sql query) with <c>userFilters</c> or <c>views</c>, or an
+    /// <c>&lt;Entity&gt;List</c> page that names a sql query.</summary>
+    public const string UiReportGrid = "KARU411";
 
     // 5xx duplicates
     /// <summary>A key is defined twice in the same block.</summary>
@@ -144,7 +160,9 @@ public static class Codes
     public const string UnlistedFeature = "KARU602";
     /// <summary>schemaVersion is missing, quoted, not a number or unsupported.</summary>
     public const string SchemaVersion = "KARU603";
-    /// <summary>A file in a feature folder is not part of the layout (warning).</summary>
+    /// <summary>A file in a feature folder is not part of the layout (warning). A <c>&lt;File&gt;.&lt;dialect&gt;.sql</c>
+    /// file is part of the layout; it is a warning only when no sql query names it or its dialect is not declared by
+    /// infra/datasources.yaml.</summary>
     public const string StrayFile = "KARU604";
     // KARU605 (UI model files not supported yet) is retired: <feature>.ui.yaml is part of the layout. Do not reuse it.
     /// <summary>The model folder has no app.yaml.</summary>
@@ -186,6 +204,9 @@ public static class Codes
     /// <summary>The <c>provider</c> of infra/identity.yaml is invalid in a way the schema cannot say: <c>scopes</c> without
     /// openid, or a scope listed twice.</summary>
     public const string IdentityProvider = "KARU712";
+    /// <summary>Startup only: the active dialect's sql statement cannot be prepared, or its result columns differ from
+    /// the query's <c>columns</c> (names compared as a set).</summary>
+    public const string SqlColumns = "KARU713";
 
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>
@@ -239,6 +260,12 @@ public static class Codes
     /// least PT1M, or a role that is undeclared, System, the step's own approver role, or not allowed to read the
     /// approval's entity.</summary>
     public const string ApprovalEscalation = "KARU821";
+    /// <summary>A sql query reads an entity that has a row filter without <c>unfiltered: true</c>, or declares
+    /// <c>unfiltered: true</c> although no entity it reads has a row filter.</summary>
+    public const string SqlUnfiltered = "KARU822";
+    /// <summary>A sql query without a permission entry, with <c>System</c> in it, or declared in a model without
+    /// roles.</summary>
+    public const string SqlPermission = "KARU823";
 
     // 9xx contracts and extensions: the model side (901-908, YAML), the implementation side (911-920, extensions/) and
     // 921-927 handlers, events and subscribers (YAML)

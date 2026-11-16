@@ -42,7 +42,13 @@ public sealed class CliTests : IDisposable
 
     /// <summary>Only <c>default</c> (SQLite), so tests that do not need PostgreSQL never require its connection variable
     /// or the alignment of a postgresql script folder.</summary>
-    void DeclareSqliteOnly() => File.WriteAllText(Datasources, "default: { dialect: sqlite, file: data/backoffice.db }\n");
+    void DeclareSqliteOnly()
+    {
+        File.WriteAllText(Datasources, "default: { dialect: sqlite, file: data/backoffice.db }\n");
+        File.Delete(BrandSummaryPostgres); // add-sql-queries: a file of an undeclared dialect is a KARU604 warning
+    }
+
+    string BrandSummaryPostgres => Path.Combine(Model, "features", "catalogue", "BrandSummary.postgresql.sql");
 
     /// <summary>
     /// Declares <c>default</c> (SQLite) and <c>postgres</c> with a connection variable unique to this test, so parallel
@@ -52,6 +58,8 @@ public sealed class CliTests : IDisposable
     {
         var variable = "KARU_TEST_CLI_" + Guid.NewGuid().ToString("N").ToUpperInvariant();
         _variables.Add(variable);
+        // add-sql-queries: the sample's sql query has a file for every declared dialect (KARU327)
+        File.Copy(Path.Combine(PilotPath(), "features", "catalogue", "BrandSummary.postgresql.sql"), BrandSummaryPostgres, overwrite: true);
         File.WriteAllText(Datasources,
             "default: { dialect: sqlite, file: data/backoffice.db }\n" +
             $"postgres: {{ dialect: postgresql, connectionEnv: {variable} }}\n");
@@ -164,9 +172,9 @@ public sealed class CliTests : IDisposable
         }
         Assert.Null(pages["BrandList"]!["views"]);
         var items = Assert.Single(json["navigation"]!.AsArray())!["items"]!.AsArray();
-        Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList"],
+        Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList", "BrandSummaryReport"],
             items.Select(i => (string)i!["page"]!));
-        Assert.Equal([null, "DraftProducts", "ActiveProducts", "DiscontinuedProducts", null, null],
+        Assert.Equal([null, "DraftProducts", "ActiveProducts", "DiscontinuedProducts", null, null, null],
             items.Select(i => (string?)i!["view"]));
     }
 

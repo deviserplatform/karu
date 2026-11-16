@@ -1,0 +1,18 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+queries:
+  CustomerCount:
+    sql: CustomerCount
+    columns: { customers: int }
+    reads: [Customers.Customer]
+permissions:
+  Brand: { read: [Manager, Sales] }
+  Product: { read: [Manager, Sales] }
+  CustomerCount: [Manager]

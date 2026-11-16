@@ -25,7 +25,8 @@ pages:
     grid:
       query: SalesByBrand
       columns: [brand, units, revenue]
-      parameters: [from, to]                      # rendered as a filter bar
+      # `parameters: [from, to]` is not built (change add-sql-queries): the report page shows a form for every parameter
+      # of the query (`from`, `to`), so the grid key is dropped.
 
 actions:
   SubmitOrder:  { intent: primary }

@@ -63,9 +63,9 @@ test('sign in as manager.dev; the start page shows Products and navigation', asy
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   await expect(page.getByTestId('page-title')).toHaveText('Products');
   await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue', 'Customers', 'Approvals']);
-  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Customers', 'My approvals'])
+  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Brand summary report', 'Customers', 'My approvals'])
     await expect(navLink(page, name)).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Customers', 'My approvals']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Brand summary report', 'Customers', 'My approvals']);
   await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
   await page.getByTestId('nav').getByRole('link', { name: 'Brands' }).click();
   await expect(page).toHaveURL(/\/catalogue\/brand$/);
@@ -346,7 +346,7 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
   await page.goto('/');
   await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
   await expect(page.getByTestId('action-create')).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Customers', 'My approvals']);
+  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Brand summary report', 'Customers', 'My approvals']);
 
   await page.getByTestId('user-menu').click();
   const reloaded = page.waitForEvent('load');

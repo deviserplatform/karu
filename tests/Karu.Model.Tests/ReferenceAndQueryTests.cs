@@ -22,12 +22,12 @@ public class ReferenceAndQueryTests
     [InlineData("ref-to-query", Codes.ReferenceNotEntity, "a reference must name an entity, and 'AllProducts' is a query")]
     [InlineData("ref-column-collision", Codes.StorageCollision, "column 'brand_id'")]
     [InlineData("query-named-like-entity", Codes.DuplicateElementName, "'Product' is already an entity in this feature")]
-    [InlineData("query-params", Codes.UnknownKey, "Allowed keys: from, select, where, orderBy")]
+    [InlineData("query-params", Codes.UnknownKey, "Allowed keys: from, select, where, orderBy, params, sql, columns, reads, unfiltered, maxRows")]
     [InlineData("query-unknown-from", Codes.ReferenceUnresolved, "did you mean 'Product'?")]
     [InlineData("query-misspelt-segment", Codes.QueryPathUnresolved, "'Brand' has no field 'nme'; did you mean 'name'?")]
     [InlineData("query-path-not-reference", Codes.PathNotReference, "'price' is not a reference")]
     [InlineData("query-unknown-enum-value", Codes.ConditionValue, "Draft, Active, Discontinued")]
-    [InlineData("query-param-value", Codes.QueryParamNotSupported, "query parameters are not supported yet")]
+    [InlineData("query-param-value", Codes.QueryParam, "query 'CheapProducts' declares no parameter 'minPrice'")]
     [InlineData("query-condition-on-reference", Codes.ConditionValue, "only use op: isNull")]
     public void Fixture_yields_one_error_with_code_and_message(string fixture, string code, string text)
     {

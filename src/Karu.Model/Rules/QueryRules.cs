@@ -7,7 +7,16 @@ namespace Karu.Model.Rules;
 
 /// <summary>The field a path ends in: its type, for enums its values, and whether the field is required (filled by
 /// <see cref="QueryRules.ResolvePath"/>; the view rules read it to know whether <c>isNull</c> is offered).</summary>
-readonly record struct Terminal(FieldType Type, IReadOnlyList<string> Values, bool Required = false);
+readonly record struct Terminal(FieldType Type, IReadOnlyList<string> Values, bool Required = false, string? Target = null);
+
+/// <summary>A declared query parameter as the conditions see it: the name, its type (<c>null</c> for <c>ref</c> or for a
+/// declaration that is itself invalid), the qualified entity a <c>ref</c> parameter takes, whether it is required and the
+/// key it is declared at (<c>null</c> when built from the metamodel). <see cref="Used"/> is set when a condition names it.
+/// An invalid declaration (<see cref="Valid"/> false) is reported where it is declared; conditions that name it stay silent.</summary>
+sealed record ParamSymbol(string Name, FieldType? Type, string? RefTarget, bool Required, YScalar? Node, bool Valid = true)
+{
+    public bool Used { get; set; }
+}
 
 /// <summary>Checks named queries: the <c>from</c> entity, every path in <c>select</c>, <c>where</c> and
 /// <c>orderBy</c>, and condition values against the path's terminal field. <see cref="ReadCondition"/> is shared with
@@ -28,6 +37,8 @@ static class QueryRules
             {
                 if (node is not YMap q) continue;
                 var ctx = $"query '{key.Value}'";
+                var symbols = ReadParams(table, f, q["params"] as YMap, ctx, diags);
+                if (q.KeyOf("sql") != null) continue;   // a sql query: its parameters are used in the .sql files (group 4)
                 if (q["from"] is not YScalar fromNode) continue;
                 var from = ReferenceRules.Resolve(table, f, fromNode, ctx, diags);
                 if (from == null || AggregateRules.Misuse(from, fromNode, fromNode.Value, diags)) continue;
@@ -36,8 +47,59 @@ static class QueryRules
                     if (item is YScalar s) Resolve(s);
                 foreach (var item in (q["orderBy"] as YSeq)?.Items ?? [])
                     if (OrderPath(item) is { } s) Resolve(s);
-                if (q["where"] is { } where) ReadCondition(where, Resolve, ctx, diags);
+                var before = diags.Count;
+                if (q["where"] is { } where) ReadCondition(where, Resolve, ctx, diags, param: symbols);
+                // A where with errors may have lost its uses (a misspelt name, an unreadable item): no unused report then.
+                if (diags.Count != before) continue;
+                foreach (var p in symbols.Values)
+                    if (p is { Used: false, Valid: true, Node: { } at })
+                        diags.Add(Diagnostic.Error(at, Codes.QueryParam,
+                            $"{ctx} declares the parameter '{p.Name}' but does not use it; use it in where as {{ param: {p.Name} }} or remove it"));
             }
+    }
+
+    static readonly Dictionary<string, FieldType> ParamTypes = new()
+    {
+        ["string"] = FieldType.String, ["int"] = FieldType.Int, ["decimal"] = FieldType.Decimal, ["bool"] = FieldType.Bool,
+        ["date"] = FieldType.Date, ["datetime"] = FieldType.DateTime,
+    };
+
+    /// <summary>Reads the <c>params</c> of one query (YAML or sql) into a table by name: both or neither of <c>type</c> and
+    /// <c>ref</c>, and an unresolved or child-entity <c>ref</c>, are KARU325 / KARU318 here.</summary>
+    static Dictionary<string, ParamSymbol> ReadParams(SymbolTable table, FeatureSymbols f, YMap? @params, string ctx, List<Diagnostic> diags)
+    {
+        var symbols = new Dictionary<string, ParamSymbol>(StringComparer.Ordinal);
+        foreach (var (key, node) in @params?.Entries ?? [])
+        {
+            if (node is not YMap body) continue;   // reported by the schema check
+            var required = IsTrue(body["required"]);
+            var type = body["type"] as YScalar;
+            var reference = body["ref"] as YScalar;
+            ParamSymbol symbol;
+            if ((type == null) == (reference == null))
+            {
+                diags.Add(Diagnostic.Error(key, Codes.QueryParam, type != null
+                    ? $"{ctx} declares parameter '{key.Value}' with both type and ref; a parameter declares either type or ref"
+                    : $"{ctx} declares parameter '{key.Value}' with neither type nor ref; a parameter declares either type or ref"));
+                symbol = new ParamSymbol(key.Value, null, null, required, key, Valid: false);
+            }
+            else if (type != null)
+                symbol = ParamTypes.TryGetValue(type.Value, out var t)
+                    ? new ParamSymbol(key.Value, t, null, required, key)
+                    : new ParamSymbol(key.Value, null, null, required, key, Valid: false);   // reported by the schema check
+            else
+            {
+                // An unresolved ref is a parameter error (KARU325) with the reference rules' wording and did-you-mean.
+                var unresolved = new List<Diagnostic>();
+                var target = ReferenceRules.Resolve(table, f, reference!, $"{ctx} parameter '{key.Value}'", unresolved);
+                diags.AddRange(unresolved.Select(d => d with { Code = Codes.QueryParam }));
+                symbol = target == null || AggregateRules.Misuse(target, reference!, reference!.Value, diags)
+                    ? new ParamSymbol(key.Value, null, null, required, key, Valid: false)
+                    : new ParamSymbol(key.Value, null, target.QualifiedName, required, key);
+            }
+            symbols.TryAdd(key.Value, symbol);
+        }
+        return symbols;
     }
 
     /// <summary>The path node of an orderBy item: a path string or { field: path, dir: asc|desc }.</summary>
@@ -54,7 +116,7 @@ static class QueryRules
     /// field and KARU321 for a path through a field that is not a reference). A path that ends on a computed field that
     /// is not stored is KARU907 whatever <paramref name="code"/> says.</summary>
     /// <summary>The default tail of the KARU323 message for a <c>{ param }</c> value.</summary>
-    public const string QueryParamText = "query parameters are not supported yet; write a value instead";
+    public const string QueryParamText = "conditions here take no parameters";
 
     public static Terminal? ResolvePath(SymbolTable table, EntitySymbol entity, YScalar node, string ctx, List<Diagnostic> diags,
         string? code = null)
@@ -126,7 +188,7 @@ static class QueryRules
                     return null;
                 }
                 var required = IsTrue(body["required"]);
-                if (r != null) return new Terminal(FieldType.Ref, [], required);
+                if (r != null) return new Terminal(FieldType.Ref, [], required, ReferenceRules.Resolve(table, current.Feature, r, "", null)?.QualifiedName);
                 if (body["type"] is not YScalar t || FieldRules.TypeOf(t.Value) is not { } type) return null;
                 var values = (body["values"] as YSeq)?.Items.OfType<YScalar>().Select(v => v.Value).ToArray() ?? [];
                 return new Terminal(type, values, required);
@@ -145,31 +207,33 @@ static class QueryRules
         return null;
     }
 
-    static bool IsTrue(YNode? n) => n is YScalar st
+    internal static bool IsTrue(YNode? n) => n is YScalar st
         && YamlTreeLoader.ScalarToJson(st) is { Type: Newtonsoft.Json.Linq.JTokenType.Boolean } j && (bool)j;
 
     /// <summary>Reads an ADR-0002 condition. Errors go to <paramref name="diags"/>; with null diagnostics (the
     /// builder, after validation) any error is a bug and throws. Returns null when any part is invalid.
     /// <paramref name="paramText"/> ends the KARU323 message for a <c>{ param }</c> value (default
-    /// <see cref="QueryParamText"/>; the view rules say views take no parameters).</summary>
+    /// <see cref="QueryParamText"/>; the view rules say views take no parameters). With <paramref name="param"/> (the
+    /// declared parameters of a named query by name) a <c>{ param: name }</c> value is checked (KARU325) and read as a
+    /// <see cref="ParamRef"/>, and the symbol is marked used; without it the value is KARU323.</summary>
     public static ConditionDef? ReadCondition(YNode node, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags,
-        string paramText = QueryParamText)
+        string paramText = QueryParamText, IReadOnlyDictionary<string, ParamSymbol>? param = null)
     {
         if (node is not YMap m) return null;
-        if (m["all"] is YSeq all) return Items(all, resolve, ctx, diags, paramText) is { } a ? new CondAll(a) : null;
-        if (m["any"] is YSeq any) return Items(any, resolve, ctx, diags, paramText) is { } b ? new CondAny(b) : null;
-        if (m.KeyOf("not") != null) return m["not"] is { } inner && ReadCondition(inner, resolve, ctx, diags, paramText) is { } c ? new CondNot(c) : null;
+        if (m["all"] is YSeq all) return Items(all, resolve, ctx, diags, paramText, param) is { } a ? new CondAll(a) : null;
+        if (m["any"] is YSeq any) return Items(any, resolve, ctx, diags, paramText, param) is { } b ? new CondAny(b) : null;
+        if (m.KeyOf("not") != null) return m["not"] is { } inner && ReadCondition(inner, resolve, ctx, diags, paramText, param) is { } c ? new CondNot(c) : null;
         if (m.KeyOf("field") != null)
         {
             if (m["field"] is not YScalar path || m["op"] is not YScalar opNode || !Ops.TryGetValue(opNode.Value, out var op)) return null;
-            return Compare(path, op, opNode, m["value"], resolve, ctx, diags, paramText);
+            return Compare(path, op, opNode, m["value"], resolve, ctx, diags, paramText, param);
         }
         // Shorthand { path: value | [values] }; several keys must all hold.
         var parts = new List<ConditionDef>();
         var ok = m.Entries.Count > 0;
         foreach (var (key, value) in m.Entries)
         {
-            var cond = Compare(key, value is YSeq ? CondOp.In : CondOp.Eq, null, value, resolve, ctx, diags, paramText);
+            var cond = Compare(key, value is YSeq ? CondOp.In : CondOp.Eq, null, value, resolve, ctx, diags, paramText, param);
             if (cond == null) ok = false;
             else parts.Add(cond);
         }
@@ -177,17 +241,19 @@ static class QueryRules
         return parts.Count == 1 ? parts[0] : new CondAll(parts);
     }
 
-    static List<ConditionDef>? Items(YSeq seq, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags, string paramText)
+    static List<ConditionDef>? Items(YSeq seq, Func<YScalar, Terminal?> resolve, string ctx, List<Diagnostic>? diags, string paramText,
+        IReadOnlyDictionary<string, ParamSymbol>? param)
     {
-        var items = seq.Items.Select(i => ReadCondition(i, resolve, ctx, diags, paramText)).ToList();
+        var items = seq.Items.Select(i => ReadCondition(i, resolve, ctx, diags, paramText, param)).ToList();
         return items.Count > 0 && items.All(i => i != null) ? items.Cast<ConditionDef>().ToList() : null;
     }
 
     static CondCompare? Compare(YScalar pathNode, CondOp op, YScalar? opNode, YNode? value, Func<YScalar, Terminal?> resolve,
-        string ctx, List<Diagnostic>? diags, string paramText)
+        string ctx, List<Diagnostic>? diags, string paramText, IReadOnlyDictionary<string, ParamSymbol>? param)
     {
         var path = pathNode.Value;
         var ok = true;
+        if (param != null && Params(value).Any()) return CompareParam(pathNode, op, opNode, value, resolve, ctx, diags, param);
         foreach (var p in Params(value))
         {
             Report(diags, p.Key, Codes.QueryParamNotSupported,
@@ -207,16 +273,7 @@ static class QueryRules
             return null;
         }
         if (op == CondOp.IsNull) return new CondCompare(path, op, null);
-        if (op is CondOp.Contains or CondOp.StartsWith && t.Type != FieldType.String)
-        {
-            Report(diags, at, Codes.ConditionValue, $"{ctx}: '{opText}' applies to text fields only, but '{path}' is of type {TypeName(t.Type)}");
-            return null;
-        }
-        if (op is CondOp.Lt or CondOp.Le or CondOp.Gt or CondOp.Ge && t.Type is FieldType.Bool or FieldType.Enum)
-        {
-            Report(diags, at, Codes.ConditionValue, $"{ctx}: '{opText}' does not apply to {TypeName(t.Type)} fields such as '{path}'; use eq, ne or in");
-            return null;
-        }
+        if (OperatorMisfit(t, op, opText, path, at, ctx, diags)) return null;
         if (op == CondOp.In)
         {
             if (value is not YSeq seq) return null;   // reported by the schema check
@@ -228,6 +285,91 @@ static class QueryRules
         }
         if (value is not YScalar scalar) return null;   // reported by the schema check
         return Convert(t, scalar, path, ctx, diags) is { } typed ? new CondCompare(path, op, typed) : null;
+    }
+
+    static CondCompare? CompareParam(YScalar pathNode, CondOp op, YScalar? opNode, YNode? value, Func<YScalar, Terminal?> resolve,
+        string ctx, List<Diagnostic>? diags, IReadOnlyDictionary<string, ParamSymbol> declared)
+    {
+        var path = pathNode.Value;
+        var first = Params(value).First();
+        if (first.Value is not YScalar nameNode) return null;   // reported by the schema check
+        if (!declared.TryGetValue(nameNode.Value, out var p))
+        {
+            var s = ReferenceRules.Suggest(nameNode.Value, declared.Keys);
+            Report(diags, nameNode, Codes.QueryParam,
+                $"{ctx} declares no parameter '{nameNode.Value}'" +
+                (s != null ? $"; did you mean '{s}'?" : declared.Count > 0 ? $". Parameters: {string.Join(", ", declared.Keys)}" : "; declare it under params"));
+            return null;
+        }
+        p.Used = true;
+        if (op == CondOp.In)
+        {
+            Report(diags, first.Key, Codes.QueryParam,
+                $"{ctx} compares '{path}' with {{ param: {nameNode.Value} }} as the list of 'in', but a parameter holds one value, so it cannot be the list of 'in'; use eq");
+            return null;
+        }
+        var resolved = resolve(pathNode);
+        if (resolved is not { } t || !p.Valid) return null;
+        var opText = opNode?.Value ?? "eq";
+        var at = (YNode?)opNode ?? pathNode;
+        if (op == CondOp.IsNull)
+        {
+            Report(diags, nameNode, Codes.QueryParam, $"{ctx}: 'isNull' takes no value, so '{path}' cannot be compared with the parameter '{p.Name}'");
+            return null;
+        }
+        if (t.Type == FieldType.Enum)
+        {
+            Report(diags, nameNode, Codes.QueryParam,
+                $"{ctx} compares the enum field '{path}' with the parameter '{p.Name}', but enum fields take no parameter yet; use a view or a user filter");
+            return null;
+        }
+        if (p.RefTarget != null)
+        {
+            if (t.Type != FieldType.Ref)
+            {
+                Report(diags, nameNode, Codes.QueryParam,
+                    $"{ctx} compares '{path}' with the parameter '{p.Name}', but '{path}' is of type {TypeName(t.Type)} and the parameter '{p.Name}' refers to {p.RefTarget}");
+                return null;
+            }
+            if (t.Target != p.RefTarget)
+            {
+                Report(diags, nameNode, Codes.QueryParam,
+                    $"{ctx} compares '{path}' with the parameter '{p.Name}', but '{path}' refers to {t.Target} and the parameter '{p.Name}' to {p.RefTarget}");
+                return null;
+            }
+            if (op is not (CondOp.Eq or CondOp.Ne))
+            {
+                Report(diags, at, Codes.QueryParam,
+                    $"{ctx}: '{opText}' does not apply to the reference parameter '{p.Name}'; a reference compares with eq or ne");
+                return null;
+            }
+            return new CondCompare(path, op, new ParamRef(p.Name));
+        }
+        var fits = p.Type is { } pt && t.Type == pt || p is { Type: FieldType.Int } && t.Type == FieldType.Id;
+        if (!fits)
+        {
+            var shown = t.Type == FieldType.Ref ? $"refers to {t.Target}" : $"is of type {TypeName(t.Type)}";
+            Report(diags, nameNode, Codes.QueryParam,
+                $"{ctx} compares '{path}' with the parameter '{p.Name}', but '{path}' {shown} and the parameter '{p.Name}' is of type {TypeName(p.Type!.Value)}");
+            return null;
+        }
+        if (OperatorMisfit(t, op, opText, path, at, ctx, diags)) return null;
+        return new CondCompare(path, op, new ParamRef(p.Name));
+    }
+
+    static bool OperatorMisfit(Terminal t, CondOp op, string opText, string path, YNode at, string ctx, List<Diagnostic>? diags)
+    {
+        if (op is CondOp.Contains or CondOp.StartsWith && t.Type != FieldType.String)
+        {
+            Report(diags, at, Codes.ConditionValue, $"{ctx}: '{opText}' applies to text fields only, but '{path}' is of type {TypeName(t.Type)}");
+            return true;
+        }
+        if (op is CondOp.Lt or CondOp.Le or CondOp.Gt or CondOp.Ge && t.Type is FieldType.Bool or FieldType.Enum)
+        {
+            Report(diags, at, Codes.ConditionValue, $"{ctx}: '{opText}' does not apply to {TypeName(t.Type)} fields such as '{path}'; use eq, ne or in");
+            return true;
+        }
+        return false;
     }
 
     static IEnumerable<KeyValuePair<YScalar, YNode>> Params(YNode? value) =>

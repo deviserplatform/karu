@@ -11,9 +11,12 @@ public sealed class SqliteProvider : IDialectProvider
 {
     public const string DialectName = "sqlite";
 
+    private readonly SqliteConnectionFactory _connections;
+
     public SqliteProvider(string databaseFile)
     {
-        Connections = new SqliteConnectionFactory(databaseFile);
+        _connections = new SqliteConnectionFactory(databaseFile);
+        Connections = _connections;
         PlatformMigrations = new SqlitePlatformMigrationProvider(Connections);
         Types = new SqliteTypeMapper();
         Ddl = new SqliteDdlGenerator(Types);
@@ -25,6 +28,29 @@ public sealed class SqliteProvider : IDialectProvider
     public DialectLimits Limits { get; } = new(MaxParameters: 32766, MaxDecimalPrecision: 15);
 
     public IConnectionFactory Connections { get; }
+
+    public ReadOnlySession OpenReadOnlySession() => _connections.OpenReadOnly();
+
+    /// <summary>
+    /// <c>sqlite3_prepare_v2</c> and the column names of the prepared statement, never a step: the driver's
+    /// <c>CommandBehavior.SchemaOnly</c> still steps the statement once (it ran a 30-million-row recursive CTE for seconds).
+    /// Parameters stay unbound, which SQLite reads as NULL.
+    /// </summary>
+    public IReadOnlyList<string>? PrepareResultColumns(ReadOnlySession session, string sql)
+    {
+        var db = ((Microsoft.Data.Sqlite.SqliteConnection)session.Connection).Handle
+            ?? throw new InvalidOperationException("The SQLite connection is closed.");
+        var rc = SQLitePCL.raw.sqlite3_prepare_v2(db, sql, out var statement);
+        try
+        {
+            if (rc != SQLitePCL.raw.SQLITE_OK)
+                throw new Microsoft.Data.Sqlite.SqliteException(SQLitePCL.raw.sqlite3_errmsg(db).utf8_to_string(), rc);
+            var names = new string[SQLitePCL.raw.sqlite3_column_count(statement)];
+            for (var i = 0; i < names.Length; i++) names[i] = SQLitePCL.raw.sqlite3_column_name(statement, i).utf8_to_string();
+            return names;
+        }
+        finally { statement?.Dispose(); }
+    }
 
     public DbTransaction BeginReadTransaction(DbConnection connection) =>
         ((Microsoft.Data.Sqlite.SqliteConnection)connection).BeginTransaction(deferred: true);

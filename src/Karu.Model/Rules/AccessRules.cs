@@ -95,6 +95,21 @@ static class AccessRules
             }
             if (queries.Contains(name))
             {
+                // A sql query takes a role list of declared roles, never System (design D8); a YAML query takes no entry.
+                if ((app["queries"] as YMap)?[name] is YMap body && body["sql"] != null)
+                {
+                    if (value is YMap)
+                        diags.Add(Diagnostic.Error(key, Codes.PermissionTarget,
+                            $"permissions entry '{name}' is a {{ read, create, update, delete }} block, but '{name}' is a sql query, and a sql query takes a role list, e.g. {name}: [{(roles.AccessChecks ? roles.Declared[0] : "Manager")}]"));
+                    else if (value is YSeq sqlRoles)
+                    {
+                        foreach (var role in sqlRoles.Items.OfType<YScalar>().Where(r => r.Value == "System"))
+                            diags.Add(Diagnostic.Error(role, Codes.SqlPermission,
+                                $"System runs no sql queries; list the declared roles that may run '{name}', e.g. {name}: [{(roles.AccessChecks ? roles.Declared[0] : "Manager")}]"));
+                        CheckRoles(sqlRoles, $"the permissions of sql query '{name}'", roles, diags, systemReported: true);
+                    }
+                    continue;
+                }
                 diags.Add(Diagnostic.Error(key, Codes.PermissionTarget,
                     $"permissions entry '{name}' names a query; permissions name entities and commands, and a query is read with the read list of its source entity"));
                 continue;
@@ -122,14 +137,15 @@ static class AccessRules
 
     /// <summary>KARU811 for every role in <paramref name="list"/> that app.yaml does not declare. Names that do not
     /// match the role pattern are left to the schema check.</summary>
-    static void CheckRoles(YSeq list, string where, Roles roles, List<Diagnostic> diags)
+    static void CheckRoles(YSeq list, string where, Roles roles, List<Diagnostic> diags, bool systemReported = false)
     {
         foreach (var role in list.Items.OfType<YScalar>())
         {
             if (role.Value == "System")
             {
-                diags.Add(Diagnostic.Error(role, Codes.SystemPermission,
-                    $"System in {where} is a platform permission, allowed only as the sole permission [System] of a custom command"));
+                if (!systemReported)
+                    diags.Add(Diagnostic.Error(role, Codes.SystemPermission,
+                        $"System in {where} is a platform permission, allowed only as the sole permission [System] of a custom command"));
                 continue;
             }
             if (!RoleName.IsMatch(role.Value) || roles.Set.Contains(role.Value)) continue;

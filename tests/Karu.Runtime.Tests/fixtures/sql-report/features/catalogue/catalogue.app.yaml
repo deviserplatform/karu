@@ -1,0 +1,70 @@
+entities:
+  Product:
+    fields:
+      sku:            { type: string, required: true, unique: true, max: 32 }
+      name:           { type: string, required: true, max: 200 }
+      brand:          { ref: Brand, required: true }
+      category:       { ref: Category, required: true }
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }
+      status:         { type: enum, required: true, values: [Draft, Active, Discontinued] }
+
+  Brand:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+
+  Category:
+    fields:
+      name:   { type: string, required: true, unique: true, max: 100 }
+      parent: { ref: Category }
+
+queries:
+  AllProducts:
+    from: Product
+    params:
+      maxPrice: { type: decimal }
+    select: [sku, name, brand.name, category.name, price, status]
+    where: { field: price, op: le, value: { param: maxPrice } }
+    orderBy: [name]
+  ProductsOfBrand:
+    from: Product
+    params:
+      brand: { ref: Brand, required: true }
+      maxPrice: { type: decimal }
+    select: [sku, name, brand.name, category.name, price, status]
+    where:
+      all:
+        - { field: brand, op: eq, value: { param: brand } }
+        - { field: price, op: le, value: { param: maxPrice } }
+    orderBy: [name]
+  ActiveProducts:
+    from: Product
+    select: [sku, name, brand.name, category.name, price, status]
+    where: { status: Active }
+    orderBy: [name]
+
+  BrandSummary:
+    sql: BrandSummary
+    params:
+      minPrice: { type: decimal, required: true }
+    columns: { brand: string, products: int, averagePrice: { type: decimal, scale: 2 } }
+    reads: [Product, Brand]
+  BrandNames:
+    sql: BrandNames
+    params:
+      brand: { type: string }
+    columns: { brand: string }
+    reads: [Brand]
+    maxRows: 2
+  BrandCount:
+    sql: BrandCount
+    columns: { brands: int }
+    reads: [Brand]
+
+permissions:
+  Product:  { read: [Sales, Warehouse, Support, Manager], create: [Manager], update: [Manager], delete: [Admin] }
+  Brand:    { read: [Sales, Manager], create: [Manager], update: [Manager] }
+  Category: { read: [Sales, Manager], create: [Manager], update: [Manager] }
+  BrandSummary: [Manager]
+  BrandNames:   [Manager]
+  BrandCount:   [Manager, Finance]

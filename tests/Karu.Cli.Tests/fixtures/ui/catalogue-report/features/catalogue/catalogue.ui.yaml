@@ -1,0 +1,24 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, name, brand.name, category.name, price, status]
+      userFilters: [sku, name, brand, category, status]
+  ProductDetail:
+    template: detail
+    form:
+      entity: Product
+      sections:
+        - { title: Identity, fields: [sku, name, brand, category] }
+        - { title: Pricing and warranty, fields: [price, warrantyMonths] }
+  BrandSummaryReport:
+    template: list
+    grid: { query: BrandSummary, columns: [brand, products, averagePrice] }
+navigation:
+  - label: Catalogue
+    items:
+      - ProductList
+      - Brand
+      - Category
+      - BrandSummaryReport

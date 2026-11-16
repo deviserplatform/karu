@@ -68,7 +68,11 @@ public static class QueryResolver
         var descending = Dir(request, errors);
         var filters = UserFilters.Parse(model, entity, request.Filters, request.AllowedFilters);
         errors.AddRange(filters.Errors);
+        // Design D9: shape errors (400) join the other request errors; bad values (422) only when nothing else is wrong.
+        var (paramValues, paramErrors) = QueryParams.Parse(query.Name, query.Params, request.Params, model);
+        errors.AddRange(paramErrors.Where(QueryParams.IsShapeError));
         if (errors.Count > 0) return new QueryResolution(null, page, size, errors);
+        if (paramErrors.Count > 0) return new QueryResolution(null, page, size, paramErrors);
 
         var scope = new Scope(Finder(model), entity);
         var select = new List<ResolvedField>();
@@ -83,11 +87,15 @@ public static class QueryResolver
         // Design D7: Live(entity, All(where, view, f1, f2, ...)); the view and the filters are ANDed after where, so
         // they only narrow it.
         var parts = new List<RCondition>();
-        if (query.Where is not null) parts.Add(Condition(query.Where, scope, values));
+        // Design D1.1: comparisons of omitted optional parameters are left out; a required one is always supplied here.
+        var supplied = paramValues.Keys.ToHashSet(StringComparer.Ordinal);
+        var binder = new ParamBinder(query.Params, paramValues, model);
+        if (ParamPruning.Prune(query.Where, supplied) is { } where0) parts.Add(Condition(where0, scope, values, binder));
         if (request.View is not null) parts.Add(Condition(request.View, scope, values));
         parts.AddRange(filters.Conditions.Select(f => Compare(f, scope, values)));
         var rest = parts.Count switch { 0 => null, 1 => parts[0], _ => new RAll(parts) };
         var where = Live(entity, rest, RowFilter(rowFilter, scope, values));
+        if (binder.Errors.Count > 0) return new QueryResolution(null, page, size, binder.Errors);
         return new QueryResolution(Build(scope, select, where, sort, size, (page - 1) * size), page, size, []);
     }
 
@@ -285,32 +293,59 @@ public static class QueryResolver
         return new ResolvedQuery(scope.Root.Table, RootAlias, named, scope.Joins.ToList(), where, sort, limit, offset);
     }
 
-    private static RCondition Condition(ConditionDef c, Scope scope, IValueConverter values) => c switch
+    private static RCondition Condition(ConditionDef c, Scope scope, IValueConverter values, ParamBinder? binder = null) => c switch
     {
-        CondAll a => new RAll(a.Items.Select(i => Condition(i, scope, values)).ToList()),
-        CondAny a => new RAny(a.Items.Select(i => Condition(i, scope, values)).ToList()),
-        CondNot n => new RNot(Condition(n.Inner, scope, values)),
-        CondCompare cmp => Compare(cmp, scope, values),
+        CondAll a => new RAll(a.Items.Select(i => Condition(i, scope, values, binder)).ToList()),
+        CondAny a => new RAny(a.Items.Select(i => Condition(i, scope, values, binder)).ToList()),
+        CondNot n => new RNot(Condition(n.Inner, scope, values, binder)),
+        CondCompare cmp => Compare(cmp, scope, values, binder),
         _ => throw new NotSupportedException(c.GetType().Name),
     };
 
-    private static RCompare Compare(CondCompare c, Scope scope, IValueConverter values)
+    /// <summary>Replaces a <see cref="ParamRef"/> by the request's typed value, then converts and escapes it like a
+    /// literal; the value goes into <see cref="RCompare.Value"/>, never into SQL text (design D9).</summary>
+    private static RCompare Compare(CondCompare c, Scope scope, IValueConverter values, ParamBinder? binder = null)
+    {
+        if (c.Value is not ParamRef pr) return CompareLiteral(c, scope, values);
+        if (binder is null || !binder.Values.TryGetValue(pr.Name, out var value))
+            throw new InvalidOperationException($"Condition on '{c.Path}' uses parameter '{pr.Name}', which has no value here.");
+        try { return CompareLiteral(c with { Value = value }, scope, values, parameter: true); }
+        catch (ValueConversionException)
+        {
+            // A typed value outside the dialect's supported range is a request error (422).
+            var def = binder.Defs.First(d => d.Name == pr.Name);
+            if (binder.Errors.All(e => e.Parameter != QueryParams.Key(pr.Name)))
+                binder.Errors.Add(new(QueryParams.Key(pr.Name), QueryParams.InvalidCode, QueryParams.InvalidMessage(def, binder.Model)));
+            return new RCompare(scope.Field(c.Path), Op.IsNull, true);
+        }
+    }
+
+    private sealed class ParamBinder(IReadOnlyList<QueryParamDef> defs, IReadOnlyDictionary<string, object> parsed, AppModel model)
+    {
+        public IReadOnlyList<QueryParamDef> Defs { get; } = defs;
+        public IReadOnlyDictionary<string, object> Values { get; } = parsed;
+        public AppModel Model { get; } = model;
+        public List<QueryError> Errors { get; } = [];
+    }
+
+    private static RCompare CompareLiteral(CondCompare c, Scope scope, IValueConverter values, bool parameter = false)
     {
         var field = scope.Field(c.Path);
         var fd = field.Field;
+        object? ConvertValue(object? value) => parameter ? values.ToQueryParameter(fd, value) : values.ToDb(fd, value);
         return c.Op switch
         {
             CondOp.IsNull => new RCompare(field, Op.IsNull, c.Value is not false),
             CondOp.In => new RCompare(field, Op.In,
-                ((System.Collections.IEnumerable)c.Value!).Cast<object?>().Select(v => values.ToDb(fd, v)).ToList()),
-            CondOp.Contains => new RCompare(field, Op.Contains, LikePattern.Contains(Text(values.ToDb(fd, c.Value), c))),
-            CondOp.StartsWith => new RCompare(field, Op.StartsWith, LikePattern.StartsWith(Text(values.ToDb(fd, c.Value), c))),
-            CondOp.Eq => new RCompare(field, Op.Eq, values.ToDb(fd, c.Value)),
-            CondOp.Ne => new RCompare(field, Op.Ne, values.ToDb(fd, c.Value)),
-            CondOp.Lt => new RCompare(field, Op.Lt, values.ToDb(fd, c.Value)),
-            CondOp.Le => new RCompare(field, Op.Le, values.ToDb(fd, c.Value)),
-            CondOp.Gt => new RCompare(field, Op.Gt, values.ToDb(fd, c.Value)),
-            CondOp.Ge => new RCompare(field, Op.Ge, values.ToDb(fd, c.Value)),
+                ((System.Collections.IEnumerable)c.Value!).Cast<object?>().Select(ConvertValue).ToList()),
+            CondOp.Contains => new RCompare(field, Op.Contains, LikePattern.Contains(Text(ConvertValue(c.Value), c))),
+            CondOp.StartsWith => new RCompare(field, Op.StartsWith, LikePattern.StartsWith(Text(ConvertValue(c.Value), c))),
+            CondOp.Eq => new RCompare(field, Op.Eq, ConvertValue(c.Value)),
+            CondOp.Ne => new RCompare(field, Op.Ne, ConvertValue(c.Value)),
+            CondOp.Lt => new RCompare(field, Op.Lt, ConvertValue(c.Value)),
+            CondOp.Le => new RCompare(field, Op.Le, ConvertValue(c.Value)),
+            CondOp.Gt => new RCompare(field, Op.Gt, ConvertValue(c.Value)),
+            CondOp.Ge => new RCompare(field, Op.Ge, ConvertValue(c.Value)),
             _ => throw new NotSupportedException(c.Op.ToString()),
         };
     }

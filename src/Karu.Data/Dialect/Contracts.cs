@@ -26,6 +26,15 @@ public interface IValueConverter
 {
     object? ToDb(FieldDef field, object? value);
     object? FromDb(FieldDef field, object? stored);
+
+    /// <summary>Converts a parsed query parameter to the dialect's binding form. Decimal thresholds are not stored
+    /// fields and must not inherit a column's precision/scale restriction. The default retains standalone converters.</summary>
+    object? ToQueryParameter(FieldDef field, object? value) => ToDb(field, value);
+
+    /// <summary>The <see cref="System.Data.DbType"/> a parameter of <paramref name="type"/> is bound with, so a NULL
+    /// stays typed (design D10). The default throws; the providers implement it.</summary>
+    /// <exception cref="NotSupportedException">The type is not a parameter type (Enum, Value) or the converter does not implement it.</exception>
+    System.Data.DbType ParameterType(FieldType type) => throw new NotSupportedException("This value converter has no parameter types.");
 }
 
 public interface ITypeMapper
@@ -124,6 +133,19 @@ public interface IDialectProvider
     /// <summary>A consistent read snapshot, without the approval writer gate. Standalone providers retain a
     /// safe serializable default; concrete providers may select an appropriate non-writing snapshot transaction.</summary>
     DbTransaction BeginReadTransaction(DbConnection connection) => connection.BeginTransaction(System.Data.IsolationLevel.Serializable);
+
+    /// <summary>A session in which the database refuses every write and nothing persists (design D10): dispose it to
+    /// roll back and close. The default throws; the providers implement it.</summary>
+    /// <exception cref="NotSupportedException">The provider has no read-only session.</exception>
+    ReadOnlySession OpenReadOnlySession() => throw new NotSupportedException("This provider has no read-only session.");
+
+    /// <summary>
+    /// The result column names of <paramref name="sql"/>, prepared inside <paramref name="session"/> without running it,
+    /// or null when <see cref="System.Data.CommandBehavior.SchemaOnly"/> already does not run the statement (the default).
+    /// SQLite overrides it because its driver steps the statement under SchemaOnly (add-sql-queries design D10 fallback).
+    /// A statement the database cannot prepare throws the driver's <see cref="DbException"/>.
+    /// </summary>
+    IReadOnlyList<string>? PrepareResultColumns(ReadOnlySession session, string sql) => null;
 
     /// <summary>Idempotent; Dapper type handlers are process-wide, so call once at process start.</summary>
     void RegisterTypeHandlers();

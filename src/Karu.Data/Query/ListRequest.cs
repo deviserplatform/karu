@@ -17,6 +17,12 @@ public sealed record ListRequest(string? Page = null, string? Size = null, strin
     /// null, the default, means no view. Only <see cref="QueryResolver.NamedQuery"/> reads it: it is ANDed after the
     /// query's <c>where</c> and before <see cref="Filters"/>, so a view only narrows.</summary>
     public ConditionDef? View { get; init; }
+
+    /// <summary>Raw query parameters <c>p.&lt;name&gt;</c> as received, keyed by name without the <c>p.</c> prefix, each
+    /// with every value given (add-sql-queries design D9); empty by default. <see cref="QueryResolver.NamedQuery"/>
+    /// parses them with <see cref="QueryParams.Parse"/>.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Params { get; init; } =
+        new Dictionary<string, IReadOnlyList<string>>();
 }
 
 /// <summary>An invalid request parameter; <see cref="Parameter"/> names it.</summary>

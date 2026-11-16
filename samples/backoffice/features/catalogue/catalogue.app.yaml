@@ -32,12 +32,22 @@ queries:
   AllProducts:
     from: Product
     select: [sku, name, brand.name, category.name, price, status]
+    params: { maxPrice: { type: decimal } }
+    where: { field: price, op: le, value: { param: maxPrice } }
     orderBy: [name]
   ActiveProducts:
     from: Product
     select: [sku, name, brand.name, category.name, price, status]
     where: { status: Active }
     orderBy: [name]
+  # Developer SQL (ADR-0021): BrandSummary.sqlite.sql and BrandSummary.postgresql.sql next to this file. Not
+  # row-filtered (unfiltered: true) and not soft-delete filtered: the files exclude deleted rows themselves (ADR-0022).
+  BrandSummary:
+    sql: BrandSummary
+    params:  { minPrice: { type: decimal, required: true } }
+    columns: { brand: string, products: int, averagePrice: { type: decimal, scale: 2 } }
+    reads: [Product, Brand]
+    unfiltered: true
 
 contracts:
   IsPremium:            { kind: calculation, input: Product, output: bool }
@@ -123,3 +133,4 @@ permissions:
   PriceChange:        { read: [Manager] }
   RepriceProduct:     [Manager]
   RefreshPremium:     [System]
+  BrandSummary:       [Manager]

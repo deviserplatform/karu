@@ -1,1 +1,1 @@
-error features/catalogue/catalogue.app.yaml:7:3 KARU202
+error features/catalogue/catalogue.app.yaml:7:3 KARU326

@@ -325,11 +325,16 @@ public class PilotModelTests
         var feature = app.Features.Single(f => f.Name == "catalogue");
         Assert.Equal("catalogue", feature.Name);
         Assert.Equal(["AllProducts", "ActiveProducts"], feature.Queries.Select(q => q.Name));
+        Assert.Equal(["BrandSummary"], feature.SqlQueries.Select(q => q.Name));
         Assert.All(feature.Queries, q => Assert.Equal("Catalogue.Product", q.From));
         string[] select = ["sku", "name", "brand.name", "category.name", "price", "status"];
         Assert.All(feature.Queries, q => Assert.Equal(select, q.Select));
         Assert.All(feature.Queries, q => Assert.Equal("name", Assert.Single(q.OrderBy).Path));
-        Assert.Null(feature.Queries[0].Where);
+        // named-queries "Sample list without the parameter": AllProducts compares price with the optional maxPrice
+        Assert.Equal(new CondCompare("price", CondOp.Le, new ParamRef("maxPrice")), feature.Queries[0].Where);
+        var maxPrice = Assert.Single(feature.Queries[0].Params);
+        Assert.Equal(("maxPrice", FieldType.Decimal, false), (maxPrice.Name, maxPrice.Field.Type, maxPrice.Required));
+        Assert.Empty(feature.Queries[1].Params);
         Assert.Equal(new CondCompare("status", CondOp.Eq, "Active"), feature.Queries[1].Where);
         Assert.Same(feature.Queries[1], app.FindQuery("catalogue", "ActiveProducts"));
     }
@@ -344,7 +349,7 @@ public class PilotModelTests
 
         var ui = Assert.Single(build.Ui.Features);
         Assert.Same(ui, build.Ui.For("catalogue"));
-        Assert.Equal(["ProductList", "ProductDetail"], ui.Pages.Select(p => p.Name));
+        Assert.Equal(["ProductList", "ProductDetail", "BrandSummaryReport"], ui.Pages.Select(p => p.Name));
 
         var list = ui.Pages[0];
         Assert.Equal((PageTemplate.List, "Catalogue.AllProducts"), (list.Template, list.Grid!.Query));
@@ -370,8 +375,49 @@ public class PilotModelTests
              new NavItemDef("catalogue", "ProductList") { View = "DraftProducts" },
              new NavItemDef("catalogue", "ProductList") { View = "ActiveProducts" },
              new NavItemDef("catalogue", "ProductList") { View = "DiscontinuedProducts" },
-             new NavItemDef("catalogue", "BrandList"), new NavItemDef("catalogue", "CategoryList")],
+             new NavItemDef("catalogue", "BrandList"), new NavItemDef("catalogue", "CategoryList"),
+             new NavItemDef("catalogue", "BrandSummaryReport")],
             group.Items);
         Assert.Empty(ui.Pages[1].Views);
+
+        var report = ui.Pages[2];
+        Assert.Equal((PageTemplate.List, "Catalogue.BrandSummary"), (report.Template, report.Grid!.Query));
+        Assert.Equal(["brand", "products", "averagePrice"], report.Grid.Columns);
+    }
+
+    // sql-queries "Sample report": the sql query of the sample, its permission and its two files
+    [Fact]
+    public void Pilot_holds_the_BrandSummary_sql_query()
+    {
+        var app = MetamodelBuilder.Build(Pilot).Model!;
+        var query = Assert.Single(app.SqlQueries);
+        Assert.Same(query, app.FindSqlQuery("catalogue", "BrandSummary"));
+        Assert.Equal(("Catalogue.BrandSummary", "BrandSummary", true, SqlQueryDef.DefaultMaxRows), (query.QualifiedName, query.File, query.Unfiltered, query.MaxRows));
+        Assert.Equal(["Catalogue.Product", "Catalogue.Brand"], query.Reads);
+        Assert.Equal(["Manager"], query.Roles);
+        var minPrice = Assert.Single(query.Params);
+        Assert.Equal(("minPrice", FieldType.Decimal, true), (minPrice.Name, minPrice.Field.Type, minPrice.Required));
+        Assert.Equal(["brand", "products", "averagePrice"], query.Columns.Select(c => c.Name));
+        Assert.Equal([FieldType.String, FieldType.Int, FieldType.Decimal], query.Columns.Select(c => c.Field.Type));
+        Assert.Equal(2, query.Columns[2].Field.Scale);
+    }
+
+    // model-loading "SQL files of the feature": both files named by the query, no KARU604, the text held by the query
+    [Fact]
+    public void Pilot_sql_files_are_loaded_for_both_dialects_without_a_warning()
+    {
+        var loaded = ModelLoader.Load(Pilot);
+        Assert.Empty(loaded.Diagnostics);
+        var query = Assert.Single(MetamodelBuilder.Build(Pilot).Model!.SqlQueries);
+        Assert.Equal(["postgresql", "sqlite"], query.Files.Keys.Order());
+        foreach (var (dialect, file) in query.Files)
+        {
+            Assert.Equal($"features/catalogue/BrandSummary.{dialect}.sql", file.Path);
+            Assert.Equal(File.ReadAllText(Path.Combine(Pilot, file.Path)).Replace("\r\n", "\n"), file.Text);
+        }
+        Assert.Equal(query.Files["sqlite"].Text, query.Files["postgresql"].Text);
+        Assert.Contains("b.\"deleted_at\" IS NULL", query.Files["sqlite"].Text);
+        Assert.Contains("p.\"deleted_at\" IS NULL", query.Files["sqlite"].Text);
+        Assert.Contains("p.\"price\" >= @minPrice", query.Files["sqlite"].Text);
     }
 }

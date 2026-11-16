@@ -50,6 +50,12 @@ public static class Access
     public static bool Allows(AppModel model, EntityDef entity, StandardAction action, Caller caller) =>
         !model.AccessChecks || caller.IsUnrestricted || caller.HasAnyRole(entity.Permissions.For(action));
 
+    /// <summary>True when the caller may run <paramref name="query"/>: access checks are off, the caller is
+    /// <see cref="Caller.Unrestricted"/>, or one of its roles is in the query's roles. Only models with roles can
+    /// declare sql queries.</summary>
+    public static bool Allows(AppModel model, SqlQueryDef query, Caller caller) =>
+        !model.AccessChecks || caller.IsUnrestricted || caller.HasAnyRole(query.Roles);
+
     /// <summary>True when the caller may run <paramref name="command"/>. A <c>kind</c> command uses its entity's list
     /// of that kind; an ordinary custom command uses its own list. System-only commands are never user actions,
     /// regardless of roles, name, no-role mode or <see cref="Caller.Unrestricted"/>.</summary>

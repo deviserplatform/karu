@@ -39,6 +39,13 @@ public sealed record AppModel(string Name, string Label, IReadOnlyList<FeatureDe
 
     public IEnumerable<QueryDef> Queries => Features.SelectMany(f => f.Queries);
 
+    /// <summary>Every sql query, feature by feature, each feature's in declaration order.</summary>
+    public IEnumerable<SqlQueryDef> SqlQueries => Features.SelectMany(f => f.SqlQueries);
+
+    /// <summary>A sql query by feature folder name (e.g. catalogue) and query name (e.g. BrandSummary).</summary>
+    public SqlQueryDef? FindSqlQuery(string feature, string name) =>
+        Features.FirstOrDefault(f => f.Name == feature)?.SqlQueries.FirstOrDefault(q => q.Name == name);
+
     /// <summary>Every contract, feature by feature, each feature's in declaration order.</summary>
     public IEnumerable<ContractDef> Contracts => Features.SelectMany(f => f.Contracts);
 

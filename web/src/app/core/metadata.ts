@@ -30,6 +30,8 @@ export interface FieldMeta {
   sortable?: boolean;
   /** Reference form fields only: the target's lookup endpoint, e.g. /api/lookup/catalogue/Brand. */
   lookup?: string;
+  /** Reference query parameters only: the target entity's label, used in the invalid-id message (design D9). */
+  targetLabel?: Label;
   /** Filters only: the operators offered for this field. */
   ops?: FilterOp[];
   /** Value-object form/detail fields: ordered part fields. */
@@ -161,6 +163,13 @@ export interface PageMeta {
   filters?: FilterMeta[];
   /** Query list pages that declare views: the views in declaration order; absent when the page has none. */
   views?: ViewMeta[];
+  /**
+   * List and report pages whose query declares parameters: one field per parameter (`field` is the name), sent as
+   * `p.<name>`. `required` is set for a required parameter; `lookup` only for a `ref` the caller may read.
+   */
+  params?: FieldMeta[];
+  /** Report pages (template `report`): the most rows the query returns. */
+  maxRows?: number;
   // form and detail
   children?: ChildCollectionMeta[];
   fields?: FieldMeta[];

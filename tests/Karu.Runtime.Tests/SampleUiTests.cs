@@ -116,11 +116,11 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.True(pages.ContainsKey("CustomerList") && pages.ContainsKey("CustomerCreate") && pages.ContainsKey("CustomerDetail"));
         var group = groups[0];
         var items = group.GetProperty("items").EnumerateArray().ToList();
-        Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList"],
+        Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList", "BrandSummaryReport"],
             items.Select(i => i.GetProperty("page").GetString()));
-        Assert.Equal([null, "DraftProducts", "ActiveProducts", "DiscontinuedProducts", null, null],
+        Assert.Equal([null, "DraftProducts", "ActiveProducts", "DiscontinuedProducts", null, null, null],
             items.Select(i => i.TryGetProperty("view", out var v) ? v.GetString() : null));
-        Assert.Equal(["Products", "Draft products", "Active products", "Discontinued products", "Brands", "Categories"],
+        Assert.Equal(["Products", "Draft products", "Active products", "Discontinued products", "Brands", "Categories", "Brand summary report"],
             items.Select(i => i.GetProperty("label").GetProperty("text").GetString()));
         Assert.Equal("catalogue.pages.ProductList.views.DraftProducts", items[1].GetProperty("label").GetProperty("key").GetString());
 

@@ -38,11 +38,14 @@ queries:
     params: { customerId: { ref: Customers.Customer } }
     where: { all: [ { field: customer, op: eq, value: { param: customerId } } ] }
     orderBy: [placedAt]
-  # Developer-written SQL (ADR-0021: one file per dialect, SalesByBrand.sqlite.sql). Bypasses the row filter (Q7).
+  # Developer-written SQL (ADR-0021: one file per dialect, SalesByBrand.sqlite.sql). Bypasses the row filter (Q7, settled
+  # by change add-sql-queries): `reads` lists every entity table the SQL names, `unfiltered: true` is required when one of
+  # them has a rowFilter, and the permission below is required. The SQL adds `deleted_at IS NULL` itself (ADR-0022).
   SalesByBrand:
     sql: SalesByBrand
     params:  { from: { type: date, required: true }, to: { type: date, required: true } }
     columns: { brand: string, units: int, revenue: decimal }
+    # reads: [Order, OrderLine, Catalogue.Product, Catalogue.Brand]   # added when this query is built; unfiltered: true if any has a rowFilter
 
 # Multi-step approval, modelled like ServiceNow approval records: one Approval row per approver and step,
 # stored in the platform table karu_approval (see README). Steps run in order; a step whose `when` is false is skipped.

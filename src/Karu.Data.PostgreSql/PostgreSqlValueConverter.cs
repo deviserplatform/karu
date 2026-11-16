@@ -11,6 +11,15 @@ namespace Karu.Data.PostgreSql;
 /// </summary>
 public sealed class PostgreSqlValueConverter : IValueConverter
 {
+    /// <summary>Query decimal thresholds keep their parsed precision, bound as numeric, and int thresholds stay Int64
+    /// (a stored int is Int32, but a comparison threshold may be any signed Int64); stored values still use ToDb.</summary>
+    public object? ToQueryParameter(FieldDef field, object? value) => value switch
+    {
+        decimal number when field.Type == FieldType.Decimal => number,
+        long number when field.Type == FieldType.Int => number,
+        _ => ToDb(field, value),
+    };
+
     public object? ToDb(FieldDef field, object? value)
     {
         if (value is null or DBNull) return null;
@@ -72,6 +81,19 @@ public sealed class PostgreSqlValueConverter : IValueConverter
             throw new ValueConversionException($"Cannot convert '{stored}' ({stored.GetType().Name}) of '{field.Name}' to {field.Type}", ex);
         }
     }
+
+    /// <summary>String to String, Int/Ref/Id to Int64, Decimal to Decimal, Bool to Boolean, Date to Date, DateTime to
+    /// DateTimeOffset.</summary>
+    public System.Data.DbType ParameterType(FieldType type) => type switch
+    {
+        FieldType.String => System.Data.DbType.String,
+        FieldType.Id or FieldType.Int or FieldType.Ref => System.Data.DbType.Int64,
+        FieldType.Decimal => System.Data.DbType.Decimal,
+        FieldType.Bool => System.Data.DbType.Boolean,
+        FieldType.Date => System.Data.DbType.Date,
+        FieldType.DateTime => System.Data.DbType.DateTimeOffset,
+        _ => throw new NotSupportedException($"A {type} field is not a parameter type."),
+    };
 
     private static ValueConversionException Unexpected(object stored) =>
         new($"unexpected storage value '{stored}' of type {stored.GetType().Name}");

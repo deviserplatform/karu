@@ -30,7 +30,7 @@ positioned schema errors. A model without the file MUST load and start as before
 
 ### Requirement: Job references checked at load
 A job's `contract` MUST name a contract of the file; a contract no job names MUST be a warning. Every listed query
-MUST be a named query of the application model and every listed command a custom command, both written
+MUST be a named YAML query without required parameters, and every listed command a custom command, both written
 `Feature.Name`. Every listed command MUST have exactly `[System]` permission and MUST NOT be an approval's `onApproved`
 or `onRejected` command. Violations are KARU710 errors at the value.
 
@@ -58,6 +58,16 @@ or `onRejected` command. Violations are KARU710 errors at the value.
 - **GIVEN** a contract that no job names
 - **WHEN** the model loads
 - **THEN** loading succeeds with a KARU710 warning naming the contract
+
+#### Scenario: Sql query listed
+- **GIVEN** a contract listing `Catalogue.BrandSummary`, a sql query
+- **WHEN** the model loads
+- **THEN** KARU710 at that item says a job cannot run sql queries yet
+
+#### Scenario: Query with a required parameter
+- **GIVEN** a contract listing a query whose parameter `brand` is required
+- **WHEN** the model loads
+- **THEN** KARU710 at that item says a job passes no parameters, so it cannot run a query with the required parameter `brand`; an optional parameter is left out
 
 ### Requirement: Cron schedules checked at load
 `schedule.cron` MUST be a cron expression in Quartz's format, with a leading seconds field and an optional year

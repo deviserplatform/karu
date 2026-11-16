@@ -1,0 +1,43 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Category:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+      stock: { type: int }
+      active: { type: bool }
+      releasedOn: { type: date }
+      status: { type: enum, values: [Draft, Active, Discontinued] }
+queries:
+  ProductsOfBrand:
+    from: Product
+    select: [name]
+    params: { brand: { ref: Brand, required: true } }
+    where: { field: brand, op: eq, value: { param: brand } }
+  AllProducts:
+    from: Product
+    select: [name, price]
+    params:
+      maxPrice: { type: decimal }
+      text: { type: string }
+      minStock: { type: int }
+      since: { type: date }
+      onlyActive: { type: bool }
+      productId: { type: int }
+    where:
+      all:
+        - { field: price, op: le, value: { param: maxPrice } }
+        - { field: brand.name, op: contains, value: { param: text } }
+        - { field: stock, op: ge, value: { param: minStock } }
+        - { field: releasedOn, op: ge, value: { param: since } }
+        - { field: active, op: eq, value: { param: onlyActive } }
+        - { id: { param: productId } }
+  PlainProducts:
+    from: Product
+    select: [name]

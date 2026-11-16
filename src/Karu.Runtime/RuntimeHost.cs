@@ -2,6 +2,7 @@ using Karu.Data.Commands;
 using Karu.Data.Notifications;
 using Karu.Data.Migrations;
 using Karu.Data.Platform;
+using Karu.Data.Query.SqlQueries;
 using Karu.Data.Providers;
 using Karu.Data.Records;
 using Karu.Extensions;
@@ -92,6 +93,14 @@ public static class RuntimeHost
             if (problems.Count > 0)
                 throw new RuntimeStartupException(3, problems.Select(p => p.Message).ToList());
 
+            // Design D11 (add-sql-queries): the active dialect's file of every sql query is prepared (never run) and its
+            // columns compared with the declared ones; a difference is a model error found against the database (exit 2).
+            if (model.SqlQueries.Any())
+            {
+                var columnProblems = SqlColumnCheck.Check(provider, model);
+                if (columnProblems.Count > 0) throw SqlColumnErrors(loaded, columnProblems);
+            }
+
             // Platform DDL and registries share the runner's single locked initialization transaction.
             // Application migrations remain operator-applied and must pass their gate first.
             try
@@ -159,6 +168,7 @@ public static class RuntimeHost
                 sp.GetRequiredService<ActiveDataSource>().Provider, model, sp.GetRequiredService<Karu.Data.Approvals.ApprovalRuntimeContext>(), time));
             builder.Services.AddSingleton(sp => new RecordActions(sp.GetRequiredService<ActiveDataSource>().Provider, model));
             builder.Services.AddSingleton(metadata);
+            builder.Services.AddSingleton(sp => new SqlQueryService(sp.GetRequiredService<ActiveDataSource>().Provider));
             // add-jobs-and-escalation D12: the scheduler, job runner and escalation exist only for a model with a job or an escalating step.
             JobStartup.Configure(builder, model, build.Jobs, extensions, commit.Commit, time);
             IdentityStartup.Configure(builder, identityMode, model, build.Identity, identityValues, extensions.IdentityAdapter, time);
@@ -213,6 +223,21 @@ public static class RuntimeHost
             else ((IDisposable)app).Dispose();
             throw;
         }
+    }
+
+    /// <summary>Exit 2: one KARU713 line per problem at the query's <c>columns</c> in the diagnostic format; the message names
+    /// the .sql file, and the line in it when the database gave a position.</summary>
+    private static RuntimeStartupException SqlColumnErrors(LoadedModel loaded, IEnumerable<SqlColumnProblem> problems)
+    {
+        var lines = problems.Select(p =>
+        {
+            var (file, line, col) = SqlQueryPositions.ColumnsAt(loaded, p.Query.Feature, p.Query.Name);
+            var where = p.Line is { } l ? $" (at {p.File}:{l})" : "";
+            return new Karu.Model.Diagnostics.Diagnostic(file, line, col, Karu.Model.Diagnostics.Severity.Error,
+                Karu.Model.Diagnostics.Codes.SqlColumns, $"sql query '{p.Query.Name}': {p.Message}{where}").ToString();
+        }).ToList();
+        lines.Add("model has errors; fix them (see `karu validate`) before starting the runtime");
+        return new RuntimeStartupException(2, lines);
     }
 
     /// <summary>Exit 2 with every diagnostic and the line saying to fix the model.</summary>

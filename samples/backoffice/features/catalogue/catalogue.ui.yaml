@@ -16,6 +16,11 @@ pages:
       sections:
         - { title: Identity, fields: [sku, name, brand, category] }
         - { title: Pricing and warranty, fields: [price, warrantyMonths] }
+  BrandSummaryReport:
+    template: list
+    grid:
+      query: BrandSummary
+      columns: [brand, products, averagePrice]
 navigation:
   - label: Catalogue
     items:
@@ -25,5 +30,6 @@ navigation:
       - { page: ProductList, view: DiscontinuedProducts }
       - Brand
       - Category
+      - BrandSummaryReport
 actions:
   DiscontinueProduct: { intent: danger, confirm: true }
