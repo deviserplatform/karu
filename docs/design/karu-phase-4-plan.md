@@ -160,7 +160,8 @@ application model naming anything from the infrastructure model.
 ```
 
 ```bash
-git add -A && git commit -m "openspec: archive add-connector-ports" && git push```
+git add -A && git commit -m "openspec: archive add-connector-ports" && git push
+```
 
 Then open the pull request into `main` on GitHub and merge it.
 
@@ -439,7 +440,8 @@ the row cap; and the parameter form accepting what the server refuses.
 ```
 
 ```bash
-git add -A && git commit -m "openspec: archive add-sql-queries" && git push```
+git add -A && git commit -m "openspec: archive add-sql-queries" && git push
+```
 
 Then open the pull request into `main` on GitHub and merge it.
 
@@ -477,7 +479,8 @@ add a one-line status to each stage. Keep each edit minimal and check every clai
 ```
 
 ```bash
-git push -u origin docs/phase-4-close```
+git push -u origin docs/phase-4-close
+```
 
 Then run the gate checklist, open the pull request into `main` on GitHub and merge it. Next is Phase 5 (MVP hardening): themes and templates, CLI, schemas, scenario tests, CI and
 traceability rules.

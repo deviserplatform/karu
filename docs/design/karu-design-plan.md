@@ -1,6 +1,6 @@
 # Karu — Design Plan
 
-Oct 27, 2026 · updated Oct 29, 2026 · @Karthick
+Oct 27, 2026 · updated Nov 16, 2026 · @Karthick
 
 ## Summary
 
@@ -30,9 +30,10 @@ Karu (Tamil கரு, "core") is a .NET runtime that interprets version-control
 | Notifications | A generic mechanism with pluggable channels (email, Teams, Slack, Discord later); the MVP delivers in-app notifications only (D27) |
 | File layout | One file per feature |
 | Data access | SqlKata compiles queries to SQL; Dapper executes all SQL and maps platform models from persistence |
+| Logical types and record identity | Approved target: language-neutral scalar catalog, user-defined entity ID types with UUID default, exact provider mappings and explicit temporal/zone semantics (D28); implementation and migration pending |
 | Libraries | Open source only; no commercial licences or paid tiers |
 
-All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 26 of 27 are decided (D21 to D27 were added on 29 October 2026) and D19 is deferred: the MVP sets no scale targets (13 November 2026).
+All decisions, including questions 19 to 24 from the first round, are tracked under Decisions; 27 of 28 are decided and D19 is deferred: the MVP sets no scale targets (13 November 2026). D21 to D27 were added on 29 October 2026; D28 records the approved logical-type and entity-identity target architecture on 16 November 2026, not completed implementation.
 
 ## Design principles
 
@@ -249,6 +250,94 @@ Queries are declared in YAML and compiled to parameterised SQL for each database
 
 MVP keeps one script set for SQLite. PostgreSQL and SQL Server each get their own script set later, because the scripts are pure SQL. Follow-up 30 October 2026: `migrations/postgresql/` exists; `karu migrations add` writes one script per declared dialect with the same number and name.
 
+### Logical types and entity identity (D28)
+
+**Approved target architecture, 16 November 2026; not implemented by this document update.** This decision establishes the logical type and mapping contract for subsequent OpenSpec work. Existing schemas, integer IDs, converters and UTC-only datetime behavior remain unchanged until explicit implementation and migrations. `rune` is not a separate Karu logical type: Go's alias and .NET's Unicode-scalar wrapper do not require another platform primitive. The names below describe target semantics, not already accepted YAML syntax.
+
+#### Type architecture
+
+Karu owns a language-neutral logical value contract. Language, JSON and database adapters implement that contract; CLR types and database column names do not define its semantics. Every type specifies its value space, nullability, canonical wire form, equality, ordering, supported operations, parameter binding, storage, and migration compatibility.
+
+Catalog membership is not a claim of current implementation or native database support. A provider must implement declared capabilities exactly or reject the model/query with a specific unsupported-type/operation diagnostic. No silent narrowing, lossy fallback, text collation substituted for numeric ordering, or locale-dependent conversion.
+
+#### Logical catalog
+
+- Signed integers: int8 / sbyte, int16 / short, int32 / int, int64 / long, int128 / System.Int128.
+- Unsigned integers: uint8 / byte, uint16 / ushort, uint32 / uint, uint64 / ulong, uint128 / System.UInt128.
+- bigint / System.Numerics.BigInteger: arbitrary-precision signed integer, subject to explicit resource limits.
+- Binary floating point: float16 / System.Half, float32 / float, float64 / double; declared binary format, rounding and range preserved even when the physical column is wider. Built-in business-data profile permits finite values only; non-finite values require an explicit extension contract.
+- decimal(p,s): exact base-10 value, integer coefficient and declared fixed scale; p >= 1, 0 <= s <= p. The C# decimal mapping is allowed only within its representable value space; higher precision uses a registered exact-decimal representation. Default portable profile: p <= 18 using scaled Int64 on SQLite and numeric(p,s) on PostgreSQL; higher precision requires a certified exact mapping and operations. Bare decimal must resolve explicit model defaults rather than infer provider defaults. Input excess fractional digits are rejected unless a field explicitly declares a rounding mode. Query thresholds are not silently rounded to the compared field's scale.
+- boolean / bool.
+- char16 / char: exactly one UTF-16 code unit; canonical wire representation is a four-uppercase-hex-digit string, including surrogate code units, so isolated surrogates never need to be emitted as invalid Unicode text. It is an interop type, not the recommended human-character type.
+- string / string: well-formed Unicode text; a single Unicode scalar is represented by a string with an explicit scalar-count constraint, not a separate rune type; no implicit Unicode normalization or case folding. Equality and ordering policy must be explicit and provider-tested.
+- bytes / byte[]: opaque octets, canonical standard padded Base64 wire encoding.
+- uuid / Guid: UUID value; lowercase hyphenated canonical string; accepts supported valid UUID versions on input, with UUIDv7 as the default new-ID generator.
+- enum: a declared closed set of stable symbolic strings; not arbitrary CLR enum ordinals. Flags require an explicit separate extension rather than overloading a scalar enum.
+- date / DateOnly; time / TimeOnly; localdatetime / DateTime with Kind.Unspecified; instant / UTC DateTime or zero-offset DateTimeOffset; datetime (alias offsetdatetime) / DateTimeOffset; zoneddatetime / a platform value containing instant, submitted offset and IANA zone ID; duration / TimeSpan; timezone / validated IANA zone identifier.
+
+Existing int, bool and datetime names need an explicit compatibility/migration policy. int means int32 and bool aliases boolean. The proposed offset-preserving datetime must not silently reinterpret existing UTC-only datetime behavior; existing UTC datetime maps to instant in an explicit migration.
+
+C# nint/nuint are interop aliases, not persisted architecture-dependent types: a declaration must explicitly resolve to int32/int64 or uint32/uint64. object, dynamic, pointers, void, arbitrary records/structs, Complex and SIMD/vector values are not scalar persistence types. Custom structs/value objects need registered logical mappings or structured types. Nullability is orthogonal to every type.
+
+#### User-defined entity identity
+
+- Each entity may select its ID's logical type; omitted ID type defaults to uuid. UUIDv7 is the default generator only for UUID IDs.
+- Supported built-in ID domains are exact signed/unsigned integer types, bigint, uuid and constrained nonempty string. Custom scalar domains may qualify if they implement immutable canonical equality, indexed key storage, reference binding and generation/assignment contracts.
+- Floats, booleans, binary data, decimals, temporal values, char16 and enums are not built-in ID choices. A custom extension may add another domain only with the full key contract.
+- An ID is immutable, non-null and unique within its entity. ID generation is separate from value type: assigned, UUIDv7 or provider-supported sequence/identity. Non-default ID types require explicit generation/assignment policy. Integer positivity is a domain rule, not universal ID semantics.
+- ref Customer is an entity relationship; it inherits Customer's resolved ID type and constraints. It cannot independently choose an incompatible representation. Ref nullability is independently declared; target existence/access/deletion follow relationship rules.
+- Generic platform references include entity identity plus a type discriminator and lossless canonical key representation; they may not assume numeric record IDs. API routing, generated SDK types, lookups, audit, events, approvals, jobs and migration snapshots must preserve the declared key domain.
+- Single scalar IDs only in this proposal; composite IDs require a separate design.
+
+#### Temporal semantics and wire forms
+
+All built-in calendar dates use the proleptic Gregorian calendar and years 0001–9999. Temporal values have explicit precision; portable time/timestamp/duration profile is microseconds (p=6). Reject nonzero discarded digits unless explicit rounding is configured; p=7 .NET round trips need a distinct exact provider profile. No leap seconds or 24:00 in the built-in profile.
+
+- date: YYYY-MM-DD, for example 2026-11-16. No time, zone or DST.
+- time: HH:mm:ss.ffffff, for example 14:30:00.000000. A wall-clock time only; no date, offset or DST.
+- localdatetime: YYYY-MM-DDTHH:mm:ss.ffffff, for example 2026-11-16T14:30:00.000000. Explicitly not an instant; never interpreted in the server's local zone.
+- instant: RFC 3339 UTC text, for example 2026-11-16T13:30:00.000000Z. UTC-normalized and does not retain original offset or zone.
+- datetime / offsetdatetime: RFC 3339 date/time with required offset, for example 2026-11-16T14:30:00.000000+01:00. Preserves submitted offset; does not imply named-zone or DST-rule awareness. Zero offset canonicalizes to +00:00. Offset range follows the C# DateTimeOffset-compatible profile; offsets are minute-granular.
+- zoneddatetime: RFC 9557 extended timestamp with offset and IANA zone name, for example 2026-11-16T14:30:00.000000+01:00[Europe/Paris]. The bracketed annotation is an RFC extension, not plain ISO 8601/RFC 3339 syntax.
+- duration: signed ISO 8601 day/time-only duration, for example PT1H30M, with no calendar months or years. Exact elapsed time, not calendar arithmetic. Range constrained to TimeSpan and selected precision. Zero canonicalizes to PT0S; other values normalize day/hour/minute/second components with trailing fractional zeros removed.
+- timezone: IANA identifier, for example Europe/Paris; not an abbreviation such as CET and not a fixed numeric offset masquerading as a region.
+
+A numeric offset is not a named time zone. A named time zone carries historical transition rules; DateTimeOffset alone does not. zoneddatetime retains the original numeric offset and zone identity; DST state is derived using zone rules, not an independent editable Boolean. Expose the loaded TZDB version; an audit requiring exact historical rule replay must additionally retain a rule-version snapshot.
+
+For zone-qualified input, reject unknown zones, invalid offset/zone combinations and nonexistent local times. Repeated local times require the valid explicit offset to choose an occurrence; never silently select the server default. Existing stored instants and submitted offsets are not rewritten on a TZDB update; report a discrepancy against newer rules. Future recurring schedules are a separate local-time-plus-zone policy, not inferred from a fixed timestamp.
+
+Temporal equality/order: instant, datetime and zoneddatetime compare by instant, with representation equality offered separately where offset/zone identity matters. date/time/localdatetime compare their calendar components. Local calendar-day arithmetic and elapsed-duration arithmetic are distinct, particularly across DST transitions.
+
+#### Transport and provider mapping
+
+JSON: int8 through uint32 use numbers; int64, uint64, int128, uint128 and bigint use canonical decimal strings. decimal uses exact decimal strings with declared scale. Finite float values use round-trip-capable JSON number encoding. enum/string use strings; boolean uses JSON Boolean; char16, bytes, uuid and temporal forms follow their contracts above. Native client bindings may use appropriate language types without changing the wire form.
+
+PostgreSQL: use uuid; integer-family columns or numeric(p,0) with exact range constraints where native integer widths are insufficient; real/double precision with declared float-width validation; numeric(p,s); boolean; text; bytea; date; time; timestamp without time zone for localdatetime; timestamptz for instants. Fixed-duration storage uses exact signed microseconds where representable, not calendar-month semantics. Arbitrary integers/decimals require an explicit precision/resource profile.
+
+SQLite: signed Int64-representable integers use INTEGER plus range validation; extended integers use canonical exact storage plus exact query operations, not ordinary lexicographic numeric comparisons; float storage must preserve declared float semantics; portable exact decimals use scaled INTEGER; booleans use constrained INTEGER; UUID/text/time forms use TEXT; bytes use BLOB. Extended numeric arithmetic/comparison/aggregate support requires an exact certified extension or is refused.
+
+Offset-preserving datetime stores the instant and submitted offset separately on PostgreSQL; zoneddatetime additionally stores the IANA zone. SQLite can use corresponding component columns. Canonical strings are the API format, not permission to sort differing-offset timestamps lexicographically. PostgreSQL timestamptz alone does not retain the original offset or IANA zone.
+
+Custom mappings must declare exactness, read/write conversion, canonical wire form, parameter binding, key eligibility, equality/order/filter/aggregate/arithmetic capabilities, physical schema and migration compatibility. Applications reference logical types; infrastructure selects mappings. Provider support and portability are tested capabilities, not promises inferred from a CLR type.
+
+#### Compatibility, migration and acceptance
+
+Existing `int` resolves to `int32`, and `bool` aliases `boolean`. Introducing offset-preserving `datetime` requires an explicit model upgrade from the existing UTC-only interpretation to `instant`; never reinterpret stored values silently. ID-type changes require a reviewed data migration covering business and platform references. This approval changes neither existing IDs nor migrations.
+
+**Implementation sequence (16 November 2026).** Defer D28 implementation until the current `add-sql-queries` change is fully implemented, its required verification gates pass and its outstanding acceptance decisions are settled. Then prepare a separate OpenSpec change for this approved contract; do not fold the identity/type-system migration into the current change.
+
+Implementation requires a separate OpenSpec change covering schemas, metamodels, generated extension views, API/JSON contracts, UI controls and precision-safe client values, query parameters, provider mappings, platform records and migration snapshots. Tests must cover value boundaries and invalid inputs, lossless round trips, provider parity for equality/order/filter/arithmetic/aggregates, custom ID domains and reference integrity, JSON numeric precision, and daylight-saving gaps/overlaps and zone-rule changes. Native column availability is not proof of semantic parity.
+
+#### Standards and references
+
+- Microsoft: Numerics in .NET — https://learn.microsoft.com/en-us/dotnet/standard/numerics
+- Microsoft: Integral numeric types — https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/integral-numeric-types
+- Microsoft: Date/time type selection — https://learn.microsoft.com/en-us/dotnet/standard/datetime/choosing-between-datetime
+- Microsoft: Character encoding in .NET — https://learn.microsoft.com/en-us/dotnet/standard/base-types/character-encoding-introduction
+- RFC 9562: UUIDs — https://www.rfc-editor.org/rfc/rfc9562.html
+- RFC 9557: Timestamps with additional information — https://www.rfc-editor.org/rfc/rfc9557.html
+- PostgreSQL: Date/time types — https://www.postgresql.org/docs/current/datatype-datetime.html
+
 ## Extension SDK
 
 Developers write C# class libraries that implement contracts declared in YAML. The runtime discovers them, checks them against their contracts at load and calls them by name. The model stays readable and the code stays unit-testable.
@@ -378,7 +467,7 @@ The slice-by-slice backlog is the [build order in the pilot model](pilot-model/R
 
 ## Decisions
 
-Twenty-six of twenty-seven decisions are made. D19 is deferred: on 13 November 2026 you chose to set no scale and performance targets for the MVP. D21 to D27 were added on 29 October 2026 while drafting the pilot model and have ADRs 0021 to 0027; their "Needed by" phases are proposals.
+Twenty-seven of twenty-eight decisions are made. D19 is deferred: on 13 November 2026 you chose to set no scale and performance targets for the MVP. D21 to D27 were added on 29 October 2026 while drafting the pilot model and have ADRs 0021 to 0027; their "Needed by" phases are proposals. D28 was approved on 16 November 2026 and is recorded in this plan; it does not claim an implementation or create or renumber an ADR.
 
 | # | Decision | Choice (options while open) | Needed by | Status |
 | --- | --- | --- | --- | --- |
@@ -409,6 +498,7 @@ Twenty-six of twenty-seven decisions are made. D19 is deferred: on 13 November 2
 | D25 | Approvals | Multi-step approvals as platform records, like ServiceNow approval records: ordered steps, approvers by role (a C# resolver for more), system-run on-approved and on-rejected commands completed in one transaction with the last decision; generic normalised tables | Phase 3 | Decided; delegation and escalation details open (pilot-model questions 18 and 19; [ADR-0025](../adr/0025-multi-step-approvals.md)) |
 | D26 | Connector ports | Connector contracts (ports) are declared in the application model and bound to adapters in the infrastructure model | Phase 3 | Decided ([ADR-0026](../adr/0026-connector-ports-in-application-model.md)) |
 | D27 | Notifications | A generic mechanism: rules in the application model, pluggable channel adapters bound in the infrastructure model; the MVP delivers in-app notifications only | Phase 3 | Decided ([ADR-0027](../adr/0027-notifications.md)) |
+| D28 | Logical types and entity identity | Language-neutral scalar catalog; user-defined ID types, default UUID/UUIDv7; reference types inherit target IDs; exact custom provider mappings; explicit date/time, offset, zone and DST semantics | Before logical-type implementation | Decided; implementation pending ([contract](#logical-types-and-entity-identity-d28)) |
 
 ## Recommendations
 
@@ -441,6 +531,8 @@ My preferences follow three tests: keep logic out of YAML, keep the MVP small, a
 - **D25 · Multi-step approvals as platform records.** Approvals are a common need that ServiceNow models as one record per approver and step. Ordered steps, role-based approvers, a `when` condition and escalation cover the pilot; anything more is a C# resolver. Not a visual flow designer, which is a new DSL. Each decision commits in one transaction with its on-approved command, so a failure rolls everything back. Open: delegation and what escalation does. See [ADR-0025](../adr/0025-multi-step-approvals.md).
 - **D26 · Ports in the application model, adapters in the infrastructure model.** A command handler has to call a payment or carrier service, but the application model may not reference infrastructure. A named port in the application model, bound to an adapter in infra, satisfies both. This amends the extension table, which listed connectors under the infrastructure model. See [ADR-0026](../adr/0026-connector-ports-in-application-model.md).
 - **D27 · A generic notification mechanism; in-app only in the MVP.** People must be told when something needs them, and teams will want email, Teams, Slack or Discord later. Rules (who is told what) are configuration in the application model; channels are adapters, so a new channel is an extension and a binding. Notifications are stored with the business change, so a rolled-back change sends nothing. Not hard-coded in-app: every later channel would reshape the sending code. Not email only: it needs mail infrastructure on day one. See [ADR-0027](../adr/0027-notifications.md).
+
+- **D28 · Logical values first; language and database adapters implement their contract.** Record identity is user-definable, with UUID as the default value type and UUIDv7 as its default generator; references retain their target entity's identity domain. Scalar widths, exactness, transport forms, temporal precision and named-zone behavior are explicit. Custom mappings must declare supported operations and key eligibility; unsupported or lossy mappings are rejected. `rune` is not a separate primitive. See the [approved contract](#logical-types-and-entity-identity-d28); implementation requires its own OpenSpec change and migrations.
 
 ## Risks
 
