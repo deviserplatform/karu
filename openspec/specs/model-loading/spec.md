@@ -8,11 +8,11 @@ runtime.
 ## Requirements
 
 ### Requirement: Model folder layout
-The loader SHALL read `app.yaml` at the model root, one folder `features/<name>/` per feature listed in the
-manifest holding `<name>.app.yaml` and optionally `<name>.ui.yaml`, `infra/datasources.yaml`, and optionally
-`infra/identity.yaml`, `infra/notifications.yaml`, `infra/connectors.yaml` and `infra/jobs.yaml`. A listed feature
-without its folder or app file MUST be an error. An unlisted feature folder or a stray file in a feature folder MUST be
-a warning.
+The loader SHALL read `app.yaml`, one folder `features/<name>/` per listed feature holding `<name>.app.yaml`,
+optionally `<name>.ui.yaml` and the `<File>.<dialect>.sql` files of its sql queries, `infra/datasources.yaml`, and
+optionally `infra/identity.yaml`, `notifications.yaml`, `connectors.yaml` and `jobs.yaml`. A listed feature without
+its folder or app file MUST be an error. An unlisted feature folder or a stray file in a feature folder MUST be a
+warning.
 
 #### Scenario: Pilot model loads
 - **GIVEN** `samples/backoffice` with `app.yaml` listing `catalogue` and `customers`, their feature files, `infra/datasources.yaml`, `infra/identity.yaml`, `infra/notifications.yaml`, `infra/connectors.yaml` and `infra/jobs.yaml`
@@ -43,6 +43,16 @@ a warning.
 - **GIVEN** `infra/identity.yaml` with a dev user `{ name: sales.dev }` without `roles`
 - **WHEN** the model is loaded
 - **THEN** loading fails with an error at that user in `infra/identity.yaml` naming the missing key `roles`
+
+#### Scenario: SQL files of the feature
+- **GIVEN** `features/catalogue/BrandSummary.sqlite.sql` and `BrandSummary.postgresql.sql`, named by the sql query `BrandSummary`
+- **WHEN** the model is loaded
+- **THEN** loading succeeds with no KARU604 warning, and the query holds both files' text
+
+#### Scenario: SQL file of an unknown dialect
+- **GIVEN** a file `features/catalogue/BrandSummary.mssql.sql`
+- **WHEN** the model is loaded
+- **THEN** loading succeeds with a KARU604 warning at that file saying `mssql` is not a dialect that infra/datasources.yaml declares
 
 ### Requirement: Schema version checked first
 `app.yaml` MUST contain `schemaVersion` as the integer `1`. The loader SHALL check it before any other rule
