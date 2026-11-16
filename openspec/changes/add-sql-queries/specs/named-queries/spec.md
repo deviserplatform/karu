@@ -149,8 +149,7 @@ The live-row condition, views, user filters and row filters MUST still apply.
 ### Requirement: Parameter results on every provider
 A parameter SHALL compare like a literal of its type on every provider: `contains` and `startsWith` fold ASCII
 letters only and treat `%`, `_` and `\` in the value as literal characters, dates and date-times compare as dates and
-UTC instants, and decimals compare exactly to their scale.
-
+UTC instants, and decimals use each provider's numeric binding form (SQLite REAL, PostgreSQL numeric).
 #### Scenario: Wildcards in a text parameter
 - **GIVEN** products named `50% off` and `500 off`, and `where: { field: name, op: contains, value: { param: text } }`
 - **WHEN** the query runs with `p.text=0%25` on SQLite and PostgreSQL
@@ -160,3 +159,36 @@ UTC instants, and decimals compare exactly to their scale.
 - **GIVEN** products priced 10.49, 10.50 and 10.51 and `where: { field: price, op: le, value: { param: maxPrice } }`
 - **WHEN** the query runs with `p.maxPrice=10.50` on SQLite and PostgreSQL
 - **THEN** both return the products priced 10.49 and 10.50
+
+### Requirement: Integer query threshold range
+Integer query thresholds SHALL retain the signed Int64 range on both providers without stored Int32 conversion
+narrowing them (decided during apply). Stored-field and literal-condition validation is unchanged.
+
+#### Scenario: Int64 threshold beyond a stored int field
+- **GIVEN** an integer query parameter comparing an integer field on SQLite and PostgreSQL
+- **WHEN** the query runs with `3000000000`
+- **THEN** both providers bind the Int64 threshold and execute without an Int32 conversion error
+
+### Requirement: Datetime query parameter precision
+Datetime parameters MUST resolve to years 0001–9999 UTC with millisecond precision. Nonzero submillisecond digits
+MUST be refused with 422 `paramInvalid`, not rounded or truncated; extra trailing fractional zero digits are accepted
+(decided during apply). Stored-field and literal-condition validation is unchanged.
+
+#### Scenario: Submillisecond datetime parameter refused
+- **GIVEN** a datetime query parameter `since`
+- **WHEN** either provider receives `p.since=2026-03-01T00:00:00.0005Z`
+- **THEN** the response is 422 `paramInvalid` on `p.since`, with the normal datetime message
+
+#### Scenario: Extra fractional zero digits accepted
+- **GIVEN** a datetime query parameter `since`
+- **WHEN** either provider receives `p.since=2026-03-01T01:00:00.0010000+01:00`
+- **THEN** the query binds the UTC instant `2026-03-01T00:00:00.001Z` without rounding
+
+### Requirement: Decimal query threshold precision
+Decimal parameters MUST retain the precision accepted by parsing. A compared column's storage precision or scale
+MUST NOT restrict or round a decimal query parameter. Stored writes retain their field precision and scale validation.
+
+#### Scenario: Decimal threshold beyond the field scale
+- **GIVEN** products priced 10.50 and 10.51 in a scale-2 field and a decimal `maxPrice` parameter
+- **WHEN** the query runs with `p.maxPrice=010.505` on SQLite and PostgreSQL
+- **THEN** both return only the product priced 10.50, binding 10.505 without rounding or a field-scale error

@@ -1,0 +1,18 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+queries:
+  BrandSummary:
+    sql: BrandSummary
+    params: { minPrice: { type: decimal, required: true } }
+    reads: [Product, Brand]
+permissions:
+  Brand: { read: [Manager, Sales] }
+  Product: { read: [Manager, Sales] }
+  BrandSummary: [Manager]

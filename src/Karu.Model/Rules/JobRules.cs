@@ -147,7 +147,24 @@ static class JobRules
                 continue;
             }
             if (command) CheckCommand(feature, name, text, item, completions, diags);
+            else CheckQuery(feature, name, text, item, diags);
         }
+    }
+
+    /// <summary>A job runs a YAML query without parameters (design D1.11): a sql query, or a query with a required
+    /// parameter, is refused; an optional parameter is simply left out.</summary>
+    static void CheckQuery(FeatureSymbols feature, string name, string text, YScalar item, List<Diagnostic> diags)
+    {
+        if ((feature.App?["queries"] as YMap)?[name] is not YMap body) return;
+        if (body.KeyOf("sql") != null)
+        {
+            diags.Add(Diagnostic.Error(item, Codes.JobReference, $"{text} is a sql query; a job cannot run sql queries yet."));
+            return;
+        }
+        var required = (body["params"] as YMap)?.Entries.FirstOrDefault(e => e.Value is YMap p && QueryRules.IsTrue(p["required"])).Key;
+        if (required != null)
+            diags.Add(Diagnostic.Error(item, Codes.JobReference,
+                $"A job passes no parameters, so it cannot run {text}, a query with the required parameter '{required.Value}'; an optional parameter is left out."));
     }
 
     static void CheckCommand(FeatureSymbols feature, string name, string text, YScalar item, Dictionary<string, string> completions, List<Diagnostic> diags)

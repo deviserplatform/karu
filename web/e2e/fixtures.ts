@@ -74,7 +74,48 @@ export interface MetadataOptions {
   customerChildren?: boolean;
   /** The envelope's `startRoute`; default `catalogue/product`. */
   startRoute?: string;
+  /** Parameters (`withParams`) of ProductList, e.g. `[MAX_PRICE_PARAM]`; default none (today's runtime). */
+  params?: ParamMeta[];
+  /** true: the report page BrandSummaryReport (`reportPage`) and a `Brand summary report` navigation item. Default false. */
+  report?: boolean | ReportPageOptions;
 }
+
+/** A parameter as `params` carries it: the FieldMeta shape (`field` is the name). */
+export interface ParamMeta {
+  field: string;
+  label: { key: string; text: string };
+  type: 'string' | 'int' | 'decimal' | 'bool' | 'date' | 'datetime' | 'ref';
+  required?: true;
+  lookup?: string;
+  targetLabel?: { key: string; text: string };
+}
+export const MAX_PRICE_PARAM: ParamMeta = { field: 'maxPrice', label: L('catalogue.queries.AllProducts.params.maxPrice', 'Max price'), type: 'decimal' };
+export const MIN_PRICE_PARAM: ParamMeta = { field: 'minPrice', label: L('catalogue.queries.BrandSummary.params.minPrice', 'Min price'), type: 'decimal', required: true };
+
+/** Metadata `meta` (from `metadata()`) with `params` on the page `pageName`. */
+export function withParams<M extends { pages: unknown[] }>(meta: M, pageName: string, params: ParamMeta[]): M {
+  return { ...meta, pages: meta.pages.map((p) => ((p as { name: string }).name === pageName ? { ...(p as object), params } : p)) };
+}
+
+export interface ReportPageOptions {
+  /** Default `[MIN_PRICE_PARAM]`. */
+  params?: ParamMeta[];
+  maxRows?: number;
+}
+/** The report page of design D12: template `report`, no entity, actions, detail page, filters or views; columns without `sortable`. */
+export const reportPage = (o: ReportPageOptions = {}) => ({
+  name: 'BrandSummaryReport', template: 'report', route: 'catalogue/brand-summary-report',
+  title: L('catalogue.pages.BrandSummaryReport', 'Brand summary report'), isDefault: false,
+  dataEndpoint: '/api/list/catalogue/BrandSummaryReport', query: 'Catalogue.BrandSummary', maxRows: o.maxRows ?? 500,
+  params: o.params ?? [MIN_PRICE_PARAM],
+  columns: [
+    { field: 'brand', label: L('catalogue.queries.BrandSummary.columns.brand', 'Brand'), type: 'string' },
+    { field: 'products', label: L('catalogue.queries.BrandSummary.columns.products', 'Products'), type: 'int' },
+    { field: 'averagePrice', label: L('catalogue.queries.BrandSummary.columns.averagePrice', 'Average price'), type: 'decimal', scale: 2 },
+  ],
+});
+/** A report row as the server sends it: keyed by column name, decimals as strings with the column scale. */
+export const reportRow = (brand: string, products: number, averagePrice: string) => ({ brand, products, averagePrice });
 
 const STATUS_VALUES = ['Draft', 'Active', 'Discontinued'].map((v) => ({ value: v, label: L(`catalogue.ProductStatus.${v}`, v) }));
 
@@ -281,12 +322,13 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       { label: L('catalogue.pages.ProductList', 'Products'), page: 'ProductList' },
       ...(o.viewNav ? PRODUCT_VIEWS.map(viewNavItem) : []),
       ...(o.brands ? [{ label: L('catalogue.pages.BrandList', 'Brands'), page: 'BrandList' }] : []),
+      ...(o.report ? [{ label: L('catalogue.pages.BrandSummaryReport', 'Brand summary report'), page: 'BrandSummaryReport' }] : []),
     ],
   }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : []),
   ...(o.customers ? [{ label: L('customers.label', 'Customers'), items: [{ label: L('customers.pages.CustomerList', 'Customers'), page: 'CustomerList' }] }] : []),
   ...(o.approvals ? [APPROVALS_NAV_GROUP] : [])],
   pages: [
-    o.queryList || o.views ? queryProductList(o) : {
+    ...[o.queryList || o.views ? queryProductList(o) : {
       name: 'ProductList', template: 'list', route: 'catalogue/product', title: L('catalogue.pages.ProductList', 'Products'),
       isDefault: true, entity: 'catalogue/Product', dataEndpoint: '/api/data/catalogue/Product',
       defaultSort: { field: 'id', dir: 'asc' },
@@ -301,7 +343,7 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
         { field: 'warrantyMonths', label: L('f.warranty', 'Warranty months'), type: 'int', sortable: true },
       ],
       ...(o.lifecycle ? { recordActions: hide(PRODUCT_RECORD_ACTIONS, o.hiddenActions) } : {}),
-    },
+    }].map((pg) => (o.params ? { ...pg, params: o.params } : pg)),
     {
       name: 'ProductCreate', template: 'form', route: 'catalogue/product/new', title: L('catalogue.pages.ProductCreate', 'New product'),
       isDefault: true, entity: 'catalogue/Product', dataEndpoint: '/api/data/catalogue/Product',
@@ -322,6 +364,7 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       { name: 'CustomerDetail', template: 'detail', route: 'customers/customer/:id', title: L('customers.pages.CustomerDetail', 'Customer'), isDefault: false, entity: 'customers/Customer', dataEndpoint: '/api/data/customers/Customer', listPage: 'CustomerList', fields: customerFields(), ...(o.customerChildren === false ? {} : { children: customerChildren() }) },
     ] : []),
     ...(o.brands ? [brandList(o)] : []),
+    ...(o.report ? [reportPage(o.report === true ? {} : o.report)] : []),
     ...(o.orders ? [orderList(o)] : []),
     {
       name: 'MysteryPage', template: 'kanban', route: 'catalogue/mystery', title: L('p.mystery', 'Mystery'),
@@ -598,6 +641,8 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
   await page.route('**/api/list/catalogue/ProductList**', (r) => {
     const url = new URL(r.request().url());
     mock.listRequests.push(url);
+    const canned = cannedReply(mock, 'GET', url.pathname);
+    if (canned) return fulfill(r, canned);
     const res = queryList(mock.products, url, !!opts.views);
     return 'errors' in res ? r.fulfill({ status: 400, json: res }) : r.fulfill({ json: res });
   });
@@ -614,6 +659,26 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
   }
   return mock;
 }
+
+export interface ReportMock {
+  /** Every GET to the report endpoint, in order. */
+  requests: URL[];
+}
+/**
+ * Mocks GET /api/list/catalogue/BrandSummaryReport. `answer` is a canned reply or a function of the request URL;
+ * the default is an empty report `{ items: [], truncated: false }`. Registered after `mockApi`, so it takes precedence.
+ */
+export async function mockReport(page: Page, answer: Reply | ((url: URL) => Reply) = { status: 200, json: { items: [], truncated: false } }): Promise<ReportMock> {
+  const m: ReportMock = { requests: [] };
+  await page.route('**/api/list/catalogue/BrandSummaryReport**', (r) => {
+    const url = new URL(r.request().url());
+    m.requests.push(url);
+    return fulfill(r, typeof answer === 'function' ? answer(url) : answer);
+  });
+  return m;
+}
+/** 422 on a parameter, as the server answers `paramInvalid` (field `p.<name>`). */
+export const paramInvalid = (name: string, message: string) => err(422, 'paramInvalid', message, `p.${name}`);
 
 /** A development user as `/api/session` lists it (design D5). */
 export interface DevUser { name: string; roles: string[] }
@@ -778,6 +843,9 @@ function queryList(products: Product[], url: URL, withViews = false): { items: Q
     tests.push(op === 'contains' ? (p) => s(p).includes(lc) : op === 'startsWith' ? (p) => s(p).startsWith(lc)
       : op === 'ne' ? (p) => get(p) !== value : (p) => get(p) === value);
   }
+  // p.maxPrice (the AllProducts parameter, design D14): keep the products priced at most that.
+  const maxPrice = url.searchParams.get('p.maxPrice');
+  if (maxPrice) tests.push((p) => Number(p.price) <= Number(maxPrice));
   const sort = url.searchParams.get('sort');
   if (sort !== null && !COLUMNS.includes(sort)) errors.push({ field: 'sort', code: 'notSelectable', message: `sort must be one of the selected paths: ${COLUMNS.join(', ')}.` });
   if (errors.length) return { errors };

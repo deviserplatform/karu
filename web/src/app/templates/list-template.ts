@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { displayValue, isNumeric } from '../core/format';
 import { FieldError, FieldMeta, MetadataService, PageMeta } from '../core/metadata';
 import { ActiveFilter, FilterBar, filterParam } from './filter-bar';
+import { ParamForm, missingRequired, paramKey, paramQuery } from './param-form';
 import { ActionOutcome, RecordActions } from './record-actions';
 import { ViewPicker } from './view-picker';
 
@@ -20,7 +21,7 @@ const PAGE_SIZE = 20;
 
 @Component({
   selector: 'karu-list-template',
-  imports: [CdkTableModule, FilterBar, RecordActions, ViewPicker],
+  imports: [CdkTableModule, FilterBar, ParamForm, RecordActions, ViewPicker],
   template: `
     @let p = page();
     <div class="flex flex-wrap items-center gap-2">
@@ -41,14 +42,23 @@ const PAGE_SIZE = 20;
       <karu-filter-bar [filters]="p.filters!" [active]="filters()" (activeChange)="setFilters($event)" />
     }
 
-    @if (errors().length) {
+    @if (p.params?.length) {
+      @for (k of [formEpoch()]; track k) {
+        <karu-param-form [params]="p.params!" [errors]="errors()" (apply)="applyParams($event)" />
+      }
+    }
+
+    @if (listErrors().length) {
       <ul role="alert" data-testid="list-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
-        @for (e of errors(); track $index) {
+        @for (e of listErrors(); track $index) {
           <li>{{ e.message }}</li>
         }
       </ul>
     }
 
+    @if (waiting()) {
+      <p data-testid="params-required" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">Fill in the required parameters to see rows.</p>
+    }
     @if (empty()) {
       <p data-testid="empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">{{ filters().length || viewName() ? 'No records match the filters.' : 'No records yet. Use the create action to add the first one.' }}</p>
     }
@@ -154,11 +164,17 @@ export class ListTemplate {
   protected pageNo = linkedSignal<number>(() => (this.page(), this.viewName(), 1));
   protected filters = linkedSignal<ActiveFilter[]>(() => (this.page(), this.viewName(), []));
 
+  /** Applied parameter values by name (API text form); like the filters, cleared when the page or the view changes. */
+  protected paramValues = linkedSignal<Record<string, string>>(() => (this.page(), this.viewName(), {}));
+  /** A new object whenever the values are cleared: the parameter form is recreated and starts empty. */
+  protected formEpoch = linkedSignal<object>(() => (this.page(), this.viewName(), {}));
+  /** While a required parameter has no value no request is made (the resource request is `undefined`). */
+  protected waiting = computed(() => missingRequired(this.page().params, this.paramValues()));
+
   /** Server-side sort and paging; re-fetches whenever a signal changes. */
-  protected data = httpResource<QueryResult>(() => ({
-    url: this.page().dataEndpoint,
-    params: this.params(),
-  }));
+  protected data = httpResource<QueryResult>(() =>
+    this.waiting() ? undefined : { url: this.page().dataEndpoint, params: this.params() },
+  );
 
   /**
    * `view` (when one is shown), sort, paging and one repeated `f=<path>:<op>:<value>` per applied filter (data-api: User
@@ -168,6 +184,7 @@ export class ListTemplate {
     let params = new HttpParams();
     const view = this.viewName();
     if (view) params = params.set('view', view);
+    for (const [k, v] of Object.entries(paramQuery(this.paramValues()))) params = params.set(k, v);
     const sort = this.sortField();
     if (sort) params = params.set('sort', sort).set('dir', this.sortDir());
     params = params.set('page', this.pageNo()).set('size', PAGE_SIZE);
@@ -181,6 +198,12 @@ export class ListTemplate {
     this.pageNo.set(1);
   }
 
+  /** Apply on the parameter form: the new values replace the old ones and the list returns to page 1. */
+  protected applyParams(values: Record<string, string>) {
+    this.paramValues.set(values);
+    this.pageNo.set(1);
+  }
+
   protected rows = computed(() => (this.data.hasValue() ? this.data.value().items : []));
   protected total = computed(() => (this.data.hasValue() ? this.data.value().total : 0));
   protected empty = computed(() => this.data.hasValue() && this.total() === 0);
@@ -189,6 +212,11 @@ export class ListTemplate {
   protected errors = computed<FieldError[]>(() => {
     const e = this.data.error() as HttpErrorResponse | undefined;
     return [...this.actionErrors(), ...(e ? (e.error?.errors ?? [{ field: null, message: e.message }]) : [])];
+  });
+  /** Errors not tied to a parameter control (those on `p.<name>` show in the form). */
+  protected listErrors = computed(() => {
+    const names = new Set((this.page().params ?? []).map((q) => paramKey(q.field)));
+    return this.errors().filter((e) => !e.field || !names.has(e.field));
   });
   /** A column (and a card strip) of record action buttons when the page has any action other than `update`. */
   protected hasRecordActions = computed(() => (this.page().recordActions ?? []).some((a) => a.name !== 'update' && !a.hidden));

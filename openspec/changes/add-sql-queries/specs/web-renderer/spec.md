@@ -27,7 +27,6 @@ number, decimal text, Yes/No/blank for bool, date, date and time, a lookup for `
 While a required parameter has no value the page SHALL send no data request and show `Fill in the required
 parameters to see rows.`; the form MUST refuse to apply a value that does not fit its type, with the message the
 server would give, so it never sends what the server refuses for format.
-
 #### Scenario: Report waits for its parameter
 - **GIVEN** mocked metadata where `BrandSummaryReport` has the required decimal parameter `minPrice`
 - **WHEN** the user opens the report
@@ -36,6 +35,31 @@ server would give, so it never sends what the server refuses for format.
 #### Scenario: Invalid number not sent
 - **WHEN** the user enters `12,50` in Min price and presses Apply
 - **THEN** no request is sent and the control shows `Min price needs a number such as 12.50.`
+
+### Requirement: Client parameter boundary validation
+The form MUST reject signed Int64/ref/decimal overflow, invalid UTC year range and nonzero submillisecond datetime
+precision before sending a request (decided during apply). It MUST inspect fractional digits before JavaScript Date
+can truncate them, and preserve accepted numeric strings without JavaScript Number precision loss.
+
+#### Scenario: Numeric overflow is not sent
+- **GIVEN** integer, reference and decimal query parameters
+- **WHEN** the user supplies values outside the server's numeric ranges and presses Apply
+- **THEN** no data request is sent and each control shows the normal D9 message; accepted boundary strings are sent unchanged
+
+#### Scenario: Submillisecond datetime is not sent
+- **GIVEN** a datetime query parameter
+- **WHEN** the user applies a local datetime with nonzero digits finer than milliseconds
+- **THEN** no data request is sent and the control shows the normal D9 datetime message
+
+### Requirement: Client reference parameter error wording
+Reference errors MUST use `targetLabel.text`, lower-cased, for the target name when that metadata is present
+(decided during apply); older metadata without it retains the parameter-label fallback.
+
+#### Scenario: Reference target wording
+- **GIVEN** a reference parameter labelled Supplier with `targetLabel.text: Brand`
+- **WHEN** the user applies an invalid reference id without a lookup control
+- **THEN** no data request is sent and the control shows `Supplier needs the id of a brand.`
+
 
 ### Requirement: Report template
 A page with template `report` SHALL show its title, the parameter form and a read-only grid of its columns in the

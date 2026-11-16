@@ -43,11 +43,20 @@ the target. A page whose query has no parameters MUST have no `params`.
 #### Scenario: Reference parameter lookup
 - **GIVEN** a list page on a query with `params: { brand: { ref: Brand, required: true } }`
 - **WHEN** a caller who may read Brand requests metadata
-- **THEN** the parameter has type `ref`, `required: true` and `lookup: "/api/lookup/catalogue/Brand"`, and for a caller who may not read Brand it has no `lookup`
+- **THEN** the parameter has type `ref`, `required: true`, `targetLabel` for Brand and `lookup: "/api/lookup/catalogue/Brand"`, and for a caller who may not read Brand it has no `lookup` but retains `targetLabel`
 
 #### Scenario: No parameters
 - **WHEN** metadata is requested for the sample
 - **THEN** `BrandList` and `ProductDetail` have no `params`
+
+### Requirement: Reference parameter target labels
+Reference query parameters SHALL carry `targetLabel` (key and text of the resolved target entity), even when the
+caller has no lookup permission. Scalar parameters MUST omit it (decided during apply).
+
+#### Scenario: Parameter label differs from target
+- **GIVEN** a reference query parameter labelled Supplier whose target entity is Brand
+- **WHEN** metadata is computed for a caller without read on Brand
+- **THEN** the parameter has its Supplier label and Brand's `targetLabel`, but no `lookup`
 
 ### Requirement: Report pages in metadata
 A page on a sql query SHALL have `template: "report"`, its `route` and `title` like any declared page,

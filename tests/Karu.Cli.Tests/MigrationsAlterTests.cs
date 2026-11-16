@@ -27,6 +27,7 @@ public sealed class MigrationsAlterTests : IDisposable
         foreach (var d in new[] { "migrations", "data" })
             if (Directory.Exists(Path.Combine(Model, d))) Directory.Delete(Path.Combine(Model, d), true);
         File.WriteAllText(Path.Combine(Model, "infra", "datasources.yaml"), "default: { dialect: sqlite, file: data/backoffice.db }\n");
+        File.Delete(Path.Combine(Model, "features", "catalogue", "BrandSummary.postgresql.sql")); // add-sql-queries: no KARU604 for an undeclared dialect
         Environment.SetEnvironmentVariable("KARU_DATASOURCE", null);
         Assert.Equal(0, Run("migrations", "add", Model, "create_catalogue").Code);
     }

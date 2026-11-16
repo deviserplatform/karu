@@ -251,18 +251,21 @@ different names.
   `(IReadOnlyDictionary<string, object> Values, IReadOnlyList<QueryError> Errors)`. Shape errors first (`unknownParam`
   listing the declared names or "The query has no parameters.", `paramRepeated`); if any, only those. Then values:
   empty is absent; `string` as is; `int` `^-?[0-9]+$` to long; `decimal` `^-?[0-9]+(\.[0-9]+)?$` invariant to decimal;
-  `bool` `true|false`; `date` `yyyy-MM-dd`; `datetime` ISO 8601 with `Z` or an offset, to UTC `DateTime`; `ref` a
+  `bool` `true|false`; `date` `yyyy-MM-dd` (years 0001–9999); `datetime` ISO 8601 with `Z` or an offset, to UTC `DateTime`; `ref` a
   positive whole number (`ApiEndpoints.ParseId` rule) to long. Messages: `<Label> is required.`, `<Label> needs a
   whole number.`, `<Label> needs a number such as 12.50.`, `<Label> needs true or false.`, `<Label> needs a date such
   as 2026-01-31.`, `<Label> needs a date and time such as 2026-01-31T09:30:00Z.`, `<Label> needs the id of a
   <target label lower-cased>.`; `unknownParam`: `Unknown parameter '<name>' of query <Q>. Parameters: a, b.`;
   `paramRepeated`: `Give p.<name> once; this request gives it <n> times.` Codes and fields as D1.3. Shared by group 8
-  for sql queries.
+  for sql queries. Decided during apply: integer query thresholds retain the full signed Int64 range on both
+  providers and both YAML/SQL paths, without a stored Int32 field narrowing them. Datetime parameters must resolve
+  to a UTC instant in years 0001–9999 with millisecond precision: reject nonzero submillisecond ticks with the same
+  422 `paramInvalid` datetime message; extra fractional zero digits remain valid. Do not round or truncate input.
 - `QueryResolver.NamedQuery`: parse params; `paramRequired`/`paramInvalid` errors are returned only when the request
   has no other error (paging, sort, filters, view, `unknownParam`, `paramRepeated`), so a response is all-400 or
   all-422. Then prune `query.Where`
   with the supplied names (new `ParamPruning.Prune(ConditionDef?, IReadOnlySet<string>)`: D1.1 rules), then resolve:
-  a `ParamRef` value becomes the typed value converted with `values.ToDb(terminal field, value)`; `contains` and
+  a `ParamRef` value becomes the typed value converted with `values.ToQueryParameter(terminal field, value)`; `contains` and
   `startsWith` escape it with `LikePattern` like literals; `eq`/`ne` on a reference field compare its FK column with
   the id (as `UserFilters` does). No parameter value ever reaches SQL text: values go into `RCompare.Value`, which the
   compiler binds.
@@ -274,7 +277,12 @@ different names.
 - `src/Karu.Data/Dialect/Contracts.cs`: `IDialectProvider.OpenReadOnlySession()` (default throws
   `NotSupportedException`) returning `ReadOnlySession(DbConnection Connection, DbTransaction Transaction)` (new
   `ReadOnlySession.cs`, `IDisposable`: rolls back, then disposes); `IValueConverter.ParameterType(FieldType)` →
-  `System.Data.DbType` (default throws).
+  `System.Data.DbType` (default throws). `IValueConverter.ToQueryParameter(FieldDef, object?)` defaults to `ToDb`;
+  both built-in providers override decimal binding to retain the parsed value without storage precision/scale checks
+  (SQLite REAL/double, PostgreSQL numeric/decimal). PostgreSQL also binds integer query thresholds as Int64, without
+  its stored Int32 check (decided during apply). Stored writes and literal conditions still use `ToDb` unchanged.
+  Decided during apply: the user chose to support accepted decimal parameter precision on both query paths, rather
+  than reject it with 422; a query threshold is not a value being written to the compared column or synthetic field.
 - SQLite (`SqliteConnectionFactory.OpenReadOnly`, `SqliteProvider`): a new connection with `Mode=ReadOnly`,
   `ForeignKeys=true`, `Pooling=false`, then `PRAGMA query_only = ON`, then `BeginTransaction(deferred: true)`.
   Parameter types: String→String, Int/Ref/Id→Int64, Decimal→Double, Bool→Int64, Date→String, DateTime→String.
@@ -283,7 +291,7 @@ different names.
   Decimal→Decimal, Bool→Boolean, Date→Date, DateTime→DateTimeOffset.
 - New `src/Karu.Data/Query/SqlQueries/SqlQueryService.cs` (constructor: `IDialectProvider`):
   - `Prepare(SqlQueryDef, IReadOnlyDictionary<string, object> values)` → `CompiledSql`: the active dialect's file text
-    unchanged, and one parameter per declared parameter, `provider.Values.ToDb(param.Field, value)` or null.
+    unchanged, and one parameter per declared parameter, `provider.Values.ToQueryParameter(param.Field, value)` or null.
   - `Run(SqlQueryDef, values)` → `SqlQueryResult(IReadOnlyList<SqlRow> Items, bool Truncated)`: opens the read-only
     session, binds each parameter with `DynamicParameters.Add(name, value, ParameterType(type))` (typed NULLs for
     PostgreSQL), executes with Dapper `ExecuteReader` (command timeout 30 s), maps reader columns by exact name, reads
@@ -318,7 +326,12 @@ different names.
   - `/api/list/{feature}/{page}`: a grid on a YAML query as today plus `Params`; a grid on a sql query as above.
   - Status for YAML query errors: any error with code `paramRequired` or `paramInvalid` and no other → 422; else 400.
   - `SqlQueryFailedException` → 500 `{ field: null, code: "sqlQueryFailed", message: "Query <Q> failed." }`, logged
-    as `Sql query {Query} failed{ at column}: {Error}` with the database message and no parameter values.
+    as `Sql query {Query} failed{ at column}: {Error}` with no parameter values. Decided during apply: the user chose
+    safe logs over retaining database text for parameterized failures. If any `p.` key is supplied, log a value-free
+    database diagnostic with its SQLSTATE (exactly five uppercase letters/digits), or numeric provider error code;
+    never log the original exception message or exception object. Without supplied parameters the original database
+    message is retained. Conversion failures always use a value-free diagnostic. Query and result-column names
+    remain in the log context. This prevents raw, normalized and transformed input from leaking through diagnostics.
 - `RuntimeHost`: registers `SqlQueryService` as a singleton over the active provider; after `MigrationStatus.Check`
   and before platform initialization it runs `SqlColumnCheck.Check` when the model has sql queries; problems become
   `RuntimeStartupException(2, ...)` lines in diagnostic format, positioned with new
@@ -336,7 +349,9 @@ different names.
   is never called for it (refused by the rules).
 - `UiMetadata.UiPage` gains `Params` (`IReadOnlyList<UiField>?`) and `MaxRows` (`int?`). `UiField` is reused for
   parameters: `field` the name, `label`, `type` (`ref` for references), `required: true` or absent, `lookup` for `ref`
-  when the caller may read the target.
+  when the caller may read the target. Decided during apply: reference query parameters also carry optional
+  `targetLabel` (`UiLabel`) from the resolved target entity, even without lookup permission; non-reference parameters
+  omit it. The renderer uses its text for the D9 invalid-reference message, not the parameter's own label.
 - `EffectiveUi`: `QueryList` adds `Params` when the YAML query has any. New `ReportPage` for a grid on a sql query:
   template `report`, the declared page's route and title, `DataEndpoint /api/list/<feature>/<Page>`, `Query`,
   `MaxRows`, `Params`, `Columns` (label key `<feature>.queries.<Query>.columns.<column>`, text from the name, `type`,
@@ -353,6 +368,9 @@ different names.
   sent as UTC ISO (`toISOString()`); `ref` with `lookup` as `karu-lookup` (sends the id), without `lookup` as a whole
   number field. Required parameters marked with `*`. Apply validates formats with the D9 rules and messages and emits
   `Record<string, string>` of filled values; server errors whose `field` is `p.<name>` are shown at that control.
+  Decided during apply: validate Int64/ref/decimal range without JavaScript Number precision loss; inspect datetime
+  fractional digits before JavaScript Date can discard submillisecond precision, and reject UTC year overflow.
+  Reference errors use `targetLabel.text` when supplied; old metadata without it retains the label-based fallback.
 - `templates/list-template.ts`: shows the form when `params` exist; applied values are sent as `p.<name>` with the
   view, filters, sort and paging; Apply returns to page 1; changing the page or view clears them, like filters. While a
   required parameter has no value, no request is made (the `httpResource` request is `undefined`) and the page shows

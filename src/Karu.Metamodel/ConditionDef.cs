@@ -11,6 +11,10 @@ public abstract record ConditionDef;
 /// <c>IReadOnlyList&lt;object&gt;</c> of such values; for <see cref="CondOp.IsNull"/> it is null.</summary>
 public sealed record CondCompare(string Path, CondOp Op, object? Value) : ConditionDef;
 
+/// <summary>A <see cref="CondCompare.Value"/> that names a query parameter instead of holding a literal. Code-built
+/// conditions never contain one unless a test builds it; the query engine replaces it with the request's value.</summary>
+public sealed record ParamRef(string Name);
+
 /// <summary>True when every item is true.</summary>
 public sealed record CondAll(IReadOnlyList<ConditionDef> Items) : ConditionDef;
 

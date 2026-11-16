@@ -31,6 +31,9 @@ public sealed record UiField
     public int? Scale { get; init; }
     public IReadOnlyList<UiEnumValue>? Values { get; init; }
     public string? Lookup { get; init; }
+    /// <summary>Reference query parameters only: the label of the target entity (what the parameter's invalid-value message
+    /// names), set even when <see cref="Lookup"/> is absent because the caller may not read the target.</summary>
+    public UiLabel? TargetLabel { get; init; }
     public bool? Sortable { get; init; }
     /// <summary>User filters only: the operators offered for this field (<c>FilterOps.For</c>).</summary>
     public IReadOnlyList<string>? Ops { get; init; }
@@ -81,6 +84,12 @@ public sealed record UiPage
     public UiStateField? StateField { get; init; }
     /// <summary>Aggregate-root collections shown as nested child grids on detail and create pages.</summary>
     public IReadOnlyList<UiChildCollection>? Children { get; init; }
+    /// <summary>List and report pages whose query declares parameters: one field per parameter in declaration order
+    /// (<c>field</c> the name, <c>required: true</c> or absent, <c>lookup</c> for a <c>ref</c> the caller may read);
+    /// null (absent) when the query has none.</summary>
+    public IReadOnlyList<UiField>? Params { get; init; }
+    /// <summary>Report pages: the most rows the sql query returns; null otherwise.</summary>
+    public int? MaxRows { get; init; }
 }
 
 /// <summary>A record action of a list or detail page: <c>update</c>, <c>delete</c> or a command name, with its label,

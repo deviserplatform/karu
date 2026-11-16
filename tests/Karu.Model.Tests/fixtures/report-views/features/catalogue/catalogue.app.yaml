@@ -1,0 +1,29 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+queries:
+  AllProducts:
+    from: Product
+    select: [name, brand.name, price]
+    params: { maxPrice: { type: decimal } }
+    where: { field: price, op: le, value: { param: maxPrice } }
+  ProductsOfBrand:
+    from: Product
+    select: [name, price]
+    params: { brand: { ref: Brand, required: true } }
+    where: { field: brand, op: eq, value: { param: brand } }
+  BrandSummary:
+    sql: BrandSummary
+    params: { minPrice: { type: decimal, required: true } }
+    columns: { brand: string, products: int, averagePrice: { type: decimal, scale: 2 } }
+    reads: [Product, Brand]
+permissions:
+  Brand: { read: [Manager, Sales] }
+  Product: { read: [Manager, Sales] }
+  BrandSummary: [Manager]

@@ -137,7 +137,7 @@ static class UiRules
                 $"page '{name}' overrides the detail page of '{detailOf.Name}', so it must use template detail with a form on '{detailOf.Name}'");
             return;
         }
-        if (list && page["grid"] is YMap grid && CheckGrid(c, feature, key, grid) is { } scope && page["views"] is YMap views)
+        if (list && page["grid"] is YMap grid && CheckGrid(c, feature, key, grid, page) is { } scope && page["views"] is YMap views)
             CheckViews(c, name, scope, views);
         if (!list && page["form"] is YMap form) CheckForm(c, feature, key, form);
     }
@@ -152,7 +152,7 @@ static class UiRules
     /// the terminal of each one that resolved to a field a user may filter on (failed ones are missing).</summary>
     sealed record GridScope(List<string> Filters, Dictionary<string, Terminal> Resolved);
 
-    static GridScope? CheckGrid(Context c, FeatureSymbols feature, YScalar pageKey, YMap grid)
+    static GridScope? CheckGrid(Context c, FeatureSymbols feature, YScalar pageKey, YMap grid, YMap pageBody)
     {
         if (grid["query"] is not YScalar queryNode) return null;   // reported by the schema check
         var page = pageKey.Value;
@@ -164,6 +164,11 @@ static class UiRules
             return null;
         }
         var query = (YMap)((YMap)target.App!["queries"]!)[name]!;
+        if (query["sql"] != null)
+        {
+            CheckReportGrid(c, feature, pageKey, grid, pageBody, query, queryNode);
+            return null;
+        }
         if (query["from"] is not YScalar from || ReferenceRules.Resolve(c.Table, target, from, "", null) is not { } source) return null;
         var select = ((query["select"] as YSeq)?.Items ?? []).OfType<YScalar>().Select(s => s.Value).ToList();
 
@@ -195,6 +200,31 @@ static class UiRules
             else if (t is { } ok) scope.Resolved.TryAdd(filter.Value, ok);
         }
         return scope;
+    }
+
+    /// <summary>A grid on a sql query (design D12): a report. Columns are checked against the query's <c>columns</c>
+    /// (KARU402); user filters, views and the name <c>&lt;Entity&gt;List</c> are KARU411 (a sql query has no records).</summary>
+    static void CheckReportGrid(Context c, FeatureSymbols feature, YScalar pageKey, YMap grid, YMap pageBody, YMap query, YScalar queryNode)
+    {
+        var page = pageKey.Value;
+        var columns = ((query["columns"] as YMap)?.Entries ?? []).Select(e => e.Key.Value).ToList();
+        foreach (var col in ((grid["columns"] as YSeq)?.Items ?? []).OfType<YScalar>())
+            if (!columns.Contains(col.Value))
+            {
+                var s = Suggest(col.Value, columns);
+                c.Error(col, Codes.UiFieldUnresolved,
+                    $"column '{col.Value}' of page '{page}' is not a column of sql query '{queryNode.Value}'" +
+                    (s != null ? $"; did you mean '{s}'?" : "") + $". Columns: {string.Join(", ", columns)}");
+            }
+        if (grid.KeyOf("userFilters") is { } filters)
+            c.Error(filters, Codes.UiReportGrid,
+                $"the grid of page '{page}' is on sql query '{queryNode.Value}', and a sql query takes no user filters; filter it with a parameter");
+        if (pageBody.KeyOf("views") is { } views)
+            c.Error(views, Codes.UiReportGrid,
+                $"page '{page}' is a report on sql query '{queryNode.Value}', and a report page has no views; remove 'views'");
+        if (DefaultPageEntity(feature, page, "List") is { } listOf)
+            c.Error(pageKey, Codes.UiReportGrid,
+                $"page '{page}' is the list page of '{listOf.Name}', which needs a YAML query from '{listOf.Name}', but query '{queryNode.Value}' is a sql query; a sql query needs a page of its own name");
     }
 
     // ---- views ----

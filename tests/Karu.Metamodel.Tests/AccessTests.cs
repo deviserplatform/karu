@@ -194,4 +194,45 @@ public class AccessTests
     [InlineData("$input.a.b")]
     [InlineData("$NOW")]
     public void Unknown_set_tokens_do_not_parse(string text) => Assert.Null(SetToken.TryParse(text));
+
+    // ---- sql queries (add-sql-queries design D3) ----
+
+    static SqlQueryDef Report(params string[] roles) =>
+        new("BrandSummary", "orders", "BrandSummary", [],
+            [new("number", Number())], ["Orders.Order"], true, SqlQueryDef.DefaultMaxRows, roles,
+            new Dictionary<string, SqlFileDef> { ["sqlite"] = new("features/orders/BrandSummary.sqlite.sql", "select 1") });
+
+    [Fact]
+    public void A_sql_query_is_allowed_for_a_caller_with_one_of_its_roles()
+    {
+        var model = Model(Order(), [], AllRoles);
+        var query = Report("Manager", "Admin");
+        Assert.True(Access.Allows(model, query, With("Manager")));
+        Assert.True(Access.Allows(model, query, With("Sales", "Admin")));
+    }
+
+    [Fact]
+    public void A_sql_query_is_denied_for_a_caller_without_its_roles_and_for_an_empty_role_list()
+    {
+        var model = Model(Order(), [], AllRoles);
+        Assert.False(Access.Allows(model, Report("Manager"), With("Sales")));
+        Assert.False(Access.Allows(model, Report("Manager"), With()));
+        Assert.False(Access.Allows(model, Report(), With(AllRoles)));
+    }
+
+    [Fact]
+    public void A_sql_query_is_open_to_the_unrestricted_caller_and_when_checks_are_off()
+    {
+        Assert.True(Access.Allows(Model(Order(), [], AllRoles), Report("Manager"), Caller.Unrestricted));
+        var noRoles = Model(Order(), []);
+        Assert.False(noRoles.AccessChecks);
+        Assert.True(Access.Allows(noRoles, Report("Manager"), With("Sales")));
+        Assert.True(Access.Allows(noRoles, Report(), With()));
+    }
+
+    [Fact]
+    public void System_is_not_a_bypass_for_a_sql_query()
+    {
+        Assert.False(Access.Allows(Model(Order(), [], AllRoles), Report("Manager"), With("System")));
+    }
 }

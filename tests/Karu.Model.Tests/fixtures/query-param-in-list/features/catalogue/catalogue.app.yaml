@@ -1,0 +1,22 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Category:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+      stock: { type: int }
+      active: { type: bool }
+      releasedOn: { type: date }
+      status: { type: enum, values: [Draft, Active, Discontinued] }
+queries:
+  Q:
+    from: Product
+    select: [name]
+    params: { minPrice: { type: decimal } }
+    where: { field: price, op: in, value: { param: minPrice } }

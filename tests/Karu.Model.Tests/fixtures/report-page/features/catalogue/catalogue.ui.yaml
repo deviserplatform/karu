@@ -1,0 +1,10 @@
+pages:
+  ProductList:
+    template: list
+    grid: { query: AllProducts, columns: [name, brand.name, price] }
+  BrandSummaryReport:
+    template: list
+    grid: { query: BrandSummary, columns: [brand, products, averagePrice] }
+navigation:
+  - label: Catalogue
+    items: [ProductList, BrandSummaryReport]

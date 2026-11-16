@@ -1,0 +1,1 @@
+error features/catalogue/BrandSummary.sqlite.sql:3:64 KARU327

@@ -82,7 +82,8 @@ public static partial class MetamodelBuilder
                 var query = Qualify(feature, Text(g["query"]));
                 var columns = g["columns"] is YSeq cs
                     ? cs.Items.Select(Text).ToArray()
-                    : FindQuery(model, query)?.Select.ToArray() ?? [];
+                    : FindQuery(model, query)?.Select.ToArray()
+                        ?? FindSqlQuery(model, query)?.Columns.Select(c => c.Name).ToArray() ?? [];
                 grid = new GridDef(query, columns, (g["userFilters"] as YSeq)?.Items.Select(Text).ToArray() ?? []);
             }
             FormDef? form = null;
@@ -94,7 +95,8 @@ public static partial class MetamodelBuilder
                     .ToArray();
                 form = new FormDef(Qualify(feature, Text(fm["entity"])), sections);
             }
-            var views = template == PageTemplate.List && grid != null && p["views"] is YMap vs
+            // A grid on a sql query is a report: the rules refuse views there (KARU411), so Views is never called for it.
+            var views = template == PageTemplate.List && grid != null && p["views"] is YMap vs && FindSqlQuery(model, grid.Query) == null
                 ? Views(key.Value, vs, grid.Query, model)
                 : [];
             pages.Add(new PageDef(key.Value, feature, template, grid, form) { Views = views });
@@ -119,6 +121,9 @@ public static partial class MetamodelBuilder
             .ToArray();
         return new FeatureUi(feature, pages, navigation) { Actions = actions };
     }
+
+    static SqlQueryDef? FindSqlQuery(AppModel model, string qualified) =>
+        model.SqlQueries.FirstOrDefault(q => q.QualifiedName == qualified);
 
     static QueryDef? FindQuery(AppModel model, string qualified) =>
         model.Queries.FirstOrDefault(q => q.QualifiedName == qualified);
@@ -254,7 +259,7 @@ public static partial class MetamodelBuilder
                         subscribers.Add(BuildSubscriber(f.Folder, (YMap)node));
                 if (root["queries"] is YMap map)
                     foreach (var (key, node) in map.Entries)
-                        queries.Add(BuildQuery(f.Folder, key.Value, (YMap)node, byName));
+                        if (!IsSqlQuery((YMap)node)) queries.Add(BuildQuery(f.Folder, key.Value, (YMap)node, byName));
                 if (root["commands"] is YMap cmds)
                     foreach (var (key, node) in cmds.Entries)
                         commands.Add(BuildCommand(f.Folder, key.Value, (YMap)node, root["permissions"] as YMap, byName, folders));
@@ -262,6 +267,7 @@ public static partial class MetamodelBuilder
             features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries)
             {
                 ValueObjects = featureValueObjects[f.Folder],
+                SqlQueries = f.App!.Root is YMap sqlRoot ? BuildSqlQueries(f, sqlRoot, byName) : [],
                 Commands = commands, Contracts = contracts, Events = events, Subscribers = subscribers,
                 Approvals = f.App!.Root is YMap approvalRoot
                     ? BuildApprovals(f.Folder, approvalRoot, byName, contracts) : [],
@@ -678,10 +684,14 @@ public static partial class MetamodelBuilder
         var from = Qualify(feature, Text(q["from"]));
         var root = entities[from];
         Rules.Terminal? Resolve(YScalar path) => Terminal(root, path.Value, entities);
+        var parameters = BuildParams(feature, name, q["params"] as YMap, entities);
+        var symbols = parameters.ToDictionary(p => p.Name,
+            p => new Rules.ParamSymbol(p.Name, p.Field.Type == FieldType.Ref ? null : p.Field.Type, p.Field.Target?.QualifiedName, p.Required, null),
+            StringComparer.Ordinal);
 
         var select = ((YSeq)q["select"]!).Items.Select(Text).ToArray();
         var where = q["where"] is { } w
-            ? Rules.QueryRules.ReadCondition(w, Resolve, $"query '{name}'", null)
+            ? Rules.QueryRules.ReadCondition(w, Resolve, $"query '{name}'", null, param: symbols)
                 ?? throw new InvalidOperationException($"Unvalidated where in query '{name}'")
             : null;
         var orderBy = new List<OrderDef>();
@@ -691,7 +701,7 @@ public static partial class MetamodelBuilder
             var descending = item is YMap m && m["dir"] is YScalar { Value: "desc" };
             orderBy.Add(new OrderDef(path, descending));
         }
-        return new QueryDef(name, feature, from, select, where, orderBy);
+        return new QueryDef(name, feature, from, select, where, orderBy) { Params = parameters };
     }
 
     /// <summary>Follows a validated path (brand.name) through reference targets to its last field; a value field is
@@ -708,7 +718,7 @@ public static partial class MetamodelBuilder
                 return part != null ? new Rules.Terminal(part.Type, part.EnumValues)
                     : throw new InvalidOperationException($"Unvalidated path '{path}': a value field is followed by one part");
             }
-            if (i == segs.Length - 1) return new Rules.Terminal(field.Type, field.EnumValues);
+            if (i == segs.Length - 1) return new Rules.Terminal(field.Type, field.EnumValues, Target: field.Target?.QualifiedName);
             entity = entities[field.Target?.QualifiedName ?? throw new InvalidOperationException($"Unvalidated path '{path}'")];
         }
     }

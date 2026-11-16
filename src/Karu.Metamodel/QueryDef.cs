@@ -13,5 +13,11 @@ public sealed record OrderDef(string Path, bool Descending = false);
 public sealed record QueryDef(
     string Name, string Feature, string From, IReadOnlyList<string> Select, ConditionDef? Where, IReadOnlyList<OrderDef> OrderBy)
 {
+    /// <summary>Declared parameters in declaration order; empty for a query without <c>params</c>.</summary>
+    public IReadOnlyList<QueryParamDef> Params { get; init; } = [];
+
     public string QualifiedName => $"{Naming.PascalCase(Feature)}.{Name}";
+
+    /// <summary>A parameter by name, or null.</summary>
+    public QueryParamDef? FindParam(string name) => Params.FirstOrDefault(p => p.Name == name);
 }

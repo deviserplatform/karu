@@ -30,7 +30,8 @@ static class ApprovalRules
                             $"{ctx} repeats step name '{name.Value}'; step names must be unique within an approval"));
                     CheckApprover(model, f, entity, step, ctx, diags);
                     if (entity != null && step["when"] is { } when)
-                        QueryRules.ReadCondition(when, p => QueryRules.ResolvePath(table, entity, p, ctx, diags), ctx, diags);
+                        QueryRules.ReadCondition(when, p => QueryRules.ResolvePath(table, entity, p, ctx, diags), ctx, diags,
+                            "approval conditions take no parameters");
                 }
                 foreach (var completion in new[] { "onApproved", "onRejected" })
                     CheckCompletion(model, table, f, entity, approval, completion, ctx, diags);

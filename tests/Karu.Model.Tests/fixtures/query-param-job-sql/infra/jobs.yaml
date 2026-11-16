@@ -1,0 +1,9 @@
+jobs:
+  NightlyReport:
+    schedule: { cron: '0 0 2 * * ?' }
+    contract: ReportRun
+
+contracts:
+  ReportRun:
+    kind: job
+    queries: [Catalogue.BrandSummary]

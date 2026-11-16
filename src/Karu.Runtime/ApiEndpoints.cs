@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Karu.Data.Commands;
 using Karu.Data.Query;
+using Karu.Data.Query.SqlQueries;
 using Karu.Data.Records;
 using Karu.Metamodel;
 using Karu.Metamodel.Ui;
@@ -56,6 +57,14 @@ public static class ApiEndpoints
                     "Port {Port} failed for {Contract} on {Method} {Path}; request {RequestId}: {Failure}",
                     e.Port, e.Contract, context.Request.Method, context.Request.Path.Value, e.RequestId, e.Failure);
                 await PortFailed(e).ExecuteAsync(context);
+            }
+            catch (SqlQueryFailedException e) when (!context.Response.HasStarted)
+            {
+                // Design D11 (add-sql-queries): the database message goes to the log only, never a parameter value.
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory).LogError(
+                    "Sql query {Query} failed{At}: {Error}",
+                    e.Query.QualifiedName, e.Column is null ? "" : $" at column {e.Column}", SqlErrorMessage(e, context.Request.Query));
+                await SqlQueryFailed(e).ExecuteAsync(context);
             }
         });
 
@@ -173,13 +182,16 @@ public static class ApiEndpoints
         app.MapGet("/api/query/{feature}/{query}", (string feature, string query, HttpContext context, RecordService records) =>
         {
             if (model.FindQuery(feature, query) is not { } def || model.FindEntity(def.From) is not { } source)
+            {
+                if (model.FindSqlQuery(feature, query) is { } sqlQuery) return RunSql(model, sqlQuery, context);
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown query '{feature}/{query}'.")]);
+            }
             if (ChildRoute(model, source) is { } child) return child;
             var caller = context.GetCaller(model);
             if (Refused(model, source, StandardAction.Read, caller) is { } forbidden) return forbidden;
             var q = context.Request.Query;
-            var result = records.Query(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")), caller);
-            if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
+            var result = records.Query(def, new ListRequest(Q(q, "page"), Q(q, "size"), Q(q, "sort"), Q(q, "dir")) { Params = ParamsOf(q) }, caller);
+            if (!result.IsValid) return Errors(ParamStatus(result.Errors), result.Errors);
             return Results.Json(new
             {
                 items = result.Items.Select(i => RecordJson.ToJson(i)).ToList(),
@@ -191,6 +203,9 @@ public static class ApiEndpoints
 
         app.MapGet("/api/list/{feature}/{page}", (string feature, string page, HttpContext context, RecordService records, RecordActions actions) =>
         {
+            // A report page: its grid names a sql query (design D11); resolved after the 404 and checked before any parameter.
+            if (ui.For(feature).FindPage(page) is { Grid: { } reportGrid } && FindSqlQuery(model, reportGrid.Query) is { } reportQuery)
+                return RunSql(model, reportQuery, context);
             if (ui.For(feature).FindPage(page) is not { Grid: { } grid } pageDef || FindQuery(model, grid.Query) is not { } def
                 || model.FindEntity(def.From) is not { } source)
                 return Errors(StatusCodes.Status404NotFound, [new FieldError(null, "notFound", $"Unknown list page '{feature}/{page}'.")]);
@@ -206,9 +221,10 @@ public static class ApiEndpoints
                 Filters = q.TryGetValue("f", out var f) ? f.Where(v => v is not null).Select(v => v!).ToList() : [],
                 AllowedFilters = grid.UserFilters,
                 View = view?.Where,
+                Params = ParamsOf(q),
             };
             var result = records.Query(def, listRequest, caller);
-            if (!result.IsValid) return Errors(StatusCodes.Status400BadRequest, result.Errors);
+            if (!result.IsValid) return Errors(ParamStatus(result.Errors), result.Errors);
             // Every row carries the root id; the actions are those of the query's source entity.
             var allowed = actions.For(source, result.Items.Select(IdOf).ToList(), caller);
             return Results.Json(new
@@ -292,6 +308,87 @@ public static class ApiEndpoints
             : $"Unknown view '{name}' of list page '{pageId}'. Views: {string.Join(", ", page.Views.Select(v => v.Name))}.");
     }
 
+    /// <summary>The request keys that start with <c>p.</c>, as raw parameter values by name (design D1.3); empty values are
+    /// kept so <see cref="QueryParams"/> can count repeats and treat an empty value as absent.</summary>
+    private static Dictionary<string, IReadOnlyList<string>> ParamsOf(IQueryCollection q)
+    {
+        var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var (key, values) in q)
+            if (key.StartsWith(QueryParams.Prefix, StringComparison.Ordinal))
+                result[key[QueryParams.Prefix.Length..]] = [.. values.Select(v => v ?? "")];
+        return result;
+    }
+
+    /// <summary>Conversion diagnostics and parameterized database errors can expose normalized or transformed input.
+    /// Keep value-free diagnostics and provider codes for those failures; retain the original database message only
+    /// when the request supplied no query parameters (approved safe-log policy).</summary>
+    private static string SqlErrorMessage(SqlQueryFailedException error, IQueryCollection query)
+    {
+        if (error.InnerException is Karu.Data.Dialect.ValueConversionException)
+            return "A query value could not be converted to its declared type.";
+        if (query.Keys.Any(k => k.StartsWith(QueryParams.Prefix, StringComparison.Ordinal)))
+        {
+            if (error.InnerException is System.Data.Common.DbException database)
+            {
+                if (database.SqlState is { Length: 5 } state && state.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'Z'))
+                    return $"Database query failed (SQLSTATE {state}).";
+                return $"Database query failed (error code {database.ErrorCode.ToString(CultureInfo.InvariantCulture)}).";
+            }
+            return "Database query failed.";
+        }
+        return error.InnerException?.Message ?? error.Message;
+    }
+
+    /// <summary>422 when every error is a bad or missing parameter value, else 400 (design D11).</summary>
+    private static int ParamStatus(IReadOnlyList<FieldError> errors) =>
+        errors.Count > 0 && errors.All(e => e.Code is QueryParams.RequiredCode or QueryParams.InvalidCode)
+            ? StatusCodes.Status422UnprocessableEntity
+            : StatusCodes.Status400BadRequest;
+
+    /// <summary>The request keys a sql query does not take (design D1.7), in this order.</summary>
+    private static readonly string[] SqlNotSupported = ["page", "size", "sort", "dir", "f", "view"];
+
+    /// <summary>A sql query on <c>/api/query</c> or <c>/api/list</c> (design D11): access, then the keys that do not apply,
+    /// then the parameters, then the run. The answer is <c>{ items, truncated }</c>.</summary>
+    private static IResult RunSql(AppModel model, SqlQueryDef query, HttpContext context)
+    {
+        var caller = context.GetCaller(model);
+        if (!Access.Allows(model, query, caller))
+            return Errors(StatusCodes.Status403Forbidden, [new FieldError(null, "forbidden", $"Your roles do not allow running {query.Label.Text}.")]);
+        var q = context.Request.Query;
+        var unsupported = SqlNotSupported.Where(q.ContainsKey).Select(name => new FieldError(name, "notSupported",
+            $"{name} does not apply to a sql query: {query.QualifiedName} orders its rows in its SQL and returns at most {query.MaxRows.ToString(CultureInfo.InvariantCulture)} rows.")).ToList();
+        if (unsupported.Count > 0) return Errors(StatusCodes.Status400BadRequest, unsupported);
+        var (values, errors) = QueryParams.Parse(query.Name, query.Params, ParamsOf(q), model);
+        if (errors.Count > 0)
+        {
+            var fieldErrors = errors.Select(e => new FieldError(e.Parameter, e.Code, e.Message)).ToList();
+            return Errors(ParamStatus(fieldErrors), fieldErrors);
+        }
+        var result = context.RequestServices.GetRequiredService<SqlQueryService>().Run(query, values);
+        return Results.Json(new
+        {
+            items = result.Items.Select(row =>
+            {
+                var json = new Dictionary<string, object?>(StringComparer.Ordinal);
+                foreach (var column in query.Columns) json[column.Name] = RecordJson.Format(column.Field, row[column.Name]);
+                return json;
+            }).ToList(),
+            truncated = result.Truncated,
+        });
+    }
+
+    /// <summary>A sql query by qualified name (e.g. Catalogue.BrandSummary), found by the feature's qualifier.</summary>
+    private static SqlQueryDef? FindSqlQuery(AppModel model, string qualified)
+    {
+        var dot = qualified.LastIndexOf('.');
+        if (dot <= 0) return null;
+        var qualifier = qualified[..dot];
+        return model.Features.FirstOrDefault(f => f.Qualifier == qualifier) is { } feature
+            ? model.FindSqlQuery(feature.Name, qualified[(dot + 1)..])
+            : null;
+    }
+
     private static string? Q(IQueryCollection q, string key) => q.TryGetValue(key, out var v) && v.Count > 0 ? v[0] : null;
 
     /// <summary>A positive whole-number id, or null (answered as 404).</summary>
@@ -350,6 +447,11 @@ public static class ApiEndpoints
     /// message <c>&lt;Contract&gt; failed.</c>.</summary>
     public static IResult ExtensionFailed(ExtensionFailedException e) =>
         Errors(StatusCodes.Status500InternalServerError, [new FieldError(null, "extensionFailed", e.PublicMessage)]);
+
+    /// <summary>The 500 body of a failed sql query: one error with field null, code <c>sqlQueryFailed</c> and the message
+    /// <c>Query &lt;Feature&gt;.&lt;Query&gt; failed.</c>; the database message is only logged.</summary>
+    internal static IResult SqlQueryFailed(SqlQueryFailedException e) =>
+        Errors(StatusCodes.Status500InternalServerError, [new FieldError(null, "sqlQueryFailed", e.Message)]);
 
     /// <summary>The 502 body of a port failure: one error with field null, code <c>portFailed</c> and the message
     /// <c>The outside service &lt;Port&gt; failed; nothing was saved.</c>.</summary>

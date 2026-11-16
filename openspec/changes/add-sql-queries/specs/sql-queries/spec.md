@@ -171,11 +171,26 @@ statement tries, and nothing it does MUST persist. A refusal or any other databa
 - **WHEN** it is run
 - **THEN** the database refuses it, the result is `sqlQueryFailed`, and the table is unchanged
 
+### Requirement: Value-free failure diagnostics
+Failure logs MUST retain the query and, when known, result column, but MUST NOT expose parameter values. With any
+`p.` key supplied, database failures SHALL use value-free text and a SQLSTATE or numeric provider error code, not the
+original message. Without supplied parameters the database message MAY be retained. Conversion failures MUST use
+value-free text. Exception objects MUST NOT be passed to the logger (safe-log policy decided during apply).
+
+#### Scenario: Database echoes a normalized parameter
+- **GIVEN** a PostgreSQL sql query whose decimal parameter is cast to text and then to integer
+- **WHEN** a Manager supplies `0987.651` and the database raises an invalid-integer error containing `987.651`
+- **THEN** the response remains the safe 500 `sqlQueryFailed` and its log contains the query and SQLSTATE `22P02`, but neither form of the value nor the original database message
+
+#### Scenario: Failure without supplied parameters
+- **GIVEN** a query with no supplied parameters whose database execution fails
+- **WHEN** the error is logged
+- **THEN** its database message is retained in the log, never in the response
+
 ### Requirement: Parameter binding per dialect
 Parameter values SHALL be converted to each provider's storage form before binding, so comparisons in SQL behave as
 for stored values: decimals, dates, date-times (UTC), booleans and reference ids. A parameter left out MUST be bound
 as a typed NULL on every provider.
-
 #### Scenario: Date and decimal parameters
 - **GIVEN** a code-built sql query with `from: date` and `min: decimal`, comparing stored date and decimal columns
 - **WHEN** it runs with `from` 2026-03-01 and `min` 10.50 on SQLite and PostgreSQL
@@ -185,6 +200,32 @@ as a typed NULL on every provider.
 - **GIVEN** a file with `(@brand IS NULL OR b.name = @brand)` and an optional string `brand`
 - **WHEN** the query runs without `p.brand` on PostgreSQL
 - **THEN** it returns every brand's row and no "could not determine data type" error
+
+### Requirement: SQL parameter numeric and temporal boundaries
+Integer SQL parameters MUST retain the signed Int64 range without stored Int32 validation narrowing them. Datetime
+parameters MUST follow named-queries' millisecond precision and UTC year-range rules, answering 422 `paramInvalid`
+for nonzero submillisecond precision before execution on both providers (decided during apply). Stored-write
+validation is unchanged.
+
+#### Scenario: Int64 SQL threshold retained
+- **GIVEN** a sql query with an integer parameter `n`
+- **WHEN** it is requested with `p.n=3000000000` on SQLite and PostgreSQL
+- **THEN** both providers bind the Int64 value and execute without a storage-conversion failure
+
+#### Scenario: Submillisecond SQL parameter refused
+- **GIVEN** a sql query with a datetime parameter `since`
+- **WHEN** it is requested with `p.since=2026-03-01T00:00:00.0005Z` on either provider
+- **THEN** the response is 422 `paramInvalid` on `p.since`, not a truncated comparison or a 500
+
+### Requirement: Decimal SQL parameter precision
+Decimal parameters MUST retain the precision accepted by parsing, without a synthetic field's default storage
+precision or scale rejecting or rounding the threshold (decided during apply). This MUST NOT change stored-field
+validation or the declared scale used to format result columns.
+
+#### Scenario: Decimal parameter beyond the synthetic field scale
+- **GIVEN** stored amounts 10.49 and 10.50 and a decimal `min` parameter in a sql query selecting amounts at least `@min`
+- **WHEN** the query runs with `min` 10.495 on SQLite and PostgreSQL
+- **THEN** both return only the row priced 10.50, binding 10.495 without rounding or a synthetic-field scale error
 
 ### Requirement: Result columns converted
 Each result value SHALL be converted to its declared column type and returned in the data API's JSON forms: an

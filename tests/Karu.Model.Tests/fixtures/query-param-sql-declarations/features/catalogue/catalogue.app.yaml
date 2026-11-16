@@ -1,0 +1,26 @@
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true }
+  Category:
+    fields:
+      name: { type: string, required: true }
+  Product:
+    fields:
+      name: { type: string, required: true }
+      brand: { ref: Brand }
+      price: { type: decimal }
+      stock: { type: int }
+      active: { type: bool }
+      releasedOn: { type: date }
+      status: { type: enum, values: [Draft, Active, Discontinued] }
+queries:
+  BrandSummary:
+    sql: BrandSummary
+    params: { minPrice: { type: decimal, required: true }, brand: { type: int, ref: Brand }, owner: { ref: Brnd } }
+    columns: { brand: string, products: int, averagePrice: { type: decimal, scale: 2 } }
+    reads: [Product, Brand]
+permissions:
+  Brand: { read: [Manager] }
+  Product: { read: [Manager] }
+  BrandSummary: [Manager]

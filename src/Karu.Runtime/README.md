@@ -89,6 +89,152 @@ Exit codes: 2 = bad options, model errors, data source selection errors (unknown
 `--database` on postgresql), `infra/identity.yaml` declaring `devIdentity` outside Development, an identity choice the model does not allow, or a provider setting without a value, 3 = migration status problems, including a data source that cannot be reached (run
 `karu migrate` / `karu migrations add`). The startup log names the data source and its dialect.
 
+## Query parameters and sql queries
+
+Both `GET /api/query/{feature}/{Query}` and `GET /api/list/{feature}/{Page}` accept query parameters as
+`p.<name>=<value>`, for example `?p.maxPrice=250.00`. Names are case-sensitive and must be declared in the query's
+`params`. Values are bound as database parameters, never interpolated into SQL. An empty value counts as absent.
+For a YAML query, omitting an optional parameter removes the comparisons using it; for a sql query, an omitted
+optional parameter is bound as a typed NULL, which the developer's SQL must handle.
+
+Parameter forms are strings as supplied, signed whole numbers (`-12`), decimals without grouping or exponents
+(`12.50`), `true` or `false`, dates (`2026-01-31`), date-times with a zone (`2026-01-31T09:30:00Z` or an offset,
+converted to UTC), and positive whole-number reference ids. Ranges: whole numbers and reference ids are signed
+Int64 (ids at least 1), whether or not the compared field is a narrower stored int; decimals must fit .NET `decimal`;
+a date-time is converted to UTC first and must lie within years 0001 to 9999 and carry no non-zero digit past the
+millisecond (`.0010000` is accepted, `.0005` is refused with `paramInvalid`; the database stores milliseconds). The page
+metadata of a `ref` parameter carries `targetLabel` (`{key, text}` of the target entity) so the form can word the
+invalid-id message as the server does, even when the caller may not read the target and gets no `lookup`. Errors have the normal `{ errors: [...] }` envelope
+with `field: "p.<name>"`:
+
+| Status | Code | Message example |
+| --- | --- | --- |
+| 400 | `unknownParam` | `Unknown parameter 'minPrice' of query AllProducts. Parameters: maxPrice.` |
+| 400 | `paramRepeated` | `Give p.maxPrice once; this request gives it 2 times.` |
+| 422 | `paramRequired` | `Min price is required.` |
+| 422 | `paramInvalid` | `Max price needs a number such as 12.50.` |
+
+An undeclared name on a query with no parameters says `The query has no parameters.` instead of listing names.
+Unknown or repeated parameters are reported without value errors. For YAML queries, sort, paging, filter and other
+400 errors take precedence over missing or invalid values: an answer is 422 only when every error is
+`paramRequired` or `paramInvalid`. The existing entity-read permission check comes before parameter validation.
+
+A developer sql query uses the same two endpoints (the list endpoint requires a declared page with a grid on the
+query). It checks the query's explicit permission, not read permission on the entities in `reads`; refusal is
+403 `forbidden`, `Your roles do not allow running <Label>.`, before checking request parameters. A successful
+response contains only `items` and `truncated`, with only the declared column names in each row, for example:
+
+```json
+{"items":[{"brand":"Lumina","products":2,"averagePrice":"150.01"}],"truncated":false}
+```
+
+The file determines row order; `maxRows` caps the result (default 1000), and `truncated` is true if more rows existed.
+There is no total, pager or `_actions`. Any presence of `page`, `size`, `sort`, `dir`, `f` or `view`, even an empty
+value, returns 400 `notSupported` at that parameter before parameter-value validation. The message is
+`<name> does not apply to a sql query: <Feature>.<Query> orders its rows in its SQL and returns at most <maxRows> rows.`
+
+A database or result-conversion failure returns 500
+`{"errors":[{"field":null,"code":"sqlQueryFailed","message":"Query <Feature>.<Query> failed."}]}`.
+The runtime logs the query and failing result column when known. If any `p.` key is supplied, a database failure
+uses a value-free diagnostic with its SQLSTATE or numeric provider error code, not the original message or exception
+object: database text can echo normalized or transformed input. Without supplied parameters, the original database
+message is retained. Conversion failures always use a value-free diagnostic. Database details are not sent in the
+response.
+
+At startup, after migration status is checked and before platform initialization, every sql query's active-dialect
+file is prepared in a read-only session without executing it. Missing or undeclared result column names, including
+case differences, or an error preparing the statement stop startup with exit 2 and KARU713 positioned at the YAML
+query's `columns` key. The diagnostic names the `.sql` file and its line when the provider supplies one. Quote
+camelCase aliases on PostgreSQL (`AS "averagePrice"`) to avoid lower-case folding. Models without sql queries keep
+their existing startup path.
+
+## Writing sql queries
+
+A sql query is developer-written SQL for a report the YAML queries cannot express (grouping, counting, joins beyond
+reference paths). The sample's `BrandSummary` is the model to copy: `samples/backoffice/features/catalogue/`.
+
+```yaml
+# catalogue.app.yaml
+queries:
+  BrandSummary:
+    sql: BrandSummary
+    params:  { minPrice: { type: decimal, required: true } }
+    columns: { brand: string, products: int, averagePrice: { type: decimal, scale: 2 } }
+    reads: [Product, Brand]
+    unfiltered: true
+permissions:
+  BrandSummary: [Manager]
+```
+
+```yaml
+# catalogue.ui.yaml: the report page, last in the Catalogue navigation group
+pages:
+  BrandSummaryReport:
+    template: list
+    grid: { query: BrandSummary, columns: [brand, products, averagePrice] }
+```
+
+`BrandSummary.sqlite.sql` and `BrandSummary.postgresql.sql` (identical text today) sit next to the feature file:
+
+```sql
+-- Products and average price per brand, counting products priced at least the minPrice parameter.
+-- Developer SQL is not filtered by the platform: soft-deleted rows are excluded here (ADR-0022).
+SELECT b."name" AS "brand",
+       COUNT(p."id") AS "products",
+       AVG(p."price") AS "averagePrice"
+FROM "catalogue_brand" AS b
+JOIN "catalogue_product" AS p ON p."brand_id" = b."id"
+WHERE b."deleted_at" IS NULL
+  AND p."deleted_at" IS NULL
+  AND p."price" >= @minPrice
+GROUP BY b."id", b."name"
+ORDER BY b."name", b."id"
+```
+
+Rules, in the order a developer meets them:
+
+- **One file per dialect.** `<File>.<dialect>.sql` for every dialect `infra/datasources.yaml` declares (`sqlite`,
+  `postgresql`); a missing file is KARU327 at load. Each file holds exactly one statement that starts with `SELECT` or
+  `WITH`; the model loader checks every declared dialect's file, not only the one you run.
+- **Parameters are `@name`.** Each declared `params` entry must appear in the file and each `@name` must be declared.
+  Dapper binds them as database parameters; nothing is written into the SQL text. An optional parameter left out is
+  bound as a typed NULL, so write `(@maxPrice IS NULL OR p."price" <= @maxPrice)` for it. `minPrice` above is required, so
+  the API answers 422 `paramRequired` without running the SQL.
+- **Quote camelCase aliases.** PostgreSQL folds an unquoted alias to lower case (`AS averagePrice` returns
+  `averageprice`), which fails the column check. Write `AS "averagePrice"` in both dialects; quoted names are exact on
+  SQLite too.
+- **Soft delete is yours.** The platform never rewrites a sql query (ADR-0022). Add `"deleted_at" IS NULL` for every
+  soft-deletable table you read, as the sample does for `catalogue_brand` and `catalogue_product`; without it deleted
+  rows are counted. Row filters are not applied either (ADR-0018): `unfiltered: true` is required when `reads` names an
+  entity with a `rowFilter` (Product has `ProductsForRole`), and it is an error on a query that reads none.
+- **`reads` lists every entity table the SQL names** (qualified as `<Feature>.<Entity>` across features). Platform
+  `karu_` tables are refused by name. This is a lexical check: tables reached through database views or functions
+  are not seen.
+- **Permission.** A sql query is deny by default: `permissions` needs `<Query>: [<roles>]` (KARU823 without it), and the
+  roles must be declared in `app.yaml` (`infra/identity.yaml` assigns them to dev users). The sample's
+  `BrandSummary: [Manager]` means Sales, Warehouse and Support get 403 `forbidden` and do not see the report in the
+  navigation. Permissions on the entities in `reads` are not consulted.
+- **`columns`** names the result columns in order and their types (`string`, `int`, `decimal` with optional `scale`,
+  default 2, `bool`, `date`, `datetime`). Each value is converted by its declared type, so SQLite's REAL and
+  PostgreSQL's numeric both come out as `"150.01"`. **`maxRows`** (default 1000, at most 10000) caps the rows returned
+  and sets `truncated: true`; it does not limit rows scanned. Order rows in the SQL (`ORDER BY b."name", b."id"`); text
+  columns are `COLLATE "C"` on PostgreSQL, so ordering by a column matches SQLite's byte order. There is no paging,
+  sorting, user filter or view.
+- **Startup check.** After the migration check the runtime prepares the active dialect's file without running it and
+  compares the result column names with `columns` (names only, not types). A difference stops startup with exit 2,
+  KARU713, naming the `columns` key and the `.sql` file. A wrong type shows at run time as 500 `sqlQueryFailed`; the
+  failing column is named in the log, not in the response.
+- **Read-only.** The SQL runs in a read-only session: a SQLite read-only connection with `query_only`, a PostgreSQL
+  `READ ONLY` transaction on a second data source with `default_transaction_read_only=on`. A write fails the run with
+  `sqlQueryFailed`. A read-only transaction does not stop functions with effects outside the database (`dblink`,
+  `pg_terminate_backend`): run Karu on PostgreSQL with a least-privilege database role.
+- **SQLite averages are REAL.** `AVG` and `SUM` of a decimal column on SQLite are floating point (ADR-0003), so an
+  average that lands on a half cent can round differently from PostgreSQL. The sample's 150.01 does not.
+
+The YAML list `AllProducts` of the same sample shows the other half: `params: { maxPrice: { type: decimal } }` with
+`where: { field: price, op: le, value: { param: maxPrice } }`; `?p.maxPrice=250` narrows the Products list and leaving it
+out lists every live product the caller may read. The API is under "Query parameters and sql queries" above.
+
 ## Recreate the development database (change add-references-and-queries)
 
 The sample's migrations were regenerated as `0001_create_catalogue.sql` (Brand, Category, Product with references

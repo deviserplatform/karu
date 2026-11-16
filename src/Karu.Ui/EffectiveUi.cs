@@ -110,6 +110,8 @@ public static class EffectiveUi
     /// <summary>A page is shown when the caller may read its entity; a form (create) page also needs create.</summary>
     private static bool Visible(AppModel model, UiPage page, Caller caller)
     {
+        if (page.Template == "report")
+            return model.SqlQueries.FirstOrDefault(q => q.QualifiedName == page.Query) is { } sql && Access.Allows(model, sql, caller);
         if (page.Entity is null) return true;
         var entity = EntityOf(model, page.Entity);
         return Access.Allows(model, entity, StandardAction.Read, caller)
@@ -187,6 +189,8 @@ public static class EffectiveUi
     {
         switch (def.Template)
         {
+            case PageTemplate.List when def.Grid != null && model.SqlQueries.FirstOrDefault(q => q.QualifiedName == def.Grid.Query) is { } sql:
+                return ReportPage(model, def, sql, route, title, caller);
             case PageTemplate.List when def.Grid != null:
                 return QueryList(model, ui, def, def.Grid, route, title, caller);
             case PageTemplate.Detail when def.Form != null:
@@ -314,7 +318,51 @@ public static class EffectiveUi
             Filters = Filters(model, source, grid.UserFilters),
             Views = def.Views.Count == 0 ? null : def.Views.Select(v => View(def, v)).ToList(),
             RecordActions = RecordActions(model, ui, source, caller),
+            Params = ParamFields(model, query.Params, caller),
         };
+    }
+
+    /// <summary>A report: a list page on a sql query (design D12). Rows come from /api/list; there is no entity, create
+    /// action, detail page, user filter, view or record action, and the columns are not sortable.</summary>
+    private static UiPage ReportPage(AppModel model, PageDef def, SqlQueryDef query, string route, UiLabel title, Caller caller)
+    {
+        var columns = def.Grid!.Columns.Select(name =>
+            (query.Columns.FirstOrDefault(c => c.Name == name)
+                ?? throw new ArgumentException($"Page {def.Name} shows column {name}, which sql query {query.QualifiedName} does not declare")).Field)
+            .Select(f => Base(f)).ToList();
+        return new UiPage
+        {
+            Name = def.Name,
+            Template = "report",
+            Route = route,
+            Title = title,
+            IsDefault = false,
+            DataEndpoint = $"/api/list/{def.Feature}/{def.Name}",
+            Columns = columns,
+            Query = query.QualifiedName,
+            Params = ParamFields(model, query.Params, caller),
+            MaxRows = query.MaxRows,
+        };
+    }
+
+    /// <summary>The parameters of a query as fields, in declaration order: the type (<c>ref</c> for a reference),
+    /// <c>required: true</c> only when required, and for a reference the target's lookup endpoint when the caller may read
+    /// the target and always the target's label (<c>targetLabel</c>). Null when the query has no parameters.</summary>
+    private static List<UiField>? ParamFields(AppModel model, IReadOnlyList<QueryParamDef> defs, Caller caller)
+    {
+        if (defs.Count == 0) return null;
+        return defs.Select(p =>
+        {
+            var target = p.Field.Type == FieldType.Ref && p.Field.Target is { } t ? model.FindEntity(t.QualifiedName) : null;
+            return Base(p.Field) with
+            {
+                Scale = null,
+                Required = p.Required ? true : null,
+                Lookup = target != null && Access.Allows(model, target, StandardAction.Read, caller)
+                    ? $"/api/lookup/{target.Feature}/{target.Name}" : null,
+                TargetLabel = target != null ? ToUi(target.Label) : null,
+            };
+        }).ToList();
     }
 
     /// <summary>The user filters of a grid, without fields that are not stored (design D10: KARU907 refuses them in YAML,

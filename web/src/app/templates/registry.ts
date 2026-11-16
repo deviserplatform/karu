@@ -7,6 +7,7 @@ import { ListTemplate } from './list-template';
 import { UnknownTemplate } from './unknown-template';
 import { MyApprovalsTemplate } from './my-approvals';
 import { MyNotificationsTemplate } from './my-notifications';
+import { ReportTemplate } from './report-template';
 
 /** Compiled layout templates, picked by name from metadata. */
 export const TEMPLATES: Record<string, Type<unknown>> = {
@@ -15,6 +16,7 @@ export const TEMPLATES: Record<string, Type<unknown>> = {
   detail: DetailTemplate,
   approvals: MyApprovalsTemplate,
   notifications: MyNotificationsTemplate,
+  report: ReportTemplate,
 };
 
 /**
