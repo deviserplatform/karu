@@ -81,9 +81,9 @@ entity of the feature in declaration order. When metadata includes the My approv
 - **THEN** the start route is `catalogue/product?view=DraftProducts`
 
 #### Scenario: Sample customers group
-- **GIVEN** the sample, whose `customers` feature has no UI file
+- **GIVEN** the sample, whose customers UI file declares only a Customers navigation group with icon users and item Customer
 - **WHEN** a caller with role Manager requests metadata
-- **THEN** a `Customers` group with the single item `Customers` (page `CustomerList`) follows `Catalogue`, and the start route is still `catalogue/product`
+- **THEN** a `Customers` group with the single item `Customers` (page `CustomerList`) follows `Catalogue`, its icon is users, its pages stay computed defaults, and the start route is still `catalogue/product`
 
 ### Requirement: Metadata envelope
 `GET /api/metadata` SHALL return `{ app: { name, label }, modelCommit, startRoute, navigation, pages }`. Labels MUST use
@@ -501,3 +501,21 @@ and with `--user` only when that dev user holds a role of the query's permission
 #### Scenario: Print for Sales
 - **WHEN** `karu ui samples/backoffice --user sales.dev` runs
 - **THEN** its JSON has no `BrandSummaryReport`
+
+### Requirement: Icons in effective navigation
+A declared group's icon SHALL pass unchanged through the separate UI overrides, effective metadata and `karu ui` output, including after role filtering. Groups without a declared icon, including computed and platform groups, MUST omit icon rather than receive an invented value. Icons MUST NOT affect labels, visibility, order, view selection or routes. Metadata MUST carry no CSS class or SVG markup.
+
+#### Scenario: Icon survives role filtering
+- **GIVEN** Catalogue with icon package and two items, only one readable by the caller
+- **WHEN** effective metadata is requested
+- **THEN** the remaining Catalogue group has icon package and only its readable item
+
+#### Scenario: Omitted icon stays omitted
+- **GIVEN** a feature with no UI file and the platform Approvals group
+- **WHEN** metadata is produced
+- **THEN** neither group has an icon property and both retain their current labels and ordering
+
+#### Scenario: CLI parity
+- **GIVEN** a model with an icon-bearing group and a dev user
+- **WHEN** `karu ui <folder> --user <name>` is compared with that user's metadata
+- **THEN** the icon is identical and the documents remain equal apart from modelCommit
