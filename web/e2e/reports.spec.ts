@@ -2,6 +2,7 @@
 // shared smoke database come from serve.sh; both viewport projects use it, so every test creates its own brand and SKU
 // prefix and asserts only on its own rows. Nothing is mocked.
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
+import { clickNav, navLink } from './navigation-helpers';
 
 type Ti = { project: { name: string } };
 const isPhone = (ti: Ti) => ti.project.name === 'phone';
@@ -39,7 +40,6 @@ async function seed(request: APIRequestContext, ti: Ti, prices: string[]) {
   return { brand, prefix, skus };
 }
 
-const navLink = (page: Page, name: string) => page.getByTestId('nav').getByRole('link', { name, exact: true });
 
 test.describe('report on the real runtime', () => {
   test('Manager runs the report: the test brand shows 2 products and 150.01', async ({ page }, ti) => {
@@ -47,7 +47,7 @@ test.describe('report on the real runtime', () => {
     const { brand } = await seed(request, ti, ['100.00', '200.02']);
     await page.goto('/');
     await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
-    await navLink(page, 'Brand summary report').click();
+    await clickNav(page, 'Brand summary report');
     await expect(page).toHaveURL(/\/catalogue\/brand-summary-report$/);
     await expect(page.getByTestId('page-title')).toHaveText('Brand summary report');
 
@@ -81,8 +81,8 @@ test.describe('report on the real runtime', () => {
     await signIn(page, 'sales.dev');
     await page.goto('/');
     await expect(page.getByTestId('user-name')).toHaveText('sales.dev');
-    await expect(navLink(page, 'Products')).toBeVisible();
-    await expect(navLink(page, 'Brand summary report')).toHaveCount(0);
+    await expect(await navLink(page, 'Products')).toBeVisible();
+    await expect(await navLink(page, 'Brand summary report')).toHaveCount(0);
     await expect(page.getByTestId('nav').getByText('Brand summary report')).toHaveCount(0);
   });
 

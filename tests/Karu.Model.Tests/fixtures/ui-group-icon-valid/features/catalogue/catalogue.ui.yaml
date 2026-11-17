@@ -1,0 +1,6 @@
+navigation:
+  - label: Catalogue
+    icon: package
+    items: [ProductList, Brand]
+  - label: Plain
+    items: [Category]

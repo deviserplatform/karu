@@ -1,0 +1,7 @@
+navigation:
+  - label: Catalogue
+    icon: package
+    visibleWhen: { role: Manager }
+    placement: bottom
+    parameters: []
+    items: [ProductList]

@@ -192,6 +192,8 @@ export interface NavItem {
 export interface NavGroup {
   label: Label;
   items: NavItem[];
+  /** Optional icon name from the fixed schema vocabulary (see icons.ts). Absent for computed/platform groups. */
+  icon?: string;
 }
 /** The notifications block (design D12): present when the model declares a notification rule. */
 export interface NotificationsMeta {

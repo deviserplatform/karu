@@ -1,0 +1,5 @@
+navigation:
+  - label: Catalogue
+    icon: package
+    class: text-red-500
+    items: [ProductList]

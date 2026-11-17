@@ -1,0 +1,6 @@
+.local-box {
+  @apply rounded border;
+}
+.btn {
+  color: var(--color-ink);
+}

@@ -3,3 +3,4 @@ name: backoffice
 label: Back office
 features: [catalogue, customers]
 roles: [Sales, Warehouse, Support, Manager, Finance, Admin]
+theme: backoffice

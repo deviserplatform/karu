@@ -85,6 +85,11 @@
             "minItems": 1,
             "items": { "$ref": "#/definitions/navItem" },
             "description": "Pages of the group."
+          },
+          "icon": {
+            "type": "string",
+            "enum": ["boxes", "package", "users", "contact", "shopping-cart", "receipt", "chart-no-axes-combined", "clipboard-check", "calendar-days", "warehouse", "truck", "settings", "file-text", "folder-open", "circle-help", "layout-dashboard"],
+            "description": "Optional icon of the group in the renderer's activity bar, one of a fixed vocabulary. Omitted: the renderer shows the first letter of the label."
           }
         },
         "required": ["label", "items"],

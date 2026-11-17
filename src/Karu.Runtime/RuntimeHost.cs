@@ -187,6 +187,9 @@ public static class RuntimeHost
                 logger.LogInformation("Extension project {Project} loaded from {Dll}", project.Name, project.Dll);
 
             app.UseMiddleware<ModelCommitMiddleware>(commit.Commit);
+            // Design D9 (add-backoffice-shell): GET /theme.css answers before authentication, the gate, static files and the
+            // SPA fallback; the file is read and validated again on every request.
+            ThemeEndpoints.Use(app, loaded.Root, loaded.Theme?.Selection, logger);
             app.Use(async (context, next) =>
             {
                 try { await next(context); }

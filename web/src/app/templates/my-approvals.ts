@@ -22,14 +22,14 @@ export const APPROVALS_PAGE_SIZE = 25;
     @let p = page();
     <section data-testid="approvals-page" class="min-w-0">
       <div class="flex flex-wrap items-center gap-2">
-        <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+        <h1 class="page-heading" data-testid="page-title">{{ p.title.text }}</h1>
         @if (result(); as r) {
-          <span class="text-sm text-muted" data-testid="approvals-total">{{ r.total }} waiting</span>
+          <span class="text-subtle" data-testid="approvals-total">{{ r.total }} waiting</span>
         }
       </div>
 
       @if (errors().length) {
-        <ul role="alert" data-testid="approvals-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+        <ul role="alert" data-testid="approvals-errors" class="alert-error mt-3">
           @for (e of errors(); track $index) {
             <li>{{ e.message }}</li>
           }
@@ -38,29 +38,29 @@ export const APPROVALS_PAGE_SIZE = 25;
 
       @if (result(); as r) {
         @if (!r.items.length) {
-          <p data-testid="approvals-empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">No approvals are waiting for you.</p>
+          <p data-testid="approvals-empty" class="empty-state mt-4">No approvals are waiting for you.</p>
         } @else {
           <!-- md and up: a table with the block's columns -->
-          <div class="mt-4 hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
-            <table class="w-full text-left text-sm" data-testid="approvals-grid">
+          <div class="card mt-4 hidden overflow-x-auto md:block">
+            <table class="data-table" data-testid="approvals-grid">
               <thead>
                 <tr>
                   @for (c of columns(); track c.field) {
-                    <th class="border-b border-line px-3 py-2 font-semibold text-muted">{{ c.label.text }}</th>
+                    <th>{{ c.label.text }}</th>
                   }
                   @if (decisions().length) {
-                    <th class="border-b border-line px-3 py-2 font-semibold text-muted"><span class="sr-only">Decisions</span></th>
+                    <th><span class="sr-only">Decisions</span></th>
                   }
                 </tr>
               </thead>
               <tbody>
                 @for (item of r.items; track item.assignmentId) {
-                  <tr data-testid="approval-row" [attr.data-assignment]="item.assignmentId" class="hover:bg-primary-50">
+                  <tr data-testid="approval-row" [attr.data-assignment]="item.assignmentId">
                     @for (c of columns(); track c.field) {
-                      <td class="border-b border-line px-3 py-2 break-words" [attr.data-col]="c.field">
+                      <td class="break-words" [attr.data-col]="c.field">
                         @if (c.field === 'record') {
                           @if (recordUrl(item); as url) {
-                            <a [routerLink]="url" data-testid="approval-record-link" class="text-link underline hover:text-primary-700">{{ item.display }}</a>
+                            <a [routerLink]="url" data-testid="approval-record-link" class="text-link">{{ item.display }}</a>
                           } @else {
                             {{ item.display }}
                           }
@@ -70,7 +70,7 @@ export const APPROVALS_PAGE_SIZE = 25;
                       </td>
                     }
                     @if (decisions().length) {
-                      <td class="border-b border-line px-3 py-2" data-col="karu-decisions">
+                      <td data-col="karu-decisions">
                         <karu-decision-buttons class="justify-end" [decisions]="decisions()" [assignmentId]="item.assignmentId" (decided)="reload()" (closed)="reload()" />
                       </td>
                     }
@@ -83,19 +83,19 @@ export const APPROVALS_PAGE_SIZE = 25;
           <!-- below md: the same items as cards -->
           <ul class="mt-4 flex flex-col gap-2 md:hidden" data-testid="approval-cards">
             @for (item of r.items; track item.assignmentId) {
-              <li data-testid="approval-card" [attr.data-assignment]="item.assignmentId" class="min-w-0 rounded-card border border-line bg-surface p-3">
-                <div class="font-semibold break-words" data-col="record">
+              <li data-testid="approval-card" [attr.data-assignment]="item.assignmentId" class="card min-w-0 p-3">
+                <div class="text-strong break-words" data-col="record">
                   @if (recordUrl(item); as url) {
-                    <a [routerLink]="url" data-testid="approval-record-link" class="text-link underline hover:text-primary-700">{{ item.display }}</a>
+                    <a [routerLink]="url" data-testid="approval-record-link" class="text-link">{{ item.display }}</a>
                   } @else {
                     {{ item.display }}
                   }
                 </div>
                 @for (c of columns(); track c.field) {
                   @if (c.field !== 'record') {
-                    <div class="mt-1 flex justify-between gap-4 text-sm" [attr.data-col]="c.field">
-                      <span class="text-muted">{{ c.label.text }}</span>
-                      <span class="min-w-0 text-right break-words">{{ cell(c, item) }}</span>
+                    <div class="card-field mt-1" [attr.data-col]="c.field">
+                      <span class="text-subtle">{{ c.label.text }}</span>
+                      <span class="numeric-value min-w-0 break-words">{{ cell(c, item) }}</span>
                     </div>
                   }
                 }
@@ -107,17 +107,17 @@ export const APPROVALS_PAGE_SIZE = 25;
           </ul>
         }
 
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="approvals-pager">
+        <div class="pager mt-3" data-testid="approvals-pager">
           <span data-testid="approvals-pager-status">{{ rangeText() }}</span>
           <span class="flex items-center gap-2">
-            <button type="button" data-testid="approvals-prev" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() <= 1 || loading()" (click)="load(pageNo() - 1)">Previous</button>
-            <button type="button" data-testid="approvals-next" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() * pageSize >= r.total || loading()" (click)="load(pageNo() + 1)">Next</button>
+            <button type="button" data-testid="approvals-prev" class="btn btn-secondary" [disabled]="pageNo() <= 1 || loading()" (click)="load(pageNo() - 1)">Previous</button>
+            <button type="button" data-testid="approvals-next" class="btn btn-secondary" [disabled]="pageNo() * pageSize >= r.total || loading()" (click)="load(pageNo() + 1)">Next</button>
           </span>
         </div>
       }
 
       @if (loading()) {
-        <p class="mt-2 text-sm text-muted">Loading…</p>
+        <p class="text-subtle mt-2">Loading…</p>
       }
     </section>
   `,

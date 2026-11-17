@@ -23,7 +23,7 @@ export const FILL_IN_MESSAGE = 'Fill in the required parameters to see rows.';
   template: `
     @let p = page();
     <div class="flex flex-wrap items-center gap-2">
-      <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+      <h1 class="page-heading" data-testid="page-title">{{ p.title.text }}</h1>
     </div>
 
     @if (p.params?.length) {
@@ -33,7 +33,7 @@ export const FILL_IN_MESSAGE = 'Fill in the required parameters to see rows.';
     }
 
     @if (listErrors().length) {
-      <ul role="alert" data-testid="list-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+      <ul role="alert" data-testid="list-errors" class="alert-error mt-3">
         @for (e of listErrors(); track $index) {
           <li>{{ e.message }}</li>
         }
@@ -41,19 +41,19 @@ export const FILL_IN_MESSAGE = 'Fill in the required parameters to see rows.';
     }
 
     @if (waiting()) {
-      <p data-testid="params-required" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">{{ fillIn }}</p>
+      <p data-testid="params-required" class="empty-state mt-4">{{ fillIn }}</p>
     }
     @if (empty()) {
-      <p data-testid="empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">No rows.</p>
+      <p data-testid="empty" class="empty-state mt-4">No rows.</p>
     }
 
     <!-- md and up: CDK table -->
-    <div class="mt-4 hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
-      <table cdk-table [dataSource]="rows()" data-testid="grid" class="w-full text-left text-sm">
+    <div class="card mt-4 hidden overflow-x-auto md:block">
+      <table cdk-table [dataSource]="rows()" data-testid="grid" class="data-table">
         @for (c of p.columns; track c.field) {
           <ng-container [cdkColumnDef]="c.field">
-            <th cdk-header-cell *cdkHeaderCellDef class="border-b border-line px-3 py-2 font-semibold text-muted" [class.text-right]="num(c)">{{ c.label.text }}</th>
-            <td cdk-cell *cdkCellDef="let r" class="border-b border-line px-3 py-2" [class.text-right]="num(c)" [class.tabular-nums]="num(c)" [attr.data-col]="c.field">{{ show(c, r[c.field]) }}</td>
+            <th cdk-header-cell *cdkHeaderCellDef [class.numeric-value]="num(c)">{{ c.label.text }}</th>
+            <td cdk-cell *cdkCellDef="let r" [class.numeric-value]="num(c)" [attr.data-col]="c.field">{{ show(c, r[c.field]) }}</td>
           </ng-container>
         }
         <tr cdk-header-row *cdkHeaderRowDef="displayed()"></tr>
@@ -64,14 +64,14 @@ export const FILL_IN_MESSAGE = 'Fill in the required parameters to see rows.';
     <!-- below md: the same rows as cards -->
     <ul class="mt-4 flex flex-col gap-2 md:hidden" data-testid="cards">
       @for (r of rows(); track $index) {
-        <li class="rounded-card border border-line bg-surface p-3" data-testid="card">
+        <li class="card p-3" data-testid="card">
           @for (c of p.columns; track c.field; let first = $first) {
             @if (first) {
-              <div class="font-semibold break-words">{{ show(c, r[c.field]) }}</div>
+              <div class="text-strong break-words">{{ show(c, r[c.field]) }}</div>
             } @else {
-              <div class="mt-1 flex justify-between gap-4 text-sm">
-                <span class="text-muted">{{ c.label.text }}</span>
-                <span class="min-w-0 text-right break-words" [class.tabular-nums]="num(c)">{{ show(c, r[c.field]) }}</span>
+              <div class="card-field mt-1">
+                <span class="text-subtle">{{ c.label.text }}</span>
+                <span class="numeric-value min-w-0 break-words">{{ show(c, r[c.field]) }}</span>
               </div>
             }
           }
@@ -80,10 +80,10 @@ export const FILL_IN_MESSAGE = 'Fill in the required parameters to see rows.';
     </ul>
 
     @if (data.isLoading()) {
-      <p class="mt-2 text-sm text-muted">Loading…</p>
+      <p class="text-subtle mt-2">Loading…</p>
     }
     @if (truncated()) {
-      <p data-testid="truncated" class="mt-3 text-sm text-muted">Showing the first {{ rows().length }} rows.</p>
+      <p data-testid="truncated" class="text-subtle mt-3">Showing the first {{ rows().length }} rows.</p>
     }
   `,
 })

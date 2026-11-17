@@ -1,5 +1,6 @@
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
 import { decide } from './fixtures';
+import { clickNav, closePanel, navLink, openGroup } from './navigation-helpers';
 
 // Real runtime, freshly migrated pilot database (see serve.sh). Both projects share the database,
 // so every test uses its own SKU, brand and category names.
@@ -7,6 +8,24 @@ import { decide } from './fixtures';
 // through `page.request`, which shares its cookie jar with the page, so the app and the seeding calls act as the same
 // user; the first test signs in through the sign-in page itself.
 type Ti = { project: { name: string } };
+
+test('sample navigation uses declared package/users icons and generated Approvals fallback', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/catalogue/product');
+  await expect(page.getByTestId('page-title')).toHaveText('Products');
+  const groups = page.getByTestId('activity-group');
+  await expect(groups).toHaveCount(3);
+  for (const [index, name] of ['Catalogue', 'Customers', 'Approvals'].entries())
+    await expect(groups.nth(index)).toHaveAccessibleName(name);
+  for (const index of [0, 1]) {
+    await expect(groups.nth(index).locator('svg[data-icon-glyph]')).toHaveCount(1);
+    await expect(groups.nth(index).locator('[data-icon-fallback]')).toHaveCount(0);
+  }
+  await expect(groups.nth(2).locator('[data-icon-fallback]')).toHaveText('A');
+  await expect(groups.nth(2).locator('svg[data-icon-glyph]')).toHaveCount(0);
+  const metadata = await (await page.request.get('/api/metadata')).json();
+  expect(metadata.navigation.map((group: { icon?: string }) => group.icon)).toEqual(['package', 'users', undefined]);
+});
 const unique = (ti: Ti, tag: string) => `${tag}-${ti.project.name}-${Date.now()}`;
 const sku = unique;
 
@@ -47,7 +66,12 @@ async function fill(page: Page, refs: { brand: string; category: string }, sku: 
 }
 
 const navLinks = (page: Page) => page.getByTestId('nav').getByRole('link');
-const navLink = (page: Page, name: string) => page.getByTestId('nav').getByRole('link', { name, exact: true });
+/** The sample's navigation for a Manager: group label to its page links, in order. */
+const MANAGER_NAV: Record<string, string[]> = {
+  Catalogue: ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Brand summary report'],
+  Customers: ['Customers'],
+  Approvals: ['My approvals'],
+};
 
 test('sign in as manager.dev; the start page shows Products and navigation', async ({ page }) => {
   // No session yet: the sign-in page lists the sample's seven dev users.
@@ -63,11 +87,14 @@ test('sign in as manager.dev; the start page shows Products and navigation', asy
   await expect(page).toHaveURL(/\/catalogue\/product$/);
   await expect(page.getByTestId('page-title')).toHaveText('Products');
   await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue', 'Customers', 'Approvals']);
-  for (const name of ['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Brand summary report', 'Customers', 'My approvals'])
-    await expect(navLink(page, name)).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Brand summary report', 'Customers', 'My approvals']);
-  await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
-  await page.getByTestId('nav').getByRole('link', { name: 'Brands' }).click();
+  // One group's links at a time (add-backoffice-shell): each group is opened from the activity bar and lists only its own pages.
+  for (const [group, names] of Object.entries(MANAGER_NAV)) {
+    await openGroup(page, group);
+    for (const name of names) await expect(page.getByTestId('nav').getByRole('link', { name, exact: true })).toBeVisible();
+    await expect(navLinks(page)).toHaveText(names);
+  }
+  await expect(await navLink(page, 'Products', 'Catalogue')).toHaveAttribute('aria-current', 'page');
+  await clickNav(page, 'Brands', 'Catalogue');
   await expect(page).toHaveURL(/\/catalogue\/brand$/);
   await expect(page.getByTestId('page-title')).toHaveText('Brands');
 });
@@ -346,7 +373,12 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
   await page.goto('/');
   await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
   await expect(page.getByTestId('action-create')).toBeVisible();
-  await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products', 'Brands', 'Categories', 'Brand summary report', 'Customers', 'My approvals']);
+  await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue', 'Customers', 'Approvals']);
+  for (const [group, names] of Object.entries(MANAGER_NAV)) {
+    await openGroup(page, group);
+    await expect(navLinks(page)).toHaveText(names);
+  }
+  await closePanel(page);
 
   await page.getByTestId('user-menu').click();
   const reloaded = page.waitForEvent('load');
@@ -355,12 +387,13 @@ test('switch to warehouse.dev: no Brands in the navigation and no create button'
   await expect(page.getByTestId('user-name')).toHaveText('warehouse.dev');
   await expect(page.getByTestId('page-title')).toHaveText('Products');
   // the four product items only (add-views): the views stay, since warehouse.dev may read products
+  await openGroup(page);
   await expect(navLinks(page)).toHaveText(['Products', 'Draft products', 'Active products', 'Discontinued products']);
   await expect(page.getByTestId('nav').getByRole('link', { name: 'Brands' })).toHaveCount(0);
   await expect(page.getByTestId('nav').getByRole('link', { name: 'Categories' })).toHaveCount(0);
-  await navLink(page, 'Discontinued products').click();
+  await clickNav(page, 'Discontinued products');
   await expect(page).toHaveURL(/\/catalogue\/product\?view=DiscontinuedProducts$/);
-  await expect(navLink(page, 'Discontinued products')).toHaveAttribute('aria-current', 'page');
+  await expect(await navLink(page, 'Discontinued products')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('action-create')).toHaveCount(0);
 });
 
@@ -374,10 +407,11 @@ test('views end to end: approve the Draft product; it leaves Draft products and 
     { sku: `${prefix}-D`, status: 'Draft' },
   ]);
   await page.goto('/');
-  await navLink(page, 'Draft products').click();
+  await clickNav(page, 'Draft products');
   await expect(page).toHaveURL(/\/catalogue\/product\?view=DraftProducts$/);
-  await expect(navLink(page, 'Draft products')).toHaveAttribute('aria-current', 'page');
-  await expect(navLink(page, 'Products')).not.toHaveAttribute('aria-current', /.*/);
+  await expect(await navLink(page, 'Draft products')).toHaveAttribute('aria-current', 'page');
+  await expect(await navLink(page, 'Products')).not.toHaveAttribute('aria-current', /.*/);
+  await closePanel(page);
   await expect(page.getByTestId('view-picker').getByTestId('view-DraftProducts')).toHaveAttribute('aria-current', 'page');
 
   await addFilter(page, 'sku', 'startsWith', prefix, 'text');
@@ -394,7 +428,7 @@ test('views end to end: approve the Draft product; it leaves Draft products and 
   await expect(page.getByTestId('empty')).toHaveText('No records match the filters.');
 
   // switching the view clears the filters
-  await navLink(page, 'Active products').click();
+  await clickNav(page, 'Active products');
   await expect(page).toHaveURL(/\/catalogue\/product\?view=ActiveProducts$/);
   await expect(page.getByTestId('filter-chip')).toHaveCount(0);
   await addFilter(page, 'sku', 'startsWith', prefix, 'text');
@@ -465,7 +499,7 @@ test('approve from My approvals: find the row, open the record, approve with a c
   const { ids } = await seedProducts(request, ti, [{ sku: s }]);
   const display = `Product ${s}`;
   await page.goto('/');
-  await navLink(page, 'My approvals').click();
+  await clickNav(page, 'My approvals', 'Approvals');
   await expect(page).toHaveURL(/\/approvals$/);
   await expect(page.getByTestId('page-title')).toHaveText('My approvals');
   const row = await findApproval(page, ti, display);
@@ -507,7 +541,7 @@ test('reject in the record Approvals list: stays Draft, Rejected with the commen
   await expect(current(page)).toHaveAttribute('data-value', 'Draft');
   await expect(page.getByTestId('approval-request').first().getByTestId('approval-status').first()).toHaveText('Rejected');
 
-  await navLink(page, 'My approvals').click();
+  await clickNav(page, 'My approvals', 'Approvals');
   await expect(page).toHaveURL(/\/approvals$/);
   expect(await findApproval(page, ti, display)).toBeNull();
 
@@ -526,7 +560,7 @@ test('reject in the record Approvals list: stays Draft, Rejected with the commen
   await expect(page.getByTestId('record-approvals')).toBeVisible();
   await expect(assignments(page).filter({ hasText: 'manager.dev' }).locator('[data-col="comment"]')).toContainText('Looks fine');
   await expect(page.getByTestId('record-approvals').getByTestId('decision-buttons')).toHaveCount(0);
-  await expect(navLink(page, 'My approvals')).toHaveCount(0);
+  await expect(await navLink(page, 'My approvals')).toHaveCount(0);
   await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue']);
 });
 
@@ -565,7 +599,7 @@ test('Customer with addresses end to end: create with billing and two addresses,
   const request = await signIn(page);
   const key = customerKey(ti);
   await page.goto('/');
-  await navLink(page, 'Customers').click();
+  await clickNav(page, 'Customers', 'Customers');
   await expect(page).toHaveURL(/\/customers\/customer$/);
   await expect(page.getByTestId('page-title')).toHaveText('Customers');
   await page.getByTestId('action-create').click();
@@ -864,7 +898,7 @@ test('owner.dev signs in and sees My approvals empty', async ({ page }) => {
   await signIn(page, 'owner.dev');
   await page.goto('/');
   await expect(page.getByTestId('user-name')).toHaveText('owner.dev');
-  await navLink(page, 'My approvals').click();
+  await clickNav(page, 'My approvals', 'Approvals');
   await expect(page).toHaveURL(/\/approvals$/);
   await expect(page.getByTestId('page-title')).toHaveText('My approvals');
   await expect(page.getByTestId('approvals-empty')).toHaveText('No approvals are waiting for you.');

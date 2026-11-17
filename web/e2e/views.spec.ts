@@ -2,6 +2,7 @@
 // filters combine). Mock-only: the runtime serves views from add-views group 6 on; smoke.spec.ts covers the real runtime.
 import { expect } from '@playwright/test';
 import { mockApi, product, test } from './fixtures';
+import { clickNav, navLink, openGroup } from './navigation-helpers';
 import type { Page } from '@playwright/test';
 
 const isPhone = (ti: { project: { name: string } }) => ti.project.name === 'phone';
@@ -22,7 +23,6 @@ const listRequest = (page: Page, act: () => Promise<unknown>, pred: (u: URL) => 
 
 /** The visible rows: table rows from md, cards below. */
 const rows = (page: Page, phone: boolean) => page.getByTestId(phone ? 'card' : 'grid-row');
-const navLink = (page: Page, name: string) => page.getByTestId('nav').getByRole('link', { name, exact: true });
 const picker = (page: Page) => page.getByTestId('view-picker');
 
 /** Adds the user filter `Sku startsWith tv` and waits for its request. */
@@ -43,31 +43,31 @@ test.describe('views from navigation', () => {
     await mockApi(page, PRODUCTS(), { views: true, viewNav: true });
     await page.goto('/catalogue/product');
     await expect(rows(page, isPhone(ti))).toHaveCount(4);
-    await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
+    await expect(await navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
 
-    const url = await listRequest(page, () => navLink(page, 'Draft products').click(), (u) => u.searchParams.has('view'));
+    const url = await listRequest(page, () => clickNav(page, 'Draft products'), (u) => u.searchParams.has('view'));
     expect(url.search).toBe('?view=DraftProducts&page=1&size=20');
     await expect(page).toHaveURL(/\/catalogue\/product\?view=DraftProducts$/);
     await expect(rows(page, isPhone(ti))).toHaveCount(2);
-    await expect(navLink(page, 'Draft products')).toHaveAttribute('aria-current', 'page');
-    await expect(navLink(page, 'Products')).not.toHaveAttribute('aria-current', /.*/);
-    await expect(navLink(page, 'Active products')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(await navLink(page, 'Draft products')).toHaveAttribute('aria-current', 'page');
+    await expect(await navLink(page, 'Products')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(await navLink(page, 'Active products')).not.toHaveAttribute('aria-current', /.*/);
     await expect(picker(page).getByTestId('view-DraftProducts')).toHaveAttribute('aria-current', 'page');
 
     // Back to the item without a view: the list is requested without `view` and `Products` is current again.
-    const back = await listRequest(page, () => navLink(page, 'Products').click(), (u) => !u.searchParams.has('view'));
+    const back = await listRequest(page, () => clickNav(page, 'Products'), (u) => !u.searchParams.has('view'));
     expect(back.searchParams.get('page')).toBe('1');
     await expect(page).toHaveURL(/\/catalogue\/product$/);
-    await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
-    await expect(navLink(page, 'Draft products')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(await navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
+    await expect(await navLink(page, 'Draft products')).not.toHaveAttribute('aria-current', /.*/);
   });
 
   test('Products stays current on a product detail page', async ({ page }) => {
     await mockApi(page, PRODUCTS(), { views: true, viewNav: true });
     await page.goto('/catalogue/product/1');
     await expect(page.getByTestId('page-title')).toHaveText('Product');
-    await expect(navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
-    await expect(navLink(page, 'Draft products')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(await navLink(page, 'Products')).toHaveAttribute('aria-current', 'page');
+    await expect(await navLink(page, 'Draft products')).not.toHaveAttribute('aria-current', /.*/);
   });
 
   test('start route with a view', async ({ page }, ti) => {
@@ -76,7 +76,7 @@ test.describe('views from navigation', () => {
     await expect(page).toHaveURL(/\/catalogue\/product\?view=DraftProducts$/);
     await expect(rows(page, isPhone(ti))).toHaveCount(2);
     expect(mock.listRequests.map((u) => u.searchParams.get('view'))).toEqual(['DraftProducts']);
-    await expect(navLink(page, 'Draft products')).toHaveAttribute('aria-current', 'page');
+    await expect(await navLink(page, 'Draft products')).toHaveAttribute('aria-current', 'page');
   });
 
   test('runtime without views', async ({ page }, ti) => {
@@ -85,6 +85,7 @@ test.describe('views from navigation', () => {
     await expect(page).toHaveURL(/\/catalogue\/product$/);
     await expect(rows(page, isPhone(ti))).toHaveCount(4);
     await expect(picker(page)).toHaveCount(0);
+    await openGroup(page);
     await expect(page.getByTestId('nav').getByRole('link')).toHaveText(['Products']);
     expect(mock.listRequests.length).toBeGreaterThan(0);
     for (const u of mock.listRequests) expect(u.searchParams.has('view')).toBe(false);

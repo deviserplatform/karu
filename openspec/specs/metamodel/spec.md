@@ -83,9 +83,9 @@ metamodel type MAY reference a UI override type. A feature without a UI file MUS
 declared navigation.
 
 #### Scenario: Sample overrides built
-- **GIVEN** the pilot model with `catalogue.ui.yaml`
+- **GIVEN** the pilot model with catalogue.ui.yaml and its navigation icon package
 - **WHEN** the metamodel is built
-- **THEN** the catalogue overrides hold page `ProductList` on query `Catalogue.AllProducts` with the views `DraftProducts`, `ActiveProducts` and `DiscontinuedProducts`, page `ProductDetail` on entity `Catalogue.Product`, and one navigation group `Catalogue` with six items
+- **THEN** the catalogue overrides hold page `ProductList` on query `Catalogue.AllProducts` with the views `DraftProducts`, `ActiveProducts` and `DiscontinuedProducts`, page `ProductDetail` on entity `Catalogue.Product`, and one navigation group `Catalogue` with seven items and icon package
 
 #### Scenario: Application model does not reference the UI
 - **WHEN** the backend tests inspect the public types of the application metamodel
@@ -220,3 +220,16 @@ text of each declared dialect's file, its columns with types and scales, its `re
 - **GIVEN** a query built in code with the existing constructor
 - **WHEN** it is read
 - **THEN** it has no parameters, is not a sql query, and behaves as before
+
+### Requirement: Optional icon in UI navigation structures
+Each UI override navigation group SHALL retain its optional icon name independently of its label and items. Omission SHALL preserve existing construction and default behaviour. The application metamodel MUST NOT acquire icon, theme stylesheet or other presentation references.
+
+#### Scenario: Group with and without icon
+- **GIVEN** valid UI groups with icon package and no icon respectively
+- **WHEN** the model is built
+- **THEN** the first override retains package and the second retains no icon, while their items resolve normally
+
+#### Scenario: Application boundary remains intact
+- **GIVEN** a manifest theme and icon-bearing UI groups
+- **WHEN** application metamodel types and the built model are inspected
+- **THEN** no application type references UI icon structures or selected theme resources

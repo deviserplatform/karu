@@ -1,0 +1,19 @@
+/* Backoffice branding: unlayered variables override renderer defaults in both modes. */
+:root {
+  --color-primary-50: #f0fdfa;
+  --color-primary-100: #ccfbf1;
+  --color-primary-500: #0d9488;
+  --color-primary-600: #0f766e;
+  --color-primary-700: #115e59;
+  --color-primary-hover: #115e59;
+  --color-on-primary: #ffffff;
+}
+[data-theme="dark"] {
+  --color-primary-50: #0f2e2b;
+  --color-primary-100: #134e4a;
+  --color-primary-500: #2dd4bf;
+  --color-primary-600: #0f766e;
+  --color-primary-700: #99f6e4;
+  --color-primary-hover: #115e59;
+  --color-on-primary: #ffffff;
+}

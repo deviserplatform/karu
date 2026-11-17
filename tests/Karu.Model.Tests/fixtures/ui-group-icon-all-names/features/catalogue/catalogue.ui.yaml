@@ -1,0 +1,49 @@
+navigation:
+  - label: Group 1
+    icon: boxes
+    items: [ProductList]
+  - label: Group 2
+    icon: package
+    items: [ProductList]
+  - label: Group 3
+    icon: users
+    items: [ProductList]
+  - label: Group 4
+    icon: contact
+    items: [ProductList]
+  - label: Group 5
+    icon: shopping-cart
+    items: [ProductList]
+  - label: Group 6
+    icon: receipt
+    items: [ProductList]
+  - label: Group 7
+    icon: chart-no-axes-combined
+    items: [ProductList]
+  - label: Group 8
+    icon: clipboard-check
+    items: [ProductList]
+  - label: Group 9
+    icon: calendar-days
+    items: [ProductList]
+  - label: Group 10
+    icon: warehouse
+    items: [ProductList]
+  - label: Group 11
+    icon: truck
+    items: [ProductList]
+  - label: Group 12
+    icon: settings
+    items: [ProductList]
+  - label: Group 13
+    icon: file-text
+    items: [ProductList]
+  - label: Group 14
+    icon: folder-open
+    items: [ProductList]
+  - label: Group 15
+    icon: circle-help
+    items: [ProductList]
+  - label: Group 16
+    icon: layout-dashboard
+    items: [ProductList]

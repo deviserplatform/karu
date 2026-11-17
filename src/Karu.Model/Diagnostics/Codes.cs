@@ -167,6 +167,13 @@ public static class Codes
     // KARU605 (UI model files not supported yet) is retired: <feature>.ui.yaml is part of the layout. Do not reuse it.
     /// <summary>The model folder has no app.yaml.</summary>
     public const string ManifestMissing = "KARU606";
+    /// <summary>The theme selected by <c>theme:</c> in app.yaml cannot be read safely: themes/&lt;name&gt;/theme.css is missing,
+    /// unreadable, reached through a symbolic link or outside the model folder. Reported at the manifest theme value; the message
+    /// is <c>theme '&lt;name&gt;': cannot read themes/&lt;name&gt;/theme.css (&lt;reason&gt;)</c> and never holds an absolute path.</summary>
+    public const string ThemeResource = "KARU607";
+    /// <summary>A line of the selected theme stylesheet is not in the supported format (custom-property declarations inside
+    /// <c>:root</c> and <c>[data-theme="dark"]</c> blocks). Reported at the model-relative stylesheet line and column.</summary>
+    public const string ThemeCssLine = "KARU608";
 
     // 7xx infrastructure and dialect limits
     /// <summary>infra/datasources.yaml is missing.</summary>

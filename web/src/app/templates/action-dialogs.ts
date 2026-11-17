@@ -1,23 +1,24 @@
-import { Component, Directive, ElementRef, afterNextRender, inject, input, output } from '@angular/core';
+import { Component, DestroyRef, Directive, ElementRef, afterNextRender, inject, input, output } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { ActionIntent, RecordActionMeta } from '../core/metadata';
 import { FieldsForm, FormFields, singleSection } from './form-fields';
 
-/** Theme classes of an action button by intent (design D11); a missing intent is neutral. */
+/** Semantic button modifier by intent (design D11); neutral/missing maps to secondary. Compose with `btn`. */
 export function intentClass(intent: ActionIntent | undefined): string {
   switch (intent) {
     case 'primary':
-      return 'border border-primary-600 bg-primary-600 text-on-primary hover:bg-primary-700';
+      return 'btn-primary';
     case 'danger':
-      return 'border border-danger bg-danger text-on-primary hover:opacity-90';
+      return 'btn-danger';
     default:
-      return 'border border-line bg-surface text-ink hover:bg-primary-50';
+      return 'btn-secondary';
   }
 }
 
 /**
  * Opens a native `<dialog>` as a modal once it is in the document (top layer, focus trap, backdrop), and turns the
- * browser's Escape `cancel` into the `dismiss` output so the owner can drop its state.
+ * browser's Escape `cancel` into the `dismiss` output so the owner can drop its state. Angular removal must close
+ * the native modal and restore its available invoker; removing an open dialog alone leaves focus on the body.
  */
 @Directive({
   selector: 'dialog[karuModal]',
@@ -27,14 +28,26 @@ export class Modal {
   readonly dismiss = output<void>();
   constructor() {
     const el = inject(ElementRef<HTMLDialogElement>).nativeElement as HTMLDialogElement;
+    const document = el.ownerDocument;
+    let invoker: HTMLElement | null = null;
     afterNextRender(() => {
-      if (el.isConnected && !el.open) el.showModal();
+      if (el.isConnected && !el.open) {
+        invoker = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        el.showModal();
+      }
+    });
+    inject(DestroyRef).onDestroy(() => {
+      const active = document.activeElement;
+      const restore = !active || active === document.body || el.contains(active);
+      if (el.open) el.close();
+      if (restore && invoker?.isConnected && !invoker.matches(':disabled') && !invoker.closest('[inert]')) {
+        invoker.focus({ preventScroll: true });
+      }
     });
   }
 }
 
-const DIALOG_CLASS =
-  'w-[min(28rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/40';
+const DIALOG_CLASS = 'dialog';
 
 /** Confirmation before an action with `confirm: true` and before every delete (web-renderer: Confirm and input dialogs). */
 @Component({
@@ -43,11 +56,11 @@ const DIALOG_CLASS =
   template: `
     <dialog karuModal (dismiss)="dismissed.emit()" data-testid="confirm-dialog" aria-labelledby="karu-confirm-title" [class]="dialogClass">
       <div class="flex flex-col gap-3 p-4">
-        <h2 id="karu-confirm-title" class="text-base font-semibold" data-testid="confirm-title">{{ action().label.text }}</h2>
-        <p class="text-sm" data-testid="confirm-message">{{ message() }}</p>
-        <div class="flex flex-wrap justify-end gap-2">
-          <button type="button" data-testid="confirm-cancel" class="rounded border border-line px-3 py-1.5 text-sm font-medium hover:bg-primary-50" (click)="dismissed.emit()">Cancel</button>
-          <button type="button" data-testid="confirm-ok" [disabled]="busy()" [class]="'rounded px-3 py-1.5 text-sm font-medium disabled:opacity-60 ' + okClass()" (click)="confirmed.emit()">{{ action().label.text }}</button>
+        <h2 id="karu-confirm-title" class="section-heading" data-testid="confirm-title">{{ action().label.text }}</h2>
+        <p class="text-small" data-testid="confirm-message">{{ message() }}</p>
+        <div class="toolbar justify-end">
+          <button type="button" data-testid="confirm-cancel" class="btn btn-secondary" (click)="dismissed.emit()">Cancel</button>
+          <button type="button" data-testid="confirm-ok" [disabled]="busy()" [class]="'btn ' + okClass()" (click)="confirmed.emit()">{{ action().label.text }}</button>
         </div>
       </div>
     </dialog>
@@ -74,18 +87,18 @@ export class ConfirmDialog {
   template: `
     <dialog karuModal (dismiss)="dismissed.emit()" data-testid="input-dialog" aria-labelledby="karu-input-title" [class]="dialogClass">
       <form [formGroup]="form()" (ngSubmit)="sent.emit()" novalidate class="flex flex-col gap-3 p-4">
-        <h2 id="karu-input-title" class="text-base font-semibold" data-testid="input-title">{{ action().label.text }}</h2>
+        <h2 id="karu-input-title" class="section-heading" data-testid="input-title">{{ action().label.text }}</h2>
         @if (errors().length) {
-          <ul role="alert" data-testid="input-errors" class="rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+          <ul role="alert" data-testid="input-errors" class="alert-error">
             @for (e of errors(); track $index) {
               <li>{{ e }}</li>
             }
           </ul>
         }
         <karu-form-fields [sections]="sections()" [form]="form()" [submitted]="submitted()" />
-        <div class="flex flex-wrap justify-end gap-2">
-          <button type="button" data-testid="input-cancel" class="rounded border border-line px-3 py-1.5 text-sm font-medium hover:bg-primary-50" (click)="dismissed.emit()">Cancel</button>
-          <button type="submit" data-testid="input-submit" [disabled]="busy()" [class]="'rounded px-3 py-1.5 text-sm font-medium disabled:opacity-60 ' + okClass()">{{ action().label.text }}</button>
+        <div class="toolbar justify-end">
+          <button type="button" data-testid="input-cancel" class="btn btn-secondary" (click)="dismissed.emit()">Cancel</button>
+          <button type="submit" data-testid="input-submit" [disabled]="busy()" [class]="'btn ' + okClass()">{{ action().label.text }}</button>
         </div>
       </form>
     </dialog>

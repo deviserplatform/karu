@@ -112,7 +112,7 @@ public static partial class MetamodelBuilder
                     .Select(i => i is YMap m ? NavItem(feature, Text(m["page"]), declared, model, entityItem: false) with { View = OptionalText(m["view"]) }
                                              : NavItem(feature, Text(i), declared, model, entityItem: true))
                     .ToArray();
-                navigation.Add(new NavGroupDef(Text(group["label"]), items));
+                navigation.Add(new NavGroupDef(Text(group["label"]), items) { Icon = OptionalText(group["icon"]) });
             }
         }
         var actions = ((root["actions"] as YMap)?.Entries ?? [])

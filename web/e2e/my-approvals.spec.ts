@@ -2,13 +2,13 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { BRANDS, PRODUCT_APPROVAL, approvalRequests, mockApi, mockPending, pendingItem, product, test } from './fixtures';
+import { clickNav, navLink } from './navigation-helpers';
 
 type TI = { project: { name: string } };
 const isPhone = (ti: TI) => ti.project.name === 'phone';
 const tv55 = () => product(7, '55" OLED TV', '1299.00', 'TV-55-OLED', BRANDS[0]);
 /** The item rows: cards below `md`, table rows from `md`. */
 const rows = (page: Page, ti: TI) => (isPhone(ti) ? page.getByTestId('approval-card') : page.getByTestId('approval-row'));
-const navLink = (page: Page, name: string) => page.getByTestId('nav').getByRole('link', { name, exact: true });
 const unauthenticated = { status: 401, json: { errors: [{ field: null, code: 'unauthenticated', message: 'Sign in to use this application.' }] } };
 const failed = { status: 500, json: { errors: [{ field: null, code: 'approvalFailed', message: 'Approval work failed; nothing was committed.' }] } };
 
@@ -19,7 +19,7 @@ test.describe('my approvals', () => {
     await page.goto('/catalogue/product');
     await expect(page.getByTestId('page-title')).toHaveText('Products');
     await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue']);
-    await expect(navLink(page, 'My approvals')).toHaveCount(0);
+    await expect(page.getByTestId('nav').getByRole('link', { name: 'My approvals', exact: true })).toHaveCount(0);
     await page.goto('/catalogue/product/7');
     await expect(page.getByTestId('field-sku')).toHaveValue('TV-55-OLED');
     expect(seen).toEqual([]);
@@ -30,7 +30,7 @@ test.describe('my approvals', () => {
     const pending = await mockPending(page, [pendingItem(12, 7, '55" OLED TV')]);
     await page.goto('/catalogue/product');
     await expect(page.getByTestId('nav-group')).toHaveText(['Catalogue', 'Approvals']);
-    await navLink(page, 'My approvals').click();
+    await clickNav(page, 'My approvals', 'Approvals');
     await expect(page).toHaveURL(/\/approvals$/);
     await expect(page.getByTestId('page-title')).toHaveText('My approvals');
     await expect(page.getByTestId('approvals-total')).toHaveText('1 waiting');
@@ -40,8 +40,8 @@ test.describe('my approvals', () => {
     await expect(row.locator('[data-col="definition"]')).toContainText('Product approval');
     await expect(row.locator('[data-col="stepName"]')).toContainText('Manager review');
     await expect(row.locator('[data-col="requestedAt"]')).toContainText('2026');
-    await expect(navLink(page, 'My approvals')).toHaveAttribute('aria-current', 'page');
-    await expect(navLink(page, 'Products')).not.toHaveAttribute('aria-current', 'page');
+    await expect(await navLink(page, 'My approvals', 'Approvals')).toHaveAttribute('aria-current', 'page');
+    await expect(await navLink(page, 'Products', 'Catalogue')).not.toHaveAttribute('aria-current', 'page');
     expect(pending.requests).toHaveLength(1);
     expect(pending.requests[0].searchParams.get('page')).toBe('1');
     expect(pending.requests[0].searchParams.get('size')).toBe('25');

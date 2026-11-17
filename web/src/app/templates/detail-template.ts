@@ -28,14 +28,14 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
     @let fg = form();
     <div data-testid="detail-page" [attr.data-readonly]="readOnly()">
       <div class="flex flex-wrap items-center gap-2">
-        <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+        <h1 class="page-heading" data-testid="page-title">{{ p.title.text }}</h1>
         @if (state() === 'ready' && record(); as r) {
           <karu-record-actions class="ml-auto" [actions]="p.recordActions" [record]="r" [entity]="p.entity ?? ''" placement="header" (result)="actionDone($event)" />
         }
       </div>
 
       @if (actionErrors().length) {
-        <ul role="alert" data-testid="action-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+        <ul role="alert" data-testid="action-errors" class="alert-error mt-3">
           @for (e of actionErrors(); track $index) {
             <li>{{ e.message }}</li>
           }
@@ -43,7 +43,7 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
       }
 
       @if (formErrors().length) {
-        <ul role="alert" data-testid="form-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+        <ul role="alert" data-testid="form-errors" class="alert-error mt-3">
           @for (e of formErrors(); track $index) {
             <li>{{ e }}</li>
           }
@@ -52,19 +52,19 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
 
       @switch (state()) {
         @case ('loading') {
-          <p class="mt-4 text-sm text-muted" data-testid="detail-loading">Loading…</p>
+          <p class="text-subtle mt-4" data-testid="detail-loading">Loading…</p>
         }
         @case ('notFound') {
-          <div role="alert" data-testid="not-found" class="mt-4 rounded-card border border-line bg-surface p-4">
+          <div role="alert" data-testid="not-found" class="card mt-4 p-4">
             <p>{{ p.title.text }} {{ id() }} was not found.</p>
             @if (listRoute(); as l) {
-              <a [routerLink]="'/' + l.route" data-testid="back-to-list" class="mt-2 inline-block font-medium text-link underline">Back to {{ l.title }}</a>
+              <a [routerLink]="'/' + l.route" data-testid="back-to-list" class="text-link mt-2 inline-block">Back to {{ l.title }}</a>
             }
           </div>
         }
         @case ('ready') {
           @if (saved()) {
-            <p role="status" data-testid="saved" class="mt-3 rounded-card border border-primary-500 bg-primary-50 p-3 text-sm text-primary-700">Saved</p>
+            <p role="status" data-testid="saved" class="alert-success mt-3">Saved</p>
           }
           @if (p.stateField; as sf) {
             <div class="mt-4">
@@ -77,11 +77,11 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
               <karu-child-grid [collection]="c" [array]="arrayOf(c.name)" [record]="record()" [submitted]="submitted()" [errors]="collectionErrors()[c.name] ?? []" />
             }
 
-            <div class="flex flex-wrap gap-2" data-testid="form-actions">
+            <div class="toolbar" data-testid="form-actions">
               @if (!readOnly()) {
-                <button type="submit" data-testid="save" [disabled]="saving()" class="rounded bg-primary-600 px-4 py-2 font-medium text-on-primary hover:bg-primary-700 disabled:opacity-60">Save</button>
+                <button type="submit" data-testid="save" [disabled]="saving()" class="btn btn-primary px-4 py-2">Save</button>
               }
-              <button type="button" data-testid="cancel" class="rounded border border-primary-600 px-4 py-2 font-medium text-primary-700 hover:bg-primary-50" (click)="back()">Back to list</button>
+              <button type="button" data-testid="cancel" class="btn btn-secondary px-4 py-2" (click)="back()">Back to list</button>
             </div>
           </form>
           @if (p.approvals; as block) {

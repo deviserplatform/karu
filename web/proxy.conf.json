@@ -3,5 +3,10 @@
     "target": "http://localhost:5180",
     "secure": false,
     "changeOrigin": true
+  },
+  "^/theme\\.css(?:\\?.*)?$": {
+    "target": "http://localhost:5180",
+    "secure": false,
+    "changeOrigin": true
   }
 }

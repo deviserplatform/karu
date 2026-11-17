@@ -1,35 +1,335 @@
-/* Karu renderer: Tailwind v4 default theme.
+/* Karu renderer: Tailwind v4 default theme, semantic tokens and the global component layer.
  *
  * source(none) + @source "./app": Tailwind scans ONLY the renderer's own templates. The metadata JSON
  * comes from the runtime and is never on disk next to these sources.
+ *
+ * Cascade (design D2): light values live in `@theme static`; the dark overrides live in `@layer theme`
+ * (same layer as the light defaults, higher specificity) so an unlayered model theme (/theme.css) beats
+ * both without caring about selector specificity. Templates carry only layout utilities; every colour,
+ * border, typography and interaction rule is a semantic class below. `@apply` is allowed here and
+ * nowhere else (scripts/check-template-colours.mjs, scripts/check-component-classes.mjs).
  */
 @import 'tailwindcss' source(none);
 @source "./app";
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
-/* Semantic tokens. Utilities built from these compile to var(--token); `static` emits every variable
- * so a later theme file can redefine them without a rebuild. */
+/* Semantic tokens, light values. Utilities built from these compile to var(--token); `static` emits every
+ * variable so a later theme file can redefine them without a rebuild. Every colour token has a dark value
+ * in the `@layer theme` block below. */
 @theme static {
+  /* Brand scale (names kept for compatibility; dark values are mode specific, so primary-700 is a readable
+   * foreground in both modes and primary-hover is the hover background of a primary-600 surface). */
   --color-primary-50: oklch(0.97 0.02 265);
   --color-primary-100: oklch(0.93 0.04 265);
   --color-primary-500: oklch(0.58 0.2 265);
   --color-primary-600: oklch(0.51 0.22 265);
   --color-primary-700: oklch(0.45 0.2 265);
+  --color-primary-hover: oklch(0.45 0.2 265);
   --color-on-primary: #ffffff;
 
+  /* Surfaces and text. */
   --color-surface: #ffffff;
   --color-canvas: oklch(0.975 0.005 265);
   --color-ink: oklch(0.25 0.02 265);
   --color-muted: oklch(0.5 0.02 265);
   --color-line: oklch(0.9 0.01 265);
   --color-link: oklch(0.45 0.2 265);
-  --color-danger: oklch(0.55 0.2 25);
+  --color-hover: oklch(0.94 0.015 265);
+  --color-focus: oklch(0.5 0.2 265);
+
+  /* Shell. */
+  --color-sidebar: oklch(0.96 0.008 265);
+  --color-activity: oklch(0.25 0.04 265);
+  --color-on-activity: oklch(0.92 0.02 265);
+  --color-dialog-backdrop: oklch(0.2 0.02 265 / 0.4);
+
+  /* Status intents. */
+  --color-danger: oklch(0.53 0.2 25);
   --color-danger-soft: oklch(0.96 0.03 25);
+  --color-on-danger: #ffffff;
+  --color-success: oklch(0.45 0.14 150);
+  --color-success-soft: oklch(0.96 0.04 150);
+  --color-on-success: #ffffff;
+  --color-warning: oklch(0.48 0.12 70);
+  --color-warning-soft: oklch(0.96 0.05 90);
+  --color-on-warning: #ffffff;
 
   --font-sans: 'Ubuntu Sans', 'Ubuntu', system-ui, sans-serif;
   --radius-card: 0.5rem;
 }
 
+@layer theme {
+  html[data-theme='dark'] {
+    --color-primary-50: oklch(0.27 0.05 265);
+    --color-primary-100: oklch(0.32 0.07 265);
+    --color-primary-500: oklch(0.62 0.19 265);
+    --color-primary-600: oklch(0.5 0.2 265);
+    --color-primary-700: oklch(0.87 0.08 265);
+    --color-primary-hover: oklch(0.44 0.2 265);
+    --color-on-primary: #ffffff;
+
+    --color-surface: oklch(0.22 0.015 265);
+    --color-canvas: oklch(0.17 0.015 265);
+    --color-ink: oklch(0.94 0.01 265);
+    --color-muted: oklch(0.74 0.02 265);
+    --color-line: oklch(0.34 0.02 265);
+    --color-link: oklch(0.78 0.12 265);
+    --color-hover: oklch(0.28 0.03 265);
+    --color-focus: oklch(0.75 0.14 265);
+
+    --color-sidebar: oklch(0.2 0.015 265);
+    --color-activity: oklch(0.14 0.015 265);
+    --color-on-activity: oklch(0.85 0.02 265);
+    --color-dialog-backdrop: oklch(0 0 0 / 0.6);
+
+    --color-danger: oklch(0.72 0.17 25);
+    --color-danger-soft: oklch(0.28 0.07 25);
+    --color-on-danger: oklch(0.2 0.02 25);
+    --color-success: oklch(0.78 0.15 150);
+    --color-success-soft: oklch(0.28 0.06 150);
+    --color-on-success: oklch(0.2 0.03 150);
+    --color-warning: oklch(0.82 0.14 85);
+    --color-warning-soft: oklch(0.3 0.06 80);
+    --color-on-warning: oklch(0.2 0.03 85);
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html[data-theme='dark'] {
+    color-scheme: dark;
+  }
+}
+
 html {
   background: var(--color-canvas);
   color: var(--color-ink);
+}
+
+/* Global component layer. Each class is defined exactly once, from primitive token-backed utilities (never
+ * from another component class). Layout (display, flex/grid, spacing, size, position, overflow, responsive)
+ * stays in the templates; spacing utilities there override the component defaults because utilities come
+ * after components. */
+@layer components {
+  /* ---- Renderer shell ------------------------------------------------------------------------------ */
+  .renderer-shell {
+    @apply bg-canvas font-sans text-ink;
+  }
+  .activity-bar {
+    @apply bg-activity text-on-activity;
+  }
+  .activity-item {
+    @apply cursor-pointer rounded text-on-activity hover:bg-primary-600 hover:text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-activity aria-pressed:bg-primary-600 aria-pressed:text-on-primary;
+  }
+  .panel {
+    @apply border-r border-line bg-sidebar text-ink;
+  }
+  .scrim {
+    @apply bg-dialog-backdrop;
+  }
+  .title-row {
+    @apply border-b border-line bg-surface text-ink;
+  }
+  .status-bar {
+    @apply border-t border-line bg-surface text-xs text-muted;
+  }
+  .nav-heading,
+  .menu-heading {
+    @apply text-xs font-semibold tracking-wide text-muted uppercase;
+  }
+  .nav-item {
+    @apply cursor-pointer rounded px-3 py-2 text-sm whitespace-nowrap text-ink hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus;
+  }
+  .nav-item-active {
+    @apply bg-primary-100 font-semibold text-primary-700 hover:bg-primary-100;
+  }
+  .count-badge {
+    @apply rounded-full bg-danger px-1.5 text-xs font-semibold text-on-danger;
+  }
+
+  /* ---- Menus and lookup lists ---------------------------------------------------------------------- */
+  .menu {
+    @apply rounded-card border border-line bg-surface py-1 text-ink shadow-lg;
+  }
+  .menu-item {
+    @apply block w-full cursor-pointer px-3 py-2 text-left text-sm text-ink hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus aria-checked:bg-primary-100 aria-checked:font-semibold aria-checked:text-primary-700;
+  }
+  .lookup-options {
+    @apply rounded border border-line bg-surface text-ink shadow-lg;
+  }
+  .lookup-option {
+    @apply cursor-pointer px-3 py-2 hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus aria-selected:bg-primary-100 aria-selected:text-primary-700;
+  }
+
+  /* ---- Buttons ------------------------------------------------------------------------------------- */
+  .btn {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1 rounded border border-transparent px-3 py-1.5 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply border-primary-600 bg-primary-600 text-on-primary hover:border-primary-hover hover:bg-primary-hover;
+  }
+  .btn-secondary {
+    @apply border-line bg-surface text-ink hover:bg-hover;
+  }
+  .btn-danger {
+    @apply border-danger bg-danger text-on-danger hover:opacity-90;
+  }
+  .btn-ghost {
+    @apply bg-transparent text-ink hover:bg-hover;
+  }
+  .btn-sm {
+    @apply px-2 py-1 text-xs;
+  }
+  .btn-icon {
+    @apply p-2 leading-none;
+  }
+
+  /* ---- Form controls ------------------------------------------------------------------------------- */
+  .input,
+  .select {
+    @apply block w-full rounded border border-line bg-surface px-3 py-2 text-ink placeholder:text-muted focus:border-focus focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus aria-[invalid=true]:border-danger disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted;
+  }
+  .input-sm {
+    @apply px-2 py-1.5 text-sm;
+  }
+  .checkbox {
+    @apply cursor-pointer accent-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed;
+  }
+  .field-label {
+    @apply text-sm font-medium text-ink;
+  }
+  .field-required {
+    @apply text-danger;
+  }
+  .field-error {
+    @apply text-xs text-danger;
+  }
+
+  /* ---- Surfaces and feedback ----------------------------------------------------------------------- */
+  .card {
+    @apply rounded-card border border-line bg-surface text-ink;
+  }
+  .empty-state {
+    @apply rounded-card border border-line bg-surface p-4 text-muted;
+  }
+  .alert-error {
+    @apply rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger;
+  }
+  .alert-success {
+    @apply rounded-card border border-success bg-success-soft p-3 text-sm text-success;
+  }
+  .badge {
+    @apply inline-block rounded-full border border-line px-2 py-0.5 text-xs font-semibold;
+  }
+  .badge-primary {
+    @apply bg-primary-50 text-primary-700;
+  }
+  .badge-neutral {
+    @apply bg-canvas text-muted;
+  }
+  .badge-danger {
+    @apply bg-danger-soft text-danger;
+  }
+  .badge-success {
+    @apply bg-success-soft text-success;
+  }
+  .badge-warning {
+    @apply bg-warning-soft text-warning;
+  }
+  .chip {
+    @apply rounded-full bg-primary-100 px-3 py-1 text-xs text-primary-700;
+  }
+  .chip-remove {
+    @apply cursor-pointer rounded-full font-bold hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus;
+  }
+  .unread-dot {
+    @apply rounded-full bg-primary-600;
+  }
+  .dialog {
+    @apply max-h-[calc(100vh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-card border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-dialog-backdrop;
+  }
+  .toolbar {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .pager {
+    @apply flex flex-wrap items-center justify-between gap-2 text-sm;
+  }
+
+  /* ---- Tables and rows ----------------------------------------------------------------------------- */
+  .data-table {
+    @apply w-full text-left text-sm;
+  }
+  .data-table th {
+    @apply border-b border-line px-3 py-2 font-semibold text-muted;
+  }
+  .data-table td {
+    @apply border-b border-line px-3 py-2;
+  }
+  .data-table tbody tr:hover {
+    @apply bg-hover;
+  }
+  .data-table th button {
+    @apply inline-flex cursor-pointer items-center gap-1 hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus;
+  }
+  .row-divider {
+    @apply border-b border-line;
+  }
+  .row-link {
+    @apply cursor-pointer focus-visible:outline-2 focus-visible:outline-focus;
+  }
+  .card-field {
+    @apply flex justify-between gap-4 text-sm;
+  }
+
+  /* ---- Navigation pills and progress --------------------------------------------------------------- */
+  .view-link {
+    @apply rounded-full border border-line bg-surface px-3 py-1 text-sm whitespace-nowrap text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus;
+  }
+  .view-link-current {
+    @apply border-primary-600 bg-primary-100 font-semibold text-primary-700 hover:bg-primary-100;
+  }
+  .progress-step {
+    @apply rounded-full border border-line bg-surface px-3 py-1 text-muted;
+  }
+  .progress-step-current {
+    @apply border-primary-600 bg-primary-600 font-semibold text-on-primary;
+  }
+  .progress-step-done {
+    @apply border-primary-500 bg-primary-50 text-primary-700;
+  }
+
+  /* ---- Typography ---------------------------------------------------------------------------------- */
+  .page-heading {
+    @apply text-xl font-semibold text-ink md:text-2xl;
+  }
+  .section-heading {
+    @apply text-base font-semibold text-ink;
+  }
+  .subsection-heading {
+    @apply text-lg font-semibold text-ink;
+  }
+  .text-subtle {
+    @apply text-sm text-muted;
+  }
+  .text-label {
+    @apply text-xs text-muted;
+  }
+  .text-small {
+    @apply text-sm;
+  }
+  .text-strong {
+    @apply font-semibold;
+  }
+  .text-medium {
+    @apply font-medium;
+  }
+  .text-link {
+    @apply font-medium underline hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus;
+    color: var(--color-link);
+  }
+  .numeric-value {
+    @apply text-right tabular-nums;
+  }
 }

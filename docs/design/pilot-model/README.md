@@ -73,6 +73,10 @@ infra/                            datasources, identity, connectors, jobs
 
 ## What is new compared with what runs today
 
+The executable `samples/backoffice` now also demonstrates `add-backoffice-shell`: the activity bar, collapsible navigation panel, title and commit/roles status bars, global semantic components, and first-paint light/dark/system selection. Catalogue uses `icon: package`; Customers uses `icon: users` in a navigation-only `customers.ui.yaml`, leaving its list/create/detail pages computed. Catalogue's seven items, Customers' position and generated Approvals fallback are unchanged. The draft layout above still describes this target folder, not the sample's current file inventory.
+
+The sample selects `theme: backoffice` in `app.yaml`. Its `themes/backoffice/theme.css` overrides primary variables with unlayered `:root` and `[data-theme="dark"]` blocks. Runtime `/theme.css` is validated and uncached: valid CSS edits need a browser reload only; changing the selected name in the manifest needs a runtime restart. The renderer owns `color-scheme`, component/layout definitions and the browser's mode preference. `karu validate samples/backoffice` checks the restricted [theme format](../model-theme-format.md); CLI/API UI metadata exposes icons, not CSS or theme paths. The committed sample and default palettes have computed browser contrast tests, not a promise of automatic contrast validation for arbitrary branding. This is a built shell/theme increment, not completion of the remaining Phase 5/MVP stages.
+
 | Area | Keywords | Built in |
 | --- | --- | --- |
 | References, children | `ref`, `children`, paths such as `brand.name` | `ref` and paths built (add-references-and-queries); `aggregate: true` and `children` (child collections inside the root's body, nested grids on the detail and create pages, `readonlyWhen` on a collection, soft-delete cascade) built (add-children-and-value-objects, 2026-11-10; the sample's `Customer` with `addresses`) |

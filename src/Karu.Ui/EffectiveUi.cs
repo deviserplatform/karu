@@ -460,7 +460,7 @@ public static class EffectiveUi
             {
                 var items = Items(group.Items.Select(it => (Find(it.Feature, it.Page), it.View)));
                 if (items.Count > 0)
-                    yield return new UiNavGroup(new UiLabel($"{feature.Name}.navigation.{i + 1}", group.Label), items);
+                    yield return new UiNavGroup(new UiLabel($"{feature.Name}.navigation.{i + 1}", group.Label), items) { Icon = group.Icon };
             }
             yield break;
         }

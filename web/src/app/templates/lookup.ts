@@ -45,9 +45,9 @@ const SIZE = 10;
       [class]="inputClass()"
     />
     @if (open() && options().length) {
-      <ul role="listbox" [id]="inputId() + '-list'" [attr.data-testid]="'options-' + field().field" class="absolute z-10 mt-1 max-h-56 w-full overflow-auto rounded border border-line bg-surface shadow-lg">
+      <ul role="listbox" [id]="inputId() + '-list'" [attr.data-testid]="'options-' + field().field" class="lookup-options absolute z-10 mt-1 max-h-56 w-full overflow-auto">
         @for (o of options(); track o.id) {
-          <li role="option" tabindex="-1" [attr.aria-selected]="o.id === control().value?.id" class="cursor-pointer px-3 py-2 hover:bg-primary-50" (click)="pick(o)" (keydown.enter)="$event.preventDefault(); pick(o)">{{ o.display }}</li>
+          <li role="option" tabindex="-1" [attr.aria-selected]="o.id === control().value?.id" class="lookup-option" (click)="pick(o)" (keydown.enter)="$event.preventDefault(); pick(o)">{{ o.display }}</li>
         }
       </ul>
     }
@@ -61,7 +61,8 @@ export class LookupControl {
   readonly control = input.required<FormControl<RefValue | null>>();
   readonly inputId = input.required<string>();
   readonly invalid = input(false);
-  readonly inputClass = input('');
+  /** Native input classes; callers may still supply their own layout/semantic class string. */
+  readonly inputClass = input('input');
 
   protected open = signal(false);
   protected options = signal<RefValue[]>([]);

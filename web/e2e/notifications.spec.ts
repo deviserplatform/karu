@@ -3,6 +3,7 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { BRANDS, COMMIT, DEV_USERS, metadata, mockApi, mockSession, product, test } from './fixtures';
+import { clickNav } from './navigation-helpers';
 
 type TI = { project: { name: string } };
 const isPhone = (ti: TI) => ti.project.name === 'phone';
@@ -111,7 +112,6 @@ async function setup(page: Page, items: MockItem[], o: Setup = {}): Promise<Noti
 }
 
 const rows = (page: Page, ti: TI) => (isPhone(ti) ? page.getByTestId('notification-card') : page.getByTestId('notification-row'));
-const navLink = (page: Page, name: string) => page.getByTestId('nav').getByRole('link', { name, exact: true });
 
 test.describe('notification bell', () => {
   test('unread count, and the bell opens /notifications', async ({ page }) => {
@@ -120,10 +120,12 @@ test.describe('notification bell', () => {
     await expect(page.getByTestId('notification-bell')).toBeVisible();
     await expect(page.getByTestId('notification-bell')).toHaveAttribute('aria-label', 'Notifications');
     await expect(page.getByTestId('notification-count')).toHaveText('3');
-    // The bell is left of the user menu.
+    // The activity bar's bottom controls: the bell comes before the theme picker and the user menu.
     const bell = await page.getByTestId('notification-bell').boundingBox();
+    const picker = await page.getByTestId('theme-toggle').boundingBox();
     const menu = await page.getByTestId('user-control').boundingBox();
-    expect(bell!.x + bell!.width).toBeLessThanOrEqual(menu!.x + 1);
+    expect(bell!.y + bell!.height).toBeLessThanOrEqual(picker!.y + 1);
+    expect(picker!.y + picker!.height).toBeLessThanOrEqual(menu!.y + 1);
     await page.getByTestId('notification-bell').click();
     await expect(page).toHaveURL(/\/notifications$/);
     await expect(page.getByTestId('page-title')).toHaveText('My notifications');
@@ -136,7 +138,7 @@ test.describe('notification bell', () => {
     await page.goto('/catalogue/product');
     await expect(page.getByTestId('notification-count')).toHaveText('3');
     m.count = 4;
-    await navLink(page, 'Brands').click();
+    await clickNav(page, 'Brands');
     await expect(page).toHaveURL(/\/catalogue\/brand$/);
     await expect(page.getByTestId('notification-count')).toHaveText('4');
   });
@@ -162,7 +164,7 @@ test.describe('notification bell', () => {
     await expect(page.getByTestId('page-title')).toHaveText('Products');
     await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
     await expect(page.getByTestId('notification-bell')).toHaveCount(0);
-    await navLink(page, 'Brands').click();
+    await clickNav(page, 'Brands');
     await expect(page.getByTestId('page-title')).toHaveText('Brands');
     expect(seen).toEqual([]);
   });

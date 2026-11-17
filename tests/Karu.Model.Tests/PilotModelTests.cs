@@ -15,6 +15,24 @@ public class PilotModelTests
         Assert.Empty(ModelLoader.Load(Pilot).Diagnostics);
     }
 
+    [Fact]
+    public void Pilot_selects_the_backoffice_theme_and_navigation_only_customers_icons()
+    {
+        var loaded = ModelLoader.Load(Pilot);
+        Assert.Empty(loaded.Diagnostics);
+        Assert.NotNull(loaded.Theme);
+        Assert.Equal(("backoffice", "themes/backoffice/theme.css"), (loaded.Theme.Name, loaded.Theme.RelativePath));
+        var build = MetamodelBuilder.Build(Pilot);
+        Assert.Empty(build.Diagnostics);
+        Assert.Equal(["catalogue", "customers"], build.Ui.Features.Select(f => f.Feature));
+        Assert.Equal("package", Assert.Single(build.Ui.For("catalogue").Navigation!).Icon);
+        var customers = build.Ui.For("customers");
+        Assert.Empty(customers.Pages);
+        var group = Assert.Single(customers.Navigation!);
+        Assert.Equal(("Customers", "users"), (group.Label, group.Icon));
+        Assert.Equal(new NavItemDef("customers", "CustomerList"), Assert.Single(group.Items));
+    }
+
     // notifications "Sample rule loads"
     [Fact]
     public void Pilot_holds_the_ProductAwaitsApproval_rule()
@@ -347,7 +365,8 @@ public class PilotModelTests
         var build = MetamodelBuilder.Build(Pilot);
         Assert.Empty(build.Diagnostics);
 
-        var ui = Assert.Single(build.Ui.Features);
+        Assert.Equal(["catalogue", "customers"], build.Ui.Features.Select(f => f.Feature));
+        var ui = build.Ui.For("catalogue");
         Assert.Same(ui, build.Ui.For("catalogue"));
         Assert.Equal(["ProductList", "ProductDetail", "BrandSummaryReport"], ui.Pages.Select(p => p.Name));
 

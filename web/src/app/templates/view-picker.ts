@@ -2,9 +2,9 @@ import { Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ViewMeta } from '../core/metadata';
 
-const LINK_CLASS = 'rounded-full border px-3 py-1 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-primary-500';
-const CURRENT_CLASS = 'border-primary-600 bg-primary-100 font-semibold text-primary-700';
-const OTHER_CLASS = 'border-line bg-surface hover:bg-primary-50';
+const LINK_CLASS = 'view-link';
+const CURRENT_CLASS = 'view-link-current';
+const OTHER_CLASS = '';
 
 /**
  * View picker of a list page (design D10): `All` first, then each view by label. Picking navigates to the page's route

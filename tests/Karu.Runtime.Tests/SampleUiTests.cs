@@ -108,12 +108,17 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.Equal("catalogue/product", body.GetProperty("startRoute").GetString());
         var groups = body.GetProperty("navigation").EnumerateArray().ToList();
         Assert.Equal(["Catalogue", "Customers", "Approvals"], groups.Select(g => g.GetProperty("label").GetProperty("text").GetString()));
-        // ui-metadata "Sample customers group": the customers feature has no UI file, so its group has the single item
-        // Customers (page CustomerList) between Catalogue and Approvals; the start route is still the product list.
+        // The customers UI file supplies navigation/icons only: its pages remain computed defaults.
+        // Customers (page CustomerList) stays between Catalogue and Approvals; the start route is still the product list.
+        Assert.Equal("package", groups[0].GetProperty("icon").GetString());
+        Assert.Equal("users", groups[1].GetProperty("icon").GetString());
+        Assert.False(groups[2].TryGetProperty("icon", out _)); // Generated Approvals retains first-letter fallback.
         var customersItem = Assert.Single(groups[1].GetProperty("items").EnumerateArray());
         Assert.Equal(("CustomerList", "Customers"), (customersItem.GetProperty("page").GetString(), customersItem.GetProperty("label").GetProperty("text").GetString()));
         Assert.False(customersItem.TryGetProperty("view", out _));
         Assert.True(pages.ContainsKey("CustomerList") && pages.ContainsKey("CustomerCreate") && pages.ContainsKey("CustomerDetail"));
+        foreach (var name in new[] { "CustomerList", "CustomerCreate", "CustomerDetail" })
+            Assert.True(pages[name].GetProperty("isDefault").GetBoolean(), name);
         var group = groups[0];
         var items = group.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(["ProductList", "ProductList", "ProductList", "ProductList", "BrandList", "CategoryList", "BrandSummaryReport"],
@@ -169,6 +174,7 @@ public sealed class SampleUiTests : IClassFixture<RuntimeFactory>
         Assert.False(pages["ProductList"].TryGetProperty("recordActions", out var r) && r.GetArrayLength() > 0);
         var group = Assert.Single(body.GetProperty("navigation").EnumerateArray());
         Assert.Equal("Catalogue", group.GetProperty("label").GetProperty("text").GetString());
+        Assert.Equal("package", group.GetProperty("icon").GetString());
         Assert.Equal(["Products", "Draft products", "Active products", "Discontinued products"],
             group.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("label").GetProperty("text").GetString()));
         Assert.Equal(["DraftProducts", "ActiveProducts", "DiscontinuedProducts"],

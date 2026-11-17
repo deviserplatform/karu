@@ -28,6 +28,11 @@
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" },
       "description": "Role names (PascalCase). Declaring roles turns access checks on."
+    },
+    "theme": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Optional theme name selecting themes/<name>/theme.css under the model folder (custom-property overrides only)."
     }
   },
   "required": ["schemaVersion", "name", "features"],

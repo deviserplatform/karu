@@ -1,0 +1,23 @@
+@import 'tailwindcss' source(none);
+@source "./app";
+
+@layer components {
+  .btn {
+    @apply rounded border border-line px-3 py-1.5 text-sm;
+  }
+  .btn-primary {
+    @apply bg-primary-600 text-on-primary;
+  }
+  .card {
+    @apply rounded-card border border-line bg-surface;
+  }
+  .text-subtle {
+    @apply text-sm text-muted;
+  }
+  .data-table {
+    @apply w-full text-left;
+  }
+  .data-table th {
+    @apply font-semibold;
+  }
+}
