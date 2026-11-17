@@ -29,6 +29,32 @@ The manifest SHALL accept optional `theme: <name>` with a name matching `^[a-z][
 - **WHEN** the model is loaded
 - **THEN** KARU607 refuses the path without reading the target
 
+### Requirement: Bounded regular theme resources
+The selected stylesheet MUST be a regular file of at most 256 KiB of raw bytes. Larger files and non-regular Unix files MUST be refused as KARU607 `unreadable` without a potentially blocking read. These checks SHALL run on every read, including after replacement. When the platform can establish their type, empty and readable read-only regular files SHALL remain valid inputs. Request-time refusal SHALL return 422 with an empty CSS body.
+
+#### Scenario: Size limit
+- **GIVEN** a selected regular theme file containing otherwise valid CSS
+- **WHEN** its raw size exceeds 256 KiB
+- **THEN** loading fails with KARU607 `unreadable` at the manifest theme value, while a file at the limit is accepted if its CSS is valid
+
+#### Scenario: FIFO replacement is refused without blocking
+- **GIVEN** a valid selected stylesheet has been read successfully
+- **WHEN** it is replaced with a Unix FIFO and read again
+- **THEN** the read finishes with KARU607 `unreadable` without waiting for a pipe writer, and no stale stylesheet is returned
+
+#### Scenario: Regular-file compatibility and restoration
+- **GIVEN** working platform file-type detection and a selected empty or readable read-only regular stylesheet, or a FIFO replaced by a valid regular stylesheet
+- **WHEN** it is read
+- **THEN** the regular file is accepted if its CSS is valid
+
+### Requirement: File-type detection fails closed
+If the platform cannot establish that a selected stylesheet is regular, the reader MUST refuse it as KARU607 `unreadable` rather than open an unclassified path. This includes unavailable or blocked native type queries and unsupported Unix platforms, even when the selected file is otherwise valid.
+
+#### Scenario: Type query is unavailable
+- **GIVEN** a selected regular stylesheet on a platform whose required native file-type query is absent, blocked or fails
+- **WHEN** the shared reader runs
+- **THEN** it reports KARU607 `unreadable` at the manifest theme value without opening the file
+
 ### Requirement: Restricted theme declarations
 A theme SHALL contain only blank lines, comments, `:root` and `[data-theme="dark"]` blocks, and custom-property declarations within those blocks. Other selectors, ordinary properties, at-rules, nested blocks and unsafe values MUST be rejected. Validation SHALL be line-oriented, with no CSS parser dependency, and MUST reject unclosed blocks, comments or declarations.
 

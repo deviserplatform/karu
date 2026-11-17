@@ -76,27 +76,29 @@ export function splitCollectionErrors(children: ChildCollectionMeta[], errors: F
   template: `
     @let c = collection();
     @let ro = readOnly();
-    <section [attr.data-testid]="'child-grid-' + c.name" [attr.data-readonly]="ro" class="rounded-card border border-line bg-surface p-4">
-      <h2 class="text-base font-semibold">{{ c.label.text }}</h2>
+    <section [attr.data-testid]="'child-grid-' + c.name" [attr.data-readonly]="ro" class="card p-4">
+      <h2 class="section-heading">{{ c.label.text }}</h2>
       @if (errors().length) {
-        <ul role="alert" [attr.data-testid]="'child-errors-' + c.name" class="mt-2 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+        <ul role="alert" [attr.data-testid]="'child-errors-' + c.name" class="alert-error mt-2">
           @for (e of errors(); track $index) {
             <li>{{ e }}</li>
           }
         </ul>
       }
       @if (wide()) {
-        <table class="mt-3 w-full table-fixed">
+        <table class="data-table mt-3 table-fixed">
           <tbody>
             @for (row of array().controls; track row; let i = $index) {
-              <tr data-testid="child-row" class="border-b border-line align-top">
+              <tr data-testid="child-row" class="row-divider align-top">
                 <td class="py-2 pr-2">
                   <karu-form-fields [sections]="sections()" [form]="row" [submitted]="submitted()" [idPrefix]="c.name + '-' + i + '-'" />
                 </td>
-                <td class="w-28 py-2 text-right">
-                  @if (!ro) {
-                    <button type="button" data-testid="child-remove" (click)="remove(i)" class="rounded border border-line px-3 py-2 hover:bg-canvas">Remove</button>
-                  }
+                <td class="w-28 py-2">
+                  <div class="flex justify-end">
+                    @if (!ro) {
+                      <button type="button" data-testid="child-remove" (click)="remove(i)" class="btn btn-secondary py-2">Remove</button>
+                    }
+                  </div>
                 </td>
               </tr>
             }
@@ -105,17 +107,17 @@ export function splitCollectionErrors(children: ChildCollectionMeta[], errors: F
       } @else {
         <div class="mt-3 flex flex-col gap-3">
           @for (row of array().controls; track row; let i = $index) {
-            <article data-testid="child-card" class="rounded-card border border-line p-3">
+            <article data-testid="child-card" class="card p-3">
               <karu-form-fields [sections]="sections()" [form]="row" [submitted]="submitted()" [idPrefix]="c.name + '-' + i + '-'" />
               @if (!ro) {
-                <button type="button" data-testid="child-remove" (click)="remove(i)" class="mt-3 rounded border border-line px-3 py-2 hover:bg-canvas">Remove</button>
+                <button type="button" data-testid="child-remove" (click)="remove(i)" class="btn btn-secondary mt-3 py-2">Remove</button>
               }
             </article>
           }
         </div>
       }
       @if (!ro) {
-        <button type="button" [attr.data-testid]="'child-add-' + c.name" (click)="add()" class="mt-3 rounded border border-primary-600 px-3 py-2 font-medium text-primary-700 hover:bg-primary-50">Add</button>
+        <button type="button" [attr.data-testid]="'child-add-' + c.name" (click)="add()" class="btn btn-secondary mt-3 py-2">Add</button>
       }
     </section>
   `,

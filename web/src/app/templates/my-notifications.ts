@@ -19,16 +19,16 @@ const DATETIME: FieldMeta = { field: 'createdAt', label: { key: '', text: '' }, 
     @let p = page();
     <section data-testid="notifications-page" class="min-w-0">
       <div class="flex flex-wrap items-center gap-2">
-        <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+        <h1 class="page-heading" data-testid="page-title">{{ p.title.text }}</h1>
         @if (result(); as r) {
           @if (r.unread > 0) {
-            <button type="button" data-testid="notification-mark-all" class="ml-auto rounded border border-line px-3 py-1 text-sm hover:bg-primary-50 disabled:opacity-40" [disabled]="busy()" (click)="markAll()">{{ labels.markAll.text }}</button>
+            <button type="button" data-testid="notification-mark-all" class="btn btn-secondary ml-auto py-1" [disabled]="busy()" (click)="markAll()">{{ labels.markAll.text }}</button>
           }
         }
       </div>
 
       @if (errors().length) {
-        <ul role="alert" data-testid="notifications-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+        <ul role="alert" data-testid="notifications-errors" class="alert-error mt-3">
           @for (e of errors(); track $index) {
             <li>{{ e.message }}</li>
           }
@@ -37,36 +37,38 @@ const DATETIME: FieldMeta = { field: 'createdAt', label: { key: '', text: '' }, 
 
       @if (result(); as r) {
         @if (!r.items.length) {
-          <p data-testid="notifications-empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">{{ labels.empty.text }}</p>
+          <p data-testid="notifications-empty" class="empty-state mt-4">{{ labels.empty.text }}</p>
         } @else {
           <!-- md and up: a table -->
-          <div class="mt-4 hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
-            <table class="w-full text-left text-sm" data-testid="notifications-grid">
+          <div class="card mt-4 hidden overflow-x-auto md:block">
+            <table class="data-table" data-testid="notifications-grid">
               <thead>
                 <tr>
-                  <th class="border-b border-line px-3 py-2 font-semibold text-muted">Notification</th>
-                  <th class="border-b border-line px-3 py-2 font-semibold text-muted">Time</th>
-                  <th class="border-b border-line px-3 py-2"><span class="sr-only">Actions</span></th>
+                  <th>Notification</th>
+                  <th>Time</th>
+                  <th><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 @for (item of r.items; track item.id) {
-                  <tr data-testid="notification-row" [attr.data-notification]="item.id" [attr.data-unread]="!item.readAt" class="hover:bg-primary-50">
-                    <td class="border-b border-line px-3 py-2 break-words" data-col="message">
+                  <tr data-testid="notification-row" [attr.data-notification]="item.id" [attr.data-unread]="!item.readAt">
+                    <td class="break-words" data-col="message">
                       @if (!item.readAt) {
-                        <span data-testid="notification-unread" title="Unread" aria-label="Unread" class="mr-2 inline-block size-2 rounded-full bg-primary-600"></span>
+                        <span data-testid="notification-unread" title="Unread" aria-label="Unread" class="unread-dot mr-2 inline-block size-2"></span>
                       }
                       @if (recordUrl(item); as url) {
-                        <a [routerLink]="url" data-testid="notification-link" class="text-link underline hover:text-primary-700" (click)="opened(item)"><span data-testid="notification-text">{{ item.message.text }}</span></a>
+                        <a [routerLink]="url" data-testid="notification-link" class="text-link" (click)="opened(item)"><span data-testid="notification-text">{{ item.message.text }}</span></a>
                       } @else {
                         <span data-testid="notification-text">{{ item.message.text }}</span>
                       }
                     </td>
-                    <td class="border-b border-line px-3 py-2 whitespace-nowrap" data-col="createdAt">{{ time(item) }}</td>
-                    <td class="border-b border-line px-3 py-2 text-right">
-                      @if (!item.readAt) {
-                        <button type="button" data-testid="notification-mark-read" class="rounded border border-line px-3 py-1 hover:bg-primary-50 disabled:opacity-40" [disabled]="busy()" (click)="markRead(item)">{{ labels.markRead.text }}</button>
-                      }
+                    <td class="whitespace-nowrap" data-col="createdAt">{{ time(item) }}</td>
+                    <td>
+                      <div class="flex justify-end">
+                        @if (!item.readAt) {
+                          <button type="button" data-testid="notification-mark-read" class="btn btn-secondary py-1" [disabled]="busy()" (click)="markRead(item)">{{ labels.markRead.text }}</button>
+                        }
+                      </div>
                     </td>
                   </tr>
                 }
@@ -77,37 +79,37 @@ const DATETIME: FieldMeta = { field: 'createdAt', label: { key: '', text: '' }, 
           <!-- below md: the same items as cards -->
           <ul class="mt-4 flex flex-col gap-2 md:hidden" data-testid="notification-cards">
             @for (item of r.items; track item.id) {
-              <li data-testid="notification-card" [attr.data-notification]="item.id" [attr.data-unread]="!item.readAt" class="min-w-0 rounded-card border border-line bg-surface p-3">
+              <li data-testid="notification-card" [attr.data-notification]="item.id" [attr.data-unread]="!item.readAt" class="card min-w-0 p-3">
                 <div class="break-words" data-col="message">
                   @if (!item.readAt) {
-                    <span data-testid="notification-unread" title="Unread" aria-label="Unread" class="mr-2 inline-block size-2 rounded-full bg-primary-600"></span>
+                    <span data-testid="notification-unread" title="Unread" aria-label="Unread" class="unread-dot mr-2 inline-block size-2"></span>
                   }
                   @if (recordUrl(item); as url) {
-                    <a [routerLink]="url" data-testid="notification-link" class="font-semibold text-link underline hover:text-primary-700" (click)="opened(item)"><span data-testid="notification-text">{{ item.message.text }}</span></a>
+                    <a [routerLink]="url" data-testid="notification-link" class="text-link" (click)="opened(item)"><span data-testid="notification-text">{{ item.message.text }}</span></a>
                   } @else {
-                    <span data-testid="notification-text" class="font-semibold">{{ item.message.text }}</span>
+                    <span data-testid="notification-text" class="text-strong">{{ item.message.text }}</span>
                   }
                 </div>
-                <div class="mt-1 text-sm text-muted" data-col="createdAt">{{ time(item) }}</div>
+                <div class="text-subtle mt-1" data-col="createdAt">{{ time(item) }}</div>
                 @if (!item.readAt) {
-                  <button type="button" data-testid="notification-mark-read" class="mt-2 rounded border border-line px-3 py-1 text-sm hover:bg-primary-50 disabled:opacity-40" [disabled]="busy()" (click)="markRead(item)">{{ labels.markRead.text }}</button>
+                  <button type="button" data-testid="notification-mark-read" class="btn btn-secondary mt-2 py-1" [disabled]="busy()" (click)="markRead(item)">{{ labels.markRead.text }}</button>
                 }
               </li>
             }
           </ul>
         }
 
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="notifications-pager">
+        <div class="pager mt-3" data-testid="notifications-pager">
           <span data-testid="notifications-pager-status">{{ rangeText() }}</span>
           <span class="flex items-center gap-2">
-            <button type="button" data-testid="notifications-prev" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() <= 1 || loading()" (click)="load(pageNo() - 1)">Previous</button>
-            <button type="button" data-testid="notifications-next" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() * pageSize >= r.total || loading()" (click)="load(pageNo() + 1)">Next</button>
+            <button type="button" data-testid="notifications-prev" class="btn btn-secondary" [disabled]="pageNo() <= 1 || loading()" (click)="load(pageNo() - 1)">Previous</button>
+            <button type="button" data-testid="notifications-next" class="btn btn-secondary" [disabled]="pageNo() * pageSize >= r.total || loading()" (click)="load(pageNo() + 1)">Next</button>
           </span>
         </div>
       }
 
       @if (loading()) {
-        <p class="mt-2 text-sm text-muted">Loading…</p>
+        <p class="text-subtle mt-2">Loading…</p>
       }
     </section>
   `,

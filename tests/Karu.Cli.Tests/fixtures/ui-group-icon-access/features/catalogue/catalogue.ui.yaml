@@ -1,0 +1,13 @@
+pages:
+  ProductList:
+    template: list
+    grid:
+      query: AllProducts
+      columns: [sku, name, brand.name, category.name, price, status]
+      userFilters: [sku, name, brand, category, status]
+navigation:
+  - label: Catalogue
+    icon: package
+    items: [ProductList, Brand]
+  - label: Reference
+    items: [Category]

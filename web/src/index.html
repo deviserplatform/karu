@@ -2,12 +2,36 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>
+    // First-paint mode (design D3): runs synchronously before any CSS or application code. Reads karu.theme
+    // (light, dark or system; anything else or a throwing storage means system), resolves it against the OS
+    // preference and sets data-theme and color-scheme together. Keep in step with core/theme.ts.
+    (function () {
+      var choice = 'system';
+      try {
+        var stored = window.localStorage.getItem('karu.theme');
+        if (stored === 'light' || stored === 'dark') choice = stored;
+      } catch (e) {}
+      var dark = false;
+      try {
+        dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      } catch (e) {}
+      var mode = choice === 'system' ? (dark ? 'dark' : 'light') : choice;
+      var root = document.documentElement;
+      root.setAttribute('data-theme', mode);
+      root.style.colorScheme = mode;
+      // Hand the preference (not only the resolved mode) to Angular without a second storage read.
+      window.__karuThemeChoice = choice;
+    })();
+  </script>
   <title>Karu</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
 </head>
 <body>
+  <!-- Model theme (design D9): after the compiled stylesheet Angular appends to the head, before the app. -->
+  <link rel="stylesheet" href="/theme.css" data-beasties-skip>
   <app-root></app-root>
 </body>
 </html>

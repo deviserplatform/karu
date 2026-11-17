@@ -1153,6 +1153,67 @@ Calls with curl need the antiforgery pair for unsafe methods (see "Antiforgery" 
 used by the dev identity before this change has users without stored roles: each dev user must sign in again (one
 `POST /api/session`) before approvals see them.
 
+## Model theme stylesheet (change add-backoffice-shell)
+
+A model may select one brand stylesheet in `app.yaml`: `theme: backoffice` (a slug matching `^[a-z][a-z0-9-]*$`) selects exactly
+`themes/backoffice/theme.css` under the model folder. Without `theme` the renderer defaults apply. `karu validate` and the runtime
+start-up check the selected file with the same reader, so a missing, unreadable, linked, oversized or invalid stylesheet is a model error
+(KARU607 at the `theme` value in `app.yaml`, KARU608 at the offending line of the stylesheet) and the runtime exits 2 without serving.
+
+### `GET /theme.css`
+
+| Situation | Status | Body |
+| --- | --- | --- |
+| No `theme` in `app.yaml` | 200 | empty |
+| Selected file read and valid | 200 | the file's text (one leading BOM removed, line endings kept) |
+| Selected file missing, deleted, unreadable, a link, not a regular file, over 262144 bytes, not UTF-8 or invalid | 422 | empty |
+
+Every response carries `Content-Type: text/css; charset=utf-8`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`
+(no ETag or Last-Modified, so a browser never revalidates against a stale copy). The endpoint answers only `GET /theme.css` (any
+query string is ignored: nothing selects another theme) and it answers **before** authentication, the `/api` gate, the static
+files and the single-page fallback: it works signed out, with the development identity or a provider, with or without `--web-root`,
+and a `theme.css` file in the web root is never served. It is not part of `/api/metadata`, and the theme name is not in any metadata.
+
+**Reload.** The selected file is read and validated again on every request; nothing is cached and the start-up text is never reused.
+A valid edit is visible after a browser reload without a restart or a renderer rebuild. If the file becomes invalid afterwards, the
+runtime serves 422 with an empty body (never the invalid or the previously valid CSS), logs a warning per diagnostic such as
+`theme.css refused: themes/backoffice/theme.css:4:3: error KARU608: theme CSS: ...`, and every other endpoint keeps working. The
+renderer then falls back to its defaults. The logged text is model-relative: no absolute path and no exception text. **Restart boundary:**
+the selection (`theme:` in `app.yaml`) is fixed at start; adding, changing or removing it needs a restart, editing the selected CSS does not.
+
+**Path rules.** The reader refuses links (any folder or the file below the model folder, also links pointing inside the model), paths
+outside the model folder and, on Unix, files that are not regular (FIFO, socket, device, directory) before opening them; where the
+platform check is unavailable it fails closed as unreadable. This protects against odd models, not against someone replacing
+directories concurrently while a request runs: it is not a file-system sandbox. Linux behaviour is exercised by the tests; macOS is
+reviewed from source only.
+
+**Grammar.** One construct per line: blank lines, own-line `/* ... */` comments, a block opener `:root {` or `[data-theme="dark"] {`,
+one `--name: value;` custom-property declaration per line, and `}`. Values may use colours, numbers, units, font lists and the functions
+`rgb rgba hsl hsla oklab oklch lab lch color color-mix var calc min max clamp`; `url(...)`, `@` rules, `!important`, backslashes,
+`color-scheme` and any other property or selector are rejected. An empty file is valid. Valid:
+
+```css theme-valid
+/* Brand colours, light and dark. */
+:root {
+  --color-primary-600: #0b5cad;
+  --color-primary-700: oklch(0.45 0.14 255);
+}
+[data-theme="dark"] {
+  --color-primary-600: #6aa9ee;
+}
+```
+
+Invalid (KARU608 at line 2, `property must be a custom property`; the whole file is refused):
+
+```css theme-invalid
+:root {
+  color: red;
+}
+```
+
+In development, `web/proxy.conf.json` proxies `/theme.css` to the runtime next to `/api`, so `ng serve` behaves the same. There is no
+`public/theme.css` placeholder.
+
 ## Run on PostgreSQL
 
 The sample declares a second data source, `postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }`;

@@ -25,11 +25,11 @@ const PAGE_SIZE = 20;
   template: `
     @let p = page();
     <div class="flex flex-wrap items-center gap-2">
-      <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
-      <span class="text-sm text-muted" data-testid="row-count">{{ total() }} rows</span>
+      <h1 class="page-heading" data-testid="page-title">{{ p.title.text }}</h1>
+      <span class="text-subtle" data-testid="row-count">{{ total() }} rows</span>
       <span class="ml-auto flex gap-2">
         @for (a of p.actions ?? []; track a.name) {
-          <button type="button" [attr.data-testid]="'action-' + a.name" class="rounded bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700" (click)="open(a.page)">{{ a.label.text }}</button>
+          <button type="button" [attr.data-testid]="'action-' + a.name" class="btn btn-primary" (click)="open(a.page)">{{ a.label.text }}</button>
         }
       </span>
     </div>
@@ -49,7 +49,7 @@ const PAGE_SIZE = 20;
     }
 
     @if (listErrors().length) {
-      <ul role="alert" data-testid="list-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+      <ul role="alert" data-testid="list-errors" class="alert-error mt-3">
         @for (e of listErrors(); track $index) {
           <li>{{ e.message }}</li>
         }
@@ -57,20 +57,20 @@ const PAGE_SIZE = 20;
     }
 
     @if (waiting()) {
-      <p data-testid="params-required" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">Fill in the required parameters to see rows.</p>
+      <p data-testid="params-required" class="empty-state mt-4">Fill in the required parameters to see rows.</p>
     }
     @if (empty()) {
-      <p data-testid="empty" class="mt-4 rounded-card border border-line bg-surface p-4 text-muted">{{ filters().length || viewName() ? 'No records match the filters.' : 'No records yet. Use the create action to add the first one.' }}</p>
+      <p data-testid="empty" class="empty-state mt-4">{{ filters().length || viewName() ? 'No records match the filters.' : 'No records yet. Use the create action to add the first one.' }}</p>
     }
 
     <!-- md and up: CDK table -->
-    <div class="mt-4 hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
-      <table cdk-table [dataSource]="rows()" [trackBy]="trackById" data-testid="grid" class="w-full text-left text-sm">
+    <div class="card mt-4 hidden overflow-x-auto md:block">
+      <table cdk-table [dataSource]="rows()" [trackBy]="trackById" data-testid="grid" class="data-table">
         @for (c of p.columns; track c.field) {
           <ng-container [cdkColumnDef]="c.field">
-            <th cdk-header-cell *cdkHeaderCellDef class="border-b border-line px-3 py-2 font-semibold text-muted" [class.text-right]="num(c)" [attr.aria-sort]="ariaSort(c.field)">
+            <th cdk-header-cell *cdkHeaderCellDef [class.numeric-value]="num(c)" [attr.aria-sort]="ariaSort(c.field)">
               @if (c.sortable) {
-                <button type="button" class="inline-flex items-center gap-1 hover:text-primary-700" [attr.data-testid]="'sort-' + c.field" (click)="toggleSort(c.field)">
+                <button type="button" [attr.data-testid]="'sort-' + c.field" (click)="toggleSort(c.field)">
                   {{ c.label.text }}
                   <span aria-hidden="true">{{ sortField() === c.field ? (sortDir() === 'asc' ? '▲' : '▼') : '↕' }}</span>
                 </button>
@@ -78,13 +78,13 @@ const PAGE_SIZE = 20;
                 {{ c.label.text }}
               }
             </th>
-            <td cdk-cell *cdkCellDef="let r" class="border-b border-line px-3 py-2" [class.text-right]="num(c)" [class.tabular-nums]="num(c)" [attr.data-col]="c.field">{{ show(c, r[c.field]) }}</td>
+            <td cdk-cell *cdkCellDef="let r" [class.numeric-value]="num(c)" [attr.data-col]="c.field">{{ show(c, r[c.field]) }}</td>
           </ng-container>
         }
         @if (hasRecordActions()) {
           <ng-container cdkColumnDef="karu-actions">
-            <th cdk-header-cell *cdkHeaderCellDef class="border-b border-line px-3 py-2 font-semibold text-muted"><span class="sr-only">Actions</span></th>
-            <td cdk-cell *cdkCellDef="let r" class="border-b border-line px-3 py-2" data-col="karu-actions">
+            <th cdk-header-cell *cdkHeaderCellDef><span class="sr-only">Actions</span></th>
+            <td cdk-cell *cdkCellDef="let r" data-col="karu-actions">
               <karu-record-actions class="justify-end" [actions]="p.recordActions" [record]="r" [entity]="p.entity ?? ''" placement="row" (result)="actionDone($event)" />
             </td>
           </ng-container>
@@ -93,8 +93,7 @@ const PAGE_SIZE = 20;
         <tr
           cdk-row
           *cdkRowDef="let r; columns: displayed()"
-          class="hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-primary-500"
-          [class.cursor-pointer]="!!detail()"
+          [class.row-link]="!!detail()"
           [attr.tabindex]="detail() ? 0 : null"
           [attr.data-detail]="detail() ? detailUrl(r) : null"
           (click)="openRow(r)"
@@ -108,8 +107,8 @@ const PAGE_SIZE = 20;
     <ul class="mt-4 flex flex-col gap-2 md:hidden" data-testid="cards">
       @for (r of rows(); track r.id) {
         <li
-          class="rounded-card border border-line bg-surface p-3 focus-visible:outline-2 focus-visible:outline-primary-500"
-          [class.cursor-pointer]="!!detail()"
+          class="card p-3"
+          [class.row-link]="!!detail()"
           [attr.tabindex]="detail() ? 0 : null"
           [attr.data-detail]="detail() ? detailUrl(r) : null"
           (click)="openRow(r)"
@@ -118,11 +117,11 @@ const PAGE_SIZE = 20;
         >
           @for (c of p.columns; track c.field; let first = $first) {
             @if (first) {
-              <div class="font-semibold break-words">{{ show(c, r[c.field]) }}</div>
+              <div class="text-strong break-words">{{ show(c, r[c.field]) }}</div>
             } @else {
-              <div class="mt-1 flex justify-between gap-4 text-sm">
-                <span class="text-muted">{{ c.label.text }}</span>
-                <span class="min-w-0 text-right break-words" [class.tabular-nums]="num(c)">{{ show(c, r[c.field]) }}</span>
+              <div class="card-field mt-1">
+                <span class="text-subtle">{{ c.label.text }}</span>
+                <span class="numeric-value min-w-0 break-words">{{ show(c, r[c.field]) }}</span>
               </div>
             }
           }
@@ -134,14 +133,14 @@ const PAGE_SIZE = 20;
     </ul>
 
     @if (data.isLoading()) {
-      <p class="mt-2 text-sm text-muted">Loading…</p>
+      <p class="text-subtle mt-2">Loading…</p>
     }
 
-    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="pager">
+    <div class="pager mt-3" data-testid="pager">
       <span data-testid="pager-status">{{ rangeText() }}</span>
       <span class="flex items-center gap-2">
-        <button type="button" data-testid="prev" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() <= 1" (click)="pageNo.set(pageNo() - 1)">Previous</button>
-        <button type="button" data-testid="next" class="rounded border border-line px-3 py-1 disabled:opacity-40" [disabled]="pageNo() * pageSize >= total()" (click)="pageNo.set(pageNo() + 1)">Next</button>
+        <button type="button" data-testid="prev" class="btn btn-secondary" [disabled]="pageNo() <= 1" (click)="pageNo.set(pageNo() - 1)">Previous</button>
+        <button type="button" data-testid="next" class="btn btn-secondary" [disabled]="pageNo() * pageSize >= total()" (click)="pageNo.set(pageNo() + 1)">Next</button>
       </span>
     </div>
   `,

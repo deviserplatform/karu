@@ -58,8 +58,8 @@ export class DecisionButtons {
   private failed = false;
 
   protected buttonClass = (d: RecordActionMeta) =>
-    'whitespace-nowrap rounded font-medium disabled:opacity-60 ' +
-    (this.size() === 'row' ? 'px-2 py-1 text-xs ' : 'px-3 py-1.5 text-sm ') +
+    'btn ' +
+    (this.size() === 'row' ? 'btn-sm ' : '') +
     intentClass(d.intent);
 
   protected start(d: RecordActionMeta) {

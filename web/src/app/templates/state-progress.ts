@@ -8,17 +8,17 @@ import { StateFieldMeta } from '../core/metadata';
 @Component({
   selector: 'karu-state-progress',
   template: `
-    <ol data-testid="state-progress" [attr.aria-label]="label()" [attr.data-field]="stateField().field" class="flex flex-wrap items-center gap-1 text-sm">
+    <ol data-testid="state-progress" [attr.aria-label]="label()" [attr.data-field]="stateField().field" class="text-small flex flex-wrap items-center gap-1">
       @for (s of steps(); track s.value; let first = $first) {
         <li data-testid="state-step" [attr.data-value]="s.value" [attr.aria-current]="s.current ? 'step' : null" class="flex items-center gap-1">
           @if (!first) {
-            <span aria-hidden="true" class="text-muted">›</span>
+            <span aria-hidden="true" class="text-subtle">›</span>
           }
           <span
             data-testid="state-step-label"
             [class]="
-              'rounded-full border px-3 py-1 ' +
-              (s.current ? 'border-primary-600 bg-primary-600 font-semibold text-on-primary' : s.done ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-line bg-surface text-muted')
+              'progress-step ' +
+              (s.current ? 'progress-step-current' : s.done ? 'progress-step-done' : '')
             "
             >{{ s.label }}</span
           >

@@ -23,6 +23,7 @@ pages:
       columns: [brand, products, averagePrice]
 navigation:
   - label: Catalogue
+    icon: package
     items:
       - ProductList
       - { page: ProductList, view: DraftProducts }

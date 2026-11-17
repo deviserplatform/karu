@@ -141,7 +141,14 @@ public sealed record UiNavItem(UiLabel Label, string Page)
     public string? View { get; init; }
 }
 
-public sealed record UiNavGroup(UiLabel Label, IReadOnlyList<UiNavItem> Items);
+/// <summary>A navigation group: its label and the items the caller may see.</summary>
+public sealed record UiNavGroup(UiLabel Label, IReadOnlyList<UiNavItem> Items)
+{
+    /// <summary>The declared icon name (one of the fixed vocabulary of <c>ui.schema.json</c>), or null. Null is omitted
+    /// from the JSON: computed default groups and the platform Approvals group carry none, and the renderer then shows
+    /// the first letter of the label. Metadata never carries CSS classes or SVG markup.</summary>
+    public string? Icon { get; init; }
+}
 
 /// <summary>Body of GET /api/metadata. ModelCommit is filled in by the runtime (empty from EffectiveUi.Compute).</summary>
 public sealed record UiMetadata(

@@ -1,5 +1,6 @@
 using Karu.Model.Diagnostics;
 using Karu.Model.Schema;
+using Karu.Model.Themes;
 using Karu.Model.Yaml;
 
 namespace Karu.Model;
@@ -36,6 +37,11 @@ public sealed class LoadedModel
     public YamlFile? Connectors { get; set; }
     /// <summary>The parsed <c>infra/jobs.yaml</c>, or null when the model has no job file (not an error).</summary>
     public YamlFile? Jobs { get; set; }
+    /// <summary>The theme the manifest selects (<c>theme:</c>), read safely and validated, or null when none is selected or it was
+    /// refused (KARU607/KARU608 in <see cref="Diagnostics"/>, never a partial theme). Presentation only: not part of the application
+    /// metamodel, the effective UI or migration snapshots. The runtime re-reads it per request with
+    /// <see cref="ThemeFiles.Read"/> using <see cref="ThemeFile.Selection"/>.</summary>
+    public ThemeFile? Theme { get; set; }
     public bool HasErrors => Diagnostics.Any(d => d.Severity == Severity.Error);
 }
 
@@ -169,9 +175,32 @@ public static class ModelLoader
             ValidateFile(model.Jobs, SchemaCheck.Jobs, diags);
         }
 
+        // 3b. The selected theme: only after the version and schema checks, and only for a well-formed manifest value.
+        LoadTheme(model, root);
+
         // 4. Rules the schemas cannot express.
         Rules.ModelRules.Apply(model, known ?? DialectLimits.Known);
         return Finish(model);
+    }
+
+    static void LoadTheme(LoadedModel model, YMap root)
+    {
+        if (root["theme"] is not YScalar value) return;
+        var diags = model.Diagnostics;
+        // A theme value the schema (or the YAML reader) already refused gets no path diagnostic on top.
+        if (diags.Any(d => d.File == value.File && d.Severity == Severity.Error
+                && (d.Code is Codes.AnchorOrMerge or Codes.KeyNotName || d.Line == value.Line && d.Col == value.Col))) return;
+        if (!ThemeFiles.IsValidName(value.Value))
+        {
+            // Only reachable when the schema regex accepted the text (a trailing line feed); never reach the file system with it.
+            diags.Add(Diagnostic.Error(value, Codes.BadPattern,
+                $"'{value.Value.TrimEnd('\n')}' does not match the required pattern ^[a-z][a-z0-9-]*$ in 'theme'"));
+            return;
+        }
+
+        var read = ThemeFiles.Read(model.Root, new ThemeSelection(value.Value, value.File, value.Line, value.Col));
+        if (read.Succeeded) model.Theme = read.Theme;
+        else diags.AddRange(read.Diagnostics);
     }
 
     /// <summary>Schema-validates a file unless YAML-level errors (anchors, aliases) already make its content unreliable.</summary>

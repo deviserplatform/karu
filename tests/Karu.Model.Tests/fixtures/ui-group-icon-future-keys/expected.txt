@@ -1,0 +1,3 @@
+error features/catalogue/catalogue.ui.yaml:4:5 KARU201
+error features/catalogue/catalogue.ui.yaml:5:5 KARU201
+error features/catalogue/catalogue.ui.yaml:6:5 KARU201

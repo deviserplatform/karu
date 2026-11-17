@@ -16,6 +16,8 @@ Phase 5.1 makes the sample fit for back-office use: the current header and all-g
 
 ## Capabilities
 
+Approved during integration: repair the shared native-dialog focus lifecycle so Escape/Cancel returns focus to a still-available invoking control for command, confirmation and approval dialogs. Add regressions without changing requests, permissions or cancel/no-write semantics; rerun integration after this bounded follow-up.
+
 ### New Capabilities
 
 - `model-themes`: manifest-selected CSS-variable themes, restricted syntax and positioned validation, runtime serving and reload behaviour.

@@ -74,7 +74,15 @@ public sealed record FormDef(string Entity, IReadOnlyList<SectionDef> Sections);
 public sealed record SectionDef(string Title, IReadOnlyList<string> Fields);
 
 /// <summary>A declared navigation group.</summary>
-public sealed record NavGroupDef(string Label, IReadOnlyList<NavItemDef> Items);
+/// <param name="Label">Group label text.</param>
+/// <param name="Items">The pages of the group, in declaration order.</param>
+public sealed record NavGroupDef(string Label, IReadOnlyList<NavItemDef> Items)
+{
+    /// <summary>The optional icon name of the group, one of the fixed vocabulary of <c>ui.schema.json</c> (validated at
+    /// load). Null when the group declares no icon: it is then omitted from metadata and the renderer falls back to the
+    /// first letter of the label. Independent of label and items; never a CSS class or markup.</summary>
+    public string? Icon { get; init; }
+}
 
 /// <summary>A navigation item resolved to a page: an entity item becomes <c>&lt;Entity&gt;List</c> of the entity's
 /// feature.</summary>

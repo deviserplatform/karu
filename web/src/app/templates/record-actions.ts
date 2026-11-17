@@ -85,8 +85,8 @@ export class RecordActions {
   });
 
   protected buttonClass = (a: RecordActionMeta) =>
-    'whitespace-nowrap rounded font-medium disabled:opacity-60 ' +
-    (this.placement() === 'row' ? 'px-2 py-1 text-xs ' : 'px-3 py-1.5 text-sm ') +
+    'btn ' +
+    (this.placement() === 'row' ? 'btn-sm ' : '') +
     intentClass(a.intent);
 
   protected start(a: RecordActionMeta) {

@@ -9,22 +9,22 @@ import { SessionService, goToProviderSignIn } from '../core/session';
   selector: 'karu-sign-in',
   template: `
     <div data-testid="sign-in-page" class="mx-auto max-w-md">
-      <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">Sign in</h1>
+      <h1 class="page-heading" data-testid="page-title">Sign in</h1>
       @if (session.identity() === 'oidc') {
-        <p class="mt-1 text-sm text-muted">Sign in with your organisation account.</p>
+        <p class="text-subtle mt-1">Sign in with your organisation account.</p>
         @if (signInError) {
-          <p role="alert" data-testid="sign-in-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">Sign-in failed. Try again.</p>
+          <p role="alert" data-testid="sign-in-errors" class="alert-error mt-3">Sign-in failed. Try again.</p>
         }
         <button
           type="button"
           data-testid="sign-in-oidc"
-          class="mt-4 rounded-card border border-primary-500 bg-primary-700 px-4 py-2 font-medium text-on-primary hover:bg-primary-600"
+          class="btn btn-primary mt-4 px-4 py-2"
           (click)="signInWithProvider()"
         >Sign in</button>
       } @else {
-        <p class="mt-1 text-sm text-muted">Pick a development user.</p>
+        <p class="text-subtle mt-1">Pick a development user.</p>
         @if (errors().length) {
-          <ul role="alert" data-testid="sign-in-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+          <ul role="alert" data-testid="sign-in-errors" class="alert-error mt-3">
             @for (e of errors(); track $index) {
               <li>{{ e }}</li>
             }
@@ -37,15 +37,15 @@ import { SessionService, goToProviderSignIn } from '../core/session';
                 type="button"
                 [attr.data-testid]="'sign-in-' + u.name"
                 [disabled]="busy()"
-                class="flex w-full flex-col items-start rounded-card border border-line bg-surface px-4 py-3 text-left hover:border-primary-500 hover:bg-primary-50 disabled:opacity-60"
+                class="btn btn-secondary w-full flex-col items-start px-4 py-3"
                 (click)="pick(u.name)"
               >
-                <span class="font-medium">{{ u.name }}</span>
-                <span class="text-sm text-muted" data-testid="dev-user-roles">{{ u.roles.join(', ') }}</span>
+                <span class="text-medium">{{ u.name }}</span>
+                <span class="text-subtle" data-testid="dev-user-roles">{{ u.roles.join(', ') }}</span>
               </button>
             </li>
           } @empty {
-            <li class="text-sm text-muted" data-testid="no-dev-users">No development users are declared.</li>
+            <li class="text-subtle" data-testid="no-dev-users">No development users are declared.</li>
           }
         </ul>
       }

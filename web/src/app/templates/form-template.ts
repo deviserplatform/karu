@@ -13,10 +13,10 @@ import { FieldsForm, FormFields, applyServerErrors, buildForm, createPayload, se
   template: `
     @let p = page();
     @let fg = form();
-    <h1 class="text-xl font-semibold md:text-2xl" data-testid="page-title">{{ p.title.text }}</h1>
+    <h1 class="page-heading" data-testid="page-title">{{ p.title.text }}</h1>
 
     @if (formErrors().length) {
-      <ul role="alert" data-testid="form-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+      <ul role="alert" data-testid="form-errors" class="alert-error mt-3">
         @for (e of formErrors(); track $index) {
           <li>{{ e }}</li>
         }
@@ -29,9 +29,9 @@ import { FieldsForm, FormFields, applyServerErrors, buildForm, createPayload, se
         <karu-child-grid [collection]="c" [array]="arrayOf(c.name)" [record]="record()" [submitted]="submitted()" [errors]="collectionErrors()[c.name] ?? []" />
       }
 
-      <div class="flex flex-wrap gap-2" data-testid="form-actions">
-        <button type="submit" data-testid="save" class="rounded bg-primary-600 px-4 py-2 font-medium text-on-primary hover:bg-primary-700">Save</button>
-        <button type="button" data-testid="cancel" class="rounded border border-primary-600 px-4 py-2 font-medium text-primary-700 hover:bg-primary-50" (click)="back()">Cancel</button>
+      <div class="toolbar" data-testid="form-actions">
+        <button type="submit" data-testid="save" class="btn btn-primary px-4 py-2">Save</button>
+        <button type="button" data-testid="cancel" class="btn btn-secondary px-4 py-2" (click)="back()">Cancel</button>
       </div>
     </form>
   `,

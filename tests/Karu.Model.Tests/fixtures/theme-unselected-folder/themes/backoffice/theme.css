@@ -1,0 +1,6 @@
+:root {
+  --color-primary-600: #0b5cad;
+}
+[data-theme="dark"] {
+  --color-primary-600: #6aa9e9;
+}

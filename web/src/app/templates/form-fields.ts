@@ -294,8 +294,7 @@ export function formValue(fields: FieldMeta[], rec: Record<string, unknown>): Re
   return out;
 }
 
-const INPUT_CLASS =
-  'w-full rounded border border-line bg-surface px-3 py-2 text-ink focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100 aria-[invalid=true]:border-danger disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted';
+const INPUT_CLASS = 'input';
 
 /** The field controls of a form or detail page, one block per section, in section order. */
 @Component({
@@ -310,14 +309,14 @@ const INPUT_CLASS =
       <div class="flex flex-col gap-1">
         @if (f.type === 'bool') {
           <label class="flex items-center gap-2 pt-6">
-            <input type="checkbox" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" class="size-4 accent-primary-600 disabled:cursor-not-allowed" />
-            <span class="text-sm font-medium">{{ f.label.text }}</span>
+            <input type="checkbox" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" class="checkbox size-4" />
+            <span class="field-label">{{ f.label.text }}</span>
           </label>
         } @else {
-          <label [for]="idPrefix() + 'f-' + key" class="text-sm font-medium">
+          <label [for]="idPrefix() + 'f-' + key" class="field-label">
             {{ f.label.text }}
             @if (f.required || requiredNow(f)) {
-              <span class="text-danger" aria-hidden="true">*</span>
+              <span class="field-required" aria-hidden="true">*</span>
             }
           </label>
           @switch (f.type) {
@@ -335,10 +334,10 @@ const INPUT_CLASS =
               <input type="date" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass" />
             }
             @case ('int') {
-              <input type="number" step="1" inputmode="numeric" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass + ' tabular-nums'" />
+              <input type="number" step="1" inputmode="numeric" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass + ' numeric-value'" />
             }
             @case ('decimal') {
-              <input type="text" inputmode="decimal" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass + ' text-right tabular-nums'" />
+              <input type="text" inputmode="decimal" [id]="idPrefix() + 'f-' + key" [formControl]="c" [attr.data-testid]="'field-' + key" [attr.aria-invalid]="bad" [class]="inputClass + ' numeric-value'" />
             }
             @case ('ref') {
               <karu-lookup [field]="f" [control]="c" [inputId]="idPrefix() + 'f-' + key" [invalid]="bad" [inputClass]="inputClass" />
@@ -349,21 +348,21 @@ const INPUT_CLASS =
           }
         }
         @if (bad) {
-          <p class="text-xs text-danger" [attr.data-testid]="'error-' + key" role="alert">{{ message(f, c.errors) }}</p>
+          <p class="field-error" [attr.data-testid]="'error-' + key" role="alert">{{ message(f, c.errors) }}</p>
         }
       </div>
     </ng-template>
     @for (s of sections(); track $index) {
-      <section data-testid="section" class="rounded-card border border-line bg-surface p-4">
+      <section data-testid="section" class="card p-4">
         @if (s.title) {
-          <h2 data-testid="section-title" class="mb-3 text-base font-semibold">{{ s.title.text }}</h2>
+          <h2 data-testid="section-title" class="section-heading mb-3">{{ s.title.text }}</h2>
         }
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           @for (f of s.fields; track f.field) {
             @if (f.type === 'value') {
               @let vg = $any(fg.controls[f.field]);
-              <fieldset [attr.data-testid]="'value-' + f.field" class="rounded-card border border-line p-3 md:col-span-2">
-                <legend class="px-1 text-sm font-semibold">{{ f.label.text }}</legend>
+              <fieldset [attr.data-testid]="'value-' + f.field" class="card p-3 md:col-span-2">
+                <legend class="text-small text-strong px-1">{{ f.label.text }}</legend>
                 <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                   @for (part of f.fields ?? []; track part.field) {
                     <ng-container *ngTemplateOutlet="control; context: { $implicit: part, c: vg.controls[part.field], key: f.field + '.' + part.field }" />

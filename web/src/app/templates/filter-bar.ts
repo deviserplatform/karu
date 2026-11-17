@@ -17,8 +17,7 @@ export interface ActiveFilter {
 /** The `f` parameter value of a filter (data-api: User filter parameters). */
 export const filterParam = (f: ActiveFilter) => `${f.field}:${f.op}:${f.value}`;
 
-const CONTROL_CLASS =
-  'mt-1 w-full rounded border border-line bg-surface px-2 py-1.5 text-sm text-ink focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100';
+const CONTROL_CLASS = 'mt-1 input input-sm';
 
 /**
  * User filter bar of a list page (design D10): only the page's `filters`, each field's `ops`, a value control by type
@@ -29,8 +28,8 @@ const CONTROL_CLASS =
   selector: 'karu-filter-bar',
   imports: [LookupControl],
   template: `
-    <form class="mt-4 flex flex-col gap-2 rounded-card border border-line bg-surface p-3 sm:flex-row sm:flex-wrap sm:items-end" data-testid="filter-bar" (submit)="$event.preventDefault(); add()">
-      <label class="flex min-w-0 flex-col text-xs text-muted">
+    <form class="card mt-4 flex flex-col gap-2 p-3 sm:flex-row sm:flex-wrap sm:items-end" data-testid="filter-bar" (submit)="$event.preventDefault(); add()">
+      <label class="field-label flex min-w-0 flex-col">
         Field
         <select data-testid="filter-field" [class]="controlClass" (change)="pickField($any($event.target).value)">
           @for (f of filters(); track f.field) {
@@ -38,7 +37,7 @@ const CONTROL_CLASS =
           }
         </select>
       </label>
-      <label class="flex min-w-0 flex-col text-xs text-muted">
+      <label class="field-label flex min-w-0 flex-col">
         Operator
         <select data-testid="filter-op" [class]="controlClass" (change)="pickOp($any($event.target).value)">
           @for (o of field()?.ops ?? []; track o) {
@@ -46,8 +45,8 @@ const CONTROL_CLASS =
           }
         </select>
       </label>
-      <div class="flex min-w-0 flex-col text-xs text-muted sm:flex-1">
-        <label for="filter-value">Value</label>
+      <div class="flex min-w-0 flex-col sm:flex-1">
+        <label class="field-label" for="filter-value">Value</label>
         @let f = field();
         @if (f) {
           @switch (kind()) {
@@ -75,14 +74,14 @@ const CONTROL_CLASS =
           }
         }
       </div>
-      <button type="submit" data-testid="filter-add" class="rounded bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700 disabled:opacity-40" [disabled]="!draft()">Add filter</button>
+      <button type="submit" data-testid="filter-add" class="btn btn-primary" [disabled]="!draft()">Add filter</button>
     </form>
     @if (active().length) {
       <ul class="mt-2 flex flex-wrap gap-2" data-testid="filter-chips">
         @for (a of active(); track $index) {
-          <li class="flex max-w-full items-center gap-1 rounded-full bg-primary-100 px-3 py-1 text-xs text-primary-700" data-testid="filter-chip">
+          <li class="chip flex max-w-full items-center gap-1" data-testid="filter-chip">
             <span class="min-w-0 break-words">{{ chipText(a) }}</span>
-            <button type="button" class="ml-1 font-bold" data-testid="filter-remove" [attr.aria-label]="'Remove filter ' + chipText(a)" (click)="remove($index)">×</button>
+            <button type="button" class="chip-remove ml-1" data-testid="filter-remove" [attr.aria-label]="'Remove filter ' + chipText(a)" (click)="remove($index)">×</button>
           </li>
         }
       </ul>

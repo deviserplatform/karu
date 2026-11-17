@@ -1,0 +1,5 @@
+schemaVersion: 2
+name: backoffice
+label: Back office
+features: [catalogue]
+theme: backoffice

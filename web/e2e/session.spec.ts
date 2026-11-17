@@ -1,8 +1,7 @@
 // Mock-only cases for the development session (web-renderer: Sign-in and user switch).
 import { expect } from '@playwright/test';
 import { mockApi, mockSession, product, test } from './fixtures';
-
-const nav = (page: import('@playwright/test').Page) => page.getByTestId('nav');
+import { closePanel, navLink } from './navigation-helpers';
 
 test.describe('sign-in and user switch', () => {
   test('sign in as a dev user', async ({ page }) => {
@@ -48,7 +47,8 @@ test.describe('sign-in and user switch', () => {
     const s = await mockSession(page, { user: 'manager.dev' });
     await page.goto('/');
     await expect(page.getByTestId('user-name')).toHaveText('manager.dev');
-    await expect(nav(page).getByRole('link', { name: 'Brands' })).toBeVisible();
+    await expect(await navLink(page, 'Brands')).toBeVisible();
+    await closePanel(page);
 
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('user-menu-list')).toBeVisible();
@@ -58,8 +58,8 @@ test.describe('sign-in and user switch', () => {
     await reloaded;
     await expect(page.getByTestId('user-name')).toHaveText('warehouse.dev');
     expect(s.posts).toEqual([{ user: 'warehouse.dev' }]);
-    await expect(nav(page).getByRole('link', { name: 'Products' })).toBeVisible();
-    await expect(nav(page).getByRole('link', { name: 'Brands' })).toHaveCount(0);
+    await expect(await navLink(page, 'Products')).toBeVisible();
+    await expect(await navLink(page, 'Brands')).toHaveCount(0);
     expect(s.metadataRequests).toEqual(['manager.dev', 'warehouse.dev']);
   });
 

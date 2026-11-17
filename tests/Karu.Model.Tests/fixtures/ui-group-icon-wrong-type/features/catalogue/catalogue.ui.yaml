@@ -1,0 +1,4 @@
+navigation:
+  - label: Catalogue
+    icon: 7
+    items: [ProductList]

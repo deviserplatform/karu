@@ -87,6 +87,8 @@ On mobile, the panel is a modal overlay containing its labelled nav: use existin
 
 Rejected: nonmodal floating links over focusable content, hidden test-only navigation, and raw SVG HTML from metadata.
 
+Decided during integration, with user approval: the shared native-dialog directive must retain its invoking control and close/restore focus when Angular removes the dialog after Escape or Cancel. This applies to command input, confirmation and approval callers, without changing cancellation or request behavior. Restore only a connected, enabled, non-inert invoker; do not steal focus from another meaningful control or fail if the invoker was removed. Group 15 owns this narrow lifecycle follow-up before group 14 is accepted.
+
 ### D6. Icons: schema to compiled SVG
 
 Add only `navigation.items.properties.icon` in schemas/ui.schema.json (the array items object denotes a group), a string enum of exactly these 16 names:
@@ -105,6 +107,10 @@ Add only optional `theme` string, pattern `^[a-z][a-z0-9-]*$`, to schemas/manife
 Keep selection/resource data on LoadedModel as a new optional `Theme` resource (new file `src/Karu.Model/Themes/ThemeFile.cs`), containing selected name, relative path, text and manifest source position. RuntimeHost already has LoadedModel: it can pass root/selection to serving directly. No Theme property on AppModel, no UI reference from the application metamodel, no builder change for theme carriage, no metadata theme property. This keeps icon and theme foundations disjoint and preserves layer tests. CLI validate and startup both call ModelLoader, so both get identical validation. Theme files never enter migration snapshots. Rejected: placing CSS/path data on AppModel or caching theme bytes in role metadata.
 
 Read after version/schema checks, only when theme is a valid slug; do not touch the filesystem for malformed selections or unsupported schema versions. Unselected folders are ignored (not a theme discovery endpoint). The safe reader is shared by startup and request-time refresh. Resolve paths under the model root, verify containment with OS-appropriate comparison, and reject symbolic links/reparse points anywhere below the model root on the themes/name/theme.css chain. Recheck every read. Reject symlinks even if currently internal rather than supporting link-resolution races. This is a local model-file trust boundary, not a defence against an adversary concurrently replacing filesystem directories between syscalls; document that limitation rather than promising a filesystem sandbox.
+
+Decided during apply, with user approval: retain a 256 KiB inclusive limit on raw stylesheet bytes. A larger file is KARU607 `unreadable`, with no partial or stale stylesheet served. Require a regular stylesheet file; reject Unix FIFOs, sockets and devices as KARU607 `unreadable` before a potentially blocking read. Use verified platform-specific checks where portable file attributes cannot establish the file type, without adding a package. Recheck replacement on every read, test FIFO refusal with a bounded probe that cleans up its process/files, and preserve valid empty/read-only regular files. This hardening does not remove the concurrent-hostile-filesystem limitation above.
+
+Also decided during apply, with user approval: fail closed when the platform cannot establish the stylesheet's file type. Linux uses `statx`; macOS uses `getattrlist`; Windows retains its file-attribute checks. An unavailable or blocked native entry point, failed type query or unsupported Unix platform yields KARU607 `unreadable` even for a regular file. Do not fall back to opening an unclassified path. Linux behavior was executed during apply; macOS was source-reviewed but not executed on a Mac, and Windows was not executed on this host. These remain platform-verification limitations, not claims of passing cross-platform runs.
 
 ### D8. Line-oriented theme grammar and diagnostics
 

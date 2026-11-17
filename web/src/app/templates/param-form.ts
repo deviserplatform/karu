@@ -3,8 +3,7 @@ import { FormControl } from '@angular/forms';
 import { FieldError, FieldMeta } from '../core/metadata';
 import { LookupControl, RefValue } from './lookup';
 
-const CONTROL_CLASS =
-  'mt-1 w-full rounded border border-line bg-surface px-2 py-1.5 text-sm text-ink focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100';
+const CONTROL_CLASS = 'mt-1 input input-sm';
 
 /** The request parameter of a query parameter: `p.<name>` (data-api: query parameters). */
 export const paramKey = (name: string) => `p.${name}`;
@@ -101,10 +100,10 @@ export function paramFormatError(p: FieldMeta, raw: string): string | null {
   selector: 'karu-param-form',
   imports: [LookupControl],
   template: `
-    <form class="mt-4 flex flex-col gap-2 rounded-card border border-line bg-surface p-3 sm:flex-row sm:flex-wrap sm:items-start" data-testid="param-form" novalidate (submit)="$event.preventDefault(); applyValues()">
+    <form class="card mt-4 flex flex-col gap-2 p-3 sm:flex-row sm:flex-wrap sm:items-start" data-testid="param-form" novalidate (submit)="$event.preventDefault(); applyValues()">
       @for (p of params(); track p.field) {
-        <div class="flex min-w-0 flex-col text-xs text-muted sm:min-w-48">
-          <label [for]="'param-' + p.field" [attr.data-testid]="'param-label-' + p.field">{{ p.label.text }}@if (p.required) {<span aria-hidden="true"> *</span>}</label>
+        <div class="flex min-w-0 flex-col sm:min-w-48">
+          <label class="field-label" [for]="'param-' + p.field" [attr.data-testid]="'param-label-' + p.field">{{ p.label.text }}@if (p.required) {<span class="field-required" aria-hidden="true"> *</span>}</label>
           @switch (kind(p)) {
             @case ('lookup') {
               <karu-lookup class="mt-1" [field]="p" [control]="refs().get(p.field)!" [inputId]="'param-' + p.field" [invalid]="!!message(p)" [inputClass]="lookupClass" />
@@ -131,11 +130,11 @@ export function paramFormatError(p: FieldMeta, raw: string): string | null {
             }
           }
           @if (message(p); as m) {
-            <p role="alert" class="mt-1 text-danger" [attr.data-testid]="'param-error-' + p.field">{{ m }}</p>
+            <p role="alert" class="field-error mt-1" [attr.data-testid]="'param-error-' + p.field">{{ m }}</p>
           }
         </div>
       }
-      <button type="submit" data-testid="param-apply" class="rounded bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700 sm:mt-5">Apply</button>
+      <button type="submit" data-testid="param-apply" class="btn btn-primary sm:mt-5">Apply</button>
     </form>
   `,
 })

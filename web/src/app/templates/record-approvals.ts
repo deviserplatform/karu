@@ -6,19 +6,19 @@ import { ApprovalDefinitionMeta, ApprovalsMeta, FieldError, FieldMeta } from '..
 import { DecisionButtons } from './approval-decision';
 
 /**
- * Status badge classes, a fixed map keyed by status value (design D6); metadata carries no class and no new theme
- * token is used. An unknown value gets the neutral badge.
+ * Semantic status modifiers (design D6): pending/active are primary, approved success, rejected danger,
+ * waiting/skipped/cancelled and unknown values neutral. Metadata carries no CSS class.
  */
 const BADGE: Record<string, string> = {
-  Pending: 'bg-primary-50 text-primary-700',
-  Active: 'bg-primary-50 text-primary-700',
-  Approved: 'bg-primary-600 text-on-primary',
-  Rejected: 'bg-danger-soft text-danger',
-  Waiting: 'bg-canvas text-muted',
-  Skipped: 'bg-canvas text-muted',
-  Cancelled: 'bg-canvas text-muted',
+  Pending: 'badge-primary',
+  Active: 'badge-primary',
+  Approved: 'badge-success',
+  Rejected: 'badge-danger',
+  Waiting: 'badge-neutral',
+  Skipped: 'badge-neutral',
+  Cancelled: 'badge-neutral',
 };
-export const badgeClass = (status: string) => 'inline-block rounded-full border border-line px-2 py-0.5 text-xs font-semibold ' + (BADGE[status] ?? 'bg-canvas text-muted');
+export const badgeClass = (status: string) => 'badge ' + (Object.hasOwn(BADGE, status) ? BADGE[status] : 'badge-neutral');
 
 /**
  * The Approvals list of a detail page (web-renderer: Approvals list on the record, design D6): GET
@@ -33,10 +33,10 @@ export const badgeClass = (status: string) => 'inline-block rounded-full border 
   template: `
     @let b = block();
     <section data-testid="record-approvals" class="mt-6 min-w-0" [attr.aria-label]="b.title.text">
-      <h2 class="text-lg font-semibold">{{ b.title.text }}</h2>
+      <h2 class="subsection-heading">{{ b.title.text }}</h2>
 
       @if (errors().length) {
-        <ul role="alert" data-testid="record-approvals-errors" class="mt-3 rounded-card border border-danger bg-danger-soft p-3 text-sm text-danger">
+        <ul role="alert" data-testid="record-approvals-errors" class="alert-error mt-3">
           @for (e of errors(); track $index) {
             <li>{{ e.message }}</li>
           }
@@ -45,34 +45,34 @@ export const badgeClass = (status: string) => 'inline-block rounded-full border 
 
       @if (items(); as list) {
         @if (!list.length) {
-          <p data-testid="record-approvals-empty" class="mt-3 rounded-card border border-line bg-surface p-4 text-muted">No approvals on this record.</p>
+          <p data-testid="record-approvals-empty" class="empty-state mt-3">No approvals on this record.</p>
         }
         <ol class="mt-3 flex flex-col gap-3">
           @for (r of list; track r.requestId) {
-            <li data-testid="approval-request" [attr.data-request]="r.requestId" class="min-w-0 rounded-card border border-line bg-surface p-3">
+            <li data-testid="approval-request" [attr.data-request]="r.requestId" class="card min-w-0 p-3">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-semibold break-words" data-testid="approval-request-label">{{ definitionText(r) }}</span>
+                <span class="text-strong break-words" data-testid="approval-request-label">{{ definitionText(r) }}</span>
                 <span data-testid="approval-status" [attr.data-status]="r.status" [class]="badge(r.status)">{{ statusText(r.status) }}</span>
-                <span class="text-sm text-muted" data-testid="approval-request-meta">{{ r.requestedBy }} · {{ time(r.requestedAt) }}</span>
+                <span class="text-subtle" data-testid="approval-request-meta">{{ r.requestedBy }} · {{ time(r.requestedAt) }}</span>
               </div>
               <ol class="mt-2 flex flex-col gap-2">
                 @for (s of r.steps; track s.stepNo) {
                   <li data-testid="approval-step" [attr.data-step]="s.stepName" class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-2 text-sm">
-                      <span class="font-medium break-words" data-testid="approval-step-label">{{ stepText(r, s) }}</span>
+                    <div class="text-small flex flex-wrap items-center gap-2">
+                      <span class="text-medium break-words" data-testid="approval-step-label">{{ stepText(r, s) }}</span>
                       <span data-testid="approval-status" [attr.data-status]="s.status" [class]="badge(s.status)">{{ statusText(s.status) }}</span>
                     </div>
                     @if (s.assignments.length) {
                       <!-- md and up: a table with the block's columns -->
                       <div class="mt-2 hidden overflow-x-auto md:block">
-                        <table class="w-full text-left text-sm">
+                        <table class="data-table">
                           <thead>
                             <tr>
                               @for (c of columns(); track c.field) {
-                                <th class="border-b border-line px-3 py-2 font-semibold text-muted">{{ c.label.text }}</th>
+                                <th>{{ c.label.text }}</th>
                               }
                               @if (decidable(s)) {
-                                <th class="border-b border-line px-3 py-2 font-semibold text-muted"><span class="sr-only">Decisions</span></th>
+                                <th><span class="sr-only">Decisions</span></th>
                               }
                             </tr>
                           </thead>
@@ -80,7 +80,7 @@ export const badgeClass = (status: string) => 'inline-block rounded-full border 
                             @for (a of s.assignments; track a.assignmentId) {
                               <tr data-testid="approval-assignment" [attr.data-assignment]="a.assignmentId">
                                 @for (c of columns(); track c.field) {
-                                  <td class="border-b border-line px-3 py-2 break-words" [attr.data-col]="c.field">
+                                  <td class="break-words" [attr.data-col]="c.field">
                                     @if (c.field === 'status') {
                                       <span [class]="badge(a.status)">{{ cell(c, a) }}</span>
                                     } @else {
@@ -89,7 +89,7 @@ export const badgeClass = (status: string) => 'inline-block rounded-full border 
                                   </td>
                                 }
                                 @if (decidable(s)) {
-                                  <td class="border-b border-line px-3 py-2" data-col="karu-decisions">
+                                  <td data-col="karu-decisions">
                                     @if (a.canDecide) {
                                       <karu-decision-buttons class="justify-end" [decisions]="b.decisions" [assignmentId]="a.assignmentId" (decided)="decided.emit($event)" (closed)="reload()" />
                                     }
@@ -103,14 +103,14 @@ export const badgeClass = (status: string) => 'inline-block rounded-full border 
                       <!-- below md: the same assignments as cards -->
                       <ul class="mt-2 flex flex-col gap-2 md:hidden">
                         @for (a of s.assignments; track a.assignmentId) {
-                          <li data-testid="approval-assignment" [attr.data-assignment]="a.assignmentId" class="min-w-0 rounded-card border border-line p-3">
+                          <li data-testid="approval-assignment" [attr.data-assignment]="a.assignmentId" class="card min-w-0 p-3">
                             @for (c of columns(); track c.field) {
-                              <div class="flex justify-between gap-4 text-sm" [attr.data-col]="c.field">
-                                <span class="text-muted">{{ c.label.text }}</span>
+                              <div class="card-field" [attr.data-col]="c.field">
+                                <span class="text-subtle">{{ c.label.text }}</span>
                                 @if (c.field === 'status') {
                                   <span [class]="badge(a.status)">{{ cell(c, a) }}</span>
                                 } @else {
-                                  <span class="min-w-0 text-right break-words">{{ cell(c, a) }}</span>
+                                  <span class="numeric-value min-w-0 break-words">{{ cell(c, a) }}</span>
                                 }
                               </div>
                             }
@@ -128,7 +128,7 @@ export const badgeClass = (status: string) => 'inline-block rounded-full border 
           }
         </ol>
       } @else if (loading()) {
-        <p class="mt-3 text-sm text-muted">Loading…</p>
+        <p class="text-subtle mt-3">Loading…</p>
       }
     </section>
   `,

@@ -165,6 +165,24 @@ The activity and page navigation SHALL have distinct labelled nav landmarks. Gro
 - **WHEN** the user tabs to a group button, activates it with Enter or Space, tabs through the panel, then presses Escape
 - **THEN** focus stays inside the overlay while open, its state is announced and focus returns to the invoking group button on dismissal
 
+### Requirement: Shared dialog dismissal focus
+Confirmation, command-input and approval dialogs SHALL restore focus to their connected, enabled, non-inert invoking control after Escape or Cancel, without sending a write. Dialog teardown MUST tolerate an unavailable invoker and MUST NOT steal focus already moved to another meaningful control.
+
+#### Scenario: Cancel a shared dialog
+- **GIVEN** a confirmation, command-input or approval dialog opened by an available control
+- **WHEN** the user presses Escape or chooses Cancel
+- **THEN** the dialog closes, focus returns to the invoking control, and no write is sent
+
+#### Scenario: Invoker is unavailable
+- **GIVEN** the invoking control was removed, disabled or made inert while a dialog was open
+- **WHEN** the dialog closes
+- **THEN** teardown does not throw or attempt to focus that unavailable control
+
+#### Scenario: Focus was deliberately moved elsewhere
+- **GIVEN** focus has moved to another meaningful control before dialog teardown
+- **WHEN** the dialog is removed
+- **THEN** teardown does not steal that focus
+
 ### Requirement: Navigation icon rendering
 Each group SHALL render its declared icon from the fixed schema vocabulary using bundled SVG data, without an npm icon package. An omitted icon SHALL render the first character of its label. SVGs SHALL be decorative inside the labelled button; unknown names from an older or mismatched server SHALL fall back to the character rather than injecting markup.
 

@@ -74,6 +74,8 @@ export interface MetadataOptions {
   customerChildren?: boolean;
   /** The envelope's `startRoute`; default `catalogue/product`. */
   startRoute?: string;
+  /** Navigation group `icon`s by group label key (e.g. `{ 'catalogue.label': 'package' }`); a group not named has none. */
+  icons?: Record<string, string>;
   /** Parameters (`withParams`) of ProductList, e.g. `[MAX_PRICE_PARAM]`; default none (today's runtime). */
   params?: ParamMeta[];
   /** true: the report page BrandSummaryReport (`reportPage`) and a `Brand summary report` navigation item. Default false. */
@@ -326,7 +328,10 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
     ],
   }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : []),
   ...(o.customers ? [{ label: L('customers.label', 'Customers'), items: [{ label: L('customers.pages.CustomerList', 'Customers'), page: 'CustomerList' }] }] : []),
-  ...(o.approvals ? [APPROVALS_NAV_GROUP] : [])],
+  ...(o.approvals ? [APPROVALS_NAV_GROUP] : [])].map((g) => {
+    const icon = o.icons?.[g.label.key];
+    return icon === undefined ? g : { ...g, icon };
+  }),
   pages: [
     ...[o.queryList || o.views ? queryProductList(o) : {
       name: 'ProductList', template: 'list', route: 'catalogue/product', title: L('catalogue.pages.ProductList', 'Products'),
@@ -456,6 +461,8 @@ export async function mockApi(page: Page, products: Product[], opts: MockOptions
       { id: 11, label: 'Office', address: { line1: '3 Park Ave', city: 'Köln', country: 'DE' }, formatted: '3 Park Ave, Köln, DE' },
     ], _actions: ['update'] }],
   };
+  // The model stylesheet: empty (no theme selected) unless a test registers its own `mockTheme`, which wins.
+  await page.route('**/theme.css', (r) => r.fulfill({ status: 200, contentType: 'text/css; charset=utf-8', body: '' }));
   // A runtime without sessions by default (404 = access checks off); mockSession, registered later, takes precedence.
   await page.route('**/api/session', (r) => r.fulfill({ status: 404, json: { errors: [{ field: null, code: 'notFound', message: 'Not found.' }] } }));
   await page.route('**/api/metadata', (r) =>
@@ -1012,6 +1019,16 @@ export function approvalRequests(page: Page): string[] {
   page.on('request', (req) => {
     const path = new URL(req.url()).pathname;
     if (path.startsWith('/api/approvals')) seen.push(path);
+  });
+  return seen;
+}
+
+/** Answers GET /theme.css with `css` (call after mockApi: the later route wins). Returns the request count. */
+export async function mockTheme(page: Page, css = '', status = 200): Promise<{ requests: number }> {
+  const seen = { requests: 0 };
+  await page.route('**/theme.css', (r) => {
+    seen.requests++;
+    return r.fulfill({ status, contentType: 'text/css; charset=utf-8', headers: { 'cache-control': 'no-store' }, body: css });
   });
   return seen;
 }
