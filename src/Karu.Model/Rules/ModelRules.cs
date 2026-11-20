@@ -54,6 +54,7 @@ public static class ModelRules
         RenameRules.CheckRegistries(model, diags);
         DatasourceRules.Check(model.Datasources, diags);
         UiRules.Check(model, diags);
+        ScenarioRules.Check(model, diags);
     }
 
     static void CheckFeature(string feature, YMap entities, SymbolTable symbols, FeatureSymbols symbol, IReadOnlyList<DialectLimits> limits,

@@ -86,8 +86,13 @@ public sealed class SampleEventApiTests
         {
             var id = (await Send("POST", $"{Data}/Product",
                 new { sku, name = "Product " + sku, brand, category, price, warrantyMonths })).GetProperty("id").GetInt64();
-            // PublishProduct is [System]: the Manager approves the product's ProductApproval (add-approvals-engine).
-            if (publish) await Send("POST", $"/api/approvals/{await Assignment(client, id)}/decision", new { decision = "Approved" });
+            // PublishProduct is [System]: publication setup completes the declared reviews with their own actors.
+            if (publish)
+            {
+                var publication = await SampleApprovalSupport.Publish(client, id);
+                // Keep the scenario's publication slot as the genuine final decision response.
+                log.Add(new($"POST {publication.DecisionPath}", 200, publication.Reply.GetRawText()));
+            }
             return id;
         }
 

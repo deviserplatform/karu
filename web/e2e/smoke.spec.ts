@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
-import { decide } from './fixtures';
+import { decide, publishSampleProduct } from './fixtures';
 import { clickNav, closePanel, navLink, openGroup } from './navigation-helpers';
 
 // Real runtime, freshly migrated pilot database (see serve.sh). Both projects share the database,
@@ -120,7 +120,7 @@ async function seedProducts(request: APIRequestContext, ti: Ti, products: Seeded
     expect(res.status(), await res.text()).toBe(201);
     const id = (await res.json()).id;
     ids[p.sku] = id;
-    if (p.status === 'Active' || p.status === 'Discontinued') expect((await decide(request, id)).status).toBe('Approved');
+    if (p.status === 'Active' || p.status === 'Discontinued') expect((await publishSampleProduct(request, id)).status).toBe('Approved');
     if (p.status === 'Discontinued') {
       const r = await request.post(`/api/command/catalogue/DiscontinueProduct/${id}`);
       expect(r.status(), await r.text()).toBe(200);
@@ -329,6 +329,9 @@ test('product lifecycle: approve to publish, then discontinue with confirm, then
   const request = await signIn(page);
   const s = sku(ti, 'LIFE');
   const { ids } = await seedProducts(request, ti, [{ sku: s }]);
+  const history = await (await request.get(`/api/approvals/record/catalogue/Product/${ids[s]}`)).json();
+  const finance = history.items[0].steps.some((step: { stepName: string }) => step.stepName === 'FinanceReview');
+  if (finance) { await signIn(page, 'finance.dev'); await signIn(page); }
   await page.goto(`/catalogue/product/${ids[s]}`);
   await expect(page.getByTestId('field-sku')).toHaveValue(s);
   const progress = page.getByTestId('state-progress');
@@ -338,6 +341,13 @@ test('product lifecycle: approve to publish, then discontinue with confirm, then
   await expect(header(page).getByTestId('record-action-PublishProduct')).toHaveCount(0);
 
   await decideInList(page, 'Approved', '');
+  if (finance) {
+    await expect(current(page)).toHaveAttribute('data-value', 'Draft');
+    await signIn(page, 'finance.dev');
+    try { expect((await decide(request, ids[s], 'Approved', 'Finance confirmed')).status).toBe('Approved'); }
+    finally { await signIn(page); }
+    await page.reload();
+  }
   await expect(current(page)).toHaveAttribute('data-value', 'Active');
   await page.reload();
   await expect(current(page)).toHaveAttribute('data-value', 'Active');
@@ -421,7 +431,7 @@ test('views end to end: approve the Draft product; it leaves Draft products and 
   await expect(draft.getByTestId('record-action-PublishProduct')).toHaveCount(0);
   // approving publishes it (through the approval API, design D9); re-applying the filter reloads the view: the
   // published product left it
-  expect((await decide(request, ids[`${prefix}-D`])).status).toBe('Approved');
+  expect((await publishSampleProduct(request, ids[`${prefix}-D`])).status).toBe('Approved');
   await page.getByTestId('filter-remove').first().click();
   await addFilter(page, 'sku', 'startsWith', prefix, 'text');
   await expect(rows(page, ti)).toHaveCount(0);
@@ -497,6 +507,9 @@ test('approve from My approvals: find the row, open the record, approve with a c
   const request = await signIn(page);
   const s = sku(ti, 'APPR');
   const { ids } = await seedProducts(request, ti, [{ sku: s }]);
+  const history = await (await request.get(`/api/approvals/record/catalogue/Product/${ids[s]}`)).json();
+  const finance = history.items[0].steps.some((step: { stepName: string }) => step.stepName === 'FinanceReview');
+  if (finance) { await signIn(page, 'finance.dev'); await signIn(page); }
   const display = `Product ${s}`;
   await page.goto('/');
   await clickNav(page, 'My approvals', 'Approvals');
@@ -512,6 +525,13 @@ test('approve from My approvals: find the row, open the record, approve with a c
   await expect(current(page)).toHaveAttribute('data-value', 'Draft');
 
   await decideInList(page, 'Approved', 'Ready');
+  if (finance) {
+    await expect(current(page)).toHaveAttribute('data-value', 'Draft');
+    await signIn(page, 'finance.dev');
+    expect((await decide(request, ids[s], 'Approved', 'Finance confirmed')).status).toBe('Approved');
+    await signIn(page);
+    await page.reload();
+  }
   await expect(current(page)).toHaveAttribute('data-value', 'Active');
   await expect(page.getByTestId('field-status')).toHaveValue('Active');
   const request0 = page.getByTestId('approval-request').first();
@@ -553,7 +573,7 @@ test('reject in the record Approvals list: stays Draft, Rejected with the commen
   await signIn(page);
   const published = sku(ti, 'REJPUB');
   const seeded = await seedProducts(request, ti, [{ sku: published }]);
-  expect((await decide(request, seeded.ids[published], 'Approved', 'Looks fine')).status).toBe('Approved');
+  expect((await publishSampleProduct(request, seeded.ids[published], 'Looks fine')).status).toBe('Approved');
   await signIn(page, 'warehouse.dev');
   await page.goto(`/catalogue/product/${seeded.ids[published]}`);
   await expect(page.getByTestId('user-name')).toHaveText('warehouse.dev');

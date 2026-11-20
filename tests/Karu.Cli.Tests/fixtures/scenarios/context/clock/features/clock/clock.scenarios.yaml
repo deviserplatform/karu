@@ -1,0 +1,5 @@
+scenarios:
+  - name: Frozen clock
+    given: {}
+    when: { create: { entity: Entry, set: { key: CLOCK } }, as: { user: manager.dev } }
+    expect: { Entry: [{ key: CLOCK }] }

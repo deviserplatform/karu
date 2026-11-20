@@ -992,9 +992,10 @@ export const modelChanged = () =>
 /**
  * Mocks POST /api/approvals/<assignmentId>/decision (approvals: Decide an approval): records the bodies and answers 200
  * `{ assignmentId, requestId, status }` (status = the decision), or the canned `answers` entry. `onDecided` runs before a
- * 200 is sent, so a test can change the pending/record/product mocks the reload then reads.
+ * 200 is sent, so a test can change the pending/record/product mocks the reload then reads. It may return
+ * the request status (Pending for an intermediate review); otherwise status defaults to the decision.
  */
-export async function mockDecisions(page: Page, onDecided: (assignmentId: number, decision: string) => void = () => {}): Promise<DecisionMock> {
+export async function mockDecisions(page: Page, onDecided: (assignmentId: number, decision: string) => string | void = () => {}): Promise<DecisionMock> {
   let waiting: (() => void)[] = [];
   const mock: DecisionMock = {
     posts: [], answers: new Map(), hold: false,
@@ -1007,8 +1008,8 @@ export async function mockDecisions(page: Page, onDecided: (assignmentId: number
     if (mock.hold) await new Promise<void>((resolve) => waiting.push(resolve));
     const canned = mock.answers.get(assignmentId);
     if (canned) return fulfill(r, canned);
-    onDecided(assignmentId, body.decision ?? '');
-    return r.fulfill({ json: { assignmentId, requestId: 100 + assignmentId, status: body.decision } });
+    const status = onDecided(assignmentId, body.decision ?? '') ?? body.decision;
+    return r.fulfill({ json: { assignmentId, requestId: 100 + assignmentId, status } });
   });
   return mock;
 }
@@ -1034,3 +1035,35 @@ export async function mockTheme(page: Page, css = '', status = 200): Promise<{ r
 }
 
 export { base as test };
+
+/** Real sample setup: each declared review is decided by its own persisted dev user. */
+export async function publishSampleProduct(request: APIRequestContext, id: number, comment = '') {
+  const history = await request.get(`/api/approvals/record/catalogue/Product/${id}`);
+  expect(history.status(), await history.text()).toBe(200);
+  const runs = (await history.json()).items as ApprovalRequestBody[];
+  expect(runs).toHaveLength(1);
+  const names = runs[0].steps.map((s) => s.stepName);
+  expect([['ManagerReview'], ['ManagerReview', 'FinanceReview']]).toContainEqual(names);
+  const finance = names.length === 2;
+  async function signIn(user: string) {
+    const response = await request.post('/api/session', { data: { user } });
+    expect(response.status(), await response.text()).toBe(200);
+  }
+  if (finance) {
+    try { await signIn('finance.dev'); }
+    finally { await signIn('manager.dev'); }
+  }
+  let result = await decide(request, id, 'Approved', comment);
+  if (finance) {
+    expect(result.status).toBe('Pending');
+    const intermediate = await request.get(`/api/data/catalogue/Product/${id}`);
+    expect(intermediate.status()).toBe(200);
+    expect((await intermediate.json()).status).toBe('Draft');
+    try {
+      await signIn('finance.dev');
+      result = await decide(request, id, 'Approved', comment);
+    } finally { await signIn('manager.dev'); }
+  }
+  expect(result.status).toBe('Approved');
+  return result;
+}

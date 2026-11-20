@@ -55,7 +55,7 @@ internal static class SampleApi
     {
         var created = await Send(manager, "POST", Products, Product(refs, sku, name, price));
         Assert.Equal(201, created.Status);
-        if (active) await TestSupport.Decide(manager, created.Id, "Approved", "Looks good");
+        if (active) await SampleApprovalSupport.Publish(manager, created.Id, "Looks good");
         return created.Id;
     }
 }

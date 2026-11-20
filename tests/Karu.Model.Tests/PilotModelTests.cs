@@ -240,7 +240,12 @@ public class PilotModelTests
         Assert.Equal("Catalogue.RecordRejection", reject.Handler);
         var approval = Assert.Single(app.Approvals);
         Assert.Equal(("Catalogue.ProductApproval", "Catalogue.Product", "Draft"), (approval.QualifiedName, approval.Entity, approval.TriggerState));
-        var step = Assert.Single(approval.Steps);
+        Assert.Equal(new[] { "ManagerReview", "FinanceReview" }, approval.Steps.Select(s => s.Name));
+        var step = approval.Steps[0];
+        var finance = approval.Steps[1];
+        Assert.Equal((ApprovalApproverKind.Role, "Finance", ApprovalRuleKind.Any), (finance.Approver.Kind, finance.Approver.Name, finance.Rule.Kind));
+        Assert.Null(finance.When);
+        Assert.Null(finance.Escalate);
         Assert.Equal("ManagerReview", step.Name);
         Assert.Equal((ApprovalApproverKind.Role, "Manager"), (step.Approver.Kind, step.Approver.Name));
         Assert.Equal(ApprovalRuleKind.Any, step.Rule.Kind);
@@ -254,7 +259,7 @@ public class PilotModelTests
         // access-control "Pilot roles" and the catalogue permissions (design D13: Brand and Category delete: [Admin])
         Assert.Equal(["Sales", "Warehouse", "Support", "Manager", "Finance", "Admin"], app.Roles);
         Assert.True(app.AccessChecks);
-        Assert.Equal(["Sales", "Warehouse", "Support", "Manager", "Admin"], product.Permissions.Read);
+        Assert.Equal(["Sales", "Warehouse", "Support", "Manager", "Admin", "Finance"], product.Permissions.Read);
         Assert.Equal(["Manager"], product.Permissions.Create);
         Assert.Equal(["Manager"], product.Permissions.Update);
         Assert.Equal(["Admin"], product.Permissions.Delete);

@@ -1,0 +1,72 @@
+# Each case gets its own migrated SQLite database, fixed clock and persisted dev users.
+scenarios:
+  - name: Premium products require twelve warranty months
+    given:
+      Brand: [{ name: Lumina }]
+      Category: [{ name: Televisions }]
+    when:
+      create:
+        entity: Product
+        set: { sku: PREMIUM, name: Premium television, brand: Lumina, category: Televisions, price: '1299.00', warrantyMonths: 6 }
+      as: { user: manager.dev }
+    expect: { rejected: true, errors: [{ rule: PremiumNeedsWarranty }] }
+
+  - name: An active product can be discontinued
+    given:
+      Brand: [{ name: Lumina }]
+      Category: [{ name: Televisions }]
+      Product: [{ sku: RETIRE, name: Television, brand: Lumina, category: Televisions, price: '100.00', warrantyMonths: 12, status: Active }]
+    when: { command: DiscontinueProduct, on: RETIRE, as: { user: manager.dev } }
+    expect: { Product: [{ sku: RETIRE, status: Discontinued }] }
+
+  - name: Managers cannot bypass approval with the System publication command
+    given:
+      Brand: [{ name: Lumina }]
+      Category: [{ name: Televisions }]
+      Product: [{ sku: DIRECT, name: Television, brand: Lumina, category: Televisions, price: '100.00', warrantyMonths: 12, status: Draft }]
+    when: { command: PublishProduct, on: DIRECT, as: { role: Manager } }
+    expect: { forbidden: true, Product: [{ sku: DIRECT, status: Draft }] }
+
+  - name: Manager approval leaves Draft awaiting Finance
+    given:
+      Brand: [{ name: Lumina }]
+      Category: [{ name: Televisions }]
+    when:
+      - { create: { entity: Product, set: { sku: REVIEW, name: Television, brand: Lumina, category: Televisions, price: '100.00', warrantyMonths: 12 } }, as: { user: manager.dev } }
+      - { approve: { record: REVIEW, step: ManagerReview }, as: { user: manager.dev } }
+    expect:
+      Product: [{ sku: REVIEW, status: Draft }]
+      Approval: [{ record: REVIEW, step: ManagerReview, state: Approved }, { record: REVIEW, step: FinanceReview, state: Requested }]
+
+  - name: Finance approval completes publication
+    given:
+      Brand: [{ name: Lumina }]
+      Category: [{ name: Televisions }]
+    when:
+      - { create: { entity: Product, set: { sku: PUBLISH, name: Television, brand: Lumina, category: Televisions, price: '100.00', warrantyMonths: 12 } }, as: { user: manager.dev } }
+      - { approve: { record: PUBLISH, step: ManagerReview }, as: { user: manager.dev } }
+      - { approve: { record: PUBLISH, step: FinanceReview }, as: { user: finance.dev } }
+    expect:
+      Product: [{ sku: PUBLISH, status: Active }]
+      Approval: [{ record: PUBLISH, step: ManagerReview, state: Approved }, { record: PUBLISH, step: FinanceReview, state: Approved }]
+
+  - name: Finance rejection leaves the product Draft
+    given:
+      Brand: [{ name: Lumina }]
+      Category: [{ name: Televisions }]
+    when:
+      - { create: { entity: Product, set: { sku: REFUSE, name: Television, brand: Lumina, category: Televisions, price: '100.00', warrantyMonths: 12 } }, as: { user: manager.dev } }
+      - { approve: { record: REFUSE, step: ManagerReview }, as: { user: manager.dev } }
+      - { reject: { record: REFUSE, step: FinanceReview, comment: Budget needs revision }, as: { user: finance.dev } }
+    expect:
+      Product: [{ sku: REFUSE, status: Draft }]
+      Approval: [{ record: REFUSE, step: FinanceReview, state: Rejected }]
+
+  - name: A new product stores its Manager notification
+    given:
+      Brand: [{ name: Lumina }]
+      Category: [{ name: Televisions }]
+    when: { create: { entity: Product, set: { sku: NOTICE, name: Television, brand: Lumina, category: Televisions, price: '100.00', warrantyMonths: 12 } }, as: { user: manager.dev } }
+    expect:
+      Notification: [{ to: manager.dev, message: Product NOTICE (Television) awaits your approval }]
+      Approval: [{ record: NOTICE, step: ManagerReview, state: Requested }, { record: NOTICE, step: FinanceReview, state: Waiting }]

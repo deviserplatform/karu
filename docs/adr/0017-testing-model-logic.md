@@ -51,3 +51,14 @@ Chosen option: "YAML scenario tests, C# unit tests, Playwright smoke tests". A g
 
 * Source: design plan decision D17, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 2.
 * Amended 2026-10-29 with the Phase 0 spike findings: [spikes/angular-renderer/FINDINGS.md](../../spikes/angular-renderer/FINDINGS.md) (26 tests in about 20 seconds at two viewports caught real problems).
+
+* Implemented by add-scenario-tests (Phase 5.2, build step 9): optional feature scenario files,
+  positioned KARU328 validation, `karu test <folder> [feature]`, real engine execution in private
+  migrated SQLite databases, fixed business clocks and explicit persisted users. Developers build
+  extension projects before running; the runner does not build them. See the
+  [format](../design/scenario-test-format.md) and [commands](../../README.md#model-scenarios).
+* The executable backoffice sample covers catalogue and customers, including ManagerReview then
+  FinanceReview. The full design pilot has only schema/context projection checks for order examples;
+  its missing business contracts are not built or executed. Assertions do not cover counts, absence,
+  tombstones, queries or audit. Jobs, escalation workers, OIDC and external delivery do not start in
+  scenario runs. CI/app-kit integration and external channels remain follow-up work.

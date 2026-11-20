@@ -18,9 +18,10 @@ internal static class SampleEscalationCases
 {
     private static async Task<JsonElement[]> Items(HttpClient client, string url) => (await SampleJobHost.Get(client, url)).GetProperty("items").EnumerateArray().ToArray();
 
-    public static async Task OverdueApproval(bool postgres)
+    public static async Task OverdueApproval(bool postgres, bool? twoSteps = null)
     {
         using var h = new SampleJobHost(postgres);
+        if (twoSteps is { } two) ScenarioSampleCompatibilityTests.Steps(h.Model, two);
         await h.Start();
         // Escalation only adds users who have signed in once.
         using var manager = await h.SignedIn("manager.dev");
@@ -28,6 +29,8 @@ internal static class SampleEscalationCases
         using var owner = await h.SignedIn("owner.dev");
         var refs = await SampleApi.Refs(manager);
         var product = await SampleApi.CreateProduct(manager, refs, "ES-1", "Lamp");
+
+        var finance = await SampleApprovalSupport.ProvisionFinance(manager, product);
 
         // Before the due time owner.dev has nothing to decide and is not an approver of the step.
         Assert.Empty(await Items(owner, "/api/approvals/pending"));
@@ -53,9 +56,16 @@ internal static class SampleEscalationCases
         foreach (var other in new[] { manager, admin })
             Assert.DoesNotContain("overdue", string.Join("|", (await Items(other, "/api/notifications")).Select(n => n.GetProperty("message").GetProperty("text").GetString())));
 
-        // owner.dev approves alone: the step is approved, the other assignments are cancelled and PublishProduct made the product Active.
+        // owner.dev approves the escalated Manager step; its other assignments are cancelled.
+        // A declared Finance review remains pending until Finance decides.
         using (var decision = await owner.PostAsJsonAsync($"/api/approvals/{pending.GetProperty("assignmentId").GetInt64()}/decision", new { decision = "Approved", comment = "overdue, approved" }))
             Assert.True(decision.StatusCode == HttpStatusCode.OK, await decision.Content.ReadAsStringAsync());
+        if (finance)
+        {
+            Assert.Equal("Draft", (await SampleJobHost.Get(manager, $"/api/data/catalogue/Product/{product}")).GetProperty("status").GetString());
+            using var financeClient = await h.SignedIn("finance.dev");
+            await SampleApprovalSupport.DecideStep(financeClient, product, "FinanceReview", "dev:finance.dev");
+        }
         Assert.Equal("Active", (await SampleJobHost.Get(manager, $"/api/data/catalogue/Product/{product}")).GetProperty("status").GetString());
         Assert.Empty(await Items(owner, "/api/approvals/pending"));
         Assert.Empty(await Items(manager, "/api/approvals/pending"));

@@ -25,6 +25,10 @@ public static class IdentityAdapterMatcher
     /// <param name="requireAll">True: a name no class carries is a problem. False (a project is not built or loadable and may
     /// hold it): the class is left unbound without a problem.</param>
     public static IdentityAdapterMatchResult Match(IdentityDef? identity, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll = true)
+        => Match(identity, assemblies, requireAll, null);
+
+    /// <summary>Reports a successfully constructed adapter to its lifetime owner.</summary>
+    public static IdentityAdapterMatchResult Match(IdentityDef? identity, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll, Action<object>? onCreated, Func<Exception, string>? describeException = null)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
         var name = identity?.Provider?.ClaimMapping;
@@ -52,16 +56,18 @@ public static class IdentityAdapterMatcher
         var type = matches[0];
         if (type.IsAbstract || !type.IsVisible || type.GetConstructor(Type.EmptyTypes) is null)
             return Fail(IdentityAdapterProblemKind.Unusable, $"{name} must be public and not abstract, with a public parameterless constructor.");
+        IdentityAdapter instance;
         try
         {
-            var instance = (IdentityAdapter)Activator.CreateInstance(type)!;
-            return new IdentityAdapterMatchResult([], instance, assemblies.First(a => a.Types.Contains(type)).Name);
+            instance = (IdentityAdapter)Activator.CreateInstance(type)!;
         }
         catch (System.Reflection.TargetInvocationException e)
         {
             var inner = e.InnerException ?? e;
-            return Fail(IdentityAdapterProblemKind.Throws, $"The constructor of {name} threw {inner.GetType().Name}: {inner.Message}.");
+            return Fail(IdentityAdapterProblemKind.Throws, $"The constructor of {name} threw {inner.GetType().Name}: {describeException?.Invoke(inner) ?? inner.Message}.");
         }
+        onCreated?.Invoke(instance);
+        return new IdentityAdapterMatchResult([], instance, assemblies.First(a => a.Types.Contains(type)).Name);
     }
 
     /// <summary><c>A.Extensions and B.Extensions</c>: the projects holding the classes, or their full names when one project

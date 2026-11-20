@@ -20,6 +20,7 @@
     <Project Path="src/Karu.Metamodel/Karu.Metamodel.csproj" />
     <Project Path="src/Karu.Model/Karu.Model.csproj" />
     <Project Path="src/Karu.Runtime/Karu.Runtime.csproj" />
+    <Project Path="src/Karu.Scenarios/Karu.Scenarios.csproj" />
     <Project Path="src/Karu.Ui/Karu.Ui.csproj" />
   </Folder>
   <Folder Name="/tests/">

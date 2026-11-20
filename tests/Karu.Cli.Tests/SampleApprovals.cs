@@ -42,14 +42,30 @@ internal static class SampleApprovals
     /// RefreshPremium command and ActiveProducts query, which the rewound copy does not hold (KARU710).</summary>
     public static void RemoveJobs(string modelFolder)
     {
+        RemoveScenarios(modelFolder);
         var jobs = Path.Combine(modelFolder, "infra", "jobs.yaml");
         Assert.True(File.Exists(jobs), "the sample declares infra/jobs.yaml");
         File.Delete(jobs);
     }
 
+    internal static void RemoveScenarios(string model)
+    {
+        foreach (var file in Directory.GetFiles(model, "*.scenarios.yaml", SearchOption.AllDirectories)) File.Delete(file);
+    }
+
     /// <summary>The catalogue text without the approval additions; asserts each one is present exactly as added.</summary>
     public static string Remove(string catalogue)
     {
+        // Comments describe the current sample; historical goldens describe declarations and storage.
+        var start = catalogue.IndexOf("\n# A new product enters ", StringComparison.Ordinal);
+        var end = catalogue.IndexOf("\napprovals:", start, StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+        catalogue = catalogue[..start] +
+            "\n# A new product enters its default Draft state and waits for one signed-in Manager (design D11). The Manager must have\n" +
+            "# signed in (POST /api/session) before products can be created. Decide via GET /api/approvals/pending and\n" +
+            "# POST /api/approvals/{assignmentId}/decision; an Admin soft delete cancels a stuck run." + catalogue[end..];
+        catalogue = catalogue.Replace("      - name: FinanceReview\n        approvers: { role: Finance }\n        rule: any\n", "")
+            .Replace("read: [Sales, Warehouse, Support, Manager, Admin, Finance]", "read: [Sales, Warehouse, Support, Manager, Admin]");
         foreach (var (added, before) in Changes)
         {
             Assert.Contains(added, catalogue);

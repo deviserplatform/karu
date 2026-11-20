@@ -467,7 +467,7 @@ Build status (updated 16 November 2026). Each slice is one OpenSpec change; the 
 | 4 · Infrastructure | `add-jobs-and-escalation` (stage 4.2, build step 8) | Done and archived 2026-11-14: Quartz in-memory scheduler, jobs, `karu_job_run`, `escalate` and the `escalated` trigger |
 | 4 · Infrastructure | `add-oidc-sign-in` (stage 4.3, build step 8) | Done and archived 2026-11-15: OIDC provider, cookie sessions, stored roles (`karu_user_role`), OpenIddict development server |
 | 4 · Infrastructure | `add-sql-queries` (stage 4.4) | Done and archived 2026-11-16: query `params`, per-dialect `sql` files, `unfiltered`, read-only sessions and report pages |
-| 5 · MVP hardening | Build step 9 | Not started: scenario tests; external notification channels remain after the MVP |
+| 5 · MVP hardening | Build step 9 | Scenario tests built (add-scenario-tests, Phase 5.2); later Phase 5 work remains, external notification channels after the MVP |
 
 The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter migrations are built (change `add-alter-migrations`, 2026-11-02; pilot-model questions 9 and 14): a slice that changes existing tables generates an alter script with `karu migrations add` and keeps the rows, instead of recreating the dev database as `add-references-and-queries` did. Dropping and renaming entities still need a recreated dev database.
 

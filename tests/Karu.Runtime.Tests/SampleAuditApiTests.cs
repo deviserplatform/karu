@@ -30,9 +30,10 @@ internal static class SampleAuditCases
             "warrantyMonths: null -> 12", "status: null -> \"Draft\"", "premium: null -> false",
         ], ChangesOf(h, "Catalogue.Product", product));
 
-        // "Approval completion": PublishProduct runs as System with the deciding manager's id, caused by nothing
-        await TestSupport.Decide(manager, product, "Approved", "Ship it");
-        Assert.Equal(1, h.Count($"SELECT count(*) FROM karu_audit_entry e JOIN karu_entity_type t ON t.id = e.entity_type_id WHERE t.qualified_name = 'Catalogue.Product' AND e.record_id = {product} AND e.action = 'Command' AND e.command_name = 'Catalogue.PublishProduct' AND e.actor_kind = 'System' AND e.actor_id = {ManagerId} AND e.cause_entry_id IS NULL"));
+        // "Approval completion": PublishProduct runs as System with the final deciding user's id, caused by nothing
+        var publication = await SampleApprovalSupport.Publish(manager, product, "Ship it");
+        var decidingId = $"(SELECT id FROM karu_user WHERE subject = '{publication.DecidingSubject}')";
+        Assert.Equal(1, h.Count($"SELECT count(*) FROM karu_audit_entry e JOIN karu_entity_type t ON t.id = e.entity_type_id WHERE t.qualified_name = 'Catalogue.Product' AND e.record_id = {product} AND e.action = 'Command' AND e.command_name = 'Catalogue.PublishProduct' AND e.actor_kind = 'System' AND e.actor_id = {decidingId} AND e.cause_entry_id IS NULL"));
         Assert.Equal(["status: \"Draft\" -> \"Active\""], ChangesOf(h, "Catalogue.Product", product, 2));
 
         // "Refused update": a PUT of another price is 409 and writes no entry

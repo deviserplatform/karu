@@ -1,0 +1,28 @@
+using Karu.Generated.Catalogue;
+
+namespace Catalogue.Extensions;
+
+public sealed class IsPremium : IsPremiumCalculation, IAsyncDisposable
+{
+    readonly string _id = Guid.NewGuid().ToString("N");
+    int _calls;
+    public IsPremium()
+    {
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FAIL_CONTRACT_CTOR") == "true")
+            throw new InvalidOperationException("unsafe-init " + Environment.GetEnvironmentVariable("TAX_REGISTRY_API_KEY")
+                + " " + Environment.GetEnvironmentVariable("SCENARIO_PROBE_FILE") + " SELECT private_value");
+        Log("contract-created");
+    }
+    public override bool? Calculate(Product input) => Environment.GetEnvironmentVariable("SCENARIO_PROBE_STATEFUL_CONTRACT") == "true"
+        ? ++_calls == 1 : input.Price >= 1000m;
+    public ValueTask DisposeAsync()
+    {
+        Log("contract-disposed");
+        return ValueTask.CompletedTask;
+    }
+    void Log(string action)
+    {
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FILE") is { Length: > 0 } file)
+            File.AppendAllText(file, action + " " + _id + "\n");
+    }
+}

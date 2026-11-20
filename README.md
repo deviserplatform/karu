@@ -60,7 +60,42 @@ reported as skipped otherwise.
 | `tests/Karu.Data.PostgreSql.Tests` | the PostgreSQL provider, the same scenarios (needs `KARU_TEST_POSTGRES`) |
 | `tests/Karu.Extensions.Tests` | the Extension SDK record API, wire format, invoker, discovery and contract matching |
 | `tests/Karu.Extensions.Testing.Tests` | the extension test helpers (`ExtensionTestHost`) |
-| `tests/Karu.Cli.Tests` | `karu validate`, `ui`, `migrations add` and `migrate` |
+| `tests/Karu.Cli.Tests` | `karu validate`, `test`, `ui`, `migrations add` and `migrate` |
 | `tests/Karu.Runtime.Tests` | the HTTP API, startup checks and the sample over HTTP on SQLite and PostgreSQL |
 | `samples/backoffice/extensions/Catalogue.Extensions.Tests` | the sample's calculation and rule, through the test helpers |
 | `web/e2e` (Playwright) | the web app against the real runtime, desktop and phone viewports |
+
+## Model scenarios
+
+Author optional `features/<feature>/<feature>.scenarios.yaml` files using the [scenario format](docs/design/scenario-test-format.md). Build extensions explicitly before running cases; `karu test` loads existing output and never runs an extension build. The following executable fixture has two independent clock cases and needs no custom extensions:
+
+```bash
+export PATH=$HOME/.dotnet:$PATH
+dotnet build Karu.slnx
+dotnet run --no-build --project src/Karu.Cli -- test tests/Karu.Cli.Tests/fixtures/scenarios/command
+dotnet run --no-build --project src/Karu.Cli -- test tests/Karu.Cli.Tests/fixtures/scenarios/command clock
+```
+
+`test <folder> [feature]` selects exact manifest feature names, such as `catalogue` or `customers`; element references inside YAML use qualifiers such as `Catalogue.Product`. The whole model, including unselected scenarios, is validated first. No selected cases prints `0 scenario(s)` and succeeds without opening databases or resolving runner settings. Each executed case gets its own migrated private SQLite file and fixed clock, then normal engine actions and partial postconditions. Deployment database files stay untouched. Committed reviewed SQLite migrations and their model snapshot are required; PostgreSQL scenario execution is not supported.
+
+PASS/FAIL lines, positioned expected/actual details and counts go to stdout. Usage/preflight diagnostics go to stderr. Exit codes are 0 for a passing or empty selection, 1 for validation/preparation/case/cleanup failure, and 2 for bad arguments or an unknown feature. A failed case does not suppress later independent cases.
+
+The runner uses Development connector bindings and configuration. Choose fake adapters explicitly: real adapters can have external effects that the private database cannot roll back. Extension process globals are also outside database isolation. It starts no OIDC provider, job/escalation scheduler or external notification delivery worker; assertions inspect stored notifications, including pending deliveries. Clock advancement, jobs, external delivery, absence/count and per-step result assertions are excluded. Use synthetic data because mismatch output may include authored field values. See [runner composition and verification](src/Karu.Scenarios/README.md) for details.
+
+The executable backoffice suites contain seven catalogue and four customer cases. Run all cases or
+select a feature (every feature is still validated):
+
+```bash
+export PATH=$HOME/.dotnet:$PATH
+dotnet build Karu.slnx
+dotnet run --project src/Karu.Cli -- validate samples/backoffice
+dotnet run --project src/Karu.Cli -- test samples/backoffice
+dotnet run --project src/Karu.Cli -- test samples/backoffice catalogue
+dotnet run --project src/Karu.Cli -- test samples/backoffice customers
+```
+
+Product publication now requires ManagerReview followed by FinanceReview. Both are `any`; only the
+last approval runs System-only publication. Scenario runs provision the seven dev users automatically.
+For API/browser use, sign in Manager and Finance before creating products, then decide their separate
+assignments. Finance has Product read permission; Manager's P2D escalation and Admin cancellation
+remain. The design pilot's order examples are format/name checks, with unbuilt target contracts.

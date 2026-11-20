@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />
     <ProjectReference Include="..\Karu.Data.Providers\Karu.Data.Providers.csproj" />
     <ProjectReference Include="..\Karu.Ui\Karu.Ui.csproj" />
+    <ProjectReference Include="..\Karu.Scenarios\Karu.Scenarios.csproj" />
   </ItemGroup>
 
 </Project>

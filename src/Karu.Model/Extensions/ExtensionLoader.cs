@@ -82,6 +82,12 @@ public static class ExtensionLoader
     /// <see cref="ExtensionLoadResult.IdentityAdapter"/>. A null identity, or a provider without <c>claimMapping</c>, needs no
     /// assembly for it.</summary>
     public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors, JobBindingDef jobs, IdentityDef? identity)
+        => Load(loaded, model, binding, connectors, jobs, identity, null);
+
+    /// <summary>Reports all constructed instances to the caller for cleanup even when matching fails or throws.
+    /// The callback must not throw and takes lifetime ownership; existing overloads retain their original behavior.</summary>
+    public static ExtensionLoadResult Load(LoadedModel loaded, AppModel model, NotificationBindingDef binding, ConnectorBindingDef connectors, JobBindingDef jobs, IdentityDef? identity, Action<object>? onCreated,
+        Func<Exception, string>? describeException = null, Func<string, string>? displayPath = null)
     {
         ArgumentNullException.ThrowIfNull(loaded);
         ArgumentNullException.ThrowIfNull(model);
@@ -104,27 +110,34 @@ public static class ExtensionLoader
             {
                 complete = false;
                 var dll = Show(loaded.Root, project.Dll);
-                diagnostics.Add(Diagnostic.FileError(dll, Codes.ExtensionLoadFailed, $"{dll} could not be loaded: {e.Message}"));
+                diagnostics.Add(Diagnostic.FileError(dll, Codes.ExtensionLoadFailed, $"{dll} could not be loaded: {describeException?.Invoke(e) ?? e.Message}"));
             }
         }
 
         // A project that is not built or not loadable may hold the missing implementations: no KARU915 then.
-        var match = ContractMatcher.Match(model, assemblies, requireAll: complete);
-        diagnostics.AddRange(match.Problems.Select(p => Diagnose(p, loaded)));
+        var match = ContractMatcher.Match(model, assemblies, requireAll: complete, onCreated, describeException);
+        diagnostics.AddRange(match.Problems.Select(p =>
+        {
+            var diagnostic = Diagnose(p, loaded);
+            if (displayPath != null)
+                foreach (var file in new[] { p.Location?.File, p.FirstLocation?.File }.OfType<string>())
+                    diagnostic = diagnostic with { Message = diagnostic.Message.Replace(Show(loaded.Root, file), displayPath(file), StringComparison.Ordinal) };
+            return diagnostic;
+        }));
 
-        var channels = ChannelMatcher.Match(binding, assemblies, requireAll: complete);
+        var channels = ChannelMatcher.Match(binding, assemblies, requireAll: complete, onCreated, describeException);
         diagnostics.AddRange(channels.Problems.Select(p => Diagnose(p, loaded)));
 
-        var ports = PortAdapterMatcher.Match(model, connectors, assemblies, requireAll: complete);
+        var ports = PortAdapterMatcher.Match(model, connectors, assemblies, requireAll: complete, onCreated, describeException);
         diagnostics.AddRange(ports.Problems.Select(p => Diagnose(p, loaded)));
 
-        var jobMatch = JobMatcher.Match(jobs, assemblies, requireAll: complete);
+        var jobMatch = JobMatcher.Match(jobs, assemblies, requireAll: complete, onCreated, describeException);
         diagnostics.AddRange(jobMatch.Problems.Select(p => Diagnose(p, loaded)));
 
-        var adapter = IdentityAdapterMatcher.Match(identity, assemblies, requireAll: complete);
+        var adapter = IdentityAdapterMatcher.Match(identity, assemblies, requireAll: complete, onCreated, describeException);
         diagnostics.AddRange(adapter.Problems.Select(p => Diagnose(p, loaded)));
 
-        var sorted = Sort(diagnostics);
+        var sorted = Sort(displayPath == null ? diagnostics : diagnostics.Select(d => d with { File = displayPath(d.File) }));
         var failed = sorted.Any(d => d.Severity == Severity.Error);
         var invoker = failed ? null : new InProcessInvoker(match.Bound);
         return new ExtensionLoadResult(sorted, invoker)

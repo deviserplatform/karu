@@ -1,0 +1,41 @@
+scenarios:
+  - name: Blocking a customer stores the reason and nested addresses
+    given:
+      Customer:
+        - number: C-1
+          name: Ada
+          email: ada@example.com
+          billing: { line1: 1 Main Street, city: Zurich, postalCode: '8000', country: CH }
+          addresses:
+            - { label: Office, address: { line1: 2 Side Street, city: Bern, postalCode: '3000', country: CH }, preferred: true }
+    when: { command: BlockCustomer, on: C-1, input: { reason: Account review }, as: { user: manager.dev } }
+    expect:
+      Customer:
+        - number: C-1
+          status: Blocked
+          blockReason: Account review
+          billing: { city: Zurich }
+          addresses: [{ label: Office, address: { city: Bern }, preferred: true }]
+
+  - name: Business customers require a tax number
+    given: {}
+    when:
+      create:
+        entity: Customer
+        set: { number: C-2, name: Acme, email: acme@example.com, segment: Business, billing: { line1: 1 Main Street, city: Zurich, postalCode: '8000', country: CH } }
+      as: { user: sales.dev }
+    expect: { rejected: true, errors: [{ field: taxNumber }] }
+
+  - name: The Development fake verifies a business tax number
+    given:
+      Customer:
+        - { number: C-3, name: Acme, email: acme@example.com, segment: Business, taxNumber: ' ch 1234-5678 ', billing: { line1: 1 Main Street, city: Zurich, postalCode: '8000', country: CH } }
+    when: { command: VerifyTaxNumber, on: C-3, as: { user: sales.dev } }
+    expect: { Customer: [{ number: C-3, taxNumber: CH12345678 }] }
+
+  - name: A qualified catalogue reference resolves across feature boundaries
+    given:
+      Catalogue.Brand: [{ name: Cross feature brand }]
+      Catalogue.Category: [{ name: Televisions }]
+    when: { create: { entity: Catalogue.Product, set: { sku: QUALIFIED, name: Qualified television, brand: Cross feature brand, category: Televisions, price: '100.00', warrantyMonths: 12 } }, as: { user: manager.dev } }
+    expect: { Catalogue.Product: [{ sku: QUALIFIED, brand: Cross feature brand }] }

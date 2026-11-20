@@ -1,0 +1,10 @@
+scenarios:
+  - name: Default fixed clock
+    given: { Entry: [{ key: C1 }] }
+    when: { command: Touch, on: C1, as: { role: Manager } }
+    expect: { Entry: [{ key: C1, updatedAt: '2026-01-01T00:00:00Z' }] }
+  - name: Explicit offset clock
+    now: '2026-03-04T10:11:12+01:00'
+    given: { Entry: [{ key: C1 }] }
+    when: { command: Touch, on: C1, as: { user: manager.dev } }
+    expect: { Entry: [{ key: C1, updatedAt: '2026-03-04T09:11:12Z' }] }

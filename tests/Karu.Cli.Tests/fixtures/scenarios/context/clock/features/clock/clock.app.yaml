@@ -1,0 +1,13 @@
+entities:
+  Entry:
+    fields:
+      key: { type: string, required: true, unique: true }
+      createdAt: { type: datetime }
+      updatedAt: { type: datetime }
+commands:
+  Touch:
+    on: Entry
+    sets: { updatedAt: $now }
+permissions:
+  Entry: { read: [Manager], create: [Manager], update: [Manager], delete: [Manager] }
+  Touch: [Manager]

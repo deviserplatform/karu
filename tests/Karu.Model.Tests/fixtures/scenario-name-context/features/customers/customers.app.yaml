@@ -1,0 +1,23 @@
+valueObjects:
+  Address:
+    fields:
+      city: { type: string }
+      postalCode: { type: string }
+entities:
+  Customer:
+    aggregate: true
+    fields:
+      number: { type: string, unique: true }
+      email: { type: string, unique: true }
+      billing: { value: Address }
+    children:
+      addresses: CustomerAddress
+  CustomerAddress:
+    fields:
+      label: { type: string }
+      address: { value: Address }
+    rules: [AddressRule]
+contracts:
+  AddressRule: { kind: rule, input: CustomerAddress }
+permissions:
+  Customer: { read: [Manager], create: [Manager], update: [Manager], delete: [Manager] }

@@ -1,0 +1,204 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu scenario examples (<feature>.scenarios.yaml)",
+  "type": "object",
+  "properties": {
+    "scenarios": { "type": "array", "items": { "$ref": "#/definitions/scenario" } }
+  },
+  "required": ["scenarios"],
+  "additionalProperties": false,
+  "definitions": {
+    "scenario": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "now": { "type": "string" },
+        "given": { "$ref": "#/definitions/rowsByEntity" },
+        "when": {
+          "oneOf": [
+            { "$ref": "#/definitions/step" },
+            { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/step" } }
+          ]
+        },
+        "expect": { "$ref": "#/definitions/expectation" }
+      },
+      "required": ["name", "given", "when", "expect"],
+      "additionalProperties": false
+    },
+    "value": {
+      "anyOf": [
+        { "type": ["string", "number", "boolean", "null"] },
+        { "type": "object", "additionalProperties": { "$ref": "#/definitions/value" } },
+        { "type": "array", "items": { "$ref": "#/definitions/value" } }
+      ]
+    },
+    "fields": { "type": "object", "additionalProperties": { "$ref": "#/definitions/value" } },
+    "row": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/definitions/value" }
+    },
+    "rows": { "type": "array", "items": { "$ref": "#/definitions/row" } },
+    "rowsByEntity": { "type": "object", "additionalProperties": { "$ref": "#/definitions/rows" } },
+    "name": { "type": "string", "minLength": 1 },
+    "selector": { "type": ["string", "number", "boolean"] },
+    "identity": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": { "user": { "$ref": "#/definitions/name" } },
+          "required": ["user"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "role": { "$ref": "#/definitions/name" } },
+          "required": ["role"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "record": { "$ref": "#/definitions/selector" },
+        "step": { "$ref": "#/definitions/name" },
+        "comment": { "type": "string" }
+      },
+      "required": ["record", "step"],
+      "additionalProperties": false
+    },
+    "step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "command": { "$ref": "#/definitions/name" },
+            "on": { "$ref": "#/definitions/selector" },
+            "input": { "$ref": "#/definitions/fields" },
+            "as": { "$ref": "#/definitions/identity" }
+          },
+          "required": ["command", "on", "as"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "create": {
+              "type": "object",
+              "properties": {
+                "entity": { "$ref": "#/definitions/name" },
+                "set": { "$ref": "#/definitions/fields" }
+              },
+              "required": ["entity", "set"],
+              "additionalProperties": false
+            },
+            "as": { "$ref": "#/definitions/identity" }
+          },
+          "required": ["create", "as"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "update": { "$ref": "#/definitions/selector" },
+            "entity": { "$ref": "#/definitions/name" },
+            "set": { "$ref": "#/definitions/fields" },
+            "as": { "$ref": "#/definitions/identity" }
+          },
+          "required": ["update", "entity", "set", "as"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "delete": { "$ref": "#/definitions/selector" },
+            "entity": { "$ref": "#/definitions/name" },
+            "as": { "$ref": "#/definitions/identity" }
+          },
+          "required": ["delete", "entity", "as"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "approve": { "$ref": "#/definitions/decision" },
+            "as": { "$ref": "#/definitions/identity" }
+          },
+          "required": ["approve", "as"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reject": { "$ref": "#/definitions/decision" },
+            "as": { "$ref": "#/definitions/identity" }
+          },
+          "required": ["reject", "as"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "error": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": { "rule": { "$ref": "#/definitions/name" } },
+          "required": ["rule"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "field": { "$ref": "#/definitions/name" } },
+          "required": ["field"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "approval": {
+      "type": "object",
+      "properties": {
+        "record": { "$ref": "#/definitions/selector" },
+        "step": { "$ref": "#/definitions/name" },
+        "state": { "$ref": "#/definitions/name" }
+      },
+      "required": ["record", "step", "state"],
+      "additionalProperties": false
+    },
+    "recipient": {
+      "oneOf": [
+        { "$ref": "#/definitions/name" },
+        {
+          "type": "object",
+          "properties": { "role": { "$ref": "#/definitions/name" } },
+          "required": ["role"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "notification": {
+      "type": "object",
+      "properties": {
+        "to": { "$ref": "#/definitions/recipient" },
+        "message": { "type": "string" }
+      },
+      "required": ["to", "message"],
+      "additionalProperties": false
+    },
+    "expectation": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "rejected": { "type": "boolean", "enum": [true] },
+        "forbidden": { "type": "boolean", "enum": [true] },
+        "errors": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/error" } },
+        "Approval": { "type": "array", "items": { "$ref": "#/definitions/approval" } },
+        "Notification": { "type": "array", "items": { "$ref": "#/definitions/notification" } }
+      },
+      "patternProperties": {
+        "^(?!(?:rejected|forbidden|errors|Approval|Notification|results|live|deleted)$).+$": { "$ref": "#/definitions/rows" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

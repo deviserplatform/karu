@@ -235,8 +235,8 @@ public sealed class SampleViewTests : IDisposable
         var oled55 = await api.Create("Product", Product("TV-55-OLED", "OLED 55"));
         await api.Create("Product", Product("TV-65-OLED", "OLED 65"));
         await api.Create("Product", Product("SB-200", "Soundbar 200"));
-        var published = await api.Decide(oled55);
-        Assert.True(published.Status == HttpStatusCode.OK, $"{(int)published.Status} {published.Text}");
+        using var publisher = _factory.SignedInClient();
+        await SampleApprovalSupport.Publish(publisher, oled55);
 
         static List<string> Skus(Reply r)
         {
