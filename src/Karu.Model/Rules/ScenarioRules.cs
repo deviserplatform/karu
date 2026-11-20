@@ -132,7 +132,7 @@ internal static class ScenarioRules
             }
         }
 
-        void Fields(ScenarioMap map, YMap? fields, EntitySymbol entity, FeatureSymbols declarationFeature, bool fixture, string context, bool children = true, bool expectation = false)
+        void Fields(ScenarioMap map, YMap? fields, EntitySymbol entity, FeatureSymbols declarationFeature, bool fixture, string context, bool children = true, bool expectation = false, bool nullableParts = false)
         {
             var collections = children ? ((entity.Feature.App!["entities"] as YMap)?[entity.Name] as YMap)?["children"] as YMap : null;
             foreach (var entry in map.Entries)
@@ -143,12 +143,12 @@ internal static class ScenarioRules
                     if (ValueObjectRules.OfField(symbols, declarationFeature, field) is { } valueObject)
                     {
                         if (entry.Value is ScenarioMap parts)
-                            Fields(parts, valueObject.Fields, entity, valueObject.Feature, fixture, $"value object '{valueObject.Name}'", children: false, expectation: expectation);
+                            Fields(parts, valueObject.Fields, entity, valueObject.Feature, fixture, $"value object '{valueObject.Name}'", children: false, expectation: expectation, nullableParts: Text(field["required"]) != "true");
                         else if (fixture && entry.Value is not ScenarioScalar { Kind: ScenarioScalarKind.Null })
                             Error(entry.Value.Source, $"field '{name}' needs a nested value-object map");
                     }
-                    else if (fixture) Storage(entry, field);
-                    else if (expectation && Text(field["type"]) == "enum") Storage(entry, field, "expect");
+                    else if (fixture) Storage(entry, field, nullableParts: nullableParts);
+                    else if (expectation && Text(field["type"]) == "enum") Storage(entry, field, "expect", nullableParts);
                     continue;
                 }
                 if (collections?[name] is { } collection)
@@ -329,12 +329,12 @@ internal static class ScenarioRules
             return null;
         }
 
-        void Storage(ScenarioEntry entry, YMap field, string phase = "given")
+        void Storage(ScenarioEntry entry, YMap field, string phase = "given", bool nullableParts = false)
         {
             var type = Text(field["type"]);
             var value = entry.Value as ScenarioScalar;
             var valid = false;
-            if (value is { Kind: ScenarioScalarKind.Null }) valid = Text(field["required"]) != "true";
+            if (value is { Kind: ScenarioScalarKind.Null }) valid = nullableParts || Text(field["required"]) != "true";
             else if (value != null)
             {
                 var text = value.Text;
