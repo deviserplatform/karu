@@ -24,6 +24,7 @@ public sealed class MigrationsAlterTests : IDisposable
     public MigrationsAlterTests()
     {
         CopyDir(PilotPath(), Model);
+        SampleApprovals.RemoveScenarios(Model); // Migration fixtures deliberately alter declarations independently of sample cases.
         foreach (var d in new[] { "migrations", "data" })
             if (Directory.Exists(Path.Combine(Model, d))) Directory.Delete(Path.Combine(Model, d), true);
         File.WriteAllText(Path.Combine(Model, "infra", "datasources.yaml"), "default: { dialect: sqlite, file: data/backoffice.db }\n");

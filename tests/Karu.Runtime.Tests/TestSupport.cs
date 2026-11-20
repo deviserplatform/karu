@@ -64,8 +64,8 @@ internal static class TestSupport
     }
 
     /// <summary>The sample's ProductApproval (add-approvals-engine group 15): finds the signed-in client's pending
-    /// assignment on Product <paramref name="productId"/> and decides it through the decision API. Products reach
-    /// Active only this way; PublishProduct is [System]. Returns the request ID.</summary>
+    /// assignment on Product <paramref name="productId"/> and decides that one step through the decision API.
+    /// A later step may still be pending. Returns the request ID.</summary>
     public static async Task<long> Decide(HttpClient client, long productId, string decision = "Approved", string comment = "")
     {
         using var list = await client.GetAsync("/api/approvals/pending?size=100");
@@ -83,7 +83,15 @@ internal static class TestSupport
     {
         var target = Path.Combine(NewTempDir(), "backoffice");
         Copy(Path.Combine(RepoRoot, "samples", "backoffice"), target);
+        RemoveScenarios(target);
         return target;
+    }
+
+    // Runtime consumers exercise API behavior; executable cases belong to the scenario runner tests.
+    // Remove them before consumers alter declarations or rewind migrations.
+    internal static void RemoveScenarios(string model)
+    {
+        foreach (var file in Directory.GetFiles(model, "*.scenarios.yaml", SearchOption.AllDirectories)) File.Delete(file);
     }
 
     /// <summary>A copy of samples/backoffice as of its third migration: without the customers feature that
@@ -121,6 +129,7 @@ internal static class TestSupport
     {
         var target = Path.Combine(NewTempDir(), "backoffice");
         Copy(Path.Combine(RepoRoot, "tests", "Karu.Runtime.Tests", "fixtures", name), target);
+        RemoveScenarios(target);
         prepare?.Invoke(target);
         if (!Directory.Exists(Path.Combine(target, "migrations"))) GenerateMigrations(target);
         return target;

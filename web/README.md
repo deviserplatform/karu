@@ -194,3 +194,19 @@ loaded), and `nav-group` is the visually hidden label inside each activity butto
 stays with each template's own heading (one per page). A test that follows a link must open its group first:
 `e2e/navigation-helpers.ts` (`openGroup`, `navLink`, `clickNav`, `closePanel`); on a phone it reopens the overlay
 after each navigation and dismisses it before touching the page.
+
+Real sample browser setup uses `publishSampleProduct` when an Active product is needed.
+It handles ManagerReview and, when declared, FinanceReview with separate dev sessions,
+checks the intermediate Draft state, and restores Manager. `decide` remains a single
+assignment decision. Mocked approval tests retain their one-step definitions; the
+separate compatibility fixture exercises two reviews without changing those mocks.
+
+
+The actual backoffice sample now declares ManagerReview followed by FinanceReview. For browser use,
+sign in finance.dev once before creating a product as manager.dev. Manager approval leaves Draft;
+Finance sees FinanceReview in My approvals and its approval publishes. Finance has Product read
+permission and no Product write permission. `sample-two-step.spec.ts` checks both decisions and
+visibility on desktop and phone with a unique SKU; the original one-step mock suites remain valid.
+Model scenarios run separately with `dotnet run --project src/Karu.Cli -- test samples/backoffice`
+after `dotnet build Karu.slnx` from the repository root. They use real engines and fake connector
+bindings without starting browser, OIDC, jobs or external delivery workers.

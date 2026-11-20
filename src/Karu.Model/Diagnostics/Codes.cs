@@ -83,6 +83,8 @@ public static class Codes
     /// not starting with <c>select</c> or <c>with</c>, an undeclared or unused <c>@name</c>, a table the query does not
     /// list in <c>reads</c>, or a platform table (design D7).</summary>
     public const string SqlFile = "KARU327";
+    /// <summary>A contextual scenario name, storage literal or semantic use is invalid.</summary>
+    public const string ScenarioReference = "KARU328";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

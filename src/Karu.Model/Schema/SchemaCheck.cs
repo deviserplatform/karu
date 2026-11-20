@@ -17,13 +17,14 @@ public sealed class SchemaCheck
     public const string Notifications = "notifications";
     public const string Connectors = "connectors";
     public const string Jobs = "jobs";
+    public const string Scenarios = "scenarios";
 
     readonly Dictionary<string, JsonSchema> _schemas = new();
 
     /// <summary>Loads the schemas embedded in this assembly (the files under schemas/ that editors use).</summary>
     public SchemaCheck()
     {
-        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications, Connectors, Jobs })
+        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications, Connectors, Jobs, Scenarios })
             _schemas[name] = JsonSchema.FromJsonAsync(ReadEmbedded(name + ".schema.json")).GetAwaiter().GetResult();
     }
 
@@ -42,7 +43,7 @@ public sealed class SchemaCheck
         var validator = new JsonSchemaValidator();
         var errors = validator.Validate(file.Json, _schemas[schemaName]);
         var seen = new HashSet<string>();
-        foreach (var e in Flatten(errors))
+        foreach (var e in Flatten(errors, schemaName == Scenarios))
         {
             var d = ToDiagnostic(e, file);
             if (d.Code != "SKIP" && seen.Add(d.ToString())) yield return d;
@@ -51,25 +52,25 @@ public sealed class SchemaCheck
 
     // ---- oneOf / anyOf reduction: report only the branch that came closest to matching ----
 
-    static IEnumerable<ValidationError> Flatten(IEnumerable<ValidationError> errors)
+    static IEnumerable<ValidationError> Flatten(IEnumerable<ValidationError> errors, bool scenario = false)
     {
         foreach (var e in errors)
         {
             if (e is ChildSchemaValidationError c && e.Kind is ValidationErrorKind.NotOneOf or ValidationErrorKind.NotAnyOf)
             {
-                var branches = c.Errors.Values.Select(v => Flatten(v).ToList()).ToList();
+                var branches = c.Errors.Values.Select(v => Flatten(v, scenario).ToList()).ToList();
                 if (branches.Count == 0 || branches.Any(b => b.Count == 0))
                 {
                     // Either no branch information, or several branches matched (oneOf ambiguity).
                     yield return e;
                     continue;
                 }
-                var best = branches.OrderBy(br => Score(br, e.Token)).First();
+                var best = branches.OrderBy(br => Score(br, e.Token, scenario)).First();
                 foreach (var b in best) yield return b;
             }
             else if (e is ChildSchemaValidationError c2 && c2.Errors.Count > 0)
             {
-                foreach (var b in Flatten(c2.Errors.Values.SelectMany(v => v))) yield return b;
+                foreach (var b in Flatten(c2.Errors.Values.SelectMany(v => v), scenario)) yield return b;
             }
             else yield return e;
         }
@@ -78,13 +79,15 @@ public sealed class SchemaCheck
     // Lower is closer. Only errors on the instance itself or its direct keys say "wrong form"; an error deeper down means
     // the form matched and something inside it is wrong, so it costs little. Without this, a typo inside 'all: [...]'
     // would make the shorthand form look closest.
-    static int Score(List<ValidationError> branch, JToken? instance) =>
+    static int Score(List<ValidationError> branch, JToken? instance, bool scenario) =>
         branch.Sum(err => Depth(err.Token, instance) > 1 ? 1 : err.Kind switch
         {
             // 'op' acts as the discriminator of the condition forms: a branch whose op does not fit is the wrong form.
             ValidationErrorKind.NotInEnumeration when Key(err.Token) == "op" => 50,
             ValidationErrorKind.NoAdditionalPropertiesAllowed => 20,
-            ValidationErrorKind.ObjectExpected or ValidationErrorKind.ArrayExpected => 10,
+            // Scenario 'when' accepts an object or a list. Prefer a positioned error inside the matching
+            // shape to suggesting that a malformed single step should be a list (or vice versa).
+            ValidationErrorKind.ObjectExpected or ValidationErrorKind.ArrayExpected => scenario && ReferenceEquals(err.Token, instance) ? 1000 : 10,
             ValidationErrorKind.PropertyRequired => 3,
             ValidationErrorKind.StringExpected or ValidationErrorKind.NumberExpected or ValidationErrorKind.BooleanExpected
                 or ValidationErrorKind.IntegerExpected or ValidationErrorKind.NoTypeValidates => 2,

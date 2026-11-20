@@ -51,6 +51,10 @@ public static class PortAdapterMatcher
     /// <param name="requireAll">True: an adapter no class names is a problem. False (a project is not built or loadable and
     /// may hold it): such adapters are left unbound without a problem.</param>
     public static PortMatchResult Match(AppModel model, ConnectorBindingDef binding, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll = true)
+        => Match(model, binding, assemblies, requireAll, null);
+
+    /// <summary>Reports each new instance before binding checks, once even when several ports share its class.</summary>
+    public static PortMatchResult Match(AppModel model, ConnectorBindingDef binding, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll, Action<object>? onCreated, Func<Exception, string>? describeException = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(binding);
@@ -99,10 +103,12 @@ public static class PortAdapterMatcher
                     try { instance = (PortAdapter)Activator.CreateInstance(type)!; }
                     catch (TargetInvocationException e)
                     {
-                        problems.Add(Problem(PortProblemKind.NotCreatable, $"{adapter} could not be created: {(e.InnerException ?? e).Message}"));
+                        var cause = e.InnerException ?? e;
+                        problems.Add(Problem(PortProblemKind.NotCreatable, $"{adapter} could not be created: {describeException?.Invoke(cause) ?? cause.Message}"));
                         continue;
                     }
                     instances.Add(type, instance);
+                    onCreated?.Invoke(instance);
                 }
 
                 var declared = type.GetCustomAttributes<PortSettingAttribute>(inherit: true).Select(a => a.Key).Distinct(StringComparer.Ordinal).ToArray();

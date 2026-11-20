@@ -25,6 +25,10 @@ public static class ContractMatcher
     /// <param name="requireAll">True (validate, runtime): a declared contract that no class names is NotImplemented.
     /// False (test helpers on one assembly): contracts the assemblies do not implement are fine.</param>
     public static MatchResult Match(AppModel model, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll = true)
+        => Match(model, assemblies, requireAll, null);
+
+    /// <summary>Reports every constructed instance to its lifetime owner, including instances rejected by later checks.</summary>
+    public static MatchResult Match(AppModel model, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll, Action<object>? onCreated, Func<Exception, string>? describeException = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -102,10 +106,12 @@ public static class ContractMatcher
                 try { instance = Activator.CreateInstance(type)!; }
                 catch (TargetInvocationException e)
                 {
-                    problems.Add(Problem(MatchProblemKind.NotCreatable) with { Actual = (e.InnerException ?? e).Message });
+                    var cause = e.InnerException ?? e;
+                    problems.Add(Problem(MatchProblemKind.NotCreatable) with { Actual = describeException?.Invoke(cause) ?? cause.Message });
                     continue;
                 }
 
+                onCreated?.Invoke(instance);
                 switch (contract.Kind)
                 {
                     case MetaKind.Calculation:

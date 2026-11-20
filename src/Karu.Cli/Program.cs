@@ -6,10 +6,11 @@ using Karu.Model;
 using Karu.Model.Diagnostics;
 using Karu.Model.Extensions;
 using Karu.Ui;
+using Karu.Scenarios;
 
 namespace Karu.Cli;
 
-/// <summary>The <c>karu</c> console: validate, ui, migrations add, migrate. Arguments are parsed by hand (no packages).</summary>
+/// <summary>The <c>karu</c> console: validate, test, ui, migrations add, migrate. Arguments are parsed by hand (no packages).</summary>
 public static class Program
 {
     public const string Usage = """
@@ -17,6 +18,7 @@ public static class Program
 
         Commands:
           validate <folder>                                           Check the model folder and print every problem
+          test <folder> [feature]                                    Run scenarios in private SQLite databases
           ui <folder> [feature] [--user <name>]                       Print the effective UI (pages and navigation) as JSON
           migrations add <folder> [name]                              Write the next SQL migration script for every declared dialect
           migrate <folder> [--datasource <name>] [--database <file>]  Apply pending migration scripts to the data source
@@ -36,6 +38,7 @@ public static class Program
         switch (args[0])
         {
             case "validate" when args.Length == 2: return Validate(args[1], io);
+            case "test": return TestCommand(args, io);
             case "ui": return UiCommand(args, io);
             case "migrations" when args.Length is 3 or 4 && args[1] == "add": return MigrationsAdd(args[2], args.Length == 4 ? args[3] : null, io);
             case "migrate": return MigrateCommand(args, io);
@@ -77,6 +80,69 @@ public static class Program
         if (errors > 0) return 1;
         io.Out.WriteLine("model is valid");
         return 0;
+    }
+
+    static int TestCommand(string[] args, Io io)
+    {
+        if (args.Length is not (2 or 3) || args.Skip(1).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith('-')))
+            return io.UsageError("test needs a model folder and optional manifest feature name; options are not supported");
+        try
+        {
+            var loaded = ModelLoader.Load(args[1], DataSources.Known);
+            var build = MetamodelBuilder.Build(loaded);
+            if (build.HasErrors || build.Model == null)
+            {
+                PrintDiagnostics(build.Diagnostics, io.Err, summary: false);
+                return 1;
+            }
+            var feature = args.Length == 3 ? args[2] : null;
+            if (feature != null && loaded.Features.All(f => f.Folder != feature))
+            {
+                io.Err.WriteLine($"unknown feature '{feature}'; features: {string.Join(", ", loaded.Features.Select(f => f.Folder))}");
+                return 2;
+            }
+            var cases = loaded.Features.Where(f => feature == null || f.Folder == feature).SelectMany(f => f.ScenarioSuite?.Cases ?? []).ToArray();
+            if (cases.Length == 0)
+            {
+                PrintDiagnostics(build.Diagnostics, io.Err, summary: false);
+                io.Out.WriteLine("0 scenario(s)");
+                return 0;
+            }
+            var prepared = ScenarioPreparation.PrepareValidated(loaded, build);
+            PrintDiagnostics(prepared.Diagnostics, io.Err, summary: false);
+            foreach (var problem in prepared.Problems) PrintProblem(problem);
+            if (!prepared.Succeeded)
+            {
+                if (prepared.Problems.Count == 0 && !prepared.Diagnostics.Any(d => d.Severity == Severity.Error)) io.Err.WriteLine("Scenario preparation failed.");
+                return 1;
+            }
+            var suite = prepared.Suite!;
+            var results = new List<ScenarioResult>();
+            try { results.AddRange(ScenarioRunner.Run(suite, cases)); }
+            finally
+            {
+                try { suite.Dispose(); }
+                catch (Exception error)
+                {
+                    var problem = error is ScenarioFailure failure ? failure.Problem
+                        : new ScenarioMismatch(new("app.yaml", 1, 1), "released suite resources", "Scenario suite cleanup failed.");
+                    if (results.Count == 0) PrintProblem(problem);
+                    else results[^1] = results[^1] with { Passed = false, Phase = ScenarioPhase.Cleanup,
+                        Mismatches = Array.AsReadOnly(results[^1].Mismatches.Append(problem).ToArray()) };
+                }
+            }
+            if (results.Count == 0) return 1;
+            ScenarioReporter.Write(results, io.Out);
+            return results.All(r => r.Passed) ? 0 : 1;
+        }
+        catch (ScenarioFailure error) { PrintProblem(error.Problem); return 1; }
+        catch { io.Err.WriteLine("Scenario command failed; internal details are suppressed."); return 1; }
+
+        void PrintProblem(ScenarioMismatch problem)
+        {
+            io.Err.WriteLine($"{problem.Location.File}:{problem.Location.Line}: expected: {problem.Expected}");
+            io.Err.WriteLine("  actual: " + problem.Actual);
+        }
     }
 
     /// <summary>Design D12: <c>ui &lt;folder&gt; [feature] [--user &lt;name&gt;]</c>; <c>--user</c> may stand anywhere after <c>ui</c>.</summary>

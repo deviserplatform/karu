@@ -4,9 +4,12 @@ The back office of the consumer-electronics web shop (ADR-0020) written out comp
 five features, 11 entities, 20 commands, 4 state machines, 2 multi-step approvals, events, queries, views,
 permissions, scenario tests and the infrastructure files. It is the **target** that each OpenSpec change builds toward.
 
-**Status: design draft.** Nothing here is accepted by the validator yet and none of it is a decision
-until you accept it. The only syntax that runs today is `samples/backoffice` (flat entities, no
-references). Where the two differ, this folder shows where the language is going.
+**Status: design target.** Many language features now run in `samples/backoffice`, including references,
+children, value objects, approvals, jobs, connectors, OIDC and executable scenarios. This full five-feature
+pilot still has target syntax and unbuilt business extensions; it is not a runnable application.
+The order scenarios use the supported scenario grammar and their contextual names are tested against
+a projection of these declarations. That check does not build the missing contracts or validate/run
+the full pilot. Use `samples/backoffice` for executable examples.
 
 ## Layout (ADR-0001)
 
@@ -91,7 +94,7 @@ The sample selects `theme: backoffice` in `app.yaml`. Its `themes/backoffice/the
 | Approvals | `approvals` (`trigger`, `steps`, `rule`, `when`, `escalate`, `onApproved`, `onRejected`), permission `[System]`, token `$comment` | `approvals` (`trigger`, `steps` with role or resolver approvers, `rule`, `when`, `onApproved`, `onRejected`), permission `[System]` and token `$comment` built (add-approvals-engine, 2026-11-06; decisions over the API); the My approvals page, the record Approvals list and the decision dialog built (add-approvals-ui, 2026-11-09; the sample's `ProductApproval`); `escalate` built (add-jobs-and-escalation, 2026-11-14: `after` an ISO 8601 duration, `to` a role; adds approvers once, ADR-0025; the sample's `ManagerReview` escalates after P2D to `Admin`, owner.dev) |
 | Notifications | `notifications` (`trigger`, `escalated`, `to`, `message`, `channels`), `infra/notifications.yaml` | `notifications` (`trigger` on an event or an approval `requested`, `decided` or `completed` with an optional `step`; `to` with `role`, `approvers` or `requester`; `message`; `renamedFrom`) and `infra/notifications.yaml` (`channels`, `defaults`) built (add-notifications, 2026-11-12); `channels` on a rule is left out (layer rule), `escalated` built (add-jobs-and-escalation, 2026-11-14; `approvers: true` means the added approvers) |
 | Infrastructure | identity `provider`, connector `bindings`, `settings`, `setting`, `secret`, `jobs` | `infra/identity.yaml` `devIdentity` (development only) built (add-commands-and-state-machines); `infra/connectors.yaml` `bindings` (`adapter`, `settings` as `{ setting: ... }` or `{ secret: ... }`, `timeout`) built (add-connector-ports, 2026-11-13; the sample binds `FakeTaxRegistry`, `HttpTaxRegistry` is one `adapter` line away); `infra/jobs.yaml` `jobs` (`schedule: { cron }` with a seconds field, UTC; `contract`) and `contracts` of `kind: job` with `queries` and `commands` built (add-jobs-and-escalation, 2026-11-14; Quartz 4.7.3, in-memory store, no overlap, no catch-up, `karu_job_run`; the sample runs `NightlyPremiumRefresh`); identity `provider` (`kind: oidc` with `authority`, `clientId`, `clientSecret` lookups, optional `scopes`, `rolesClaim`, `nameClaim` and `claimMapping`, an `IdentityAdapter` class) built (add-oidc-sign-in, 2026-11-15; each app chooses its provider, OpenIddict for development; the sample declares one beside its `devIdentity`; roles stored in `karu_user_role`; [ADR-0012](../../adr/0012-identity-oidc.md)) |
-| Tests | `scenarios` | not yet |
+| Tests | `scenarios` | built (add-scenario-tests): optional per-feature files, KARU328 name validation, `karu test` with private migrated SQLite databases and real engines; executable catalogue/customer examples in `samples/backoffice` |
 
 ## Decided during review
 
@@ -214,8 +217,8 @@ tension, found while writing these files.
     development, refused outside Development); email, Teams, Slack and Discord come later as adapters. The sample
     tells the Managers when a product awaits approval (`ProductAwaitsApproval`).
 18. ~~Approver resolution beyond roles.~~ **Settled and built (change add-approvals-engine, 2026-11-06):** `approvers: { role: Manager }`
-    covers the pilot, and the backoffice sample uses it (ProductApproval, one Manager `any` step, publishing on
-    approval). "The customer's account manager" or "the requester's manager" is a contract of kind
+    covers the pilot, and the backoffice sample uses role steps (ProductApproval, ManagerReview followed by
+    FinanceReview, both `any`, publishing after both approve; add-scenario-tests). "The customer's account manager" or "the requester's manager" is a contract of kind
     `approverResolver` (`approvers: { resolver: AccountManagerOf }`) in C#, returning stable subjects of persisted,
     configured users; the sample needs none. Delegation and reassignment stay out of the MVP: an assignment whose
     approver lost the role or left is resolved by cancelling the run (an authorized state exit or an Admin soft delete),
@@ -268,7 +271,17 @@ tension, found while writing these files.
    `inApp` and `log`, the bell and My notifications); connector ports are done too (change add-connector-ports, 2026-11-13: `ports`,
    `uses`, `infra/connectors.yaml`, adapters, settings and secrets; typed clients, client request ids, the outbox and data providers
    stay open); jobs and escalation are done too (change add-jobs-and-escalation, 2026-11-14: Quartz in-memory scheduler, `infra/jobs.yaml`, the run table, `escalate` and `escalated`; a persistent store, clustering, catch-up, a run admin view, a `System` requester so job commands can start approvals, and a renderer marker for escalation assignments stay open); OIDC is done (change add-oidc-sign-in, archived 2026-11-15: provider sign-in, cookie sessions, stored roles and the OpenIddict development server); external channels stay open (email first, after the MVP). Query parameters and developer SQL are done too (change add-sql-queries, archived 2026-11-16, Q7: `params`, `sql` files per dialect, `reads`, `unfiltered`, read-only sessions, the startup column check, the report template and the sample's `BrandSummary`; the pilot's `parameters:` grid key, enum and `in`-list parameters, job query parameters and a separate read-only database login stay open).
-9. **Scenario tests** runner.
+9. **Scenario tests (done, change add-scenario-tests):** `karu test <folder> [feature]`, positioned validation,
+   fixed clocks, explicit persisted identities, direct fixture setup, normal engine steps and partial positive
+   entity/approval/notification assertions. The executable backoffice sample has ManagerReview followed by
+   FinanceReview. The full pilot remains a design target with unbuilt extensions.
+
+For runnable authoring/build/run instructions see [the repository README](../../../README.md#model-scenarios)
+and the [scenario format](../scenario-test-format.md). The order examples seed their dependencies and owned
+lines, submit before deciding, and identify the record on every approval assertion. A successful delete
+followed by a final refused delete is expressible; positive row assertions cannot prove the deleted row's
+absence. Jobs, escalation clocks and external delivery workers are outside scenario runs. The referenced entities have declared unique selector keys. The full pilot's business contracts still
+need implementation before its examples can execute.
 
 Each change should add only the keywords it builds to the JSON Schemas, so the schemas stay the real
 contract and the files here stay a plan.

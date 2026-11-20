@@ -178,7 +178,8 @@ public sealed class NotificationDeliveryTests
         var (status, id) = await ChannelsFixture.CreateProduct(manager, f.Sku("DL-2"));
         Assert.Equal(HttpStatusCode.Created, status);
 
-        await ChannelsFixture.Until(() => f.Delivery("failing") is { Attempts: >= 1 }, "the failed attempt");
+        // Claiming increments Attempts before the adapter runs; wait for its persisted outcome too.
+        await ChannelsFixture.Until(() => f.Delivery("failing") is { Attempts: >= 1, LastError: not null }, "the failed attempt");
         var failing = f.Delivery("failing")!;
         Assert.Equal((DeliveryStatus.Pending, 1, "Server unreachable"), (failing.Status, failing.Attempts, failing.LastError));
         Assert.NotNull(failing.NextAttemptAt);

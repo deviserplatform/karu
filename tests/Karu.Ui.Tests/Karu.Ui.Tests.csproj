@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Karu.Ui\Karu.Ui.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Model\Karu.Model.csproj" />
   </ItemGroup>
 
   <ItemGroup>

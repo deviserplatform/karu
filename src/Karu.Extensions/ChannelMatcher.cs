@@ -30,6 +30,10 @@ public static class ChannelMatcher
     /// <param name="requireAll">True: an adapter no class names is a problem. False (a project is not built or loadable and
     /// may hold it): such adapters are left unbound without a problem.</param>
     public static ChannelMatchResult Match(NotificationBindingDef binding, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll = true)
+        => Match(binding, assemblies, requireAll, null);
+
+    /// <summary>Reports each new instance to its lifetime owner, once even when several channels share its class.</summary>
+    public static ChannelMatchResult Match(NotificationBindingDef binding, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll, Action<object>? onCreated, Func<Exception, string>? describeException = null)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -91,11 +95,13 @@ public static class ChannelMatcher
                 try { instance = (INotificationChannel)Activator.CreateInstance(type)!; }
                 catch (System.Reflection.TargetInvocationException e)
                 {
+                    var cause = e.InnerException ?? e;
                     problems.Add(Problem(ChannelProblemKind.NotCreatable,
-                        $"{adapter} could not be created: {(e.InnerException ?? e).Message}"));
+                        $"{adapter} could not be created: {describeException?.Invoke(cause) ?? cause.Message}"));
                     continue;
                 }
                 instances.Add(type, instance);
+                onCreated?.Invoke(instance);
             }
             bound.Add(channel.Name, instance);
         }

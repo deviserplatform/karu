@@ -19,8 +19,12 @@ public sealed class SampleOidcApiTests
     /// <see cref="OidcRuntimeFactory"/> runs over a copy of the sample (it ships its migrations, so none are generated).</summary>
     public const string SampleFixture = "../../../samples/backoffice";
 
-    internal static OidcRuntimeFactory Sample(bool postgres = false) =>
-        new(postgres: postgres, fixture: SampleFixture, prepare: ExtensionFixture.SourcesBeforeBuild);
+    internal static OidcRuntimeFactory Sample(bool postgres = false, bool? twoSteps = null) =>
+        new(postgres: postgres, fixture: SampleFixture, prepare: root =>
+        {
+            if (twoSteps is { } two) ScenarioSampleCompatibilityTests.Steps(root, two);
+            ExtensionFixture.SourcesBeforeBuild(root);
+        });
 
     [Fact] public Task Provider_Manager_approves_on_sqlite() => ProviderManagerApproves(false);
 
@@ -33,9 +37,9 @@ public sealed class SampleOidcApiTests
         return text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
     }
 
-    private static async Task ProviderManagerApproves(bool postgres)
+    internal static async Task ProviderManagerApproves(bool postgres, bool? twoSteps = null)
     {
-        using var factory = Sample(postgres);
+        using var factory = Sample(postgres, twoSteps);
         using var client = factory.Plain();
         var manager = await OidcAntiforgeryTests.Open(factory, client, "manager-1", "Manager", "Sales");
         // the sample lets only Manager create a Product (the spec names a Sales user), so another provider user creates it
@@ -60,9 +64,32 @@ public sealed class SampleOidcApiTests
         Assert.Equal("Catalogue.ProductApproval", item.GetProperty("definition").GetString());
         Assert.Equal(product, item.GetProperty("recordId").GetInt64());
 
+        var history = await Body(await OidcAntiforgeryTests.Call(client, HttpMethod.Get,
+            $"/api/approvals/record/catalogue/Product/{product}", manager.Cookie, null), HttpStatusCode.OK);
+        var hasFinance = Assert.Single(history.GetProperty("items").EnumerateArray()).GetProperty("steps")
+            .EnumerateArray().Any(s => s.GetProperty("stepName").GetString() == "FinanceReview");
+        OidcAntiforgeryTests.Browser? finance = null;
+        if (hasFinance)
+        {
+            finance = await OidcAntiforgeryTests.Open(factory, client, "finance-1", "Finance");
+            Assert.Equal(new[] { "Finance" }, factory.StoredRoles("oidc:" + TestClaims.Iss + "|finance-1"));
+        }
+
         await Body(await Post(manager, $"/api/approvals/{item.GetProperty("assignmentId").GetInt64()}/decision",
             new { decision = "Approved", comment = "Looks good" }), HttpStatusCode.OK);
 
+        if (finance is not null)
+        {
+            var intermediate = await Body(await OidcAntiforgeryTests.Call(client, HttpMethod.Get,
+                $"{Data}/Product/{product}", manager.Cookie, null), HttpStatusCode.OK);
+            Assert.Equal("Draft", intermediate.GetProperty("status").GetString());
+            var financePending = await Body(await OidcAntiforgeryTests.Call(client, HttpMethod.Get,
+                "/api/approvals/pending", finance.Cookie, null), HttpStatusCode.OK);
+            var assignment = Assert.Single(financePending.GetProperty("items").EnumerateArray());
+            Assert.Equal("FinanceReview", assignment.GetProperty("stepName").GetString());
+            await Body(await Post(finance, $"/api/approvals/{assignment.GetProperty("assignmentId").GetInt64()}/decision",
+                new { decision = "Approved", comment = "Finance confirmed" }), HttpStatusCode.OK);
+        }
         var after = await Body(await OidcAntiforgeryTests.Call(client, HttpMethod.Get, $"{Data}/Product/{product}", manager.Cookie, null), HttpStatusCode.OK);
         Assert.Equal("Active", after.GetProperty("status").GetString()); // PublishProduct ran
         var managerUser = factory.Users.Find("oidc:" + TestClaims.Iss + "|manager-1")!;
@@ -70,10 +97,18 @@ public sealed class SampleOidcApiTests
         using var c = provider.Connections.Open();
         using var t = provider.BeginReadTransaction(c);
         var audit = new ApprovalAuditWriter(provider).ReadForRequest(c, t, item.GetProperty("requestId").GetInt64()).Select(a => a.Entry).ToArray();
-        var decided = audit.Single(a => a.Action == "Decided");
+        var decided = audit.Single(a => a.Action == "Decided" && a.ActorId == managerUser.Id);
         Assert.Equal(managerUser.Id, decided.ActorId);
         Assert.Equal("User", decided.ActorKind);
         Assert.Equal("Looks good", decided.Comment);
+        var completingUser = hasFinance ? factory.Users.Find("oidc:" + TestClaims.Iss + "|finance-1")! : managerUser;
+        Assert.Equal(completingUser.Id, audit.Single(a => a.Action == "CommandExecuted").ActorId);
+        if (hasFinance)
+        {
+            var financeDecision = audit.Single(a => a.Action == "Decided" && a.ActorId == completingUser.Id);
+            Assert.Equal("User", financeDecision.ActorKind);
+            Assert.Equal("Finance confirmed", financeDecision.Comment);
+        }
         Assert.Equal("System", audit.Single(a => a.Action == "CommandExecuted").ActorKind);
     }
 

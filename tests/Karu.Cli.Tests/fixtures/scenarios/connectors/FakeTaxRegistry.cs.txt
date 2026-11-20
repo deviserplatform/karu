@@ -1,0 +1,41 @@
+using System.Globalization;
+using Karu.Extensions.Sdk;
+
+namespace Customers.Extensions;
+
+[PortSetting("baseUrl")]
+[PortSetting("apiKey")]
+public sealed class FakeTaxRegistry : PortAdapter, IDisposable
+{
+    static int _constructed;
+    readonly string _id = Guid.NewGuid().ToString("N");
+    int _calls;
+    public FakeTaxRegistry()
+    {
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FAIL_MATCHING_CTOR") == "true")
+            throw new InvalidOperationException("unsafe-init " + Environment.GetEnvironmentVariable("TAX_REGISTRY_API_KEY")
+                + " " + Environment.GetEnvironmentVariable("SCENARIO_PROBE_FILE") + " SELECT private_value");
+        var count = Interlocked.Increment(ref _constructed);
+        if (count > 1 && Environment.GetEnvironmentVariable("SCENARIO_PROBE_FAIL_CTOR") == "true")
+            throw new InvalidOperationException("fixture constructor failure");
+        Log("created");
+    }
+    public Task<TaxNumberCheck> Verify(TaxNumberQuery input, PortCallContext context)
+    {
+        if (input.TaxNumber == "throw") throw new InvalidOperationException("probe " + context.Settings["apiKey"] + " " + context.Settings["baseUrl"]);
+        var value = input.TaxNumber == "settings" ? context.Settings["baseUrl"] + "|" + context.Settings["apiKey"]
+            : (++_calls).ToString(CultureInfo.InvariantCulture);
+        return Task.FromResult(new TaxNumberCheck(true, value));
+    }
+    public void Dispose()
+    {
+        Log("disposed");
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FAIL_DISPOSE") == "true")
+            throw new InvalidOperationException("fixture disposer failure");
+    }
+    void Log(string action)
+    {
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FILE") is { Length: > 0 } file)
+            File.AppendAllText(file, action + " " + _id + "\n");
+    }
+}

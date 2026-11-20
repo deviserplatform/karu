@@ -39,6 +39,8 @@ public sealed class ApprovalUiCommandTests
         Assert.Equal(["approver", "status", "comment", "decidedAt"], block["columns"]!.AsArray().Select(c => (string?)c!["field"]));
         var definition = Assert.Single(block["definitions"]!.AsArray())!;
         Assert.Equal("Catalogue.ProductApproval", (string?)definition["name"]);
+        Assert.Equal(new[] { "ManagerReview", "FinanceReview" }, definition["steps"]!.AsArray().Select(s => (string?)s!["name"]));
+        Assert.Equal(new[] { "Manager review", "Finance review" }, definition["steps"]!.AsArray().Select(s => (string?)s!["label"]!["text"]));
         Assert.Equal(["Approved", "Rejected"], block["decisions"]!.AsArray().Select(d => (string?)d!["name"]));
         Assert.Null(Page(json, "BrandDetail")!["approvals"]);
     }
@@ -116,4 +118,14 @@ public sealed class ApprovalUiCommandTests
         Assert.Equal("Approvals", Groups(json)[^1]);
         AssertProductDetailBlock(json);
     }
+    [Fact]
+    public void Finance_has_my_approvals_and_product_read_without_write_permissions()
+    {
+        var json = Ui("--user", "finance.dev");
+        AssertMyApprovals(json);
+        Assert.NotNull(Page(json, "ProductDetail")!["approvals"]);
+        Assert.Null(Page(json, "ProductCreate"));
+        Assert.Null(Page(json, "ProductDetail")!["actions"]);
+    }
+
 }

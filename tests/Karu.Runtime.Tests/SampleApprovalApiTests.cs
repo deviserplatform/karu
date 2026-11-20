@@ -86,7 +86,7 @@ public sealed class SampleApprovalApiTests
         foreach (var command in new[] { "PublishProduct", "RejectPublication" })
             await Json(await manager.PostAsJsonAsync($"/api/command/catalogue/{command}/{published}", new { }), HttpStatusCode.Forbidden);
         Assert.Equal("Draft", (await Json(await manager.GetAsync($"{Data}/Product/{published}"), HttpStatusCode.OK)).GetProperty("status").GetString());
-        var approved = await TestSupport.Decide(manager, published, "Approved", "Looks good");
+        var approved = (await SampleApprovalSupport.Publish(manager, published, "Looks good")).RequestId;
         var after = await Json(await manager.GetAsync($"{Data}/Product/{published}"), HttpStatusCode.OK);
         Assert.Equal("Active", after.GetProperty("status").GetString());
         Assert.Contains("DiscontinueProduct", Actions(after));

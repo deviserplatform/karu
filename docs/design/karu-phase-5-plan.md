@@ -214,6 +214,15 @@ Then open the pull request into `main` on GitHub and merge it.
 
 ## Stage 5.2 — `add-scenario-tests`
 
+**Implemented:** shared scenario schema and KARU328 name validation; `karu test <folder> [feature]`
+with a fresh migrated SQLite database, fixed clock, persisted dev/synthetic identities, real engines and
+partial entity/approval/notification checks. The executable backoffice sample has eleven independent
+cases and ManagerReview followed by FinanceReview. See the [format](scenario-test-format.md) and
+[run instructions](../../README.md#model-scenarios). The full pilot is design-only; its order examples
+are checked through a declaration projection, without building or executing its missing extensions.
+Phase 5.3 CI/app-kit work and external notification channels remain separate. The workflow below is
+retained as the original implementation plan; this change is not archived by implementation.
+
 **Why.** Exit criterion 1 needs a BA to prove a feature works without writing code (ADR-0017, build step 9).
 
 **Scope.** The scenario format and runs, as settled. A new `schemas/scenarios.schema.json` (draft-07 subset, ADR-0011). `karu validate`

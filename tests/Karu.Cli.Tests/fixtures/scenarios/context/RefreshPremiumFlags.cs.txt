@@ -1,0 +1,32 @@
+using Karu.Extensions.Sdk;
+
+namespace Catalogue.Extensions;
+
+public sealed class RefreshPremiumFlags : ScheduledJob, IAsyncDisposable
+{
+    readonly string _id = Guid.NewGuid().ToString("N");
+    public RefreshPremiumFlags()
+    {
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FAIL_JOB_CTOR") == "true")
+            throw new InvalidOperationException("unsafe-init " + Environment.GetEnvironmentVariable("TAX_REGISTRY_API_KEY")
+                + " " + Environment.GetEnvironmentVariable("SCENARIO_PROBE_FILE") + " SELECT private_value");
+        Log("job-created");
+    }
+    public override Task Run(JobContext context)
+    {
+        Log("job-ran");
+        throw new InvalidOperationException("Scenario preparation must not execute jobs.");
+    }
+    public ValueTask DisposeAsync()
+    {
+        Log("job-disposed");
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FAIL_JOB_DISPOSE") == "true")
+            throw new InvalidOperationException("private job disposer failure");
+        return ValueTask.CompletedTask;
+    }
+    void Log(string action)
+    {
+        if (Environment.GetEnvironmentVariable("SCENARIO_PROBE_FILE") is { Length: > 0 } file)
+            File.AppendAllText(file, action + " " + _id + "\n");
+    }
+}

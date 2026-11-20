@@ -1,0 +1,32 @@
+using Karu.Extensions.Sdk;
+namespace Catalogue.Extensions;
+
+[KaruContract("Catalogue.TwinWarranty")]
+public sealed class TwinWarranty : Rule
+{
+    public override RuleResult Check(EntityRecord input) => input.Get<decimal>("price") >= 1000m && input.Get<int>("warrantyMonths") < 12
+        ? RuleResult.Fail("warrantyMonths", "Premium products need at least 12 warranty months.") : RuleResult.Ok;
+}
+[KaruContract("Catalogue.PassingWarranty")]
+public sealed class PassingWarranty : Rule
+{
+    public override RuleResult Check(EntityRecord input) => RuleResult.Ok;
+}
+[KaruContract("Catalogue.ExplodingWarranty")]
+public sealed class ExplodingWarranty : Rule
+{
+    public override RuleResult Check(EntityRecord input) => input.Get<string>("sku") == "THROW"
+        ? throw new InvalidOperationException("secret-storage-connection-SQL") : RuleResult.Ok;
+}
+[KaruContract("Catalogue.PriceChangeRule")]
+public sealed class PriceChangeRule : Rule
+{
+    public override RuleResult Check(EntityRecord input) => input.Get<decimal>("percent") == 99m
+        ? RuleResult.Fail("price", "Subscriber refused.") : RuleResult.Ok;
+}
+[KaruContract("Customers.AddressAllowed")]
+public sealed class AddressAllowed : Rule
+{
+    public override RuleResult Check(EntityRecord input) => input.Get<string>("label") == "Forbidden"
+        ? RuleResult.Fail(null, "Address refused.") : RuleResult.Ok;
+}

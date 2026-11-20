@@ -1,0 +1,50 @@
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true }
+      name: { type: string, required: true }
+      price: { type: decimal, precision: 12, scale: 2 }
+      quantity: { type: int }
+      flag: { type: bool }
+      day: { type: date }
+      stamp: { type: datetime }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+      brand: { ref: Brand }
+      premium: { type: bool, computed: IsPremium, stored: true }
+    rules: [PremiumNeedsWarranty]
+  Brand:
+    fields:
+      name: { type: string, unique: true }
+queries:
+  AllProducts: { from: Product, select: [sku] }
+contracts:
+  IsPremium: { kind: calculation, input: Product, output: bool }
+  PremiumNeedsWarranty: { kind: rule, input: Product }
+stateMachines:
+  Product.status:
+    Draft: [Active]
+commands:
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+  RepriceProduct:
+    on: Product
+    input: { percent: { type: decimal, precision: 12, scale: 2, required: true } }
+    sets: { price: $input.percent }
+  CreateProduct:
+    on: Product
+    kind: create
+approvals:
+  ProductApproval:
+    on: Product
+    trigger: { enters: Draft }
+    steps:
+      - { name: ManagerReview, approvers: { role: Manager }, rule: any }
+      - { name: FinanceReview, approvers: { role: Finance }, rule: any }
+    onApproved: PublishProduct
+    onRejected: PublishProduct
+permissions:
+  Product: { read: [Manager], create: [Manager], update: [Manager], delete: [Manager] }
+  Brand: { read: [Manager] }
+  PublishProduct: [System]
+  RepriceProduct: [Manager]

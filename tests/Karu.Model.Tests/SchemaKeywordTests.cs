@@ -25,8 +25,8 @@ public class SchemaKeywordTests
     public void Schemas_use_only_keywords_both_validators_enforce()
     {
         var files = Directory.GetFiles(TestPaths.Schemas, "*.json");
-        Assert.Equal(8, files.Length);
-        Assert.Equal(["app", "connectors", "datasources", "identity", "jobs", "manifest", "notifications", "ui"],
+        Assert.Equal(9, files.Length);
+        Assert.Equal(["app", "connectors", "datasources", "identity", "jobs", "manifest", "notifications", "scenarios", "ui"],
             files.Select(f => Path.GetFileName(f).Replace(".schema.json", "")).Order(StringComparer.Ordinal));
         var found = files.SelectMany(f => Forbidden(File.ReadAllText(f), Path.GetFileName(f))).ToList();
         Assert.True(found.Count == 0, "forbidden keywords: " + string.Join(", ", found));
@@ -51,7 +51,7 @@ public class SchemaKeywordTests
     [Fact]
     public void Embedded_schemas_are_the_files_under_schemas()
     {
-        foreach (var name in new[] { "manifest", "app", "datasources", "ui", "identity", "notifications", "connectors", "jobs" })
+        foreach (var name in new[] { "manifest", "app", "datasources", "ui", "identity", "notifications", "connectors", "jobs", "scenarios" })
         {
             var file = File.ReadAllText(Path.Combine(TestPaths.Schemas, name + ".schema.json"));
             Assert.Equal(file, Schema.SchemaCheck.ReadEmbedded(name + ".schema.json"));

@@ -14,6 +14,7 @@ internal static class SampleCustomers
     /// <summary>Removes the customers feature and its 0004 and 0005 scripts from a sample copy.</summary>
     public static void Remove(string model)
     {
+        SampleApprovals.RemoveScenarios(model);
         var app = Path.Combine(model, "app.yaml");
         var yaml = File.ReadAllText(app);
         Assert.Contains(Listed, yaml);
@@ -50,6 +51,7 @@ internal static class SampleCustomers
         Directory.CreateDirectory(target);
         foreach (var f in Directory.GetFiles(Path.Combine(sample, "features", "customers")))
             File.Copy(f, Path.Combine(target, Path.GetFileName(f)), true);
+        SampleApprovals.RemoveScenarios(model);
         if (taxNumber) return;
         var customers = Path.Combine(target, "customers.app.yaml");
         var yaml = File.ReadAllText(customers);

@@ -94,9 +94,10 @@ events:
 subscribers:
   - { on: ProductRepriced, handler: RecordPriceChange }
 
-# A new product enters its default Draft state and waits for one signed-in Manager (design D11). The Manager must have
-# signed in (POST /api/session) before products can be created. Decide via GET /api/approvals/pending and
-# POST /api/approvals/{assignmentId}/decision; an Admin soft delete cancels a stuck run.
+# A new product enters Draft and waits for ManagerReview followed by FinanceReview, both any.
+# Sign in manager.dev and finance.dev (POST /api/session) before creating products: only persisted users are assigned.
+# Manager approval leaves Draft; Finance approval runs System-only publication. Either review can reject with a comment.
+# Decide via GET /api/approvals/pending and POST /api/approvals/{assignmentId}/decision; an Admin soft delete cancels a stuck run.
 approvals:
   ProductApproval:
     on: Product
@@ -106,6 +107,9 @@ approvals:
         approvers: { role: Manager }
         rule: any
         escalate: { after: P2D, to: { role: Admin } }
+      - name: FinanceReview
+        approvers: { role: Finance }
+        rule: any
     onApproved: PublishProduct
     onRejected: { command: RejectPublication, input: { reason: $comment } }
 
@@ -124,7 +128,7 @@ notifications:
     message: { key: catalogue.notifications.productApprovalOverdue, text: 'Product {sku} ({name}) is overdue for approval' }
 
 permissions:
-  Product:            { read: [Sales, Warehouse, Support, Manager, Admin], create: [Manager], update: [Manager], delete: [Admin] }
+  Product:            { read: [Sales, Warehouse, Support, Manager, Admin, Finance], create: [Manager], update: [Manager], delete: [Admin] }
   Brand:              { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   Category:           { read: [Sales, Manager], create: [Manager], update: [Manager], delete: [Admin] }
   PublishProduct:     [System]

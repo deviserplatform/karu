@@ -253,9 +253,10 @@ Run against a temp copy so the repository stays clean. The sample declares roles
 (change add-commands-and-state-machines), so it runs in Development and every call but `/api/session` needs a signed-in
 dev user (here `manager.dev`, kept in a cookie jar). Product bodies carry no `status`: a new product is Draft and
 starts the sample's `ProductApproval` (change add-approvals-engine). `PublishProduct` is `[System]`: nobody runs it
-directly; it runs as the approval's completion when a Manager approves, in the browser or through the approval API.
-A Manager must have signed in with `POST /api/session` before products can be created (only persisted, signed-in users
-are assigned; otherwise the create is 422 `approvalUnavailable` and nothing is stored).
+directly; it runs only after ManagerReview and then FinanceReview approve, through the browser or approval API.
+Sign in manager.dev and finance.dev with `POST /api/session` before creating products: only persisted users
+are assigned. Manager approval leaves Draft with Finance pending; Finance approval publishes. Missing eligible
+users refuse creation or step activation with `approvalUnavailable` and roll back that transaction.
 
 ```bash
 export PATH=$HOME/.dotnet:$PATH
@@ -264,6 +265,7 @@ dotnet run --project src/Karu.Cli -- migrate $T/backoffice
 dotnet run --project src/Karu.Runtime -- --model $T/backoffice --environment Development --urls http://localhost:5180   # separate terminal
 
 curl -si -c $T/jar -X POST localhost:5180/api/session -H 'content-type: application/json' -d '{"user":"manager.dev"}'
+curl -si -c $T/finance -X POST localhost:5180/api/session -H 'content-type: application/json' -d '{"user":"finance.dev"}'
 curl -si -b $T/jar localhost:5180/api/metadata
 curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Brand -H 'content-type: application/json' -d '{"name":"Lumina"}'
 curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Category -H 'content-type: application/json' -d '{"name":"Televisions"}'
@@ -273,6 +275,11 @@ curl -si -b $T/jar -X POST localhost:5180/api/command/catalogue/PublishProduct/1
 curl -si -b $T/jar localhost:5180/api/approvals/pending
 curl -si -b $T/jar -X POST localhost:5180/api/approvals/1/decision -H 'content-type: application/json' \
   -d '{"decision":"Approved","comment":"Ready"}'
+curl -si -b $T/jar localhost:5180/api/data/catalogue/Product/1   # still Draft
+curl -si -b $T/finance localhost:5180/api/approvals/pending
+# On this empty copy Finance's assignment is 2; use the actual assignmentId returned by pending in your app.
+curl -si -b $T/finance -X POST localhost:5180/api/approvals/2/decision -H 'content-type: application/json' \
+  -d '{"decision":"Approved","comment":"Finance ready"}'
 curl -si -b $T/jar localhost:5180/api/approvals/record/catalogue/Product/1
 curl -si -b $T/jar localhost:5180/api/data/catalogue/Product/1
 curl -si -b $T/jar 'localhost:5180/api/data/catalogue/Product?sort=brand'
@@ -287,19 +294,24 @@ Expected: the sign-in is 200 with `"user":{"name":"manager.dev","roles":["Manage
 `"price":"1299.00"`, `"status":"Draft"` and `"_actions":["update"]`; the direct PublishProduct 403; the pending list
 one item with `"assignmentId":1`, `"definition":"Catalogue.ProductApproval"`, `"recordId":1`,
 `"stepName":"ManagerReview"` and `"display":"55\" OLED TV"`; the decision 200
-`{"assignmentId":1,"requestId":1,"status":"Approved"}`; the record approvals one Approved request whose
-`ManagerReview` step lists manager.dev's assignment `"status":"Approved"`, `"comment":"Ready"`, `"canDecide":false`;
+`{"assignmentId":1,"requestId":1,"status":"Pending"}`, with Product still Draft and FinanceReview Active.
+Finance sees its own pending assignment; its decision returns Approved and completes publication.
+The record approvals API then returns one Approved request whose
+`ManagerReview` and `FinanceReview` steps are Approved; manager.dev retains comment Ready and finance.dev
+retains Finance ready, each with `canDecide:false`;
 the product read `"status":"Active"`; the list holds that product; the query returns
 `{"items":[{"id":1,"sku":"TV-55-OLED",...,"brand.name":"Lumina",...}],"total":1,"page":1,"size":20}`; the lookup
 returns `{"items":[{"id":1,"display":"Lumina"}],"total":1}`; `/api/nope` is 404 with the error body; the call
 without a cookie is 401. Every response carries `X-Karu-Model-Commit` (`unknown` for a copy outside Git).
 
 In the browser (`cd web && npm run build`, then run the runtime with `--web-root $PWD/web/dist/karu-web/browser` (an absolute path: `dotnet run` resolves relative paths against the project folder), or
-`npx playwright test e2e/smoke.spec.ts` which does this through `e2e/serve.sh`): sign in as `manager.dev`, create a
+`npx playwright test e2e/smoke.spec.ts e2e/sample-two-step.spec.ts` which does this through `e2e/serve.sh`):
+first sign in as finance.dev once to persist its eligibility, then sign in as `manager.dev`, create a
 product, open **My approvals** in the `Approvals` navigation group, follow the row's record link, and choose
 **Approve** (or **Reject**) on your own assignment in the product's **Approvals** list; the dialog takes an optional
-comment of at most 2000 characters. The product turns Active (or stays Draft) and the list shows the decision with its
-comment. `warehouse.dev` sees the Approvals list of a product but no My approvals item and no decision buttons.
+comment of at most 2000 characters. Manager approval leaves Draft. Sign in as finance.dev, open My approvals,
+and approve FinanceReview to publish; Finance can read the Active product but has no Product write permission.
+Either review can reject, leaving Draft and retaining its comment in the list and audit. `warehouse.dev` sees the Approvals list of a product but no My approvals item and no decision buttons.
 
 Rejecting instead (`{"decision":"Rejected","comment":"Not ready"}`) runs the `[System]` `RejectPublication`, whose
 handler changes nothing: the product stays Draft and the comment is kept in the approval audit
@@ -521,7 +533,8 @@ list is unpaged and the request never writes anything.
 ```json
 {"items":[{"requestId":8,"definition":"Catalogue.ProductApproval","status":"Pending","requestedAt":"2026-11-08T10:00:00.123Z","completedAt":null,"requestedBy":"manager.dev","modelCommit":"3f9c...",
   "steps":[{"stepNo":1,"stepName":"ManagerReview","status":"Active","rule":"any","activatedAt":"2026-11-08T10:00:00.123Z","completedAt":null,
-    "assignments":[{"assignmentId":12,"approver":"manager.dev","status":"Pending","comment":null,"decidedAt":null,"canDecide":true}]}]}]}
+    "assignments":[{"assignmentId":12,"approver":"manager.dev","status":"Pending","comment":null,"decidedAt":null,"canDecide":true}]},
+    {"stepNo":2,"stepName":"FinanceReview","status":"Waiting","rule":"any","activatedAt":null,"completedAt":null,"assignments":[]}]}]}
 ```
 
 Any signed-in reader of the record sees every run, approver, status and comment.
@@ -1242,3 +1255,22 @@ The startup log ends with `data source postgres, dialect postgresql`. Then run t
 [Hand verification](#hand-verification); the statuses and bodies are the same as on SQLite. To start again, stop the
 runtime and `podman exec karu-postgres dropdb -U karu karu_backoffice`. Backend tests use the same container through
 `KARU_TEST_POSTGRES` (see `AGENTS.md`); they create and drop `t_<guid>` schemas in database `karu`.
+
+Sample API test setup distinguishes a single assignment decision (`TestSupport.Decide`)
+from completed publication (`SampleApprovalSupport.Publish`). Publication setup inspects
+the declared steps, provisions Finance when required, decides ManagerReview as Manager
+and FinanceReview as Finance, and restores Manager. OIDC tests use separate provider
+identities with persisted roles. Runtime model-copy helpers remove executable scenario
+files before altering declarations or rewinding migration history; runner tests retain
+and execute those files separately.
+
+### Model scenario runs
+
+Build extensions separately with `dotnet build Karu.slnx`, then run
+`dotnet run --project src/Karu.Cli -- test samples/backoffice [catalogue|customers]`
+(omit the bracketed selection to run all cases). Use the literal feature name, without brackets.
+The runner provisions all dev users, uses private migrated SQLite databases and fixed clocks,
+uses Development fake connector bindings, and starts no runtime host, OIDC, scheduler, escalation
+or delivery worker. It never points at the deployment database. See the root README and
+[scenario grammar](../../docs/design/scenario-test-format.md); external adapters can still have
+external/global effects. No count, absence, query, tombstone or audit assertion is supported.

@@ -30,6 +30,10 @@ public static class JobMatcher
     /// <param name="requireAll">True: a contract no class names is a problem. False (a project is not built or loadable and
     /// may hold it): such contracts are left unbound without a problem.</param>
     public static JobMatchResult Match(JobBindingDef jobs, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll = true)
+        => Match(jobs, assemblies, requireAll, null);
+
+    /// <summary>Reports constructor-validation instances to their lifetime owner without executing the jobs.</summary>
+    public static JobMatchResult Match(JobBindingDef jobs, IReadOnlyList<ExtensionAssembly> assemblies, bool requireAll, Action<object>? onCreated, Func<Exception, string>? describeException = null)
     {
         ArgumentNullException.ThrowIfNull(jobs);
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -67,12 +71,15 @@ public static class JobMatcher
                 problems.Add(Problem(JobProblemKind.Unusable, $"{name} must be a public, non-abstract class with a public parameterless constructor."));
                 continue;
             }
-            try { Activator.CreateInstance(type); }
+            object instance;
+            try { instance = Activator.CreateInstance(type)!; }
             catch (System.Reflection.TargetInvocationException e)
             {
-                problems.Add(Problem(JobProblemKind.Throws, $"{name} could not be created: {(e.InnerException ?? e).Message}"));
+                var cause = e.InnerException ?? e;
+                problems.Add(Problem(JobProblemKind.Throws, $"{name} could not be created: {describeException?.Invoke(cause) ?? cause.Message}"));
                 continue;
             }
+            onCreated?.Invoke(instance);
             bound.Add(name, new BoundJob(name, type, assemblies.First(a => a.Types.Contains(type)).Name));
         }
         return new JobMatchResult(problems, bound);

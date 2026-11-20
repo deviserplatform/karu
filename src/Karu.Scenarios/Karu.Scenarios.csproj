@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Model\Karu.Model.csproj" />
+    <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />
+    <ProjectReference Include="..\Karu.Data.Sqlite\Karu.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\Karu.Extensions\Karu.Extensions.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

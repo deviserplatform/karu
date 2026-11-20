@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
-import { decide } from './fixtures';
+import { publishSampleProduct } from './fixtures';
 
 // add-handlers-and-events task 9.5: the real runtime over the sample with its built extension project (serve.sh).
 // RepriceProduct (Active products only, input `percent`) runs the handler ApplyPriceChange and emits ProductRepriced,
@@ -28,7 +28,7 @@ async function activeProduct(request: APIRequestContext, ti: Ti, sku: string, pr
   });
   expect(res.status(), await res.text()).toBe(201);
   const id: number = (await res.json()).id;
-  expect((await decide(request, id)).status).toBe('Approved');
+  expect((await publishSampleProduct(request, id)).status).toBe('Approved');
   return id;
 }
 

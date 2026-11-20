@@ -160,6 +160,14 @@ Correct all pilot orders examples to this grammar, filling customer/value object
 
 Dependency/waves: group 1 documents/schema/loader; groups 2 (names) and 3 (runner foundation) after 1 with disjoint files; group 4 (fixtures/resolution) after 2,3; group 5 (actions) after 4; group 6 (expectations/reporting) after 5; group 7 (CLI) after 6; groups 8 (backend helper compatibility) and 9 (browser helper compatibility) after 7 with disjoint files; group 10 changes sample/scenarios and sample-derived assertions/docs after 8,9; group 11 is integration only. Every group has its own tests/docs; no docs-only trailing group.
 
+### D11. Regression-gate baseline exceptions (decided during apply)
+
+The user approved retaining the two deliberately pinned baseline skips from commit `bad8a8c`, rather than expanding this change to resolve the separate D9 stale-pending-approval re-entry finding:
+- `Karu.Data.Sqlite.Tests.ApprovalCancellationTests.Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing`
+- `Karu.Data.PostgreSql.Tests.ApprovalCancellationTests.Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing`
+
+These are the only permitted backend skips. PostgreSQL regression coverage still requires `KARU_TEST_POSTGRES` and a reachable server; new skips and skips caused by disabled/unconfigured provider execution fail acceptance. Report both exact exceptions and their counts in every full gate. Keep the stale-run finding unresolved and visible; do not remove its assertions, unskip it without a fix, or claim a zero-skip backend run. The required frontend gate retains its existing viewport-specific skips and must introduce no new skips.
+
 ## Risks / Trade-offs
 
 - Direct setup can construct business-invalid states -> intentional fixture power; validate storage shape and constraints, keep normal engines exclusive to when, document the distinction.

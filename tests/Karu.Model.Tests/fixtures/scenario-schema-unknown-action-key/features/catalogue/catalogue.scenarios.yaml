@@ -1,0 +1,9 @@
+scenarios:
+  - name: Example
+    given: {}
+    when:
+      command: RepriceProduct
+      on: TV-1
+      as: { user: manager.dev }
+      results: []
+    expect: { Product: [{ sku: TV-1 }] }

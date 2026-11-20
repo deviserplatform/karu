@@ -1,5 +1,6 @@
 using Karu.Model.Diagnostics;
 using Karu.Model.Schema;
+using Karu.Model.Scenarios;
 using Karu.Model.Themes;
 using Karu.Model.Yaml;
 
@@ -14,6 +15,9 @@ public sealed record LoadedSqlFile(string Path, string Text);
 public sealed record LoadedFeature(string Folder, YScalar Item, YamlFile? App)
 {
     public YamlFile? Ui { get; init; }
+    /// <summary>The optional positioned scenario document, separate from all production models.</summary>
+    public YamlFile? Scenarios { get; init; }
+    public ScenarioSuite? ScenarioSuite { get; init; }
 
     /// <summary>The <c>&lt;File&gt;.&lt;dialect&gt;.sql</c> files of the feature folder keyed by file name
     /// (BrandSummary.sqlite.sql). Whether a file is used is decided by the sql file rules.</summary>
@@ -109,7 +113,8 @@ public static class ModelLoader
                     $"feature '{s.Value}' is listed in app.yaml, but there is no folder features/{s.Value}"));
                 continue;
             }
-            YamlFile? app = null, ui = null;
+            YamlFile? app = null, ui = null, scenarios = null;
+            ScenarioSuite? suite = null;
             var sqlFiles = new Dictionary<string, LoadedSqlFile>(StringComparer.Ordinal);
             foreach (var file in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.Ordinal))
             {
@@ -124,6 +129,11 @@ public static class ModelLoader
                     ui = YamlTreeLoader.Load(file, Show(file), diags);
                     ValidateFile(ui, SchemaCheck.Ui, diags);
                 }
+                else if (name == $"{s.Value}.scenarios.yaml")
+                {
+                    scenarios = YamlTreeLoader.Load(file, Show(file), diags);
+                    suite = ScenarioParser.Parse(scenarios, diags);
+                }
                 else if (SqlFileName.IsMatch(name))
                     sqlFiles[name] = new LoadedSqlFile(Show(file), File.ReadAllText(file, new System.Text.UTF8Encoding(false)).Replace("\r\n", "\n"));
                 else
@@ -132,7 +142,7 @@ public static class ModelLoader
             }
             if (app == null)
                 diags.Add(Diagnostic.Error(s, Codes.FeatureMissing, $"feature folder features/{s.Value} has no {s.Value}.app.yaml"));
-            model.Features.Add(new LoadedFeature(s.Value, s, app) { Ui = ui, SqlFiles = sqlFiles });
+            model.Features.Add(new LoadedFeature(s.Value, s, app) { Ui = ui, Scenarios = scenarios, ScenarioSuite = suite, SqlFiles = sqlFiles });
         }
         if (Directory.Exists(featuresDir))
             foreach (var d in Directory.GetDirectories(featuresDir).OrderBy(x => x, StringComparer.Ordinal))

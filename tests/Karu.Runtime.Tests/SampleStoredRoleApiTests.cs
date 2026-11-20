@@ -100,7 +100,7 @@ public sealed class SampleStoredRoleApiTests
             var pending = await PendingOf(manager);
             Assert.Contains(after, pending);
             Assert.DoesNotContain(before, pending); // the existing assignment stays with admin.dev
-            await TestSupport.Decide(manager, after);
+            await SampleApprovalSupport.Publish(manager, after);
             Assert.Equal("Active", (await Json(await manager.GetAsync($"{Data}/Product/{after}"), HttpStatusCode.OK)).GetProperty("status").GetString());
             using (var db = provider.Connections.Open())
                 Assert.Equal(new[] { "Manager", "Sales" }, db.Query<string>("SELECT r.role FROM karu_user_role r JOIN karu_user u ON u.id = r.user_id WHERE u.subject = 'dev:manager.dev' ORDER BY r.role").ToArray());

@@ -100,7 +100,7 @@ internal static class SampleRowFilterCases
 
         // "Platform completion is not filtered" for the approver, and the published product becomes visible to Sales
         Assert.Equal(3, (await SampleApi.Send(sales, "GET", SampleApi.Products)).Total);
-        await TestSupport.Decide(manager, draft, "Approved", "Ready");
+        await SampleApprovalSupport.Publish(manager, draft, "Ready");
         var after = await SampleApi.Send(sales, "GET", SampleApi.Products + "?size=50");
         Assert.Equal(4, after.Total);
         Assert.Contains("DRF-1", after.Skus);

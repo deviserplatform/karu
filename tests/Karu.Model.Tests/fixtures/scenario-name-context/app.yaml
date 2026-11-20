@@ -1,0 +1,4 @@
+schemaVersion: 1
+name: Scenarios
+features: [catalogue, customers]
+roles: [Manager, Finance, Support]
