@@ -26,6 +26,9 @@ dotnet run --project src/Karu.Cli -- validate samples/backoffice
 # 2. Write a migration after changing the model (the pilot already has 0001_create_catalogue.sql and 0002_add_premium.sql)
 dotnet run --project src/Karu.Cli -- migrations add samples/backoffice
 
+# 2b. Check that the model, its snapshot and the migration scripts agree (exit 1 names each difference, writes nothing)
+dotnet run --project src/Karu.Cli -- migrations check samples/backoffice
+
 # 3. Create/update the database (samples/backoffice/data/backoffice.db, git-ignored)
 dotnet run --project src/Karu.Cli -- migrate samples/backoffice
 
@@ -62,8 +65,22 @@ reported as skipped otherwise.
 | `tests/Karu.Extensions.Testing.Tests` | the extension test helpers (`ExtensionTestHost`) |
 | `tests/Karu.Cli.Tests` | `karu validate`, `test`, `ui`, `migrations add` and `migrate` |
 | `tests/Karu.Runtime.Tests` | the HTTP API, startup checks and the sample over HTTP on SQLite and PostgreSQL |
+| `tests/Karu.Tools.Tests` | the `tools/` checks: licence check and agent trailer check |
 | `samples/backoffice/extensions/Catalogue.Extensions.Tests` | the sample's calculation and rule, through the test helpers |
 | `web/e2e` (Playwright) | the web app against the real runtime, desktop and phone viewports |
+
+## Licences
+
+Dependencies must have open-source licences: `dotnet run tools/licence-check.cs` (after `dotnet restore Karu.slnx` and `npm ci` in `web/`) fails on any other. Agent commits must carry a `Requested-by:` trailer: `dotnet run tools/agent-trailer-check.cs -- main HEAD`. Both are described in [tools/README.md](tools/README.md).
+
+## Branch protection
+
+CI (`.github/workflows/ci.yml`) only gates merges once `main` is protected. Switch these GitHub settings on by hand (Settings > Branches > branch protection rule for `main`):
+
+- Require a pull request before merging, with 1 required approving review, and dismiss stale approvals when new commits are pushed.
+- Require status checks to pass before merging, with the branch up to date: `backend`, `sample`, `web`, `licences` and `agent-trailers`.
+- Block force pushes and block deletion of `main`.
+- Optionally require review from Code Owners once `.github/CODEOWNERS` exists (copy it from `samples/backoffice/CODEOWNERS.example`).
 
 ## Model scenarios
 

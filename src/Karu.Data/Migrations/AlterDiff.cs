@@ -49,10 +49,7 @@ public static class AlterDiff
             {
                 foreach (var part in f.Parts)
                 {
-                    var candidates = new List<string>();
-                    if (f.RenamedFrom is { } oldField && part.RenamedFrom is { } oldPart) candidates.Add($"{oldField}.{oldPart}");
-                    if (f.RenamedFrom is { } of) candidates.Add($"{of}.{part.Name}");
-                    if (part.RenamedFrom is { } op) candidates.Add($"{f.Name}.{op}");
+                    var candidates = RenameCandidates(f, part);
                     var clone = new FieldDef(f.StorageName(part), part.Type, part.Column, part.Label, required: part.Required,
                         min: part.Min, max: part.Max, enumValues: part.EnumValues, enumLabels: part.EnumLabels,
                         precision: part.Precision, scale: part.Scale, readOnly: part.ReadOnly, defaultValue: part.Default,
@@ -63,7 +60,7 @@ public static class AlterDiff
             }
             else if (f.HasColumn)
             {
-                hints[f] = f.RenamedFrom is { } from ? [from] : [];
+                hints[f] = RenameCandidates(f, null);
                 newFields.Add(f);
             }
         }
@@ -191,6 +188,24 @@ public static class AlterDiff
         }
 
         return new(new AlterTable(entity, summary, columns, dropped, renamed, created), review, warnings, unsupported);
+    }
+
+    /// <summary>The old column names a field (or one part of a value field) may have been renamed from, in priority
+    /// order (D5): the declared <c>renamedFrom</c> of the field, of the part, or both. <paramref name="part"/> is null
+    /// for a plain field, whose only candidate is its own <c>renamedFrom</c>.</summary>
+    public static List<string> RenameCandidates(FieldDef field, FieldDef? part)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var candidates = new List<string>();
+        if (part is null)
+        {
+            if (field.RenamedFrom is { } from) candidates.Add(from);
+            return candidates;
+        }
+        if (field.RenamedFrom is { } oldField && part.RenamedFrom is { } oldPart) candidates.Add($"{oldField}.{oldPart}");
+        if (field.RenamedFrom is { } of) candidates.Add($"{of}.{part.Name}");
+        if (part.RenamedFrom is { } op) candidates.Add($"{field.Name}.{op}");
+        return candidates;
     }
 
     /// <summary>The D9 warning for a dropped and an added field of the same storage type without a hint.</summary>

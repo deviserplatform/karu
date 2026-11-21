@@ -55,7 +55,7 @@ Test:
 
 Then run B.
 
-- [ ] 1.1 Implement design D2 sections 1–2 (snapshot file, model against snapshot) in MigrationCheck. Extract `AlterDiff.RenameCandidates` without changing AlterDiff output. Verify in MigrationCheckTests:
+- [x] 1.1 Implement design D2 sections 1–2 (snapshot file, model against snapshot) in MigrationCheck. Extract `AlterDiff.RenameCandidates` without changing AlterDiff output. Verify in MigrationCheckTests:
   - every difference line of D2 for added/removed entities, a renamed table, added/removed fields, a `renamedFrom` rename (one line, no added/removed pair), a value-part rename, and each attribute change;
   - several differences at once, including an entity removal;
   - the formatting-only line and the hint line;
@@ -63,9 +63,9 @@ Then run B.
   - format version 1 and invalid JSON.
 
   Verify that AlterDiffTests and SnapshotDiffTests stay green unchanged.
-- [ ] 1.2 Implement D2 section 3 (alignment by number, distinct declared dialects only, undeclared folders ignored, snapshot-without-scripts). Verify the missing-number, same-number/different-name and duplicate-number lines, the sqlite-only model passing, and the empty-folders-with-tables failure.
-- [ ] 1.3 Implement D2 section 4 (placeholders through `ReviewPlaceholder.Find`). This is design D1.1, please review: it is a separate task so it can be dropped. Verify the spec scenarios: the generated `0006_add_ean.sql` with only the SQLite call replaced fails naming the PostgreSQL script and line; with both replaced and the text left in a comment, it passes.
-- [ ] 1.4 Wire `migrations check <folder>` into Program.cs with the D3 usage line. Verify in MigrationsCheckCommandTests:
+- [x] 1.2 Implement D2 section 3 (alignment by number, distinct declared dialects only, undeclared folders ignored, snapshot-without-scripts). Verify the missing-number, same-number/different-name and duplicate-number lines, the sqlite-only model passing, and the empty-folders-with-tables failure.
+- [x] 1.3 Implement D2 section 4 (placeholders through `ReviewPlaceholder.Find`). This is design D1.1, please review: it is a separate task so it can be dropped. Verify the spec scenarios: the generated `0006_add_ean.sql` with only the SQLite call replaced fails naming the PostgreSQL script and line; with both replaced and the text left in a comment, it passes.
+- [x] 1.4 Wire `migrations check <folder>` into Program.cs with the D3 usage line. Verify in MigrationsCheckCommandTests:
   - the sample exits 0 with `migrations match the model`;
   - every schema-migrations scenario through `Program.Run`;
   - exit 2 plus usage for `--database x.db`, for a missing folder argument and for an extra argument;
@@ -73,7 +73,7 @@ Then run B.
   - the "writes nothing" scenario: hash every file's bytes and last-write time before and after a failing run, confirm no `data/` folder or `*.db` exists, and confirm that setting `KARU_DATASOURCE` to an unknown name changes nothing.
 
   Verify that the existing usage substring tests pass.
-- [ ] 1.5 Add the ADR-0006 More Information bullet (`migrations check`, what it compares, read-only, used by CI). Run the group test command and B.
+- [x] 1.5 Add the ADR-0006 More Information bullet (`migrations check`, what it compares, read-only, used by CI). Run the group test command and B.
 
 ## 2. Licence check and the tools test project
 
@@ -93,15 +93,15 @@ Test:
 
 Then run B.
 
-- [ ] 2.1 Create the tools test project per design D8: the same test package versions as Karu.Data.Tests, a ProjectReference to src/Karu.Model, registered in Karu.slnx. Add ToolRunner, which runs `dotnet run --file <repo>/tools/<name>.cs -- <args>` through `DOTNET_HOST_PATH` with a timeout and captured output, in one collection with parallelisation disabled. Verify with `dotnet build Karu.slnx` and a smoke test that runs a tool with `--help`, or with bad arguments for exit 2.
-- [ ] 2.2 Implement the allow-list parser, NuGet discovery and nuspec reading (design D5): solution projects plus referenced projects, transitive packages, the four reported-licence forms, and the missing-assets and missing-nuspec errors. Verify in LicenceCheckTests with generated fixtures:
+- [x] 2.1 Create the tools test project per design D8: the same test package versions as Karu.Data.Tests, a ProjectReference to src/Karu.Model, registered in Karu.slnx. Add ToolRunner, which runs `dotnet run --file <repo>/tools/<name>.cs -- <args>` through `DOTNET_HOST_PATH` with a timeout and captured output, in one collection with parallelisation disabled. Verify with `dotnet build Karu.slnx` and a smoke test that runs a tool with `--help`, or with bad arguments for exit 2.
+- [x] 2.2 Implement the allow-list parser, NuGet discovery and nuspec reading (design D5): solution projects plus referenced projects, transitive packages, the four reported-licence forms, and the missing-assets and missing-nuspec errors. Verify in LicenceCheckTests with generated fixtures:
   - a transitive `GPL-3.0-only` package fails naming nuget, name, version and licence;
   - a URL-only nuspec reports `url:<url>`;
   - a file licence reports `file:<path>`;
   - not-restored and missing-nuspec cases fail with the restore hint;
   - an exception without a reason fails naming its line.
-- [ ] 2.3 Implement the npm walk and expression evaluation (D5): scoped and nested packages at any depth, `.`-entries skipped, the root package excluded, legacy forms, deduplication; OR, AND, parentheses, WITH, case-insensitive ids, unparsable expressions. Verify the nested `@s/b` `SSPL-1.0` failure, the missing node_modules hint, the dual and conjunctive passes, the exact-licence exception mismatch (caniuse-lite `CC-BY-SA-4.0`), the unused-exception warning, sorted output and the success counts line.
-- [ ] 2.4 Write `tools/licences.allow.txt` (D6) and `tools/README.md`. Verify:
+- [x] 2.3 Implement the npm walk and expression evaluation (D5): scoped and nested packages at any depth, `.`-entries skipped, the root package excluded, legacy forms, deduplication; OR, AND, parentheses, WITH, case-insensitive ids, unparsable expressions. Verify the nested `@s/b` `SSPL-1.0` failure, the missing node_modules hint, the dual and conjunctive passes, the exact-licence exception mismatch (caniuse-lite `CC-BY-SA-4.0`), the unused-exception warning, sorted output and the success counts line.
+- [x] 2.4 Write `tools/licences.allow.txt` (D6) and `tools/README.md`. Verify:
   - RepositoryLicenceTests runs the real check on the repository and requires exit 0. It is a NodeModulesFact, skipped only when `web/node_modules` is absent.
   - A shipped-allow-list test asserts exactly the seven ids and a reason on every exception.
   - `dotnet run tools/licence-check.cs` from the root prints the pass line.
@@ -125,20 +125,20 @@ Test:
 
 Then run B.
 
-- [ ] 3.1 Write the three `.vscode` files per design D9. Verify in AppRepositoryKitTests:
+- [x] 3.1 Write the three `.vscode` files per design D9. Verify in AppRepositoryKitTests:
   - every sample `.yaml` file (outside bin/obj/data) matches exactly one mapped glob, and that schema is the one in the D9 table;
   - every schema path exists relative to the sample folder;
   - the YAML 1.2, SchemaStore and CRD settings;
   - the extensions list;
   - running the problem-matcher regex over real `validate` output from a temp copy with a misspelled feature yields matching file, line, column, severity, code and message for every diagnostic line.
-- [ ] 3.2 Write AGENTS.md (D9 sections: layout, ownership, naming, commands, the generated-migration rule, commit trailers) and CODEOWNERS.example. Verify:
+- [x] 3.2 Write AGENTS.md (D9 sections: layout, ownership, naming, commands, the generated-migration rule, commit trailers) and CODEOWNERS.example. Verify:
   - every `karu ...` line in the guide's code blocks names a command and argument shape from `Program.Usage`;
   - the `validate .` and `migrations check .` lines, mapped to the sample folder, exit 0 through `Program.Run`;
   - the guide mentions every required folder, the trailer and the hand-edit rule;
   - the CODEOWNERS lines are exactly the four D9 entries.
 
   Check the guide by hand against the root AGENTS.md and ADR-0006/0011/0015/0017 for contradictions, and note the check in the commit message.
-- [ ] 3.3 Prove that the kit does not affect the model: `validate` output on temp copies of the sample with and without the kit files is identical, and SampleScenarioTests stay green. Add the ADR-0011 bullet. Run B.
+- [x] 3.3 Prove that the kit does not affect the model: `validate` output on temp copies of the sample with and without the kit files is identical, and SampleScenarioTests stay green. Add the ADR-0011 bullet. Run B.
 
 ## 4. Agent trailer check and docs
 
@@ -162,7 +162,7 @@ Test:
 
 Then run B.
 
-- [ ] 4.1 Implement the trailer check per design D7. Verify in AgentTrailerCheckTests, using temp `git init` repositories with commits authored through `GIT_AUTHOR_*` and signing off:
+- [x] 4.1 Implement the trailer check per design D7. Verify in AgentTrailerCheckTests, using temp `git init` repositories with commits authored through `GIT_AUTHOR_*` and signing off:
   - an agent commit with a trailer passes;
   - a human commit without a trailer passes;
   - an agent commit without a trailer fails naming SHA, email and subject;
@@ -173,12 +173,12 @@ Then run B.
   - an unknown base fails with the resolve message;
   - a missing author list fails;
   - the counts line is printed on success.
-- [ ] 4.2 Write `.github/agent-authors.txt` and the guide's agent identity section (D10). Verify in AgentAuthorsTests:
+- [x] 4.2 Write `.github/agent-authors.txt` and the guide's agent identity section (D10). Verify in AgentAuthorsTests:
   - the list contains `hermes@agents.karu.invalid` and only email lines;
   - the guide section contains `Hermes (agent)`, the email, `--trailer "Requested-by:` and the no-global-config rule.
 
   Also verify that `dotnet run tools/agent-trailer-check.cs -- main HEAD` passes on this branch.
-- [ ] 4.3 Update the README (D10) and `tools/README.md`. Verify that every documented command runs as written from the root: `migrations check`, the licence check and the trailer check. Check that the Branch protection section names required review, the five job ids, and blocked force pushes and deletion (group 5's test asserts this against ci.yml). Run B.
+- [x] 4.3 Update the README (D10) and `tools/README.md`. Verify that every documented command runs as written from the root: `migrations check`, the licence check and the trailer check. Check that the Branch protection section names required review, the five job ids, and blocked force pushes and deletion (group 5's test asserts this against ci.yml). Run B.
 
 ## 5. CI workflow
 
@@ -198,7 +198,7 @@ Test:
 
 Then run B and F.
 
-- [ ] 5.1 Write `ci.yml` exactly per design D4. Re-verify the setup-node v7.1.0 SHA through `gh api repos/actions/setup-node/git/ref/tags/v7.1.0`, or curl on the same REST path when `gh` is missing, and record the command output in the commit message. Verify in WorkflowTests:
+- [x] 5.1 Write `ci.yml` exactly per design D4. Re-verify the setup-node v7.1.0 SHA through `gh api repos/actions/setup-node/git/ref/tags/v7.1.0`, or curl on the same REST path when `gh` is missing, and record the command output in the commit message. Verify in WorkflowTests:
   - the triggers, the read-only permissions, no job-level permissions, and no `secrets.` or `pull_request_target`;
   - the pin regex and version comment on every `uses:`, and the checkout/setup-dotnet SHAs equal to sdk-consumers.yml;
   - a positive timeout on every job, the bash default shell, and no continue-on-error, `|| true`, `|| :` or `set +e`;
@@ -208,14 +208,14 @@ Then run B and F.
   - the licences job order;
   - the agent-trailers `if`, `fetch-depth: 0`, the head-SHA checkout, and the SHAs passed through `env`;
   - sdk-consumers.yml's SHA-256 is unchanged.
-- [ ] 5.2 Add `retries: process.env['CI'] ? 1 : 0` and `forbidOnly: !!process.env['CI']` to playwright.config.ts. Verify that WorkflowTests asserts both strings, and that F passes locally (no `CI` set, so zero retries) with no new skips.
-- [ ] 5.3 Add the README Branch-protection test to WorkflowTests: every ci.yml job id appears as a required check, plus required review and the force-push/deletion block. Run each CI step's command locally in job order:
+- [x] 5.2 Add `retries: process.env['CI'] ? 1 : 0` and `forbidOnly: !!process.env['CI']` to playwright.config.ts. Verify that WorkflowTests asserts both strings, and that F passes locally (no `CI` set, so zero retries) with no new skips.
+- [x] 5.3 Add the README Branch-protection test to WorkflowTests: every ci.yml job id appears as a required check, plus required review and the force-push/deletion block. Run each CI step's command locally in job order:
   - sample: build, validate, migrations check, test;
   - licences: restore, `npm ci --ignore-scripts`, licence check;
   - agent-trailers: `dotnet run tools/agent-trailer-check.cs -- main HEAD`.
 
   Every command must exit 0. Record the outputs.
-- [ ] 5.4 Add the ADR-0017 bullet (CI runs scenarios and Playwright; drop "CI/app-kit integration" from the follow-up sentence) and the ADR-0020 bullet (CI and trailers enforce criterion 3). Add the design-plan and phase-5 status lines. Run B and F.
+- [x] 5.4 Add the ADR-0017 bullet (CI runs scenarios and Playwright; drop "CI/app-kit integration" from the follow-up sentence) and the ADR-0020 bullet (CI and trailers enforce criterion 3). Add the design-plan and phase-5 status lines. Run B and F.
 
 ## 6. Integration and acceptance evidence only
 
@@ -229,15 +229,15 @@ Test:
 
 Then run F.
 
-- [ ] 6.1 Run the command above and F. Inspect the totals: PostgreSQL tests must execute, and the only skips are the ones in design D11. Record the commands, totals and named skips.
-- [ ] 6.2 Run the phase gate's negative checks in disposable copies only, then delete the copies:
+- [x] 6.1 Run the command above and F. Inspect the totals: PostgreSQL tests must execute, and the only skips are the ones in design D11. Record the commands, totals and named skips.
+- [x] 6.2 Run the phase gate's negative checks in disposable copies only, then delete the copies:
   - a sample copy with a new Product field and no migration fails `migrations check`, naming the field;
   - a copy with a PostgreSQL script deleted fails, naming the dialect and number;
   - a licence fixture with an unlisted licence fails, naming package, version and licence;
   - a temp repository with a Hermes-authored commit without `Requested-by:` fails the trailer check.
 
   Confirm afterwards that the sample bytes are unchanged (`git status --porcelain samples/` is empty).
-- [ ] 6.3 Review the branch against the five delta specs and `git diff main --stat`:
+- [x] 6.3 Review the branch against the five delta specs and `git diff main --stat`:
   - no model, schema, migration, snapshot, package or sdk-consumers.yml change;
   - every `uses:` is pinned;
   - no masked failure;

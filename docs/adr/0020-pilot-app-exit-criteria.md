@@ -45,3 +45,4 @@ Chosen option: "Back office of a consumer-electronics web shop". Proposed featur
 
 * Source: design plan decision D20, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
 * Scale targets (ADR-0019) are set with this pilot.
+* CI and the `Requested-by:` trailer check (`.github/workflows/ci.yml`, add-ci-and-governance) enforce criterion 3's audit trail: every pull request is checked, and every agent commit names who asked for it.

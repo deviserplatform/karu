@@ -61,4 +61,5 @@ Chosen option: "YAML scenario tests, C# unit tests, Playwright smoke tests". A g
   FinanceReview. The full design pilot has only schema/context projection checks for order examples;
   its missing business contracts are not built or executed. Assertions do not cover counts, absence,
   tombstones, queries or audit. Jobs, escalation workers, OIDC and external delivery do not start in
-  scenario runs. CI/app-kit integration and external channels remain follow-up work.
+  scenario runs. External channels remain follow-up work.
+* CI (`.github/workflows/ci.yml`, add-ci-and-governance) runs `karu test` on the backoffice sample and the Playwright suite on every push and pull request.

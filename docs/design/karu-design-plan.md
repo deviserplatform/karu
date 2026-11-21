@@ -398,6 +398,7 @@ Git is the audit trail: every change is a commit with a named human or agent aut
 - **Editor support.** A JSON Schema for each file type gives autocomplete and inline errors in VS Code, for BAs and agents alike.
 - **CLI.** Commands such as `validate`, `diff`, `migrate`, `scaffold` and `run`, used locally, by agents and in CI.
 - **CI.** Validate the model, check migrations match the model, fail on any dependency without an open-source licence, run extension tests, then build.
+- **CI status.** `.github/workflows/ci.yml` implements this (add-ci-and-governance, Phase 5.3): backend and PostgreSQL tests, sample validate, migrations check and scenarios, Playwright, licence check and agent trailer check.
 - **Agent guide.** A short conventions file in each app repository so agents produce valid models on the first try.
 
 Decided (D11): BAs work in VS Code with JSON Schemas and Git for the MVP; a web editor is revisited after the pilot.

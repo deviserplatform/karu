@@ -73,7 +73,7 @@ New `src/Karu.Data/Migrations/MigrationCheck.cs`: `public static MigrationCheckR
    - Same entity with another table: `<Entity>: table renamed from <old> to <new>`.
    - Columns are matched by name, platform columns included. An added column whose current field (or value part) declares `renamedFrom` naming a removed old column is reported once as `<Entity>.<field>: renamed from <old>`, plus any attribute changes. Pairing uses `AlterDiff`'s candidate rules, extracted from its loop into a public static `AlterDiff.RenameCandidates(field, part)` (part null for plain fields; parameter types follow the current loop variables) and used by both callers. Do not duplicate the rules. `AlterDiff`'s output must not change; the existing alter-migration goldens prove that.
    - Remaining columns: `<Entity>.<column>: field added`, `<Entity>.<column>: field removed`, or `<Entity>.<column>: <attr> changed from <a> to <b>` (one line per attribute; attributes are `type`, `required`, `unique`, `precision`, `scale`, `reference`, `owner`).
-   - Column names are the snapshot's storage names; value parts read like `address_street`, as stored.
+   - Column names are the snapshot's storage names; value parts read like `billing.city`, as stored (`FieldDef.StorageName`; decided during apply, the earlier `address_street` example did not match the snapshot).
    - When no line was produced but `current.ToJson()` differs from the file text (CRLF normalised to LF, as `MigrationStatus` does), report `migrations/model-snapshot.json is not in the form karu migrations add writes (order or formatting); regenerate it`. A column order change is reported this way too.
    - When section 2 produced any line, end it with the hint line `run karu migrations add <folder> to write the migration and snapshot`.
 3. **Dialect alignment by number.** Only distinct declared dialects are used; folders of undeclared dialects are ignored. For each dialect, `ScriptFiles.List(migrations/<dialect>)`. For every number in the union, in ascending order:
@@ -224,7 +224,7 @@ The schema paths in `.vscode/settings.json` are relative to the sample folder, w
 
 | Schema | Globs |
 | --- | --- |
-| manifest.schema.json | `app.yaml` |
+| manifest.schema.json | `**/app.yaml` (as the spec; decided during apply) |
 | app.schema.json | `**/*.app.yaml` |
 | ui.schema.json | `**/*.ui.yaml` |
 | scenarios.schema.json | `**/*.scenarios.yaml` |
