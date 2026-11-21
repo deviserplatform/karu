@@ -1235,7 +1235,8 @@ password):
 
 ```bash
 podman run -d --name karu-postgres -e POSTGRES_USER=karu -e POSTGRES_PASSWORD=karu \
-  -e POSTGRES_DB=karu -p 5432:5432 -v karu-pgdata:/var/lib/postgresql/data docker.io/library/postgres:17-alpine
+  -e POSTGRES_DB=karu -p 5432:5432 -v karu-pgdata:/var/lib/postgresql/data docker.io/library/postgres:17-alpine \
+  -c max_connections=300   # the test projects need more than the default 100 (CI raises it the same way)
 podman start karu-postgres   # later runs
 ```
 

@@ -46,6 +46,16 @@ jobs:
         run: dotnet build-server shutdown
       - name: Build solution
         run: dotnet build Karu.slnx --no-restore -p:UseSharedCompilation=false
+      # Service containers take no server arguments, and a stock postgres:17 allows 100 connections. The test projects
+      # need more (the dev container in src/Karu.Runtime/README.md runs with 300), so raise it and restart the service.
+      - name: Raise PostgreSQL max_connections
+        env:
+          PG: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec "$PG" psql -U karu -d karu -c "ALTER SYSTEM SET max_connections = 300" &&
+          docker restart "$PG" &&
+          for i in $(seq 1 30); do docker exec "$PG" pg_isready -U karu -d karu && break; sleep 2; done &&
+          test "$(docker exec "$PG" psql -U karu -d karu -tAc 'show max_connections')" = 300
       - name: Test solution
         run: dotnet test Karu.slnx --no-build
 

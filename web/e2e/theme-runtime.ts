@@ -10,7 +10,9 @@ const ROOT = path.resolve(__dirname, '../..');
 const WEB = path.join(ROOT, 'web/dist/karu-web/browser');
 const CLI = path.join(ROOT, 'src/Karu.Cli/bin/Debug/net10.0/karu.dll');
 const RUNTIME = path.join(ROOT, 'src/Karu.Runtime/bin/Debug/net10.0/Karu.Runtime.dll');
-const DOTNET = process.env['DOTNET_HOST_PATH'] || path.join(os.homedir(), '.dotnet', process.platform === 'win32' ? 'dotnet.exe' : 'dotnet');
+// Same lookup as serve.sh (PATH with $HOME/.dotnet first): setup-dotnet installs to /usr/share/dotnet on Ubuntu runners.
+const HOME_DOTNET = path.join(os.homedir(), '.dotnet', process.platform === 'win32' ? 'dotnet.exe' : 'dotnet');
+const DOTNET = process.env['DOTNET_HOST_PATH'] || (fs.existsSync(HOME_DOTNET) ? HOME_DOTNET : 'dotnet');
 
 /** Hash every compiled renderer resource (plus the runtime entry assembly), not source mtimes or a build label. */
 export function artifactHashes(): Record<string, string> {

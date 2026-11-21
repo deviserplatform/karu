@@ -171,13 +171,23 @@ public sealed class WorkflowTests
         Assert.Equal("Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu", Str(Get(job, "env")!, "KARU_TEST_POSTGRES"));
         Assert.Contains("throwaway for the service container, not a secret", CiText);
 
+        var steps = Steps("backend");
         Assert.Equal(
             new[]
             {
                 "actions/checkout", "actions/setup-dotnet", "dotnet restore Karu.slnx", "dotnet build-server shutdown",
-                "dotnet build Karu.slnx --no-restore -p:UseSharedCompilation=false", "dotnet test Karu.slnx --no-build",
+                "dotnet build Karu.slnx --no-restore -p:UseSharedCompilation=false", "Raise PostgreSQL max_connections",
+                "dotnet test Karu.slnx --no-build",
             },
-            Steps("backend").Select(Action).ToArray());
+            steps.Select(s => Str(s, "name") == "Raise PostgreSQL max_connections" ? Str(s, "name")! : Action(s)).ToArray());
+
+        // A stock postgres:17 allows 100 connections; the suite needs the dev container's 300 (first CI run: 53300).
+        var raise = steps[5];
+        Assert.Equal("${{ job.services.postgres.id }}", Str(Get(raise, "env")!, "PG"));
+        var run = Str(raise, "run")!;
+        Assert.StartsWith("docker exec \"$PG\" psql -U karu -d karu -c \"ALTER SYSTEM SET max_connections = 300\" && docker restart \"$PG\" && ", run);
+        Assert.Contains("pg_isready -U karu -d karu", run);
+        Assert.EndsWith("&& test \"$(docker exec \"$PG\" psql -U karu -d karu -tAc 'show max_connections')\" = 300", run);
     }
 
     [Fact]
