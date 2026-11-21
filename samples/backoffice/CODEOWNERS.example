@@ -1,0 +1,5 @@
+# Copy this file to .github/CODEOWNERS and replace the placeholder teams with your own.
+/features/ @your-org/business-analysts
+/themes/ @your-org/designers
+/extensions/ @your-org/developers
+/migrations/ @your-org/developers

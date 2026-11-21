@@ -10,7 +10,7 @@ using Karu.Scenarios;
 
 namespace Karu.Cli;
 
-/// <summary>The <c>karu</c> console: validate, test, ui, migrations add, migrate. Arguments are parsed by hand (no packages).</summary>
+/// <summary>The <c>karu</c> console: validate, test, ui, migrations add, migrations check, migrate. Arguments are parsed by hand (no packages).</summary>
 public static class Program
 {
     public const string Usage = """
@@ -21,6 +21,7 @@ public static class Program
           test <folder> [feature]                                    Run scenarios in private SQLite databases
           ui <folder> [feature] [--user <name>]                       Print the effective UI (pages and navigation) as JSON
           migrations add <folder> [name]                              Write the next SQL migration script for every declared dialect
+          migrations check <folder>                                   Exit 1 naming each difference between the model, its snapshot and every declared dialect's scripts; writes nothing
           migrate <folder> [--datasource <name>] [--database <file>]  Apply pending migration scripts to the data source
 
         ui prints the UI as a user with every role sees it, or with --user as that dev user (infra/identity.yaml) sees it.
@@ -41,6 +42,7 @@ public static class Program
             case "test": return TestCommand(args, io);
             case "ui": return UiCommand(args, io);
             case "migrations" when args.Length is 3 or 4 && args[1] == "add": return MigrationsAdd(args[2], args.Length == 4 ? args[3] : null, io);
+            case "migrations" when args.Length == 3 && args[1] == "check": return MigrationsCheck(args[2], io);
             case "migrate": return MigrateCommand(args, io);
             default: return io.UsageError($"unknown or incomplete command: {string.Join(' ', args)}");
         }
@@ -271,6 +273,38 @@ public static class Program
         catch (SnapshotFormatException e)
         {
             io.Err.WriteLine(e.Message); // design D6: regenerate the migrations and recreate the database
+            return 1;
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or System.Text.Json.JsonException or IOException)
+        {
+            io.Err.WriteLine(e.Message);
+            return 1;
+        }
+        finally
+        {
+            foreach (var p in probes) (p as IDisposable)?.Dispose();
+        }
+    }
+
+    /// <summary>add-ci-and-governance D2/D3: compares the model, its snapshot and every declared dialect's scripts.
+    /// Read-only: no database is opened and neither KARU_DATASOURCE nor KARU_DATABASE is read.</summary>
+    static int MigrationsCheck(string folder, Io io)
+    {
+        var ctx = LoadModel(folder, io);
+        if (ctx is null) return 1;
+        var (model, root) = ctx.Value;
+        IReadOnlyList<IDialectProvider> probes = [];
+        try
+        {
+            probes = DataSources.Probes(model);
+            var result = MigrationCheck.Check(probes, Path.Combine(root, "migrations"), ModelSnapshot.From(model.Entities));
+            if (result.Matches)
+            {
+                io.Out.WriteLine("migrations match the model");
+                return 0;
+            }
+            io.Err.WriteLine("migrations differ from the model:");
+            foreach (var line in result.Differences) io.Err.WriteLine($"  {line}");
             return 1;
         }
         catch (Exception e) when (e is ArgumentException or FormatException or System.Text.Json.JsonException or IOException)

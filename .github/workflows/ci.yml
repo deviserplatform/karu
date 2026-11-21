@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: karu
+          POSTGRES_PASSWORD: karu
+          POSTGRES_DB: karu
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U karu"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # The password is a throwaway for the service container, not a secret.
+      KARU_TEST_POSTGRES: Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore Karu.slnx
+      - name: Shut down compiler servers
+        run: dotnet build-server shutdown
+      - name: Build solution
+        run: dotnet build Karu.slnx --no-restore -p:UseSharedCompilation=false
+      # Service containers take no server arguments, and a stock postgres:17 allows 100 connections. The test projects
+      # need more (the dev container in src/Karu.Runtime/README.md runs with 300), so raise it and restart the service.
+      - name: Raise PostgreSQL max_connections
+        env:
+          PG: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec "$PG" psql -U karu -d karu -c "ALTER SYSTEM SET max_connections = 300" &&
+          docker restart "$PG" &&
+          for i in $(seq 1 30); do docker exec "$PG" pg_isready -U karu -d karu && break; sleep 2; done &&
+          test "$(docker exec "$PG" psql -U karu -d karu -tAc 'show max_connections')" = 300
+      - name: Test solution
+        run: dotnet test Karu.slnx --no-build
+
+  sample:
+    name: sample
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore Karu.slnx
+      - name: Build solution
+        run: dotnet build Karu.slnx --no-restore -p:UseSharedCompilation=false
+      - name: Validate sample model
+        run: dotnet run --no-build --project src/Karu.Cli -- validate samples/backoffice
+      - name: Check sample migrations
+        run: dotnet run --no-build --project src/Karu.Cli -- migrations check samples/backoffice
+      - name: Run sample scenarios
+        run: dotnet run --no-build --project src/Karu.Cli -- test samples/backoffice
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install npm packages
+        working-directory: web
+        run: npm ci
+      - name: Build web app
+        working-directory: web
+        run: npm run build
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        working-directory: web
+        run: npx playwright test
+
+  licences:
+    name: licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Restore
+        run: dotnet restore Karu.slnx
+      - name: Install npm packages without scripts
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Licence check
+        run: dotnet run tools/licence-check.cs
+
+  agent-trailers:
+    name: agent-trailers
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Agent trailer check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: dotnet run tools/agent-trailer-check.cs -- "$BASE_SHA" "$HEAD_SHA"

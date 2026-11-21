@@ -36,6 +36,7 @@
     <Project Path="tests/Karu.Metamodel.Tests/Karu.Metamodel.Tests.csproj" />
     <Project Path="tests/Karu.Model.Tests/Karu.Model.Tests.csproj" />
     <Project Path="tests/Karu.Runtime.Tests/Karu.Runtime.Tests.csproj" />
+    <Project Path="tests/Karu.Tools.Tests/Karu.Tools.Tests.csproj" />
     <Project Path="tests/Karu.Ui.Tests/Karu.Ui.Tests.csproj" />
   </Folder>
 </Solution>

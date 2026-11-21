@@ -1,0 +1,30 @@
+# Licence allow list for tools/licence-check.cs (see tools/README.md).
+#
+# A plain line is an allowed SPDX licence id (matched case-insensitively).
+# An exception line allows ONE package under exactly the licence it reports:
+#   exception: <nuget|npm> | <package> | <licence as reported> | <reason>
+# The reason is required. Exceptions are version-free; a changed licence fails the check
+# and forces a new review. Blank lines and lines starting with # are ignored.
+
+MIT
+Apache-2.0
+BSD-2-Clause
+BSD-3-Clause
+ISC
+0BSD
+PostgreSQL
+
+# NuGet: pre-SPDX nuspecs that carry only a licence URL.
+exception: nuget | Microsoft.NETCore.Platforms | url:http://go.microsoft.com/fwlink/?LinkId=329770 | D1.2, please review: build-time only, pulled in by NETStandard.Library 2.0.3 for the netstandard2.0 source generator; the package holds only runtime.json; the URL points at the old .NET Library terms
+exception: nuget | NETStandard.Library | url:https://github.com/dotnet/standard/blob/master/LICENSE.TXT | MIT at that URL; pre-SPDX nuspec; implicit for the netstandard2.0 source generator
+exception: nuget | System.Buffers | url:https://github.com/dotnet/corefx/blob/master/LICENSE.TXT | MIT (dotnet/corefx) at that URL; pre-SPDX nuspec; dependency of the netstandard2.0 source generator
+exception: nuget | System.Memory | url:https://github.com/dotnet/corefx/blob/master/LICENSE.TXT | MIT (dotnet/corefx) at that URL; pre-SPDX nuspec; dependency of the netstandard2.0 source generator
+exception: nuget | System.Numerics.Vectors | url:https://github.com/dotnet/corefx/blob/master/LICENSE.TXT | MIT (dotnet/corefx) at that URL; pre-SPDX nuspec; dependency of the netstandard2.0 source generator
+exception: nuget | System.Threading.Tasks.Extensions | url:https://github.com/dotnet/corefx/blob/master/LICENSE.TXT | MIT (dotnet/corefx) at that URL; pre-SPDX nuspec; dependency of the netstandard2.0 source generator
+exception: nuget | xunit.abstractions | url:https://raw.githubusercontent.com/xunit/xunit/master/license.txt | Apache-2.0 per the xunit repository; pre-SPDX nuspec; used by test projects only
+
+# npm: build-time tools and data.
+exception: npm | lightningcss | MPL-2.0 | CSS compiler used at build time by @tailwindcss/node and vite; MPL-2.0 is file-level copyleft and is not bundled into dist
+exception: npm | lightningcss-linux-x64-gnu | MPL-2.0 | native binary of lightningcss for the Linux CI runner and WSL; same licence and use as lightningcss
+exception: npm | caniuse-lite | CC-BY-4.0 | browser-support data read by browserslist at build time; attribution licence for data
+exception: npm | lru-cache | BlueOak-1.0.0 | permissive OSI-approved licence; dependency of @angular/cli (hosted-git-info)

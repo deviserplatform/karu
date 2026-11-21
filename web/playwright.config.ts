@@ -14,6 +14,8 @@ const port = 5180; // serve.sh: the real runtime serving web/dist/karu-web/brows
 export default defineConfig({
   testDir: './e2e',
   workers: 1,
+  retries: process.env['CI'] ? 1 : 0,
+  forbidOnly: !!process.env['CI'],
   fullyParallel: false,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: { baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },

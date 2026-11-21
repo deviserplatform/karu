@@ -1,0 +1,6 @@
+# Author emails of AI agents that commit to this repository, one per line.
+# Every commit by one of these authors must carry a non-empty "Requested-by: <name> <email>" trailer
+# naming the person who asked for the change; tools/agent-trailer-check.cs enforces it on pull requests.
+# Blank lines and lines starting with # are ignored. Emails are compared case-insensitively.
+# A new agent adds its email here in the same pull request as its first commit.
+hermes@agents.karu.invalid

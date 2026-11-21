@@ -327,6 +327,8 @@ the `Requested-by:` check. A short "Branch protection" section in the root `READ
 **Gate:** CI is green on the pull request; a model change without a migration fails `migrations check`; a package with a licence not on
 the allow list fails the licence check; an agent commit without `Requested-by:` fails the trailer check.
 
+**Status:** `.github/workflows/ci.yml` is implemented on branch `feat/add-ci-and-governance`; its green run on the pull request is the remaining gate.
+
 **A. Propose**
 
 ```bash
