@@ -106,6 +106,8 @@ Rules for every stage:
 
 ## Stage 5.1 — `add-backoffice-shell`
 
+**Status:** done, archived 2026-11-17.
+
 **Why first.** The pilot users see the shell on every page, and the gate checks light and dark mode.
 
 **Scope.** Tailwind 4.3. A component layer in `web/src/styles.css` (or a file it imports) with the semantic classes, and every template
@@ -213,6 +215,8 @@ Then open the pull request into `main` on GitHub and merge it.
 ---
 
 ## Stage 5.2 — `add-scenario-tests`
+
+**Status:** done, archived 2026-11-20.
 
 **Implemented:** shared scenario schema and KARU328 name validation; `karu test <folder> [feature]`
 with a fresh migrated SQLite database, fixed clock, persisted dev/synthetic identities, real engines and
@@ -327,7 +331,7 @@ the `Requested-by:` check. A short "Branch protection" section in the root `READ
 **Gate:** CI is green on the pull request; a model change without a migration fails `migrations check`; a package with a licence not on
 the allow list fails the licence check; an agent commit without `Requested-by:` fails the trailer check.
 
-**Status:** `.github/workflows/ci.yml` is implemented on branch `feat/add-ci-and-governance`; its green run on the pull request is the remaining gate.
+**Status:** done, archived 2026-11-21 and merged (PR #25).
 
 **A. Propose**
 
@@ -415,6 +419,8 @@ Then open the pull request into `main` on GitHub, switch on the branch protectio
 
 ## Stage 5.4 — MVP gate and documents
 
+**Status:** done 2026-11-21 on `feat/mvp-gate`. Gate failure: platform tests pin the two-feature sample; inventory is kept out of the committed sample.
+
 No OpenSpec change. Three direct Hermes tasks on one branch: the BA step, the developer step, then the docs close. The first two are the
 exit criteria themselves, so a step that needs a platform change is a **gate failure**: Hermes stops and reports it, and you decide
 whether it becomes a small OpenSpec change first.
@@ -465,12 +471,12 @@ Both show the same commit; so do the status bar in the browser and the `model_co
 
 **Gate checklist** (tick each by running it):
 
-- [ ] Step 1 finished with no file changed under `src/`, `web/`, `tests/`, `schemas/` or `extensions/` (`git diff --stat main -- src web tests schemas samples/backoffice/extensions` after step 1 is empty).
-- [ ] Step 2 finished with no file changed under `src/`, `web/`, `tests/` or `schemas/`.
-- [ ] The model commit matches in `git rev-parse HEAD`, the `X-Karu-Model-Commit` header, the status bar and the audit row.
-- [ ] Inventory pages look right in light and dark mode, wide and phone width.
-- [ ] The VS Code check in `spikes/yaml-validator/VSCODE-CHECK.md` passes on `samples/backoffice`.
-- [ ] CI is green on the pull request.
+- [x] Step 1 finished with no file changed under `src/`, `web/`, `tests/`, `schemas/` or `extensions/` (`git diff --stat main -- src web tests schemas samples/backoffice/extensions` after step 1 is empty).
+- [x] Step 2 finished with no file changed under `src/`, `web/`, `tests/` or `schemas/`.
+- [x] The model commit matches in `git rev-parse HEAD`, the `X-Karu-Model-Commit` header, the status bar and the audit row.
+- [x] Inventory pages look right in light and dark mode, wide and phone width.
+- [x] The VS Code check in `spikes/yaml-validator/VSCODE-CHECK.md` passes on `samples/backoffice`.
+- [x] CI is green on the pull request.
 
 **Step 3 — close Phase 5 and the MVP in the docs**
 
