@@ -100,4 +100,39 @@ public class RuntimeHostTests
         Assert.Equal(2, Assert.Throws<RuntimeStartupException>(() => RuntimeOptions.Parse([], _ => null)).ExitCode);
         Assert.Equal(2, Assert.Throws<RuntimeStartupException>(() => RuntimeOptions.Parse(["--model"], _ => null)).ExitCode);
     }
+
+    [Fact]
+    public void Bundle_web_folder_beside_bin_is_the_default_web_root_and_options_win()
+    {
+        var bundle = Path.Combine(Path.GetTempPath(), "karu-bundle-" + Guid.NewGuid().ToString("N"));
+        var bin = Path.Combine(bundle, "bin");
+        var web = Path.Combine(bundle, "web");
+        Directory.CreateDirectory(bin);
+        Directory.CreateDirectory(web);
+        try
+        {
+            // A web folder without index.html is not a web app.
+            Assert.Null(RuntimeOptions.Parse(["--model", "m"], _ => null, bin).WebRoot);
+
+            File.WriteAllText(Path.Combine(web, "index.html"), "<!doctype html>");
+            Assert.Equal(web, RuntimeOptions.Parse(["--model", "m"], _ => null, bin).WebRoot);
+            Assert.Equal(web, RuntimeOptions.Parse(["--model", "m"], _ => null, bin + Path.DirectorySeparatorChar).WebRoot);
+            Assert.Equal("w", RuntimeOptions.Parse(["--model", "m", "--web-root", "w"], _ => null, bin).WebRoot);
+            Assert.Equal("e", RuntimeOptions.Parse(["--model", "m"], n => n == "KARU_WEB_ROOT" ? "e" : null, bin).WebRoot);
+            Assert.Null(RuntimeOptions.Parse(["--model", "m"], _ => null).WebRoot);
+        }
+        finally
+        {
+            Directory.Delete(bundle, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Version_is_requested_only_by_a_lone_flag()
+    {
+        Assert.True(RuntimeOptions.IsVersionRequest(["--version"]));
+        Assert.False(RuntimeOptions.IsVersionRequest([]));
+        Assert.False(RuntimeOptions.IsVersionRequest(["--model", "m", "--version"]));
+        Assert.Matches(@"^\d+\.\d+\.\d+", RuntimeOptions.Version);
+    }
 }

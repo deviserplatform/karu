@@ -269,6 +269,18 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void Version_prints_the_informational_version_and_exits_0()
+    {
+        var r = Run("--version");
+        Assert.Equal(0, r.Code);
+        Assert.Equal("", r.Err);
+        Assert.Equal(Program.Version, r.Out.Trim());
+        Assert.Matches(@"^\d+\.\d+\.\d+", r.Out);
+        Assert.Contains("--version", Program.Usage);
+        Assert.Equal(2, Run("--version", "extra").Code);
+    }
+
+    [Fact]
     public void No_arguments_prints_usage_with_three_commands_exits_2()
     {
         var r = Run();
