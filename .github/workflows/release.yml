@@ -1,0 +1,196 @@
+name: Release
+
+# ADR-0029. A pushed tag vX.Y.Z builds, smoke-tests and publishes a GitHub Release: one self-contained bundle per
+# runtime identifier, the six extension SDK packages and SHA256SUMS.txt. A manual run builds and smoke-tests
+# everything as workflow artifacts (version 0.0.0-ci.<run number>) and publishes nothing.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Derive the version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then version="${REF_NAME#v}"; else version="0.0.0-ci.$RUN_NUMBER"; fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$REF_NAME' is not v<major>.<minor>.<patch>[-<prerelease>]"
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then prerelease=true; else prerelease=false; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Karu $version (prerelease: $prerelease)"
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install npm packages
+        working-directory: web
+        run: npm ci
+      - name: Build web app
+        working-directory: web
+        run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: web/dist/karu-web/browser
+          if-no-files-found: error
+
+  binaries:
+    name: binaries (${{ matrix.rid }})
+    needs: [version, web]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: win-x64, os: windows-latest }
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: osx-arm64, os: macos-latest }
+    env:
+      RID: ${{ matrix.rid }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Name the bundle
+        run: echo "BUNDLE=karu-$VERSION-$RID" >> "$GITHUB_ENV"
+      - name: Publish CLI and runtime
+        run: |
+          for project in src/Karu.Cli src/Karu.Runtime; do
+            dotnet publish "$project" -c Release -r "$RID" --self-contained -p:PublishSingleFile=true \
+              -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version="$VERSION" \
+              -p:UseSharedCompilation=false -o "stage/$BUNDLE/bin"
+          done
+          ext=""
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          mv "stage/$BUNDLE/bin/Karu.Runtime$ext" "stage/$BUNDLE/bin/karu-runtime$ext"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: stage/${{ env.BUNDLE }}/web
+      - name: Add schemas, licence and readme
+        run: |
+          cp -R schemas "stage/$BUNDLE/schemas"
+          cp LICENSE "stage/$BUNDLE/LICENSE"
+          sed -e "s/{version}/$VERSION/" -e "s/{rid}/$RID/" tools/bundle-readme.txt > "stage/$BUNDLE/README.txt"
+      - name: Build sample extensions
+        run: >-
+          dotnet build samples/backoffice/extensions/Catalogue.Extensions/Catalogue.Extensions.csproj -p:UseSharedCompilation=false &&
+          dotnet build samples/backoffice/extensions/Customers.Extensions/Customers.Extensions.csproj -p:UseSharedCompilation=false
+      - name: Smoke test the bundle
+        run: dotnet run tools/release-smoke.cs -- bundle "stage/$BUNDLE" samples/backoffice --version "$VERSION"
+      - name: Archive the bundle
+        working-directory: stage
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -NoProfile -Command "Compress-Archive -Path '$BUNDLE' -DestinationPath '$BUNDLE.zip'"
+            echo "ARCHIVE=stage/$BUNDLE.zip" >> "$GITHUB_ENV"
+          else
+            tar -czf "$BUNDLE.tar.gz" "$BUNDLE"
+            echo "ARCHIVE=stage/$BUNDLE.tar.gz" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.rid }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  packages:
+    name: packages
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Pack the extension SDK
+        run: |
+          for project in Karu.Metamodel Karu.Extensions.Sdk Karu.Extensions Karu.Model Karu.Extensions.Testing Karu.Extensions.Generator; do
+            dotnet pack "src/$project" -c Release -o out/nupkg -p:Version="$VERSION" -p:UseSharedCompilation=false
+          done
+      - name: Smoke test the packages
+        run: dotnet run tools/release-smoke.cs -- packages out/nupkg samples/backoffice --version "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: out/nupkg/*.nupkg
+          if-no-files-found: error
+
+  release:
+    name: release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, binaries, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS.txt
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* --repo "$REPOSITORY" --verify-tag --title "Karu $TAG" --generate-notes "${flags[@]}"

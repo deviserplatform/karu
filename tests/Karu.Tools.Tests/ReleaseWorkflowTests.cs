@@ -1,0 +1,176 @@
+using System.Text.RegularExpressions;
+using YamlDotNet.RepresentationModel;
+
+namespace Karu.Tools.Tests;
+
+/// <summary>Pins .github/workflows/release.yml (ADR-0029, release-packaging spec).</summary>
+public sealed class ReleaseWorkflowTests
+{
+    const string Checkout = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
+    const string SetupDotnet = "actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0";
+    const string SetupNode = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0";
+    const string Upload = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2";
+    const string Download = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2";
+
+    static readonly string[] JobIds = ["version", "web", "binaries", "packages", "release"];
+
+    static readonly string[] SdkPackages =
+        ["Karu.Metamodel", "Karu.Extensions.Sdk", "Karu.Extensions", "Karu.Model", "Karu.Extensions.Testing", "Karu.Extensions.Generator"];
+
+    static string Repo => ToolRunner.Repository();
+    static string Text => File.ReadAllText(Path.Combine(Repo, ".github", "workflows", "release.yml")).Replace("\r\n", "\n");
+
+    static YamlMappingNode Root()
+    {
+        var yaml = new YamlStream();
+        yaml.Load(new StringReader(Text));
+        return (YamlMappingNode)yaml.Documents[0].RootNode;
+    }
+
+    static YamlNode? Get(YamlNode node, string key) =>
+        node is YamlMappingNode map && map.Children.TryGetValue(new YamlScalarNode(key), out var v) ? v : null;
+
+    static string? Str(YamlNode node, string key) => (Get(node, key) as YamlScalarNode)?.Value;
+
+    static YamlMappingNode Job(string id) => (YamlMappingNode)Get(Get(Root(), "jobs")!, id)!;
+
+    static List<YamlMappingNode> Steps(string job) =>
+        ((YamlSequenceNode)Get(Job(job), "steps")!).Children.Cast<YamlMappingNode>().ToList();
+
+    static IEnumerable<string> Keys(YamlNode node) => ((YamlMappingNode)node).Children.Keys.Select(k => ((YamlScalarNode)k).Value!);
+
+    static IEnumerable<string> AllKeys(YamlNode node) => node switch
+    {
+        YamlMappingNode map => map.Children.SelectMany(kv => AllKeys(kv.Value).Prepend(((YamlScalarNode)kv.Key).Value!)),
+        YamlSequenceNode seq => seq.Children.SelectMany(AllKeys),
+        _ => [],
+    };
+
+    static string Runs(string job) => string.Join("\n", Steps(job).Select(s => Str(s, "run")).OfType<string>());
+
+    [Fact]
+    public void Workflow_has_its_five_jobs_and_runs_on_tags_and_by_hand_only()
+    {
+        var root = Root();
+        Assert.Equal("Release", Str(root, "name"));
+        Assert.Equal(JobIds, Keys(Get(root, "jobs")!).ToArray());
+        Assert.Equal(new[] { "push", "workflow_dispatch" }, Keys(Get(root, "on")!).ToArray());
+        var push = Get(Get(root, "on")!, "push")!;
+        Assert.Equal(new[] { "tags" }, Keys(push).ToArray());
+        Assert.Equal(new[] { "v*" }, ((YamlSequenceNode)Get(push, "tags")!).Children.Select(n => ((YamlScalarNode)n).Value).ToArray());
+        Assert.Equal("bash", Str(Get(Get(root, "defaults")!, "run")!, "shell"));
+    }
+
+    [Fact]
+    public void Only_the_release_job_can_write_and_it_runs_only_for_a_pushed_tag()
+    {
+        var root = Root();
+        Assert.Equal(new[] { "contents" }, Keys(Get(root, "permissions")!).ToArray());
+        Assert.Equal("read", Str(Get(root, "permissions")!, "contents"));
+        foreach (var id in JobIds.Where(id => id != "release")) Assert.Null(Get(Job(id), "permissions"));
+
+        var release = Job("release");
+        Assert.Equal(new[] { "contents" }, Keys(Get(release, "permissions")!).ToArray());
+        Assert.Equal("write", Str(Get(release, "permissions")!, "contents"));
+        Assert.Equal("github.event_name == 'push' && github.ref_type == 'tag'", Str(release, "if"));
+        Assert.Equal(new[] { "version", "binaries", "packages" },
+            ((YamlSequenceNode)Get(release, "needs")!).Children.Select(n => ((YamlScalarNode)n).Value).ToArray());
+
+        // No repository secret: the only token is the job's own, given to gh through env.
+        Assert.DoesNotContain("secrets.", Text);
+        Assert.DoesNotContain("pull_request", Text);
+        Assert.Single(Regex.Matches(Text, @"github\.token"));
+        Assert.Contains("gh release create \"$TAG\" dist/* --repo \"$REPOSITORY\" --verify-tag", Runs("release"));
+    }
+
+    [Fact]
+    public void Every_uses_is_pinned_by_commit_and_shared_actions_match_ci()
+    {
+        var uses = Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("- uses:") || l.StartsWith("uses:"))
+            .Select(l => l[(l.IndexOf("uses:", StringComparison.Ordinal) + 5)..].Trim()).ToList();
+        Assert.Equal(Text.Split('\n').Count(l => l.Contains("uses:")), uses.Count);
+        foreach (var u in uses) Assert.Matches(@"^[\w-]+/[\w-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$", u);
+        Assert.Equal(new[] { Checkout, Download, SetupDotnet, SetupNode, Upload }.Order(StringComparer.Ordinal),
+            uses.Distinct().Order(StringComparer.Ordinal));
+
+        var ci = File.ReadAllText(Path.Combine(Repo, ".github", "workflows", "ci.yml"));
+        foreach (var action in new[] { Checkout, SetupDotnet, SetupNode }) Assert.Contains(action, ci);
+        foreach (var checkout in Steps("web").Concat(Steps("binaries")).Concat(Steps("packages")).Where(s => Str(s, "uses") == Checkout.Split(' ')[0]))
+            Assert.Equal("false", Str(Get(checkout, "with")!, "persist-credentials"));
+    }
+
+    [Fact]
+    public void Failures_are_not_masked_and_every_job_has_a_timeout()
+    {
+        var root = Root();
+        foreach (var id in JobIds)
+            Assert.True(int.TryParse(Str(Job(id), "timeout-minutes"), out var minutes) && minutes > 0, $"{id} timeout");
+        Assert.DoesNotContain("continue-on-error", AllKeys(root));
+        Assert.DoesNotContain("shell", JobIds.SelectMany(id => Steps(id)).SelectMany(s => Keys(s)));
+        foreach (var run in JobIds.Select(Runs))
+        {
+            Assert.DoesNotContain("|| true", run);
+            Assert.DoesNotContain("|| :", run);
+            Assert.DoesNotContain("set +e", run);
+            Assert.DoesNotContain("|", run.Replace("||", ""));
+        }
+        Assert.Equal("false", Str(Get(Job("binaries"), "strategy")!, "fail-fast"));
+    }
+
+    [Fact]
+    public void Binaries_cover_six_runtime_identifiers_on_native_runners()
+    {
+        var include = (YamlSequenceNode)Get(Get(Get(Job("binaries"), "strategy")!, "matrix")!, "include")!;
+        var matrix = include.Children.Select(n => (Str(n, "rid"), Str(n, "os"))).ToArray();
+        Assert.Equal(new (string?, string?)[]
+        {
+            ("linux-x64", "ubuntu-latest"), ("linux-arm64", "ubuntu-24.04-arm"),
+            ("win-x64", "windows-latest"), ("win-arm64", "windows-11-arm"),
+            ("osx-x64", "macos-15-intel"), ("osx-arm64", "macos-latest"),
+        }, matrix);
+    }
+
+    [Fact]
+    public void Bundles_are_self_contained_single_files_smoke_tested_before_they_are_archived()
+    {
+        var run = Runs("binaries");
+        Assert.Contains("for project in src/Karu.Cli src/Karu.Runtime; do", run);
+        foreach (var flag in new[] { "-r \"$RID\"", "--self-contained", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
+                     "-p:DebugType=embedded", "-p:Version=\"$VERSION\"", "-p:UseSharedCompilation=false" })
+            Assert.Contains(flag, run);
+        Assert.DoesNotContain("PublishTrimmed", Text);
+        Assert.DoesNotContain("PublishAot", Text);
+        Assert.DoesNotContain("-p:AssemblyName", Text);
+        Assert.Contains("mv \"stage/$BUNDLE/bin/Karu.Runtime$ext\" \"stage/$BUNDLE/bin/karu-runtime$ext\"", run);
+
+        var names = Steps("binaries").Select(s => Str(s, "name") ?? Str(s, "uses")!.Split('@')[0]).ToList();
+        Assert.True(names.IndexOf("Smoke test the bundle") > names.IndexOf("Build sample extensions"));
+        Assert.True(names.IndexOf("Archive the bundle") > names.IndexOf("Smoke test the bundle"));
+        Assert.Contains("dotnet run tools/release-smoke.cs -- bundle \"stage/$BUNDLE\" samples/backoffice --version \"$VERSION\"", run);
+        Assert.Contains("tar -czf \"$BUNDLE.tar.gz\" \"$BUNDLE\"", run);
+        Assert.Contains("-DestinationPath '$BUNDLE.zip'", run);
+    }
+
+    [Fact]
+    public void Packages_job_packs_the_six_sdk_packages_and_smoke_tests_them()
+    {
+        var run = Runs("packages");
+        Assert.Contains($"for project in {string.Join(' ', SdkPackages)}; do", run);
+        Assert.Contains("dotnet pack \"src/$project\" -c Release -o out/nupkg -p:Version=\"$VERSION\"", run);
+        Assert.Contains("dotnet run tools/release-smoke.cs -- packages out/nupkg samples/backoffice --version \"$VERSION\"", run);
+        foreach (var package in SdkPackages)
+        {
+            var csproj = File.ReadAllText(Path.Combine(Repo, "src", package, package + ".csproj"));
+            Assert.Contains("<IsPackable>true</IsPackable>", csproj);
+        }
+    }
+
+    [Fact]
+    public void Version_comes_from_the_tag_or_the_run_number()
+    {
+        var run = Runs("version");
+        Assert.Contains("if [ \"$REF_TYPE\" = tag ]; then version=\"${REF_NAME#v}\"; else version=\"0.0.0-ci.$RUN_NUMBER\"; fi", run);
+        Assert.Contains(@"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$", run);
+        Assert.Contains("if [[ \"$version\" == *-* ]]; then prerelease=true; else prerelease=false; fi", run);
+    }
+}
