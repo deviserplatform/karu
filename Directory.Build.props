@@ -6,4 +6,17 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+
+  <!-- Release metadata (ADR-0029). The release workflow passes -p:Version from the vX.Y.Z tag; local builds report
+       0.0.0-dev. Only the six extension SDK packages set IsPackable=true. -->
+  <PropertyGroup>
+    <Version>0.0.0-dev</Version>
+    <Authors>Karu contributors</Authors>
+    <Copyright>Copyright (c) 2026 Karu contributors</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/karthicksundararajan/karu</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/karthicksundararajan/karu</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
 </Project>

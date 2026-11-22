@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Released as a NuGet package (ADR-0029). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Test helpers for Karu extension unit tests; works with any test framework.</Description>
+  </PropertyGroup>
+
   <!-- Test helpers for extension unit tests (design D13). Works with any test framework: no test-framework reference.
        Karu.Model brings Karu.Extensions and Karu.Extensions.Sdk. -->
   <ItemGroup>

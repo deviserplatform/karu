@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Released as a NuGet package (ADR-0029). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Loads and validates a Karu model folder (application, UI and infrastructure YAML). Brought in by Karu.Extensions.Testing.</Description>
+  </PropertyGroup>
+
   <PropertyGroup>
   </PropertyGroup>
 

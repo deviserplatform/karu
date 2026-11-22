@@ -1,4 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Released as a NuGet package (ADR-0029). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Roslyn generator for typed Karu extension authoring from the application YAML (analyzer only).</Description>
+  </PropertyGroup>
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>

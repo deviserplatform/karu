@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Released as a NuGet package (ADR-0029). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The Karu metamodel built from a loaded model. Brought in by Karu.Extensions.Testing.</Description>
+  </PropertyGroup>
+
   <PropertyGroup>
   </PropertyGroup>
 

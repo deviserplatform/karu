@@ -3,6 +3,9 @@
 Model-driven application platform: a YAML model (`samples/backoffice`) becomes a database, an HTTP API and a
 web UI. See `docs/design/karu-design-plan.md` and `docs/adr/`.
 
+**Using Karu to build or host an application?** Read the [user guide](docs/guide/README.md): install a release,
+follow the tutorial, then the build and hosting guides. The rest of this README is for working on Karu itself.
+
 ## Prerequisites
 
 - .NET SDK (version in `global.json`), installed in `$HOME/.dotnet`: `export PATH=$HOME/.dotnet:$PATH`
@@ -65,13 +68,22 @@ reported as skipped otherwise.
 | `tests/Karu.Extensions.Testing.Tests` | the extension test helpers (`ExtensionTestHost`) |
 | `tests/Karu.Cli.Tests` | `karu validate`, `test`, `ui`, `migrations add` and `migrate` |
 | `tests/Karu.Runtime.Tests` | the HTTP API, startup checks and the sample over HTTP on SQLite and PostgreSQL |
-| `tests/Karu.Tools.Tests` | the `tools/` checks: licence check and agent trailer check |
+| `tests/Karu.Tools.Tests` | the `tools/` checks (licence check, agent trailer check, release smoke test) and the CI and release workflows |
 | `samples/backoffice/extensions/Catalogue.Extensions.Tests` | the sample's calculation and rule, through the test helpers |
 | `web/e2e` (Playwright) | the web app against the real runtime, desktop and phone viewports |
 
 ## Licences
 
 Dependencies must have open-source licences: `dotnet run tools/licence-check.cs` (after `dotnet restore Karu.slnx` and `npm ci` in `web/`) fails on any other. Agent commits must carry a `Requested-by:` trailer: `dotnet run tools/agent-trailer-check.cs -- main HEAD`. Both are described in [tools/README.md](tools/README.md).
+
+## Releases
+
+Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.1` for a prerelease) on `main` to publish a GitHub Release with `.github/workflows/release.yml` (ADR-0029). It holds:
+- one self-contained bundle per platform (`karu-<version>-<rid>.zip` or `.tar.gz`, with `bin/karu`, `bin/karu-runtime`, `web/` and `schemas/`);
+- the six `Karu.Extensions.*` NuGet packages;
+- `SHA256SUMS.txt`.
+
+Each bundle and the packages are smoke-tested by `tools/release-smoke.cs` first (see [tools/README.md](tools/README.md)). Run the workflow by hand (Actions > Release > Run workflow) for a dry run that only uploads workflow artifacts. Both executables print their version with `--version`; local builds report `0.0.0-dev`.
 
 ## Branch protection
 

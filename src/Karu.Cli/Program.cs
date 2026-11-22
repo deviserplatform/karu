@@ -1,3 +1,4 @@
+using System.Reflection;
 using Karu.Data.Dialect;
 using Karu.Data.Migrations;
 using Karu.Data.Providers;
@@ -10,7 +11,7 @@ using Karu.Scenarios;
 
 namespace Karu.Cli;
 
-/// <summary>The <c>karu</c> console: validate, test, ui, migrations add, migrations check, migrate. Arguments are parsed by hand (no packages).</summary>
+/// <summary>The <c>karu</c> console: validate, test, ui, migrations add, migrations check, migrate, --version. Arguments are parsed by hand (no packages).</summary>
 public static class Program
 {
     public const string Usage = """
@@ -23,11 +24,17 @@ public static class Program
           migrations add <folder> [name]                              Write the next SQL migration script for every declared dialect
           migrations check <folder>                                   Exit 1 naming each difference between the model, its snapshot and every declared dialect's scripts; writes nothing
           migrate <folder> [--datasource <name>] [--database <file>]  Apply pending migration scripts to the data source
+          --version                                                   Print the Karu version
 
         ui prints the UI as a user with every role sees it, or with --user as that dev user (infra/identity.yaml) sees it.
         migrate uses the data source named by --datasource, else KARU_DATASOURCE, else default;
         --database overrides the file of a sqlite data source.
         """;
+
+    /// <summary>The informational version (ADR-0029): the release tag's version, or 0.0.0-dev for local builds, with the
+    /// commit the SDK appends after a plus sign.</summary>
+    public static string Version =>
+        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0-dev";
 
     public static int Main(string[] args) => Run(args, Console.Out, Console.Error);
 
@@ -38,6 +45,7 @@ public static class Program
         if (args.Length == 0) return io.UsageError(null);
         switch (args[0])
         {
+            case "--version" when args.Length == 1: stdout.WriteLine(Version); return 0;
             case "validate" when args.Length == 2: return Validate(args[1], io);
             case "test": return TestCommand(args, io);
             case "ui": return UiCommand(args, io);
