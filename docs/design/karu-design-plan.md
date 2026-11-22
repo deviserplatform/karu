@@ -434,6 +434,8 @@ Follow-up 13 November 2026: Phase 3 is done; its nine changes are archived (buil
 
 Follow-up 16 November 2026: Phase 4 is done; its four changes are archived (build status below). Data providers move to when a feature needs one.
 
+Follow-up 21 November 2026: Phase 5 is done and the MVP exit criteria are met (MVP gate on `feat/mvp-gate`, build status below). Gate failure: with inventory in the sample, `dotnet test Karu.slnx` failed 67 platform tests that pin the two-feature sample (for example `tests/Karu.Cli.Tests/SampleCustomers.cs`); resolved by keeping inventory out of the committed sample, so the sample stays catalogue and customers.
+
 Answer 8 makes every concept MVP scope, so phases 1 to 4 are internal milestones. The gates are proposals for you to adjust. A pilot app (D20) should run from Phase 1 so each gate is tested against real requirements.
 
 Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
@@ -443,9 +445,9 @@ Phase 0 spikes (findings in `spikes/<name>/FINDINGS.md`):
 - [x] Angular renderer: one list and one form drawn from metadata, with a Tailwind theme build (D8)
 - [ ] YAML schema and validator: built and tested; the VS Code check (spikes/yaml-validator/VSCODE-CHECK.md) still needs a person (D1, D2, D11)
 
-No ADR is superseded. The spikes proposed amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018). All were applied on 29 October 2026; ADR-0011 stays open until the VS Code check is done.
+No ADR is superseded. The spikes proposed amendments to 15 ADRs (0001 to 0005, 0007 to 0011 and 0014 to 0018). All were applied on 29 October 2026; ADR-0011 stays open until the VS Code check is done. Follow-up 21 November 2026: the VS Code check passed at the MVP gate.
 
-Build status (updated 16 November 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
+Build status (updated 21 November 2026). Each slice is one OpenSpec change; the archive is the record of what is done.
 
 | Phase | Change | Status |
 | --- | --- | --- |
@@ -468,7 +470,10 @@ Build status (updated 16 November 2026). Each slice is one OpenSpec change; the 
 | 4 · Infrastructure | `add-jobs-and-escalation` (stage 4.2, build step 8) | Done and archived 2026-11-14: Quartz in-memory scheduler, jobs, `karu_job_run`, `escalate` and the `escalated` trigger |
 | 4 · Infrastructure | `add-oidc-sign-in` (stage 4.3, build step 8) | Done and archived 2026-11-15: OIDC provider, cookie sessions, stored roles (`karu_user_role`), OpenIddict development server |
 | 4 · Infrastructure | `add-sql-queries` (stage 4.4) | Done and archived 2026-11-16: query `params`, per-dialect `sql` files, `unfiltered`, read-only sessions and report pages |
-| 5 · MVP hardening | Build step 9 | Scenario tests built (add-scenario-tests, Phase 5.2); later Phase 5 work remains, external notification channels after the MVP |
+| 5 · MVP hardening | `add-backoffice-shell` (stage 5.1) | Done and archived 2026-11-17: Tailwind 4.3, semantic component classes, activity bar, sidebar panel, status bar, light and dark mode, group icons, model themes |
+| 5 · MVP hardening | `add-scenario-tests` (stage 5.2, build step 9) | Done and archived 2026-11-20: `*.scenarios.yaml` and its schema, KARU328, `karu test`, the sample's scenarios |
+| 5 · MVP hardening | `add-ci-and-governance` (stage 5.3) | Done and archived 2026-11-21: `ci.yml`, `karu migrations check`, licence check, app repository kit, agent `Requested-by:` trailers |
+| 5 · MVP hardening | MVP gate (stage 5.4, branch `feat/mvp-gate`) | Done 2026-11-21: inventory added as a BA and `AvailableStock` as a developer with no platform change; validate, migrations check, `karu test` and fresh SQLite and PostgreSQL migrations passed. Inventory is kept out of the committed sample because platform tests pin the two-feature sample. External notification channels come after the MVP |
 
 The slice-by-slice backlog is the [build order in the pilot model](pilot-model/README.md#suggested-build-order-one-openspec-change-each), and the finished changes are in `openspec/changes/archive/`. Open questions to settle before later slices are listed in the same README. Alter migrations are built (change `add-alter-migrations`, 2026-11-02; pilot-model questions 9 and 14): a slice that changes existing tables generates an alter script with `karu migrations add` and keeps the rows, instead of recreating the dev database as `add-references-and-queries` did. Dropping and renaming entities still need a recreated dev database.
 

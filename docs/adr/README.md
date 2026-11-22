@@ -11,19 +11,19 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0005](0005-in-process-extensions.md) | Run extension code in-process behind one invoker interface | Accepted |
 | [0006](0006-generated-sql-migrations.md) | Generate SQL migrations from the model diff; people or agents review | Accepted |
 | [0007](0007-computed-default-ui.md) | Compute the default UI at runtime; UI YAML holds overrides only | Accepted |
-| [0008](0008-template-delivery.md) | Layout templates as compiled Angular components; colours and typography as runtime CSS variables | Accepted |
+| [0008](0008-template-delivery.md) | Layout templates as compiled Angular components; colours and typography as runtime CSS variables | Accepted; built (add-backoffice-shell, archived 2026-11-17: light and dark mode, model themes at `/theme.css`) |
 | [0009](0009-domain-in-application-model.md) | Domain concepts live inside the application model | Accepted |
 | [0010](0010-applying-model-changes.md) | Hot reload in development; restart with migrations in production | Accepted |
-| [0011](0011-ba-authoring-vscode.md) | BAs author in VS Code with JSON Schemas and Git for the MVP | Accepted |
+| [0011](0011-ba-authoring-vscode.md) | BAs author in VS Code with JSON Schemas and Git for the MVP | Accepted; VS Code check passed at the MVP gate (2026-11-21); app repository kit built (add-ci-and-governance). Open: a web editor after the pilot |
 | [0012](0012-identity-oidc.md) | External OpenID Connect provider plus a development-only fake identity | Accepted; built (add-oidc-sign-in, archived 2026-11-15). Provider is each app's choice; OpenIddict for development. Open: provider logout, shared sessions/key ring, directory sync |
 | [0013](0013-job-scheduler-quartz.md) | Use Quartz.NET as the job scheduler | Accepted; built in process (add-jobs-and-escalation, archived 2026-11-14: in-memory store, `infra/jobs.yaml`, UTC, no overlap, no catch-up). Open: persistent Quartz store, clustering, catch-up, run admin view |
 | [0014](0014-dotnet-10-lts.md) | Target .NET 10 LTS | Accepted |
 | [0015](0015-references-by-name.md) | Reference model elements by name, qualified as Feature.Element across features | Accepted |
 | [0016](0016-model-format-versioning.md) | Schema version field from day one; upgrade tooling at the first breaking change | Accepted |
-| [0017](0017-testing-model-logic.md) | YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template | Accepted |
+| [0017](0017-testing-model-logic.md) | YAML scenario tests, C# unit tests for extensions, Playwright smoke tests per template | Accepted; built (add-scenario-tests, archived 2026-11-20: `karu test`); all three run in CI (add-ci-and-governance) |
 | [0018](0018-cross-cutting-scope.md) | MVP cross-cutting scope: audit trail, localisation-ready labels, row-level filter hook | Accepted |
 | [0019](0019-scale-performance-targets.md) | Scale and performance targets | Deferred: no targets for the MVP |
-| [0020](0020-pilot-app-exit-criteria.md) | Pilot app and MVP exit criteria | Accepted |
+| [0020](0020-pilot-app-exit-criteria.md) | Pilot app and MVP exit criteria | Accepted; exit criteria met at the MVP gate (2026-11-21, `feat/mvp-gate`). Next: the pilot with real users |
 | [0021](0021-database-dialect-provider.md) | One dialect provider per database; engines stay database-neutral | Accepted |
 | [0022](0022-soft-delete.md) | Every delete is a soft delete: a platform `deletedAt` field | Accepted |
 | [0023](0023-standard-commands-and-conditions.md) | Implicit create, update and delete; transitions on commands; conditions enforced on the server | Accepted |
