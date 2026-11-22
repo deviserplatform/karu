@@ -2,7 +2,8 @@
 
 The API that extension authors write calculations, rules, command handlers, event subscribers, approver resolvers and row filters against. It references no NuGet package and no other
 project (a test checks the project file), so an extension project depends only on this SDK and the .NET shared
-framework. It is a project reference for now; NuGet packaging comes later.
+framework. Inside this repository it is a project reference; application repositories use the `Karu.Extensions.Sdk`
+NuGet package attached to each GitHub Release (see [docs/guide/build/extensions.md](../../docs/guide/build/extensions.md)).
 
 Namespace: `Karu.Extensions.Sdk`. The in-process host (`InProcessInvoker`, `BoundContract`) lives in the separate
 `Karu.Extensions` project, which extension code never needs.

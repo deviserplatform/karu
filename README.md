@@ -3,6 +3,9 @@
 Model-driven application platform: a YAML model (`samples/backoffice`) becomes a database, an HTTP API and a
 web UI. See `docs/design/karu-design-plan.md` and `docs/adr/`.
 
+**Using Karu to build or host an application?** Read the [user guide](docs/guide/README.md): install a release,
+follow the tutorial, then the build and hosting guides. The rest of this README is for working on Karu itself.
+
 ## Prerequisites
 
 - .NET SDK (version in `global.json`), installed in `$HOME/.dotnet`: `export PATH=$HOME/.dotnet:$PATH`

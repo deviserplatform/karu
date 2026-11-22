@@ -1,0 +1,289 @@
+# Entities and fields
+
+Entities are the records your application stores: products, customers, orders. You declare them in the feature's
+`<feature>.app.yaml` file under `entities:`, each with its fields. From this the platform creates the database
+tables, the HTTP API and the default screens. This page covers field types and rules, references between entities,
+value objects, child collections, computed fields and fields that are required or read-only only in some states. It
+also explains the condition syntax that many other keys use.
+
+## Declare an entity
+
+An entity has a PascalCase name and a `fields` map. This is the `Brand` entity of the sample:
+
+```yaml
+entities:
+  Brand:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+```
+
+And the sample's `Product`, which shows most field kinds:
+
+```yaml
+entities:
+  Product:
+    fields:
+      sku:            { type: string, required: true, unique: true, max: 32 }
+      name:           { type: string, required: true, max: 200 }
+      brand:          { ref: Brand, required: true }
+      category:       { ref: Category, required: true }
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2, readonlyWhen: { status: Active } }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }
+      status:         { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
+      premium:        { type: bool, computed: IsPremium, stored: true }
+```
+
+Every entity also gets two platform fields that you never declare:
+
+- `id`, a 64-bit number the database generates. Declaring a field named `id` is an error.
+- `deletedAt`, the time the record was deleted. Every delete is a soft delete: the row stays and is hidden from every
+  list, query and lookup. Declaring a field named `deletedAt` is an error. See
+  [ADR 0022](../../adr/0022-soft-delete.md).
+
+The table is named `<feature>_<entity in snake_case>` and each column `<field in snake_case>`: `Product` in the
+`catalogue` feature is the table `catalogue_product`, and `warrantyMonths` is the column `warranty_months`. You need
+these names only when you write SQL queries (see [Queries and reports](queries-and-reports.md)).
+
+Labels come from the names: `warrantyMonths` is shown as "Warranty months", and the list page of `Product` is titled
+"Products". The model files have no keyword to override a label.
+
+## Field types
+
+Each field declares exactly one of `type`, `ref` or `value`.
+
+| Type | Holds | Notes |
+| --- | --- | --- |
+| `string` | text | `min` and `max` are lengths. |
+| `int` | whole number | `min` and `max` are values. |
+| `decimal` | exact decimal number | `precision` (total digits, 1 to 28, default 15) and `scale` (digits after the point, default 2). |
+| `bool` | true or false | |
+| `date` | calendar date | |
+| `datetime` | date and time, in UTC | |
+| `enum` | one of a fixed list of values | needs `values`; may have a `default`. |
+| `ref: <Entity>` | a link to another record | see [References](#references). |
+| `value: <ValueObject>` | a group of fields such as an address | see [Value objects](#value-objects). |
+
+## Field keys
+
+| Key | Applies to | Meaning |
+| --- | --- | --- |
+| `required` | all | The field must have a value. Default `false`. |
+| `unique` | typed fields | No two live records share the value. Deleted records do not count. Not for `ref` or `value` fields. |
+| `min`, `max` | string, int, decimal | Length for strings, value for numbers. |
+| `values` | enum | The allowed values, PascalCase. |
+| `default` | enum | The value of a new record; one of `values`. Other types take no default. |
+| `precision`, `scale` | decimal | Digits in total and after the point. |
+| `computed`, `stored` | typed fields | The value is calculated by C# code. See [Computed fields](#computed-fields). |
+| `requiredWhen` | entity fields | Required only while a condition holds. See [Field conditions](#field-conditions). |
+| `readonlyWhen` | entity fields | Cannot be changed while a condition holds. See [Field conditions](#field-conditions). |
+| `renamedFrom` | typed, ref and value fields | The field's previous name, so the migration renames the column and keeps the data. See [Migrations](migrations.md). |
+
+A misspelt key is an error (KARU201) at that key that lists the allowed keys. For example `maxLength: 32` is refused,
+and the list in the message shows that the key is `max`.
+
+## References
+
+A reference field points to a record of another entity. Write `ref:` with the entity's name instead of `type:`:
+
+```yaml
+  Category:
+    fields:
+      name:   { type: string, required: true, unique: true, max: 100 }
+      parent: { ref: Category }
+```
+
+- A plain name means an entity of the same feature. For an entity of another feature, qualify it:
+  `customer: { ref: Customers.Customer, required: true }`.
+- An entity may refer to itself, as `parent` does above.
+- A reference field takes only `required` (and `renamedFrom`). `unique`, `min`, `max` and the other typed keys are
+  errors.
+- The column is `<field>_id` (`brand_id`) with a foreign key to the target table.
+- The API sends a reference as the target's id and returns it as `{ "id": 3, "display": "Lumina" }`.
+- The server checks that the id belongs to a live record of the target entity.
+- A record that live records still refer to cannot be deleted: the delete is refused with a message such as
+  "Brand Lumina is used by 1 Products."
+
+The display text of a record is the value of its `name` field if the entity has a string field `name`, otherwise its
+first string field (a computed field that is not stored is skipped), otherwise its id. Pickers, lists and links show
+this text. There is no keyword to choose another field, so put the field you want shown first, or call it `name`.
+
+Query paths follow references with a dot: `brand.name` is the name of the product's brand. See
+[Queries and reports](queries-and-reports.md).
+
+## Value objects
+
+A value object is a named group of fields that several entities can hold as one field, such as an address. Declare
+it under `valueObjects:` in the same file and use it with `value:`:
+
+```yaml
+valueObjects:
+  Address:
+    fields:
+      line1:      { type: string, required: true, max: 120 }
+      line2:      { type: string, max: 120 }
+      city:       { type: string, required: true, max: 80 }
+      postalCode: { type: string, required: true, max: 20 }
+      country:    { type: string, required: true, min: 2, max: 2 }
+
+entities:
+  Customer:
+    fields:
+      billing: { value: Address, required: true }
+```
+
+- Parts are plain typed fields: `type`, `required`, `min`, `max`, `values`, `precision`, `scale`, an enum `default`
+  and `renamedFrom`. A part cannot be a reference, another value object, computed or unique.
+- A part's `required` applies when the value field holds a value. If the value field itself is optional, it may be
+  left empty as a whole.
+- Each part is stored as its own column, `<field>_<part>`: `billing_line1`, `billing_city`, and so on.
+- The API sends and returns the value field as a nested object: `"billing": { "line1": "Main St 1", "city": "Berlin", ... }`.
+- In queries, grid columns, filters and views, use a part path such as `billing.city`. A path that ends at
+  `billing` itself is an error.
+- A value field cannot be `unique`, cannot be a command input or event field, and is never a record's display text.
+- Use a value object of another feature with `value: Customers.Address`.
+
+## Children: aggregates
+
+Some records belong to one parent and make no sense alone, such as the addresses of a customer or the lines of an
+order. Mark the parent with `aggregate: true` and list its child collections under `children`:
+
+```yaml
+entities:
+  Customer:
+    aggregate: true
+    fields:
+      number:      { type: string, required: true, unique: true, max: 20 }
+      name:        { type: string, required: true, max: 200 }
+      status:      { type: enum, required: true, values: [Active, Blocked], default: Active }
+    children:
+      addresses: { entity: CustomerAddress, readonlyWhen: { status: Blocked } }
+
+  CustomerAddress:
+    fields:
+      label:     { type: string, required: true, max: 40 }
+      address:   { value: Address, required: true }
+      preferred: { type: bool }
+```
+
+A collection is either the child entity's name (`addresses: CustomerAddress`) or `{ entity, readonlyWhen }`. The
+`readonlyWhen` condition is on the parent's fields: while it holds, the collection cannot be changed.
+
+How children behave:
+
+- They are read and saved only with their parent. Reading a customer returns its `addresses` array; saving a
+  customer with an `addresses` array replaces the collection: items with an `id` are updated, items without an `id`
+  are added, and children left out are deleted. Leaving the `addresses` key out keeps the children unchanged.
+- The parent and all its children are checked first and written in one transaction. An error anywhere stores nothing.
+- Deleting the parent deletes its children too.
+- The child table gets an owner column named after the parent (`customer_id`).
+- The web UI shows the collection as a grid on the parent's form. Child entities get no pages of their own.
+
+Restrictions: the child must be an entity of the same feature, belong to one collection only, and not be an
+aggregate itself. A child cannot be the target of a `ref`, the `from` of a query, the entity of a command, approval,
+state machine, permission entry or UI page, and cannot declare its own `readonlyWhen`. Its fields cannot use
+`requiredWhen` or `readonlyWhen` (KARU319). A child may declare `rules` and computed fields.
+
+## Computed fields
+
+A computed field holds a value calculated by C# code. You declare it in YAML and a developer implements the
+calculation (see [Extensions](extensions.md)). The calculation is a contract of kind `calculation`; its `input` is the
+entity and its `output` must equal the field's type:
+
+```yaml
+entities:
+  Product:
+    fields:
+      premium: { type: bool, computed: IsPremium, stored: true }
+
+contracts:
+  IsPremium: { kind: calculation, input: Product, output: bool }
+```
+
+| | `stored: true` | not stored |
+| --- | --- | --- |
+| Column | yes | no |
+| Calculated | on every save of the record (create, update, any command) | each time the record is read |
+| Usable in queries, conditions, user filters, views, grid columns | yes | no (KARU907) |
+
+Points to know:
+
+- A computed field is read-only and never required. It may declare only `type`, `computed`, `stored`, `precision`
+  and `scale` for decimals, and `renamedFrom` when stored. Anything else is KARU903.
+- `computed` must name a calculation whose input is this entity and whose output is the field's type (KARU902).
+- A stored value changes only when its own record is saved. If the calculation reads another record (for example the
+  brand) and that record changes, the stored value stays as it was until the product is saved again.
+- When you add a stored field to an entity that already has rows, those rows hold no value until they are next
+  saved. A scheduled job can save them for you; the sample's nightly `RefreshPremiumFlags` job does this (see
+  [Connectors and jobs](connectors-and-jobs.md)).
+- Clients cannot send a computed field. The API refuses it with "Premium is calculated and cannot be set."
+
+## Field conditions
+
+`requiredWhen` makes a field required only while a condition holds. `readonlyWhen` on a field stops it from being
+changed while a condition holds. The server enforces both on every write; the web UI only reflects them.
+
+```yaml
+  Customer:
+    fields:
+      segment:   { type: enum, values: [Consumer, Business], default: Consumer }
+      taxNumber: { type: string, max: 30, requiredWhen: { segment: Business } }
+
+  Product:
+    fields:
+      price: { type: decimal, required: true, min: 0, precision: 12, scale: 2, readonlyWhen: { status: Active } }
+```
+
+- `requiredWhen` is evaluated on the record as it would be stored, on create, update and after a command. It may use
+  the entity's own fields and value-object parts only, not paths through references (KARU324).
+- A field `readonlyWhen` is evaluated on the stored record and affects plain updates only. Sending the stored value or
+  leaving the field out is fine; a different value is refused with "Price of Product OLED TV cannot be changed now."
+  Commands may still change the field: the sample's `RepriceProduct` changes the price of an active product.
+- Neither key is allowed on command inputs, computed fields or fields of child entities, `requiredWhen` is not
+  allowed next to `required: true`, and `readonlyWhen` is not allowed on a state field (KARU319). A state field
+  already changes only through commands.
+
+To make a whole record read-only, put `readonlyWhen` on the entity instead (see
+[Commands and states](commands-and-states.md#read-only-records)).
+
+## Writing conditions
+
+Conditions appear in `requiredWhen`, `readonlyWhen`, a command's `availableWhen`, a query's `where`, an approval
+step's `when` and a list page's views. They all use the same structured form; there are no expressions or scripts
+(see [ADR 0002](../../adr/0002-structured-conditions.md)).
+
+| Form | Example | Meaning |
+| --- | --- | --- |
+| Shorthand | `{ status: Draft }` | `status` equals `Draft`. |
+| Shorthand list | `{ status: [Draft, Submitted] }` | `status` is one of the values. |
+| Shorthand, several keys | `{ status: Active, premium: true }` | All must hold. |
+| Comparison | `{ field: price, op: ge, value: 1000 }` | Compare a field with a value. |
+| List | `{ field: status, op: in, value: [Draft, Active] }` | Same as the shorthand list. |
+| Empty | `{ field: shipTo, op: isNull }` | The field has no value. |
+| `all` | `{ all: [ <condition>, <condition> ] }` | Every condition holds. |
+| `any` | `{ any: [ <condition>, <condition> ] }` | At least one holds. |
+| `not` | `{ not: <condition> }` | The condition does not hold. |
+
+Operators: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains`, `startsWith`, `in` and `isNull`. `contains` and
+`startsWith` ignore the case of ASCII letters. `ne` and `not` never match an empty field. A value cannot be `null`;
+use `op: isNull`, and wrap it in `not:` for "has a value". Fields may be paths through references (`brand.name`)
+where the key allows it.
+
+Values are checked when the model loads: an enum value must be one of the declared values, numbers must be numbers,
+and a misspelt field gets a "did you mean" hint. For example:
+
+```yaml
+    where:
+      all:
+        - { status: [Draft, Submitted] }
+        - not: { field: shipTo, op: isNull }
+        - any:
+            - { field: number, op: startsWith, value: 'WEB-' }
+            - { field: total, op: gt, value: 100 }
+```
+
+## Next steps
+
+- Add lifecycles, commands and permissions: [Commands and states](commands-and-states.md).
+- List and report on your records: [Queries and reports](queries-and-reports.md).
+- Write the C# for calculations and rules: [Extensions](extensions.md).
+- Turn model changes into database changes: [Migrations](migrations.md).

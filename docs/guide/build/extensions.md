@@ -1,0 +1,338 @@
+# Extensions
+
+Some logic does not belong in YAML: a price threshold, a check against an outside registry, a nightly clean-up. Karu puts that logic in **extensions**, small C# classes in your application repository. The model declares what an extension is for (a calculation, a rule, a command handler and so on), and the C# class implements it. Karu loads the built DLL, matches every class to its declaration, and reports a mismatch as a model problem. This page shows how to set up extension projects against the NuGet packages of a Karu release, without the Karu source. The full API is in the [extension SDK reference](../../../src/Karu.Extensions.Sdk/README.md).
+
+## What you need
+
+- The .NET 10 SDK. Models without extensions do not need it.
+- The `.nupkg` files of the Karu release you run. Each GitHub Release ships them next to the bundles:
+
+  | Package | What it is | You reference it from |
+  | --- | --- | --- |
+  | `Karu.Extensions.Sdk` | The base classes, records and results extensions are written against | the extension project |
+  | `Karu.Extensions.Generator` | An optional compiler add-on that writes typed classes from your `*.app.yaml` files | the extension project, as an analyzer |
+  | `Karu.Extensions.Testing` | `ExtensionTestHost`, to unit-test extensions without a database | the test project |
+  | `Karu.Model`, `Karu.Extensions`, `Karu.Metamodel` | Libraries the testing package depends on | nothing; they come in on their own |
+
+The packages are not on nuget.org. You restore them from a folder.
+
+## Set up the repository
+
+The finished layout, with the model at the repository root:
+
+```text
+my-app/
+  app.yaml
+  features/...
+  infra/...
+  migrations/...
+  packages/                         the six Karu .nupkg files
+  NuGet.Config
+  Directory.Build.props
+  extensions/
+    Catalogue.Extensions/
+      Catalogue.Extensions.csproj
+      IsPremium.cs
+    Catalogue.Extensions.Tests/     never loaded by Karu: the name ends in .Tests
+      Catalogue.Extensions.Tests.csproj
+      CatalogueExtensionTests.cs
+```
+
+Add `bin/` and `obj/` to `.gitignore` next to `data/`.
+
+### 1. Download the packages
+
+Download the six `.nupkg` files of your release into `packages/`, from the release page in a browser or with the GitHub CLI:
+
+```bash
+gh release download v0.1.0 --repo karthicksundararajan/karu --pattern '*.nupkg' --pattern SHA256SUMS.txt --dir packages
+cd packages && sha256sum -c --ignore-missing SHA256SUMS.txt && cd ..
+```
+
+Use your release's version instead of `0.1.0` everywhere on this page. Commit the folder, or download it in CI before the build. Either way, every developer and every build uses the same files. If you prefer a folder outside the repository, such as `~/karu-packages`, put its absolute path in `NuGet.Config` below.
+
+### 2. NuGet.Config
+
+At the repository root, add the folder as a package source. The mapping takes every `Karu.*` package from that folder only, and everything else (test frameworks, for example) from nuget.org:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="karu" value="packages" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="karu">
+      <package pattern="Karu.*" />
+    </packageSource>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
+</configuration>
+```
+
+A relative `value` is relative to `NuGet.Config`.
+
+### 3. Directory.Build.props
+
+Settings every project in the repository shares. `KaruVersion` keeps the package version in one place:
+
+```xml
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <KaruVersion>0.1.0</KaruVersion>
+  </PropertyGroup>
+</Project>
+```
+
+The target framework must be `net10.0`: Karu loads only `bin/<Configuration>/net10.0/`.
+
+### 4. The extension project
+
+Each extension project lives in its own folder `extensions/<Project>/`, and the project file has the folder's name. One project per feature is a good default.
+
+```xml
+<!-- extensions/Catalogue.Extensions/Catalogue.Extensions.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <KaruModelRoot Condition="'$(KaruModelRoot)' == ''">$(MSBuildThisFileDirectory)../..</KaruModelRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Karu.Extensions.Sdk" Version="$(KaruVersion)" />
+    <PackageReference Include="Karu.Extensions.Generator" Version="$(KaruVersion)" PrivateAssets="all" />
+    <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+  </ItemGroup>
+
+</Project>
+```
+
+- `KaruModelRoot` is the model folder, two levels above the project.
+- `AdditionalFiles` hands every feature's `*.app.yaml` to the generator. Keep all features in it, so that a subscriber to another feature's event finds that event.
+- Without the generator, drop its `PackageReference` and the `AdditionalFiles` line, and write untyped classes (see below).
+
+### 5. The test project
+
+```xml
+<!-- extensions/Catalogue.Extensions.Tests/Catalogue.Extensions.Tests.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Karu.Extensions.Testing" Version="$(KaruVersion)" />
+    <ProjectReference Include="..\Catalogue.Extensions\Catalogue.Extensions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
+```
+
+The testing package works with any test framework; xunit is only an example.
+
+## Declare, then implement
+
+Every extension that the application model calls is a **contract**. You declare it under `contracts:` in a feature's `*.app.yaml`, use it from the model, and implement it in one C# class. From the sample's `catalogue.app.yaml`:
+
+```yaml
+entities:
+  Product:
+    fields:
+      price:          { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      warrantyMonths: { type: int, required: true, min: 0, max: 120 }
+      premium:        { type: bool, computed: IsPremium, stored: true }
+    rules: [PremiumNeedsWarranty]
+
+contracts:
+  IsPremium:            { kind: calculation, input: Product, output: bool }
+  PremiumNeedsWarranty: { kind: rule, input: Product }
+```
+
+With the generator, each contract has a generated base class to derive from:
+
+```csharp
+using Karu.Extensions.Sdk;
+using Karu.Generated.Catalogue;
+
+namespace Catalogue.Extensions;
+
+public sealed class IsPremium : IsPremiumCalculation
+{
+    public override bool? Calculate(Product input) => input.Price >= 1000m;
+}
+
+public sealed class PremiumNeedsWarranty : PremiumNeedsWarrantyRule
+{
+    public override RuleResult Check(Product input) =>
+        input.Price >= 1000m && input.WarrantyMonths < 12
+            ? RuleResult.Fail(Product.Fields.WarrantyMonths, "Premium products need at least 12 warranty months.")
+            : RuleResult.Ok;
+}
+```
+
+The contract kinds:
+
+| YAML `kind` | Declares | Used by | Generated base | Untyped base | Method |
+| --- | --- | --- | --- | --- | --- |
+| `calculation` | `input: <Entity>`, `output: <type>` | a field's `computed:` | `<Name>Calculation` | `Calculation<T>` | `Calculate` |
+| `rule` | `input: <Entity>` | an entity's or command's `rules:` | `<Name>Rule` | `Rule` | `Check` |
+| `commandHandler` | `input: <Entity>`, optional `uses: [<Port>]` | a command's `handler:` | `<Name>CommandHandler` | `CommandHandler` | `Handle` |
+| `eventHandler` | `event: <Event>` | `subscribers:` | `<Name>EventSubscriber` | `EventSubscriber` | `Handle` |
+| `approverResolver` | `input: <Entity>` | an approval step's `approvers: { resolver: ... }` | `<Name>ApproverResolver` | `ApproverResolver` | `Resolve` |
+| `rowFilter` | `entity: <Entity>` | an entity's `rowFilter:` | `<Name>RowFilter` | `RowFilter` | `Filter` |
+
+The pages on [entities and fields](entities-and-fields.md), [commands and states](commands-and-states.md), [events and notifications](events-and-notifications.md) and [approvals](approvals.md) show where each kind fits in the model.
+
+A class implements one contract. It is public, not abstract, and has a public parameterless constructor. A generated base already carries the contract's name. An untyped class names its contract with `[KaruContract("<Feature>.<Name>")]`:
+
+```csharp
+[KaruContract("Catalogue.IsPremium")]
+public sealed class IsPremium : Calculation<bool>
+{
+    public override bool Calculate(EntityRecord record) => record.Get<decimal>("price") >= 1000m;
+}
+```
+
+### What extensions may do
+
+- **Return results, never write.** A handler returns changes to its own record (`HandlerResult.Ok.Set(...)`), and a subscriber returns writes (`SubscriberResult.Ok.Create(...)` or `.Run(...)`). Karu applies them in the same transaction, with the usual validation and rules.
+- **No outside calls,** except from a command handler through a declared port (see [Connectors and jobs](connectors-and-jobs.md)). Mail, HTTP and files cannot be rolled back.
+- **Stay cheap.** A row filter runs on every read of its entity.
+- An exception in extension code rolls the request back and answers 500 `extensionFailed`. The details go to the log only.
+
+## Other extension points
+
+Four kinds of class are not declared under `contracts:` in a feature. An infrastructure file names them by their simple class name:
+
+| Class derives from | Named in | What it does |
+| --- | --- | --- |
+| `PortAdapter` | `infra/connectors.yaml`, `adapter:` | Talks to an outside service for a port. See [Connectors and jobs](connectors-and-jobs.md). |
+| `ScheduledJob` | `infra/jobs.yaml`, under `contracts:` | Runs on a schedule. See [Connectors and jobs](connectors-and-jobs.md). |
+| `NotificationChannel` | `infra/notifications.yaml`, `adapter:` | Delivers stored notifications after the commit, for example by mail. See [Events and notifications](events-and-notifications.md). |
+| `IdentityAdapter` | `infra/identity.yaml`, `provider.claimMapping` | Maps the claims of an OpenID Connect sign-in to roles. See [Identity adapters](../../../src/Karu.Extensions.Sdk/README.md#identity-adapters). |
+
+Each class must be the only class with that name in the model's extension projects.
+
+## The typed generator
+
+The generator reads your `*.app.yaml` files while C# compiles and adds typed classes to the compilation, in the namespace `Karu.Generated.<Feature>` (`catalogue.app.yaml` gives `Karu.Generated.Catalogue`):
+
+- an entity view per entity, such as `Product`, with one property per field (`warrantyMonths` becomes `WarrantyMonths`) and `Product.Fields.WarrantyMonths` name constants;
+- `<Command>Input` for each command's input, `<Event>Event` for each event, and `<ValueObject>Value` for each value object;
+- the contract base classes in the table above.
+
+Required fields are non-nullable, and optional fields are nullable. Calculation results and event fields are always nullable.
+
+When a business analyst renames or removes a field in YAML, the build fails at every line that uses the old name, instead of failing at run time. A YAML problem the generator cannot read is a build error `KARUG001` to `KARUG003` in the `.app.yaml` file. `karu validate` still checks the whole model.
+
+Generated code exists only inside the compilation; never commit it. To look at it, build with `-p:EmitCompilerGeneratedFiles=true -p:CompilerGeneratedFilesOutputPath=obj/generated`.
+
+## Build before you validate or run
+
+Karu never builds extensions. Build them yourself after every change to the C# code or to `*.app.yaml`:
+
+```bash
+dotnet build extensions/Catalogue.Extensions
+```
+
+`dotnet test extensions/Catalogue.Extensions.Tests` builds the extension project too. Then run `karu validate .`, `karu test .` or the runtime.
+
+Karu looks for `extensions/<Project>/bin/Debug/net10.0/<Project>.dll` and `bin/Release/net10.0/<Project>.dll` and loads the newer of the two. It reads the DLL into memory, so you can rebuild while the runtime is running. Restart the runtime to pick up the new build.
+
+| Code | Severity | Meaning | Fix |
+| --- | --- | --- | --- |
+| KARU911 | warning | A folder under `extensions/` has no `<Folder>.csproj`, or a file sits directly in `extensions/`. It is ignored. | Rename the folder or project to match. |
+| KARU912 | error | The project is not built: no DLL in `bin/Debug` or `bin/Release`. | `dotnet build extensions/<Project>` |
+| KARU913 | warning | The DLL is older than a `.cs` or `.csproj` file of the project. The old DLL is still loaded. | `dotnet build extensions/<Project>` |
+| KARU914 | error | The DLL could not be loaded: it is not a .NET assembly, or a dependency is missing. | Rebuild the project and check its references. |
+| KARU915 | error | A declared contract has no class. | Add the class, or remove the declaration. |
+| KARU916 | error | `[KaruContract]` names a contract the model does not declare. | Fix the name. |
+| KARU917 | error | The class implements another kind than the model declares. | Derive from the right base class. |
+| KARU918 | error | A calculation returns another type than its `output`. | Match the type. |
+| KARU919 | error | Two classes implement the same contract. | Keep one. |
+| KARU920 | error | The class is unusable: no `[KaruContract]`, not public, or no public parameterless constructor. | Fix the class. |
+
+For example, after a change to `IsPremium.cs` without a rebuild:
+
+```text
+extensions/Catalogue.Extensions/Catalogue.Extensions.csproj:1:1: warning KARU913: bin/Debug/net10.0/Catalogue.Extensions.dll is older than IsPremium.cs; run dotnet build extensions/Catalogue.Extensions
+```
+
+Diagnostics about a class point at the C# file and the line of its method. Any error stops `karu validate` (exit 1) and the runtime (exit 2). Adapter, job, channel and identity classes have their own codes, described on the pages linked above.
+
+## Keep the package version equal to the runtime version
+
+The runtime brings its own copy of `Karu.Extensions.Sdk`, and your DLL runs against it. Build extensions against the packages of the same release as the `karu` and `karu-runtime` you run. When you upgrade Karu, download the new packages, change `KaruVersion`, rebuild and run your tests.
+
+## Unit tests
+
+`ExtensionTestHost` loads the model and your extension assembly, and calls contracts the way the runtime does, through the same JSON format. It needs no database and no runtime. Load it once per test class. The helper below finds the model by walking up from the test output to `app.yaml`:
+
+```csharp
+using Karu.Extensions.Sdk;
+using Karu.Extensions.Testing;
+
+namespace Catalogue.Extensions.Tests;
+
+public class CatalogueExtensionTests
+{
+    static readonly ExtensionTestHost Host = ExtensionTestHost.Load(FindModelFolder(), typeof(IsPremium).Assembly);
+
+    static string FindModelFolder()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "app.yaml"))) return dir.FullName;
+        throw new InvalidOperationException($"No app.yaml above {AppContext.BaseDirectory}");
+    }
+
+    [Fact]
+    public void Price_of_1000_is_premium() =>
+        Assert.True(Host.Calculate<bool>("Catalogue.IsPremium",
+            Host.Record("Catalogue.Product", new() { ["price"] = 1000.00m, ["warrantyMonths"] = 0 })));
+
+    [Fact]
+    public void Premium_product_needs_12_warranty_months()
+    {
+        var outcome = Host.Check("Catalogue.PremiumNeedsWarranty",
+            Host.Record("Catalogue.Product", new() { ["price"] = 1500.00m, ["warrantyMonths"] = 6 }));
+        Assert.False(outcome.Valid);
+        Assert.Equal("warrantyMonths", Assert.Single(outcome.Errors).Field);
+    }
+}
+```
+
+Run them with `dotnet test extensions/Catalogue.Extensions.Tests`.
+
+| Helper | Runs |
+| --- | --- |
+| `Record(entity, values)`, `Input(command, values)`, `Event(event, sourceId, values)` | Build the inputs. A misspelt field fails with a did-you-mean. |
+| `Calculate<T>(contract, record)` | a calculation |
+| `Check(contract, record)` | a rule; returns `Valid` and `Errors` |
+| `Handle(command, record, input)` | the command's handler; returns `Valid`, `Changes` and `Errors` |
+| `Dispatch(contract, event)` | an event subscriber; returns `Valid`, `Writes` and `Refusal` |
+| `Resolve(contract, record)` | an approver resolver |
+| `Filter(contract, user, roles...)` | a row filter; returns `Condition` and `IsUnrestricted` |
+| `Fake(port)`, `Adapter(port, adapter, ...)` | a fake port for a handler, or a real adapter through the platform's checks |
+| `JobContext(contract)`, `RunJob(job, context)` | a scheduled job against canned query rows |
+
+Names are qualified: `Catalogue.IsPremium`, `Catalogue.RepriceProduct`. A failure inside the extension throws `ExtensionTestException` with the same text the runtime logs. The helpers check what the extension returns, not what the database does with it; use [scenario tests](scenario-tests.md) for the whole flow.
+
+## Reference
+
+The [extension SDK reference](../../../src/Karu.Extensions.Sdk/README.md) covers the record API and field types, value objects, handler and subscriber results and their limits, ports, jobs, notification channels, identity adapters and every test helper. The sample `samples/backoffice/extensions/` in the Karu repository implements every contract kind with tests.
