@@ -64,3 +64,33 @@ Git decides what a trailer is: `Requested-by: <value>` in the last paragraph of 
 ### Author list
 
 `.github/agent-authors.txt` holds one email per line. Blank lines and lines starting with `#` are ignored. A new agent adds its email in the same pull request as its first commit. The agent's own setup is in `samples/backoffice/AGENTS.md` (Agent identity).
+
+## Release smoke test
+
+Checks a release bundle or the extension SDK packages before `.github/workflows/release.yml` publishes them (ADR-0029). Run it from the repository root after building the model's extension projects.
+
+    dotnet run tools/release-smoke.cs -- bundle <bundle-dir> <model-dir> [--version <v>]
+    dotnet run tools/release-smoke.cs -- packages <feed-dir> <model-dir> --version <v>
+
+`bundle`:
+1. Checks the layout: `bin/karu`, `bin/karu-runtime` (`.exe` on Windows), `web/index.html`, `schemas/manifest.schema.json`, `LICENSE` and `README.txt`.
+2. Runs both executables with `--version`. With `--version <v>`, each must print a version that starts with `<v>`.
+3. Runs `karu validate`, `karu migrations check` and `karu migrate --database <temporary file>` on the model.
+4. Starts `karu-runtime` in Development on a free loopback port, without `--web-root` and with inherited `KARU_*` settings cleared. It then expects:
+   - `GET /api/session`: 200 with `devUsers`;
+   - `GET /`: 200 with the bundled `index.html`;
+   - `GET /theme.css`: 200 `text/css`.
+
+`packages`:
+1. Checks that the feed folder holds `<id>.<v>.nupkg` for each of the six packages: Karu.Extensions.Sdk, .Generator and .Testing, Karu.Model, Karu.Extensions and Karu.Metamodel.
+2. Copies the model to a temporary folder and adds a `Directory.Build.props` (net10.0 defaults).
+3. Adds a `NuGet.Config` that takes `Karu.*` from the feed only.
+4. Replaces each extension project's `ProjectReference` into `src/Karu.*` with a `PackageReference` at `<v>`.
+5. Runs `dotnet build` on the extension projects and `dotnet test` on the `*.Tests` projects. NuGet caches are private to the run, and packages other than Karu's come from nuget.org.
+
+Exit codes:
+- Exit 0: prints one `ok ...` line per step, then `release smoke passed: bundle` or `release smoke passed: packages <v>`.
+- Exit 1: one `missing <file>` line per missing file, or the failing step with its process output, then `release smoke failed: <reason>`.
+- Exit 2: usage error.
+
+The tests in `tests/Karu.Tools.Tests` run a full bundle check only when `KARU_TEST_BUNDLE` names an unpacked bundle for the current machine.
