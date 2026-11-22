@@ -1,5 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Released as a NuGet package (ADR-0029). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Contracts and record types for Karu C# extensions: calculations, rules, handlers, subscribers, resolvers, ports and jobs.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
   <!-- The extension SDK references no package and no project (extension-sdk spec, SdkBoundaryTests). -->
   <PropertyGroup>
     <RootNamespace>Karu.Extensions.Sdk</RootNamespace>

@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Released as a NuGet package (ADR-0029). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The Karu in-process extension host: loading and contract matching. Brought in by Karu.Extensions.Testing.</Description>
+  </PropertyGroup>
+
   <!-- The in-process extension host (design D1): references the SDK and the metamodel only. -->
   <ItemGroup>
     <ProjectReference Include="..\Karu.Extensions.Sdk\Karu.Extensions.Sdk.csproj" />

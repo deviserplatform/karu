@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Loader;
 using Karu.Extensions.Sdk;
@@ -20,6 +21,8 @@ public sealed class ExtensionAssembly
 
     /// <summary>An assembly already loaded in the caller's context (e.g. a test project's reference): no load context,
     /// the DLL is <see cref="Assembly.Location"/>, and the PDB is read from beside it when present.</summary>
+    [UnconditionalSuppressMessage("SingleFile", "IL3000:Avoid accessing Assembly file path when publishing as a single file",
+        Justification = "Only test hosts call this, with assemblies loaded from files; an empty Location is refused below. The single-file CLI and runtime load extensions through Load.")]
     public static ExtensionAssembly FromLoaded(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
