@@ -23,6 +23,17 @@ public sealed class ScenarioRuleObserver(IExtensionInvoker inner, Karu.Metamodel
         catch { Faulted = true; throw; }
     }
 
+    public async Task<InvocationResult> InvokeHandlerAsync(string contract, JsonElement input, HandlerServices services, CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await inner.InvokeHandlerAsync(contract, input, services, ct).ConfigureAwait(false);
+            if (result.Failure is not null) Faulted = true;
+            return result;
+        }
+        catch { Faulted = true; throw; }
+    }
+
     public IReadOnlyList<string> Correlate(IReadOnlyList<FieldError> errors)
     {
         if (Faulted) return [];

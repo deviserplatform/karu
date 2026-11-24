@@ -140,6 +140,12 @@ export interface ChildCollectionMeta {
   entity: string;
   fields: FieldMeta[];
 }
+export interface RelatedGridMeta {
+  title: Label;
+  dataEndpoint: string;
+  parameter: string;
+  columns: FieldMeta[];
+}
 export interface PageMeta {
   name: string;
   template: string;
@@ -172,6 +178,7 @@ export interface PageMeta {
   maxRows?: number;
   // form and detail
   children?: ChildCollectionMeta[];
+  related?: RelatedGridMeta[];
   fields?: FieldMeta[];
   /** Fields grouped in order; absent means one untitled section with `fields`. */
   sections?: SectionMeta[];

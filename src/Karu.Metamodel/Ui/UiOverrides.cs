@@ -47,6 +47,7 @@ public sealed record PageDef(string Name, string Feature, PageTemplate Template,
     /// <summary>The named filter presets of a list page (<c>views</c>), in declaration order; empty when the page
     /// declares none (always empty for a detail page).</summary>
     public IReadOnlyList<ViewDef> Views { get; init; } = [];
+    public IReadOnlyList<RelatedGridDef> Related { get; init; } = [];
 
     /// <summary>The view of this page by name (case-sensitive), or null when the page declares no such view.</summary>
     public ViewDef? FindView(string name) => Views.FirstOrDefault(v => v.Name == name);
@@ -93,3 +94,6 @@ public sealed record NavItemDef(string Feature, string Page)
     /// <summary>The view of the page the item opens with (<c>{ page, view }</c>), or null for the whole list.</summary>
     public string? View { get; init; }
 }
+
+/// <summary>A read-only query table correlated to the current detail record.</summary>
+public sealed record RelatedGridDef(string Title, string Query, string Parameter, IReadOnlyList<string> Columns);

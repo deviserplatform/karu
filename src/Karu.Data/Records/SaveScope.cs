@@ -101,6 +101,8 @@ internal sealed class ApprovalChainState
 internal sealed class RequestState
 {
     private int _invocations;
+    public string? DataFailure { get; set; }
+    public List<long> PendingAuditCauses { get; } = [];
     public string Id { get; } = Guid.CreateVersion7().ToString("N");
     /// <summary>1 for the first handler run of the root write, then 2, 3 ...</summary>
     public int NextInvocation() => ++_invocations;

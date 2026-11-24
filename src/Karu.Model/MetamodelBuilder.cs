@@ -99,7 +99,13 @@ public static partial class MetamodelBuilder
             var views = template == PageTemplate.List && grid != null && p["views"] is YMap vs && FindSqlQuery(model, grid.Query) == null
                 ? Views(key.Value, vs, grid.Query, model)
                 : [];
-            pages.Add(new PageDef(key.Value, feature, template, grid, form) { Views = views });
+            var related = ((p["related"] as YSeq)?.Items ?? []).Cast<YMap>().Select(block =>
+            {
+                var query = Qualify(feature, Text(block["query"]));
+                var columns = (block["columns"] as YSeq)?.Items.Select(Text).ToArray() ?? FindQuery(model, query)?.Select.ToArray() ?? [];
+                return new RelatedGridDef(Text(block["title"]), query, Text(block["parameter"]), columns);
+            }).ToArray();
+            pages.Add(new PageDef(key.Value, feature, template, grid, form) { Views = views, Related = related });
         }
 
         List<NavGroupDef>? navigation = null;
@@ -584,7 +590,8 @@ public static partial class MetamodelBuilder
         };
         if (input == null) return null;
         return new ContractDef(name, feature, kind, input, output, RuleNames(feature, c["reads"]), @event,
-            kind == ContractKind.CommandHandler ? PortUses(feature, c["uses"]) : null);
+            kind == ContractKind.CommandHandler ? PortUses(feature, c["uses"]) : null,
+            c["data"] is YMap data ? new HandlerDataDef(RuleNames(feature, data["queries"]), RuleNames(feature, data["creates"]), RuleNames(feature, data["commands"])) : null);
     }
 
     // ---- events and subscribers (validated by EventRules) ----

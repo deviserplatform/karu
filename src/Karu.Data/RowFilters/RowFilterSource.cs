@@ -42,7 +42,7 @@ public sealed class RowFilterSource
 
         var input = caller.IsUnrestricted
             ? new RowFilterInput(contract, entity.QualifiedName, null, [])
-            : new RowFilterInput(contract, entity.QualifiedName, caller.Name, caller.Roles);
+            : new RowFilterInput(contract, entity.QualifiedName, caller.Name, caller.Roles, caller.Subject);
         var result = invoker.InvokeAsync(contract, input.ToJson()).GetAwaiter().GetResult();
         if (result.Failure is { } failure) throw new ExtensionFailedException(result.Contract, failure);
         if (result.Kind != SdkKind.RowFilter)

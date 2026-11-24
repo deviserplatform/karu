@@ -22,12 +22,14 @@ internal static class RootSave
             {
                 connection = dialect.Connections.Open();
                 beforeGate?.Invoke(connection);
-                using var transaction = approvals is null ? connection.BeginTransaction()
-                    : dialect.BeginWriteTransaction(connection, ApprovalRuntimeContext.GateTimeout);
+                using var transaction = approvals is null && !pipeline.Model.Contracts.Any(c => c.Data is not null)
+                    ? connection.BeginTransaction() : dialect.BeginWriteTransaction(connection, ApprovalRuntimeContext.GateTimeout);
                 afterGate?.Invoke(connection, transaction);
                 var scope = approvals?.Scope(connection, transaction, caller, pipeline)
                     ?? new SaveScope(connection, transaction, caller, pipeline);
                 outcome = write(scope);
+                if (scope.Request.DataFailure is { } dataFailure)
+                    outcome = WriteOutcome.Failed(WriteStatus.Invalid, [new FieldError(null, "handler", dataFailure)]);
                 if (outcome.IsOk)
                 {
                     transaction.Commit();

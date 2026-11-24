@@ -245,3 +245,33 @@ Every key must name a command of the feature; a typo gets a "did you mean" hint.
 `karu validate` checks the UI file against the application model: every query, entity, field, page, view and command it
 names must exist, with "did you mean" hints for typos. The UI file is checked only once the feature's application
 file has no errors, so one mistake does not cause a cascade of errors.
+
+## Related records on a detail page
+
+A detail page can show independent related entities as read-only query tables, without changing them into child collections:
+
+```yaml
+pages:
+  OrderDetail:
+    template: detail
+    form:
+      entity: Order
+      sections:
+        - { title: Order summary, fields: [customer, status, total] }
+        - { title: Shipment, fields: [shipping, carrier, tracking] }
+    related:
+      - title: Order lines
+        query: OrderItems
+        parameter: orderId
+        columns: [sku, quantity, unitPrice, total]
+      - title: Payments
+        query: OrderPayments
+        parameter: orderId
+        columns: [outcome, reference, at]
+```
+
+Each query must be a YAML query with a required reference parameter pointing to the detail entity. Its `where` must constrain a direct parent reference to that parameter, for example `where: { order: { param: orderId } }`. This constraint may also occur inside `all`; an `any` or `not` cannot substitute for it. Additional required parameters and SQL queries are not supported. `columns` must be selected paths; omit it to use the query's selection.
+
+The renderer binds the current record ID, paginates each table independently and reloads the tables after an order action or save. Empty tables and load failures appear within their own section, with a Retry button for failures. Related tables appear only on detail pages, after the form, and cannot edit or create records. Commands remain on the parent record.
+
+A table is omitted from metadata when the caller cannot read its source entity. Requests use the ordinary authenticated query API, including its permissions, soft-delete handling and row filters; UI configuration grants no extra access.

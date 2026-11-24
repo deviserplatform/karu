@@ -211,7 +211,7 @@ public sealed class IsPremium : Calculation<bool>
 
 ### What extensions may do
 
-- **Return results, never write.** A handler returns changes to its own record (`HandlerResult.Ok.Set(...)`), and a subscriber returns writes (`SubscriberResult.Ok.Create(...)` or `.Run(...)`). Karu applies them in the same transaction, with the usual validation and rules.
+- **Use the platform save pipeline.** A handler returns changes to its own record (`HandlerResult.Ok.Set(...)`) and may coordinate declared transaction data operations (below). A subscriber returns writes (`SubscriberResult.Ok.Create(...)` or `.Run(...)`). Karu applies these in the same transaction, with the usual validation and rules.
 - **No outside calls,** except from a command handler through a declared port (see [Connectors and jobs](connectors-and-jobs.md)). Mail, HTTP and files cannot be rolled back.
 - **Stay cheap.** A row filter runs on every read of its entity.
 - An exception in extension code rolls the request back and answers 500 `extensionFailed`. The details go to the log only.
@@ -336,3 +336,28 @@ Names are qualified: `Catalogue.IsPremium`, `Catalogue.RepriceProduct`. A failur
 ## Reference
 
 The [extension SDK reference](../../../src/Karu.Extensions.Sdk/README.md) covers the record API and field types, value objects, handler and subscriber results and their limits, ports, jobs, notification channels, identity adapters and every test helper. The sample `samples/backoffice/extensions/` in the Karu repository implements every contract kind with tests.
+
+## Transaction data capabilities
+
+A command handler can coordinate related records without opening a database connection. Declare its service operations explicitly:
+
+```yaml
+contracts:
+  PlaceOrder:
+    kind: commandHandler
+    input: Cart
+    data:
+      queries: [CartLines, Catalogue.StockByProduct]
+      creates: [Order, OrderLine]
+      commands: [Catalogue.ReserveStock]
+```
+
+Override the three-argument `Handle(record, input, context)` method. `context.Data.Query(name, parameters, page, size)` returns `HandlerQueryResult`: typed source `EntityRecord` rows and a total. The named query must be YAML, select `id`, and target a root entity. Its selection chooses matching IDs; the handler receives each complete source record, including calculated fields. Pages contain at most 100 records. `context.Data.Create(entity, values)` returns the new ID; `context.Data.Run(command, id, input)` runs a custom command. Local and qualified names work. The typed generator supplies context overloads when a contract declares `data` or `uses`.
+
+These are **service capabilities**: listed operations bypass caller roles and row filters, while still excluding deleted records and applying validation, rules, transitions, audit and events. The public root operation retains its permission and row-filter checks. Validate ownership of every customer-supplied reference in the handler. Keep sensitive operations `[System]` so clients cannot invoke them directly. Data access is available only to command handlers, not calculations or rules; `reads` remains a declaration only.
+
+All operations reuse the root connection and transaction under the dialect's write gate. A failed nested operation prevents commit even when extension code catches its `HandlerDataException`. Nested operations stop at five levels, share the root clock source and are linked to the root audit entry. Existing subscriber restrictions on outside calls still apply. The host passes services explicitly per invocation; invoker decorators must forward `InvokeHandlerAsync` as well as `InvokeAsync`.
+
+`context.User` is the initiating identity subject (falling back to the caller name for standalone callers); `context.UtcNow` is the platform clock. Row filters retain `context.User` as the display name and additionally expose `context.Subject` for stable ownership. Use the subject to distinguish OIDC users whose display names coincide.
+
+For tests, `host.Data("Sales.PlaceOrder")` makes a `FakeHandlerData` limited to the contract's grants. Configure `OnQuery`, `OnCreate` and `OnRun`, then pass `new HandlerServices(data, userSubject, utcNow)` to `host.Handle`. The fake records query calls, creates and command calls; it performs no persistence. Use scenarios and HTTP tests to verify rollback, authorization and concurrency.

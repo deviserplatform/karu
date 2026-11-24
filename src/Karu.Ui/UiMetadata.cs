@@ -60,6 +60,7 @@ public sealed record UiPage
     public string? Entity { get; init; }
     public required string DataEndpoint { get; init; }
     public UiApprovals? Approvals { get; init; }
+    public IReadOnlyList<UiRelatedGrid>? Related { get; init; }
     public IReadOnlyList<UiField>? Columns { get; init; }
     public IReadOnlyList<UiAction>? Actions { get; init; }
     public UiSort? DefaultSort { get; init; }
@@ -166,3 +167,6 @@ public sealed record UiMetadata(
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 }
+
+/// <summary>Read-only rows bound to a detail record through a required reference parameter.</summary>
+public sealed record UiRelatedGrid(UiLabel Title, string DataEndpoint, string Parameter, IReadOnlyList<UiField> Columns);

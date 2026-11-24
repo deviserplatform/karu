@@ -48,6 +48,14 @@ public sealed class ExtensionTestHost
         _bound = bound.ToDictionary(b => b.Schema.QualifiedName, b => b.Schema, StringComparer.Ordinal);
     }
 
+    /// <summary>Canned data operations limited to the named command-handler contract's data grants.</summary>
+    public FakeHandlerData Data(string contract)
+    {
+        var definition = _model.FindContract(contract) ?? throw new ExtensionTestException($"Unknown contract '{contract}'.");
+        if (definition.Kind != Karu.Metamodel.ContractKind.CommandHandler) throw new ExtensionTestException("Only command handlers have transaction data.");
+        return new FakeHandlerData(definition);
+    }
+
     /// <summary>The absolute model folder.</summary>
     public string ModelRoot { get; }
 
@@ -219,7 +227,11 @@ public sealed class ExtensionTestHost
         return Run(command, record, input, ports);
     }
 
-    HandlerOutcome Run(string command, EntityRecord record, EntityRecord input, IReadOnlyDictionary<string, IPortClient>? ports)
+    /// <summary>Runs a handler with transaction-local data, identity and clock fakes.</summary>
+    public HandlerOutcome Handle(string command, EntityRecord record, EntityRecord input, HandlerServices services,
+        IReadOnlyDictionary<string, IPortClient>? ports = null) => Run(command, record, input, ports, services);
+
+    HandlerOutcome Run(string command, EntityRecord record, EntityRecord input, IReadOnlyDictionary<string, IPortClient>? ports, HandlerServices? services = null)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(input);
@@ -239,7 +251,10 @@ public sealed class ExtensionTestHost
             if (_model.FindPort(key) is null)
                 throw new ExtensionTestException($"The model declares no port '{key}'; key the ports by qualified name.{Hint(key, _model.Ports.Select(p => p.QualifiedName))}");
         var invoker = ports is null ? _invoker : WithPorts(handler, schema, ports);
-        var result = Invoke(invoker, handler, new HandlerInput(def.QualifiedName, record, input).ToJson());
+        var call = new HandlerInput(def.QualifiedName, record, input).ToJson();
+        var result = services is null ? Invoke(invoker, handler, call)
+            : invoker.InvokeHandlerAsync(handler, call, services).GetAwaiter().GetResult();
+        if (result.Failure is { } failure) throw new ExtensionTestException(failure);
         var changes = result.Changes
             .Select(c => new KeyValuePair<string, object?>(c.Key, WireFormat.ReadEffect(schema.Input.Find(c.Key)!, c.Value)))
             .ToArray();
@@ -349,7 +364,7 @@ public sealed class ExtensionTestHost
                 throw new PortUsageException($"Port '{name}' is not in the uses of {schema.QualifiedName}. Declared ports: {(schema.Uses.Count == 0 ? "none" : string.Join(", ", schema.Uses))}.");
             return ports.TryGetValue(qualified, out var client) ? client
                 : throw new ExtensionTestException($"No fake or adapter was given for port {qualified}; pass one in the ports of Handle. Given: {(ports.Count == 0 ? "none" : string.Join(", ", ports.Keys))}.");
-        });
+        }, platform.Services);
         var wrapped = new BoundContract(schema, new ContextHandler(inner, Context));
         return new InProcessInvoker([wrapped]);
     }

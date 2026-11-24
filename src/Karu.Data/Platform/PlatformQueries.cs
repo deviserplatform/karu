@@ -22,7 +22,7 @@ public sealed record PlatformQuery(PlatformTable Table, IReadOnlyList<PlatformCo
     IReadOnlyList<(PlatformColumn Column, object? Value)>? Conditions = null,
     int? Offset = null, IReadOnlyList<PlatformRange>? Ranges = null, bool Count = false);
 
-/// <summary>Only approval lifecycle fields and notification read/delivery state are mutable; audit and durable snapshots have no update operation.</summary>
+/// <summary>Approval lifecycle, notification/job state and the initial audit cause link are mutable. Durable snapshots remain immutable.</summary>
 public sealed record PlatformUpdate(PlatformTable Table, IReadOnlyDictionary<PlatformColumn, object?> Values,
     IReadOnlyList<(PlatformColumn Column, object? Value)> Conditions, IReadOnlyList<PlatformRange>? Ranges = null);
 
@@ -156,11 +156,16 @@ public static class PlatformSchema
             PlatformTable.Notification => [PlatformColumn.ReadAt],
             PlatformTable.NotificationDelivery => [PlatformColumn.Status, PlatformColumn.Attempts, PlatformColumn.LastError, PlatformColumn.NextAttemptAt, PlatformColumn.SentAt],
             PlatformTable.JobRun => [PlatformColumn.Status, PlatformColumn.FinishedAt, PlatformColumn.ErrorSummary],
+            PlatformTable.AuditEntry => [PlatformColumn.CauseEntryId],
             _ => throw new ArgumentException("Only approval lifecycle and notification state rows may be updated.", nameof(update))
         };
         if (update.Values.Count == 0 || update.Values.Keys.Any(column => !mutable.Contains(column)))
             throw new ArgumentException("Invalid platform update column.", nameof(update));
-        var guard = update.Table == PlatformTable.Notification ? PlatformColumn.ReadAt : PlatformColumn.Status;
+        var guard = update.Table == PlatformTable.Notification ? PlatformColumn.ReadAt
+            : update.Table == PlatformTable.AuditEntry ? PlatformColumn.CauseEntryId : PlatformColumn.Status;
+        if (update.Table == PlatformTable.AuditEntry && (!update.Conditions.Any(c => c.Column == PlatformColumn.Id)
+            || !update.Conditions.Any(c => c.Column == PlatformColumn.CauseEntryId && c.Value is null)))
+            throw new ArgumentException("Audit cause linking requires an id and an unset cause.", nameof(update));
         if (update.Conditions.Count == 0 || !update.Conditions.Any(condition => condition.Column == guard))
             throw new ArgumentException(update.Table == PlatformTable.Notification
                 ? "Notification updates require an unread (read_at IS NULL) guard."

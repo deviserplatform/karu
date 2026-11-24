@@ -140,6 +140,52 @@ static class UiRules
         if (list && page["grid"] is YMap grid && CheckGrid(c, feature, key, grid, page) is { } scope && page["views"] is YMap views)
             CheckViews(c, name, scope, views);
         if (!list && page["form"] is YMap form) CheckForm(c, feature, key, form);
+        if (page["related"] is YSeq related)
+        {
+            if (list) c.Error(related, Codes.UiPageShape, "Related tables belong to detail pages.");
+            else CheckRelated(c, feature, key, page, related);
+        }
+    }
+
+    static void CheckRelated(Context c, FeatureSymbols feature, YScalar page, YMap body, YSeq related)
+    {
+        if ((body["form"] as YMap)?["entity"] is not YScalar parentName
+            || ReferenceRules.Resolve(c.Table, feature, parentName, "", null) is not { } parent) return;
+        foreach (var block in related.Items.OfType<YMap>())
+        {
+            CheckGrid(c, feature, page, block, body);
+            if (block["query"] is not YScalar name || block["parameter"] is not YScalar parameter
+                || Split(c, feature, name, "related table") is not (var target, var local) || !c.AppValid(target)) continue;
+            if ((target.App?["queries"] as YMap)?[local] is not YMap query) continue;
+            if (query["sql"] is not null)
+            {
+                c.Error(name, Codes.UiPageShape, "Related tables require a YAML query.");
+                continue;
+            }
+            var parameters = query["params"] as YMap;
+            var binding = parameters?[parameter.Value] as YMap;
+            var correct = binding?["ref"] is YScalar reference
+                && ReferenceRules.Resolve(c.Table, target, reference, "", null)?.QualifiedName == parent.QualifiedName
+                && binding["required"] is YScalar { Value: "true" };
+            if (!correct) c.Error(parameter, Codes.UiPageShape, "The related parameter must be a required reference to the detail entity.");
+            foreach (var (key, value) in parameters?.Entries ?? [])
+                if (key.Value != parameter.Value && (value as YMap)?["required"] is YScalar { Value: "true" })
+                    c.Error(parameter, Codes.UiPageShape, "A related query cannot require additional parameters.");
+            if (query["from"] is YScalar from && ReferenceRules.Resolve(c.Table, target, from, "", null) is { } source
+                && !Binds(query["where"], source, parameter.Value, parent.QualifiedName))
+                c.Error(name, Codes.UiPageShape, "The related query must constrain its parent reference to the bound parameter.");
+        }
+
+        bool Binds(YNode? node, EntitySymbol source, string parameter, string parent)
+        {
+            if (node is not YMap map) return false;
+            if (map["all"] is YSeq all && all.Items.Any(item => Binds(item, source, parameter, parent))) return true;
+            bool ParentField(string field) => source.Fields?[field] is YMap definition && definition["ref"] is YScalar reference
+                && ReferenceRules.Resolve(c.Table, source.Feature, reference, "", null)?.QualifiedName == parent;
+            if (map["field"] is YScalar field && map["op"] is YScalar { Value: "eq" }
+                && (map["value"] as YMap)?["param"] is YScalar p && p.Value == parameter && ParentField(field.Value)) return true;
+            return map.Entries.Any(entry => (entry.Value as YMap)?["param"] is YScalar p && p.Value == parameter && ParentField(entry.Key.Value));
+        }
     }
 
     /// <summary>The entity of the feature whose computed page <paramref name="name"/> is (Product for ProductList).</summary>

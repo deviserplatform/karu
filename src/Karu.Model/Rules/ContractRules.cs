@@ -44,6 +44,7 @@ static class ContractRules
     public static void Check(LoadedModel model, List<Diagnostic> diags)
     {
         var table = CommandRules.Symbols(model);
+        HandlerDataRules.Check(table, diags);
         var run = new Run(model, table, diags);
         var misnamed = new HashSet<YScalar>();   // a reported name gets no unused warning on top
         for (var i = 0; i < model.Features.Count; i++)

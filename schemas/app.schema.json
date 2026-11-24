@@ -754,6 +754,16 @@
           "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
           "description": "Row filters only: the entity whose reads the contract narrows."
         },
+        "data": {
+          "type": "object",
+          "description": "Command-handler service capabilities, executed in the root transaction. These bypass caller roles and row filters; authorize the root command and validate ownership in the handler.",
+          "properties": {
+            "queries": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+            "creates": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+            "commands": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+          },
+          "additionalProperties": false
+        },
         "uses": {
           "type": "array",
           "minItems": 1,

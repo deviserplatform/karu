@@ -107,6 +107,7 @@ internal sealed class Contract
 {
     internal Contract(string name, string kind, string input, string output, ModelYamlNode node, ModelYamlNode? inputNode, IEnumerable<string>? uses = null)
     { Name = name; Kind = kind; Input = input; Output = output; Node = node; InputNode = inputNode; Uses = (uses ?? Enumerable.Empty<string>()).ToImmutableArray(); }
+    internal bool HasData { get; set; }
     internal ImmutableArray<string> Uses { get; }
     internal string Name { get; }
     internal string Kind { get; }
@@ -203,7 +204,7 @@ internal static class Projection
             var usedPorts = uses != null && uses.Kind == ModelYamlNodeKind.Sequence
                 ? uses.Items.Where(item => item.Kind == ModelYamlNodeKind.Scalar && item.Value.Length != 0).Select(item => item.Value).ToArray()
                 : new string[0];
-            feature.Contracts.Add(new Contract(entry.Key.Value, kind.Value, entityInput?.Value ?? "", output?.Value ?? "", entry.Key, entityInput, usedPorts));
+            feature.Contracts.Add(new Contract(entry.Key.Value, kind.Value, entityInput?.Value ?? "", output?.Value ?? "", entry.Key, entityInput, usedPorts) { HasData = Find(entry.Value, "data") != null });
         }
         var declarations = Find(parsed.Root, "commands");
         if (declarations != null && Map(feature, declarations, feature.Qualifier + ".commands")) foreach (var entry in declarations.Entries)

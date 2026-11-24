@@ -223,7 +223,23 @@ public static class EffectiveUi
         StateField = StateField(entity),
         Approvals = ApprovalsUi.ForEntity(model, entity, caller),
         Children = Children(model, entity),
+        Related = Related(model, ui.For(entity.Feature).FindPage(name), caller),
     };
+
+    private static IReadOnlyList<UiRelatedGrid>? Related(AppModel model, PageDef? page, Caller caller)
+    {
+        if (page is null || page.Related.Count == 0) return null;
+        var grids = new List<UiRelatedGrid>();
+        foreach (var (block, index) in page.Related.Select((block, index) => (block, index)))
+        {
+            var query = model.Queries.Single(q => q.QualifiedName == block.Query);
+            var source = model.FindEntity(query.From)!;
+            if (!Access.Allows(model, source, StandardAction.Read, caller)) continue;
+            grids.Add(new UiRelatedGrid(new UiLabel($"{page.Feature}.pages.{page.Name}.related.{index + 1}", block.Title),
+                $"/api/query/{query.Feature}/{query.Name}", block.Parameter, block.Columns.Select(path => PathColumn(model, source, path)).ToList()));
+        }
+        return grids.Count == 0 ? null : grids;
+    }
 
     private static List<UiChildCollection>? Children(AppModel model, EntityDef entity)
     {

@@ -32,7 +32,7 @@ public class UiLoadingTests
     }
 
     [Theory]
-    [InlineData("ui-page-parameters", 5, 5, Codes.UnknownKey, "unknown key 'parameters' in page 'ProductList'. Allowed keys: template, grid, form, views")]
+    [InlineData("ui-page-parameters", 5, 5, Codes.UnknownKey, "unknown key 'parameters' in page 'ProductList'. Allowed keys: template, grid, form, related, views")]
     [InlineData("ui-unknown-template", 3, 15, Codes.NotAllowedValue, "'kanban' is not allowed as 'template' in page 'ProductList'. Use one of: list, detail")]
     [InlineData("ui-section-visible-when", 7, 45, Codes.UnknownKey, "unknown key 'visibleWhen' in section 1 of page 'ProductDetail'. Allowed keys: title, fields")]
     [InlineData("ui-nav-badge", 4, 30, Codes.UnknownKey, "unknown key 'badge' in item 1 of navigation group 1. Allowed keys: page, view")]

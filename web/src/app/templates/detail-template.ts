@@ -9,6 +9,7 @@ import { FieldsForm, FormFields, applyServerErrors, buildForm, formValue, sectio
 import { ActionOutcome, RecordActions } from './record-actions';
 import { RecordApprovals } from './record-approvals';
 import { StateProgress } from './state-progress';
+import { RelatedGrid } from './related-grid';
 
 type Rec = RecordBase & Record<string, unknown>;
 type State = 'loading' | 'ready' | 'notFound' | 'failed';
@@ -22,7 +23,7 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
  */
 @Component({
   selector: 'karu-detail-template',
-  imports: [ReactiveFormsModule, RouterLink, FormFields, ChildGrid, StateProgress, RecordActions, RecordApprovals],
+  imports: [ReactiveFormsModule, RouterLink, FormFields, ChildGrid, StateProgress, RecordActions, RecordApprovals, RelatedGrid],
   template: `
     @let p = page();
     @let fg = form();
@@ -84,6 +85,9 @@ type State = 'loading' | 'ready' | 'notFound' | 'failed';
               <button type="button" data-testid="cancel" class="btn btn-secondary px-4 py-2" (click)="back()">Back to list</button>
             </div>
           </form>
+          @for (block of p.related ?? []; track $index) {
+            <karu-related-grid [block]="block" [recordId]="id()" [revision]="relatedRevision()" />
+          }
           @if (p.approvals; as block) {
             <karu-record-approvals [block]="block" [recordId]="id()" (decided)="approvalDecided()" />
           }
@@ -103,6 +107,7 @@ export class DetailTemplate {
 
   protected state = signal<State>('loading');
   protected saved = signal(false);
+  protected relatedRevision = signal(0);
   protected saving = signal(false);
   protected submitted = signal(false);
   protected formErrors = signal<string[]>([]);
@@ -215,6 +220,7 @@ export class DetailTemplate {
     const fg = this.form();
     const fields = this.fieldsOf(r);
     this.record.set(r);
+    this.relatedRevision.update(value => value + 1);
     fg.reset(formValue(fields, r));
     setEditable(fg, fields, !isReadOnlyRecord(r));
     loadChildRows(fg, this.children(), r);

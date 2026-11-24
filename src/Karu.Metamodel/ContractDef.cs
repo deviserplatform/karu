@@ -22,7 +22,7 @@ public sealed record ContractDef
     /// <param name="uses">Qualified names of the ports a command handler calls (e.g. Customers.TaxRegistry), in declaration
     /// order, each once; only a command handler may have any. Null or empty when absent.</param>
     public ContractDef(string name, string feature, ContractKind kind, string input, FieldType? output, IReadOnlyList<string> reads,
-        string? @event = null, IReadOnlyList<string>? uses = null)
+        string? @event = null, IReadOnlyList<string>? uses = null, HandlerDataDef? data = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         switch (kind)
@@ -82,6 +82,8 @@ public sealed record ContractDef
         Reads = reads.ToArray();
         Event = @event;
         Uses = (uses ?? []).ToArray();
+        if (data is not null && kind != ContractKind.CommandHandler) throw new ArgumentException("Only command handlers declare data capabilities.", nameof(data));
+        Data = data;
     }
 
     static void RequireInputWithoutEvent(string name, string kind, string input, string? @event)
@@ -119,7 +121,11 @@ public sealed record ContractDef
     /// <summary>Qualified names of the ports a command handler calls, in declaration order; empty when absent and for every
     /// other kind.</summary>
     public IReadOnlyList<string> Uses { get; }
+    public HandlerDataDef? Data { get; }
 
     /// <summary>e.g. Catalogue.IsPremium.</summary>
     public string QualifiedName => $"{Naming.PascalCase(Feature)}.{Name}";
 }
+
+/// <summary>Qualified service operations available inside a handler transaction.</summary>
+public sealed record HandlerDataDef(IReadOnlyList<string> Queries, IReadOnlyList<string> Creates, IReadOnlyList<string> Commands);

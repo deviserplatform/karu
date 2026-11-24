@@ -457,7 +457,10 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var call = new HandlerInput(command.QualifiedName, Calculations.ForRules(entity, proposed, calculated),
             Calculations.InputRecord(command, WithInputReferences(connection, tx, command, input)),
             scope.Request.Id, scope.Request.NextInvocation(), scope.Subscriber);
-        var outcome = invoker.InvokeAsync(handler, call.ToJson()).GetAwaiter().GetResult();
+        var contract = model.FindContract(handler)!;
+        var services = new HandlerServices(new HandlerData(scope, contract), scope.Caller.Subject ?? scope.Caller.Name, Now());
+        var outcome = invoker.InvokeHandlerAsync(handler, call.ToJson(), services).GetAwaiter().GetResult();
+        if (scope.Request.DataFailure is { } dataFailure) return [new FieldError(null, HandlerCode, dataFailure)];
         if (outcome.Failure is { } failure)
             throw outcome.Port is { } port
                 ? new PortFailedException(outcome.Contract, port, failure, scope.Request.Id)
