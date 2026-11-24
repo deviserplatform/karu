@@ -424,7 +424,7 @@ public static class EffectiveUi
                     throw new ArgumentException($"Page {pageName} section '{section.Title}' names field {name}, which {entity.Name} does not show");
                 used.Add(name);
             }
-            result.Add(new UiSection(new UiLabel($"{entity.Feature}.pages.{pageName}.sections.{i + 1}", section.Title), section.Fields));
+            result.Add(new UiSection(new UiLabel($"{entity.Feature}.pages.{pageName}.sections.{i + 1}", section.Title), section.Fields, section.Layout));
         }
         var rest = shown.Where(n => !used.Contains(n)).ToList();
         if (rest.Count > 0) result.Add(new UiSection(null, rest));

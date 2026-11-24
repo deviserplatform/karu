@@ -298,7 +298,7 @@ public class RecordActionUiTests(ITestOutputHelper output)
         var section = Assert.Single(create.Sections!);
         Assert.Null(section.Title);
         Assert.Equal(["name"], section.Fields);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"fields":["name"]}]"""), Pilot.JsonPage(For("Manager"), "BrandCreate")["sections"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"fields":["name"],"layout":"grid"}]"""), Pilot.JsonPage(For("Manager"), "BrandCreate")["sections"]));
     }
 
     [Fact]

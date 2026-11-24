@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Karu.Metamodel.Ui;
 
 namespace Karu.Ui;
 
@@ -127,9 +128,9 @@ public sealed record UiApprovals(string DataEndpoint, UiLabel Title, IReadOnlyLi
 /// bell calls. Null (absent) for a model without notification rules.</summary>
 public sealed record UiNotifications(string Page, string UnreadEndpoint, string ReadAllEndpoint);
 
-/// <summary>A block of a form or detail page: an optional title (null for the untitled section) and field names, each
-/// one in the page's fields.</summary>
-public sealed record UiSection(UiLabel? Title, IReadOnlyList<string> Fields);
+/// <summary>A block of a form or detail page: an optional title (null for the untitled section), field names, each
+/// one in the page's fields, and its layout: <c>grid</c> (two columns) or <c>stacked</c> (one field per line).</summary>
+public sealed record UiSection(UiLabel? Title, IReadOnlyList<string> Fields, string Layout = SectionLayout.Grid);
 
 /// <summary>A named filter preset of a list page: its name, label (key <c>&lt;feature&gt;.pages.&lt;Page&gt;.views.&lt;View&gt;</c>)
 /// and condition in explicit form (<see cref="ViewWhere"/>).</summary>

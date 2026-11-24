@@ -326,6 +326,11 @@
             "pattern": "^[a-z][A-Za-z0-9]*$"
           },
           "description": "Fields of the form entity, in order."
+        },
+        "layout": {
+          "type": "string",
+          "enum": ["grid", "stacked"],
+          "description": "How the section reads: grid (default) shows the fields in two columns; stacked shows one field per line in a narrow column, for short summaries such as an order's amounts."
         }
       },
       "required": ["title", "fields"],

@@ -71,8 +71,16 @@ public sealed record GridDef(string Query, IReadOnlyList<string> Columns, IReadO
 /// <param name="Sections">Declared sections in file order; empty when omitted.</param>
 public sealed record FormDef(string Entity, IReadOnlyList<SectionDef> Sections);
 
-/// <summary>A titled group of form fields.</summary>
-public sealed record SectionDef(string Title, IReadOnlyList<string> Fields);
+/// <summary>A titled group of form fields. <paramref name="Layout"/> is <see cref="SectionLayout.Grid"/> (two columns) or
+/// <see cref="SectionLayout.Stacked"/> (one field per line, narrow).</summary>
+public sealed record SectionDef(string Title, IReadOnlyList<string> Fields, string Layout = SectionLayout.Grid);
+
+/// <summary>The values of a section's <c>layout</c> key.</summary>
+public static class SectionLayout
+{
+    public const string Grid = "grid";
+    public const string Stacked = "stacked";
+}
 
 /// <summary>A declared navigation group.</summary>
 /// <param name="Label">Group label text.</param>

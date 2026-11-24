@@ -24,6 +24,15 @@ public class UiLoadingTests
     }
 
     [Fact]
+    public void A_stacked_section_loads_and_others_default_to_grid()
+    {
+        var build = MetamodelBuilder.Build(Path.Combine(TestPaths.Fixtures, "ui-section-stacked"));
+        Assert.Empty(build.Diagnostics);
+        var sections = build.Ui.For("catalogue").FindPage("ProductDetail")!.Form!.Sections;
+        Assert.Equal([("Identity", "grid"), ("Pricing", "stacked")], sections.Select(s => (s.Title, s.Layout)));
+    }
+
+    [Fact]
     public void Feature_without_a_ui_file_loads()
     {
         var loaded = Load("valid");
@@ -34,7 +43,8 @@ public class UiLoadingTests
     [Theory]
     [InlineData("ui-page-parameters", 5, 5, Codes.UnknownKey, "unknown key 'parameters' in page 'ProductList'. Allowed keys: template, grid, form, related, views")]
     [InlineData("ui-unknown-template", 3, 15, Codes.NotAllowedValue, "'kanban' is not allowed as 'template' in page 'ProductList'. Use one of: list, detail")]
-    [InlineData("ui-section-visible-when", 7, 45, Codes.UnknownKey, "unknown key 'visibleWhen' in section 1 of page 'ProductDetail'. Allowed keys: title, fields")]
+    [InlineData("ui-section-visible-when", 7, 45, Codes.UnknownKey, "unknown key 'visibleWhen' in section 1 of page 'ProductDetail'. Allowed keys: title, fields, layout")]
+    [InlineData("ui-unknown-layout", 7, 53, Codes.NotAllowedValue, "'columns' is not allowed as 'layout' in section 1 of page 'ProductDetail'. Use one of: grid, stacked")]
     [InlineData("ui-nav-badge", 4, 30, Codes.UnknownKey, "unknown key 'badge' in item 1 of navigation group 1. Allowed keys: page, view")]
     [InlineData("ui-nav-number", 3, 20, Codes.WrongType, "item 2 of navigation group 1 must be a page or entity name, or { page: <Page>, view: <View> }, but is 42")]
     public void Schema_errors_are_placed_at_the_offending_key_or_value(string fixture, int line, int col, string code, string message)

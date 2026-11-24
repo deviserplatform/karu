@@ -91,7 +91,8 @@ public static partial class MetamodelBuilder
             {
                 var sections = ((fm["sections"] as YSeq)?.Items ?? [])
                     .Select(s => (YMap)s)
-                    .Select(s => new SectionDef(Text(s["title"]), ((YSeq)s["fields"]!).Items.Select(Text).ToArray()))
+                    .Select(s => new SectionDef(Text(s["title"]), ((YSeq)s["fields"]!).Items.Select(Text).ToArray(),
+                        OptionalText(s["layout"]) ?? SectionLayout.Grid))
                     .ToArray();
                 form = new FormDef(Qualify(feature, Text(fm["entity"])), sections);
             }
