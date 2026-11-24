@@ -183,6 +183,11 @@ aggregate itself. A child cannot be the target of a `ref`, the `from` of a query
 state machine, permission entry or UI page, and cannot declare its own `readonlyWhen`. Its fields cannot use
 `requiredWhen` or `readonlyWhen` (KARU319). A child may declare `rules` and computed fields.
 
+Command handlers work with children through the root. The handler's record carries every collection:
+`record.Children("addresses")`. A handler replaces a collection with
+`HandlerResult.Ok.SetChildren("addresses", items)`, using the same replace semantics as a save. Handler data creates a
+root together with its collections. See [Extensions: Child collections in handlers](extensions.md#child-collections-in-handlers).
+
 ## Computed fields
 
 A computed field holds a value calculated by C# code. You declare it in YAML and a developer implements the

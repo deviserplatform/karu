@@ -361,3 +361,40 @@ All operations reuse the root connection and transaction under the dialect's wri
 `context.User` is the initiating identity subject (falling back to the caller name for standalone callers); `context.UtcNow` is the platform clock. Row filters retain `context.User` as the display name and additionally expose `context.Subject` for stable ownership. Use the subject to distinguish OIDC users whose display names coincide.
 
 For tests, `host.Data("Sales.PlaceOrder")` makes a `FakeHandlerData` limited to the contract's grants. Configure `OnQuery`, `OnCreate` and `OnRun`, then pass `new HandlerServices(data, userSubject, utcNow)` to `host.Handle`. The fake records query calls, creates and command calls; it performs no persistence. Use scenarios and HTTP tests to verify rollback, authorization and concurrency.
+
+## Child collections in handlers
+
+A command handler on an aggregate root (`aggregate: true` with `children`) can read and replace the root's collections.
+
+**Reading.** The handler's record carries every collection: `record.Children("lines")` returns child `EntityRecord`s, without the owner field.
+- A create handler sees the submitted items, with null ids.
+- An update handler sees the submitted items of the collections in the body, and the stored children of the others.
+- A custom command or delete handler sees the stored children.
+
+Rows returned by `context.Data.Query` carry their children too. Records built for calculations, rules and other contracts carry none. There, `Children` throws instead of returning an empty list, so an unloaded collection is never mistaken for an empty one. `HasChildren` tells whether a record carries a collection.
+
+**Replacing.** Return the new collection with `SetChildren`:
+
+```csharp
+var lines = record.Children("lines");
+return HandlerResult.Ok.SetChildren("lines", lines
+    .GroupBy(l => l.Ref("product")!.Id)
+    .Select(g => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+    {
+        ["id"] = g.First().Id,                         // keep the first line's id: it is updated in place
+        ["product"] = g.Key,
+        ["quantity"] = g.Sum(l => l.Get<int>("quantity")),
+    }));
+```
+
+The semantics are those of saving a root with a collection array:
+- An item with an `id` updates that live child.
+- An item without an `id` adds a child.
+- A child left out is deleted.
+- An empty list deletes them all.
+
+The items are validated like submitted items, then the child calculations and rules run and the children are written in the command's transaction. An id of another root's child, or a value that breaks a field rule, is an extension failure. A child rule error is a 422 at `lines[0].quantity`, and the whole command rolls back. The collection's `readonlyWhen` guards clients only: handlers may change it, as commands may change fields whose `readonlyWhen` holds. A delete handler cannot change collections.
+
+**Creating.** `context.Data.Create("Order", values)` accepts collection arrays in `values`, such as `["lines"] = new[] { lineValues, ... }`, and inserts the root and its children in one call. `data.creates` lists only roots; a child is always created through its root.
+
+**Tests.** `host.Record("Sales.Order", values)` takes a collection as a sequence of child value dictionaries. `HandlerOutcome.Children("lines")` returns the items a handler set with `SetChildren` (null when it did not replace the collection), with typed values and `id` as a `long`. The typed generator does not project collections: read them through the wrapper's `Record.Children`.

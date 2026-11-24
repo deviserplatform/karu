@@ -132,7 +132,8 @@ public sealed class ExtensionTestHost
     /// <see cref="EntityRecord.Create"/>: unset fields are null, an unknown field throws the SDK's
     /// <see cref="UnknownFieldException"/> (did-you-mean), a value of the wrong type its <see cref="FieldTypeException"/>.
     /// A value field takes a nested dictionary of its parts (an unknown part throws the same exception naming the value
-    /// object); a child entity's record has no owner field. Computed fields may be set (rules see them); calculations reject them, as at runtime. An unknown entity throws
+    /// object); a child entity's record has no owner field. An aggregate root's collection takes a sequence of dictionaries of
+    /// child field values (or of child records); a command handler reads it with <see cref="EntityRecord.Children"/>. Computed fields may be set (rules see them); calculations reject them, as at runtime. An unknown entity throws
     /// <see cref="ExtensionTestException"/>.</summary>
     public EntityRecord Record(string entity, Dictionary<string, object?> values)
     {
@@ -140,7 +141,7 @@ public sealed class ExtensionTestHost
         ArgumentNullException.ThrowIfNull(values);
         var def = _model.FindEntity(entity) ?? throw new ExtensionTestException(
             $"The model has no entity '{entity}'.{Hint(entity, _model.Entities.Select(e => e.QualifiedName))}");
-        return EntityRecord.Create(SchemaMap.Entity(def), values);
+        return EntityRecord.Create(SchemaMap.Entity(def, _model), values);
     }
 
     /// <summary>Runs calculation <paramref name="contract"/> on <paramref name="record"/> and reads its value as
@@ -255,10 +256,13 @@ public sealed class ExtensionTestHost
         var result = services is null ? Invoke(invoker, handler, call)
             : invoker.InvokeHandlerAsync(handler, call, services).GetAwaiter().GetResult();
         if (result.Failure is { } failure) throw new ExtensionTestException(failure);
-        var changes = result.Changes
+        var changes = result.Changes.Where(c => schema.Input.FindCollection(c.Key) is null)
             .Select(c => new KeyValuePair<string, object?>(c.Key, WireFormat.ReadEffect(schema.Input.Find(c.Key)!, c.Value)))
             .ToArray();
-        return new HandlerOutcome(result.Valid!.Value, changes, result.Errors);
+        var collections = result.Changes.Where(c => schema.Input.FindCollection(c.Key) is not null)
+            .Select(c => new KeyValuePair<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>(c.Key, ChildEffects.Read(schema.Input.FindCollection(c.Key)!, c.Value)))
+            .ToArray();
+        return new HandlerOutcome(result.Valid!.Value, changes, result.Errors) { CollectionChanges = collections };
     }
 
     /// <summary>Builds event <paramref name="event"/> (qualified, e.g. <c>Catalogue.ProductRepriced</c>) from record

@@ -36,10 +36,18 @@ public static class AlterDiff
         var oldOwner = old.Columns.FirstOrDefault(c => c.Owner);
         var newOwner = entity.OwnerField;
         if (oldOwner is null && newOwner is not null)
-            return new(null, [], [], [$"{entity.QualifiedName}: an existing entity cannot become a child"]);
+        {
+            // An entity becomes a child only when it already stores the owner column: a required reference to the root
+            // with the owner field's name (add-handler-child-collections). Its column, NOT NULL constraint, foreign key
+            // and index are those of the owner, so the table keeps them unchanged.
+            oldOwner = old.Columns.FirstOrDefault(c => c.Name == newOwner.Name && c.FieldType == "ref" && c.Required
+                && c.References == newOwner.Target?.Table);
+            if (oldOwner is null)
+                return new(null, [], [], [$"{entity.QualifiedName}: an existing entity cannot become a child unless it has a required reference '{newOwner.Name}' to its root"]);
+        }
         if (oldOwner is not null && (newOwner is null || oldOwner.References != newOwner.Target?.Table))
             return new(null, [], [], [$"{entity.QualifiedName}: a child entity cannot leave or change its collection"]);
-        var oldFields = old.Columns.Where(c => !IsPlatform(c.Name, c.Owner)).Select(c => OldField(c, oldSnapshot)).ToList();
+        var oldFields = old.Columns.Where(c => !IsPlatform(c.Name, c.Owner) && !ReferenceEquals(c, oldOwner)).Select(c => OldField(c, oldSnapshot)).ToList();
         var oldByName = oldFields.ToDictionary(f => f.Name);
         var hints = new Dictionary<FieldDef, List<string>>(ReferenceEqualityComparer.Instance);
         var newFields = new List<FieldDef>();

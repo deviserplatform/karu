@@ -110,7 +110,7 @@ public sealed class AggregateMigrationsTests : IDisposable
         WriteFullModel();
         var r = Run("migrations", "add", Model, "add_addresses");
         Assert.Equal(1, r.Code);
-        Assert.Contains("Customers.CustomerAddress: an existing entity cannot become a child", r.Err);
+        Assert.Contains("Customers.CustomerAddress: an existing entity cannot become a child unless it has a required reference 'customer' to its root", r.Err);
         Assert.Equal(files, Files());
         Assert.Equal(snapshot, File.ReadAllText(Snapshot));
     }
@@ -138,7 +138,7 @@ public sealed class AggregateMigrationsTests : IDisposable
             "      blockReason: { type: string, max: 200 }\n      ean:         { type: string, max: 13 }\n"));
         var r = Run("migrations", "add", Model, "both");
         Assert.Equal(1, r.Code);
-        Assert.Contains("Customers.CustomerAddress: an existing entity cannot become a child", r.Err);
+        Assert.Contains("Customers.CustomerAddress: an existing entity cannot become a child unless it has a required reference 'customer' to its root", r.Err);
         Assert.Equal(files, Files());
         Assert.Equal(snapshot, File.ReadAllText(Snapshot));
         Assert.DoesNotContain(Directory.GetFiles(Sql), f => File.ReadAllText(f).Contains("ean"));

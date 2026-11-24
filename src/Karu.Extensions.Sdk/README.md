@@ -1130,3 +1130,14 @@ Command-handler contracts may declare `data: { queries: [...], creates: [...], c
 `HandlerContext.User` is the stable caller subject, `UtcNow` is the platform clock and `Services` carries invocation-local dependencies. `IExtensionInvoker.InvokeHandlerAsync` carries these services explicitly; decorators must forward it. The original invocation method remains supported. Row-filter context additionally exposes optional `Subject`; its `User` retains the display name.
 
 See [the guide](../../docs/guide/build/extensions.md#transaction-data-capabilities) for declaration examples, authorization semantics and `ExtensionTestHost.Data` test fakes.
+
+## Child collections
+
+`EntitySchema.Collections` maps an aggregate root's collection names to the child schemas, which have no owner field. `EntityRecord.Children(name)` returns the child records a record carries:
+- Command-handler records and `IHandlerData.Query` rows carry all their collections.
+- Other records carry none. On those, `Children` throws `InvalidOperationException`; `HasChildren` tests first.
+- An unknown name throws `UnknownFieldException`.
+
+In JSON, a collection follows the fields as an array of child objects.
+
+`HandlerResult.SetChildren(name, items)` replaces a collection, and `CollectionChanges` lists the replaced collections. Each item holds child field values as for `Set`, plus `id` to update a live child. Children left out are deleted. The invoker checks every item against the child schema, and the change travels in the result's `changes` under the collection name as a JSON array (`ChildEffects`). `IHandlerData.Create` accepts collection arrays in `values`. In tests, `ExtensionTestHost.Record` takes collections as sequences of dictionaries, and `HandlerOutcome.Children(name)` returns the items a handler set. See [the guide](../../docs/guide/build/extensions.md#child-collections-in-handlers).

@@ -64,7 +64,7 @@ What the generator handles:
 | Field renamed with `renamedFrom` | Renames the column, its indexes and foreign key, and keeps the data |
 | Type, `required`, `unique`, precision, scale or reference target changed | Converts the column. Safe conversions (such as int to decimal, anything to string, optional to required) are automatic; a stored value the new column cannot hold fails the script. |
 
-What it refuses, without writing anything: removing an entity, changing an entity's table name, a reference cycle between new entities, and moving an entity into or out of a child collection. One refused change blocks the whole script.
+What it refuses, without writing anything: removing an entity, changing an entity's table name, a reference cycle between new entities, and moving an entity out of a child collection or into another one. An existing entity may move into a child collection only when it already has a required reference to the root, named after it, such as `order` on an order line. That column becomes the owner column unchanged. One refused change blocks the whole script.
 
 ## Review placeholders
 
