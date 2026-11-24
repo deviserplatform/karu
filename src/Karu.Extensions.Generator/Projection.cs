@@ -27,11 +27,13 @@ internal sealed class ModelInput : IEquatable<ModelInput>
 internal sealed class Feature : IEquatable<Feature>
 {
     internal Feature(ModelInput input, string qualifier, IEnumerable<Entity> entities, IEnumerable<Contract> contracts,
-        IEnumerable<Command> commands, IEnumerable<Event> events, IEnumerable<Diagnostic> diagnostics, IEnumerable<ValueObject>? valueObjects = null)
+        IEnumerable<Command> commands, IEnumerable<Event> events, IEnumerable<Diagnostic> diagnostics, IEnumerable<ValueObject>? valueObjects = null,
+        IEnumerable<NamedType>? types = null)
     {
         Input = input; Qualifier = qualifier; Entities = entities.ToImmutableArray(); Contracts = contracts.ToImmutableArray(); Commands = commands.ToImmutableArray(); Events = events.ToImmutableArray();
         Diagnostics = diagnostics.ToImmutableArray();
         ValueObjects = (valueObjects ?? Array.Empty<ValueObject>()).ToImmutableArray();
+        Types = (types ?? Array.Empty<NamedType>()).ToImmutableArray();
     }
     internal ModelInput Input { get; }
     internal string Qualifier { get; }
@@ -41,6 +43,8 @@ internal sealed class Feature : IEquatable<Feature>
     internal ImmutableArray<Event> Events { get; }
     internal ImmutableArray<Diagnostic> Diagnostics { get; }
     internal ImmutableArray<ValueObject> ValueObjects { get; }
+    /// <summary>The feature's <c>types:</c> (add-field-types design D1).</summary>
+    internal ImmutableArray<NamedType> Types { get; }
     public bool Equals(Feature? other) => other != null && Input.Equals(other.Input);
     public override bool Equals(object? other) => Equals(other as Feature);
     public override int GetHashCode() => Input.GetHashCode();
@@ -56,8 +60,10 @@ internal sealed class Entity
 
 internal sealed class Field
 {
-    internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference, string? valueObject = null)
-    { Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; ValueObject = valueObject; }
+    internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference, string? valueObject = null, string? named = null)
+    { Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; ValueObject = valueObject; Named = named; }
+    /// <summary>The <see cref="Type"/> of a short or typed field before <see cref="Resolution.Expand"/> resolves it.</summary>
+    internal const string Unresolved = "named";
     internal string Name { get; }
     internal string Type { get; }
     internal bool Required { get; }
@@ -66,6 +72,19 @@ internal sealed class Field
     internal string? Reference { get; }
     /// <summary>A value field (<c>type</c> "value"): the value object as written, qualified or not.</summary>
     internal string? ValueObject { get; }
+    /// <summary>A short or typed field (<c>type</c> <see cref="Unresolved"/>): the type, entity or value object name as
+    /// written, qualified or not (add-field-types design D6).</summary>
+    internal string? Named { get; }
+}
+
+/// <summary>A feature's <c>types:</c> entry: a built-in type (an enum with its values) that fields name.</summary>
+internal sealed class NamedType
+{
+    internal NamedType(string name, ModelYamlNode node, string type, IEnumerable<string> values) { Name = name; Node = node; Type = type; Values = values.ToImmutableArray(); }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+    internal string Type { get; }
+    internal ImmutableArray<string> Values { get; }
 }
 
 /// <summary>A feature's <c>valueObjects:</c> entry: its parts are scalar or enum fields.</summary>
@@ -129,8 +148,9 @@ internal static class Projection
         internal List<Command> Commands { get; } = new List<Command>();
         internal List<Event> Events { get; } = new List<Event>();
         internal List<ValueObject> ValueObjects { get; } = new List<ValueObject>();
+        internal List<NamedType> Types { get; } = new List<NamedType>();
         internal List<Diagnostic> Diagnostics { get; } = new List<Diagnostic>();
-        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics, ValueObjects);
+        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics, ValueObjects, Types);
     }
     static readonly Regex Words = new Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[-_ ]+");
     internal static string Qualifier(string name) => string.Concat(Words.Split(name).Where(w => w.Length > 0)
@@ -159,6 +179,31 @@ internal static class Projection
         if (!Map(feature, parsed.Root, feature.Qualifier)) return feature.Build();
         if (!ValidIdentifier(feature.Qualifier))
             feature.Diagnostics.Add(Errors.Shape(input, parsed.Root, feature.Qualifier, "feature name is not a C# identifier"));
+        var types = Find(parsed.Root, "types");
+        if (types != null && Map(feature, types, feature.Qualifier + ".types")) foreach (var entry in types.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var qualified = feature.Qualifier + "." + entry.Key.Value;
+            if (!Name(feature, entry.Key, feature.Qualifier) || !Map(feature, entry.Value, qualified)) continue;
+            var typeNode = Find(entry.Value, "type");
+            if (typeNode == null || typeNode.Kind != ModelYamlNodeKind.Scalar || (Emission.ScalarType(typeNode.Value) == null && typeNode.Value != "enum") || typeNode.Value == "ref")
+            {
+                feature.Diagnostics.Add(Errors.Shape(input, typeNode ?? entry.Key, qualified, "a type must name a built-in type"));
+                continue;
+            }
+            var values = new List<string>();
+            if (typeNode.Value == "enum")
+            {
+                var list = Find(entry.Value, "values");
+                if (list == null || list.Kind != ModelYamlNodeKind.Sequence || list.Items.Count == 0)
+                {
+                    feature.Diagnostics.Add(Errors.Shape(input, list ?? entry.Key, qualified, "enum values must be a nonempty sequence"));
+                    continue;
+                }
+                foreach (var value in list.Items) if (Name(feature, value, qualified)) values.Add(value.Value);
+            }
+            feature.Types.Add(new NamedType(entry.Key.Value, entry.Key, typeNode.Value, values));
+        }
         var valueObjects = Find(parsed.Root, "valueObjects");
         if (valueObjects != null && Map(feature, valueObjects, feature.Qualifier + ".valueObjects")) foreach (var entry in valueObjects.Entries)
         {
@@ -256,7 +301,16 @@ internal static class Projection
         {
             ct.ThrowIfCancellationRequested();
             var name = qualified + "." + pair.Key.Value;
-            if (!Name(feature, pair.Key, name) || !Map(feature, pair.Value, name)) continue;
+            if (!Name(feature, pair.Key, name)) continue;
+            if (pair.Value.Kind == ModelYamlNodeKind.Scalar && FieldShorthand.TryParse(pair.Value.Value, out var shortName, out var optional))
+            {
+                // A short field (add-field-types design D3): a built-in type here, anything else once every feature is known.
+                result.Add(FieldShorthand.IsBuiltIn(shortName)
+                    ? new Field(pair.Key.Value, shortName, !optional, pair.Key, Array.Empty<string>(), null)
+                    : new Field(pair.Key.Value, Field.Unresolved, !optional, pair.Key, Array.Empty<string>(), null, named: shortName));
+                continue;
+            }
+            if (!Map(feature, pair.Value, name)) continue;
             var reference = Find(pair.Value, "ref");
             var typeNode = Find(pair.Value, "type");
             var valueNode = Find(pair.Value, "value");
@@ -282,6 +336,16 @@ internal static class Projection
                 continue;
             }
             var type = reference != null ? "ref" : typeNode?.Value ?? "";
+            if (reference == null && valueNode == null && typeNode != null && typeNode.Kind == ModelYamlNodeKind.Scalar && FieldShorthand.IsTypeName(type))
+            {
+                // type: <Name> (design D2): the type's built-in type is known once every feature is known.
+                var typedRequired = Find(pair.Value, "required");
+                if (typedRequired != null && typedRequired.ScalarKind != ModelYamlScalarKind.Boolean)
+                    feature.Diagnostics.Add(Errors.Shape(feature.Input, typedRequired, name, "required must be a boolean"));
+                result.Add(new Field(pair.Key.Value, Field.Unresolved, typedRequired != null && bool.TryParse(typedRequired.Value, out var typedFlag) && typedFlag,
+                    pair.Key, Array.Empty<string>(), null, named: type));
+                continue;
+            }
             if ((reference != null && (typeNode != null || reference.Kind != ModelYamlNodeKind.Scalar || reference.Value.Length == 0))
                 || (reference == null && (typeNode == null || typeNode.Kind != ModelYamlNodeKind.Scalar || (Emission.ScalarType(type) == null && type != "enum") || type == "ref")))
             {

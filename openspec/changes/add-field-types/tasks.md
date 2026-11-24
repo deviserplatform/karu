@@ -38,11 +38,11 @@ Dependencies: after group 1 (shares `src/Shared/FieldShorthand.cs`).
 Files:
 - `src/Karu.Extensions.Generator/Karu.Extensions.Generator.csproj` (compile the shared file)
 - `src/Karu.Extensions.Generator/Projection.cs`, `src/Karu.Extensions.Generator/Resolution.cs`, `src/Karu.Extensions.Generator/ModelGenerator.cs`
-- `tests/Karu.Extensions.Generator.Tests/` (one new test file)
+- `tests/Karu.Extensions.Generator.Tests/FieldTypeGenerationTests.cs` (new); two existing cases that expected `price: decimal` and `input: {value: int}` to fail now pass as short fields, so they were replaced with forms that still fail
 
-- [ ] 2.1 `Projection.Parse` reads `types:`; `ReadFields` accepts the short form and `type: <Name>`, leaving the name to resolve.
-- [ ] 2.2 `Resolution.Expand` resolves named fields across features into ref, value, scalar or enum fields, without changing cached projections; an unresolved name is KARUG002 at the field.
-- [ ] 2.3 Tests: a short-form model and its long-form twin generate identical sources; an optional short field is nullable; an enum type produces the per-field enum; an unresolved name reports KARUG002 with its position.
+- [x] 2.1 `Projection.Parse` reads `types:`; `ReadFields` accepts the short form and `type: <Name>`, leaving the name to resolve.
+- [x] 2.2 `Resolution.Expand` resolves named fields across features into ref, value, scalar or enum fields, without changing cached projections; an unresolved name is KARUG002 at the field.
+- [x] 2.3 Tests: a short-form model and its long-form twin generate identical sources; an optional short field is nullable; an enum type produces the per-field enum; an unresolved name reports KARUG002 with its position.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Generator.Tests && dotnet build samples/backoffice/extensions/Catalogue.Extensions`
 

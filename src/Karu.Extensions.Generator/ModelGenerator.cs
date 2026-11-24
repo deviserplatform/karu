@@ -31,7 +31,7 @@ public sealed class ModelGenerator : IIncrementalGenerator
     static Generation Generate(ImmutableArray<Feature> files, CancellationToken ct)
     {
         var output = new Generation();
-        var ordered = files.OrderBy(f => f.Qualifier, StringComparer.Ordinal).ThenBy(f => f.Input.Path, StringComparer.Ordinal).ToArray();
+        var ordered = Resolution.Expand(files.OrderBy(f => f.Qualifier, StringComparer.Ordinal).ThenBy(f => f.Input.Path, StringComparer.Ordinal).ToArray(), ct);
         var invalid = Resolution.Validate(ordered, output.Diagnostics, ct);
         // A value object used by any optional value field has nullable parts: such a field may hold a partial value.
         var optionalUse = new HashSet<string>(ordered.SelectMany(f => f.Entities.SelectMany(e => e.Fields)

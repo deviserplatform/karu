@@ -10,6 +10,59 @@ namespace Karu.Extensions.Generator;
 
 internal static class Resolution
 {
+    /// <summary>Resolves short and typed fields (<see cref="Field.Unresolved"/>) across every supplied feature into
+    /// reference, value, scalar or enum fields, as the model loader expands them (add-field-types design D6). Returns
+    /// new projections for the features that had such fields; cached projections are never changed. A name that does
+    /// not resolve is KARUG002 at the field, which leaves the feature invalid.</summary>
+    internal static Feature[] Expand(IReadOnlyList<Feature> files, CancellationToken ct)
+    {
+        var types = new Dictionary<string, NamedType>(StringComparer.Ordinal);
+        foreach (var file in files)
+            foreach (var type in file.Types)
+                if (!types.ContainsKey(file.Qualifier + "." + type.Name)) types.Add(file.Qualifier + "." + type.Name, type);
+        var entities = new HashSet<string>(files.SelectMany(f => f.Entities.Select(e => f.Qualifier + "." + e.Name)), StringComparer.Ordinal);
+        var valueObjects = new HashSet<string>(files.SelectMany(f => f.ValueObjects.Select(v => f.Qualifier + "." + v.Name)), StringComparer.Ordinal);
+        var result = new Feature[files.Count];
+        for (var i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var feature = files[i];
+            bool Pending(ImmutableArray<Field> fields) => fields.Any(f => f.Type == Field.Unresolved);
+            if (!feature.Entities.Any(e => Pending(e.Fields)) && !feature.ValueObjects.Any(v => Pending(v.Fields)) && !feature.Commands.Any(c => Pending(c.Fields)))
+            {
+                result[i] = feature;
+                continue;
+            }
+            var diagnostics = new List<Diagnostic>(feature.Diagnostics);
+            Field Resolve(Field field, string owner, bool part, bool input)
+            {
+                if (field.Type != Field.Unresolved) return field;
+                var qualified = Projection.Qualified(feature, field.Named!);
+                var where = feature.Qualifier + "." + owner + "." + field.Name;
+                if (types.TryGetValue(qualified, out var type))
+                    return new Field(field.Name, type.Type, field.Required, field.Node, type.Values, null);
+                if (part && (entities.Contains(qualified) || valueObjects.Contains(qualified)))
+                    diagnostics.Add(Errors.Shape(feature.Input, field.Node, where, "value object fields must be scalar or enum"));
+                else if (entities.Contains(qualified))
+                    return new Field(field.Name, "ref", field.Required, field.Node, Array.Empty<string>(), field.Named);
+                else if (input && valueObjects.Contains(qualified))
+                    diagnostics.Add(Errors.Shape(feature.Input, field.Node, where, "command input fields cannot be value fields"));
+                else if (valueObjects.Contains(qualified))
+                    return new Field(field.Name, "value", field.Required, field.Node, Array.Empty<string>(), null, field.Named);
+                else
+                    diagnostics.Add(Errors.Shape(feature.Input, field.Node, where, "unresolved type, entity or value object '" + field.Named
+                        + "'; include the feature's .app.yaml as AdditionalFiles"));
+                return field;
+            }
+            var valueObjectViews = feature.ValueObjects.Select(v => new ValueObject(v.Name, v.Node, v.Fields.Select(f => Resolve(f, v.Name, true, false)))).ToList();
+            var entityViews = feature.Entities.Select(e => new Entity(e.Name, e.Node, e.Fields.Select(f => Resolve(f, e.Name, false, false)))).ToList();
+            var commandViews = feature.Commands.Select(c => new Command(c.Name, c.Entity, c.Handler, c.Node, c.EntityNode, c.HandlerNode,
+                c.Fields.Select(f => Resolve(f, c.Name, false, true)))).ToList();
+            result[i] = new Feature(feature.Input, feature.Qualifier, entityViews, feature.Contracts, commandViews, feature.Events, diagnostics, valueObjectViews, feature.Types);
+        }
+        return result;
+    }
+
     // Resolution never mutates cached Feature projections.
     internal static HashSet<Feature> Validate(IReadOnlyList<Feature> files, List<Diagnostic> diagnostics, CancellationToken ct)
     {

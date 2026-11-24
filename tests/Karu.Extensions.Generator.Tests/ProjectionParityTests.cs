@@ -85,7 +85,8 @@ public class ProjectionParityTests
     [InlineData("commands: {Change: {on: Missing}}")]
     [InlineData("commands: {Change: {on: Product, kind: custom}}")]
     [InlineData("commands: {Change: {on: Product, kind: update, input: {value: {type: int}}}}")]
-    [InlineData("commands: {Change: {on: Product, input: {value: int}}}")]
+    [InlineData("commands: {Change: {on: Product, input: {value: Missing}}}")]
+    [InlineData("commands: {Change: {on: Product, input: {value: 3}}}")]
     [InlineData("events: {Changed: {fields: {value: {type: int}}}}")]
     [InlineData("events: {Changed: {fields: {value: enum}}}")]
     public void Unsupported_handler_event_and_command_shapes_fail_without_generator_crashes(string declarations)
