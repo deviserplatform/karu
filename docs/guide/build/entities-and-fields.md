@@ -81,6 +81,64 @@ Each field declares exactly one of `type`, `ref` or `value`.
 A misspelt key is an error (KARU201) at that key that lists the allowed keys. For example `maxLength: 32` is refused,
 and the list in the message shows that the key is `max`.
 
+## Named types and short fields
+
+When the same kind of field appears again and again, such as an amount of money or a tax class, declare it once
+under `types:` and use it by name. Simple fields can also be written on one line, as just a name.
+
+```yaml
+types:
+  Money:    { type: decimal, precision: 12, scale: 2, min: 0 }
+  Quantity: { type: int, min: 1, max: 1000000 }
+
+entities:
+  Order:
+    fields:
+      customer: Customers.Customer       # a required reference
+      shipping: Customers.Address        # a required value field
+      placedAt: datetime                 # a required datetime
+      total:    Money                    # a required decimal(12, 2), at least 0
+      discount: Money?                   # the same, optional
+      taxClass: { type: Tax.TaxClass, default: Reduced }
+      replaces: Order?                   # an optional reference
+```
+
+**Types.** A type has a PascalCase name, a built-in `type` and the keys of that type: `min`, `max`, `values`,
+`precision`, `scale`, and `default` for enums. It cannot be a reference, a value object or another type, and it holds
+no per-field keys such as `required` or `unique`. Use a type of another feature with its feature name:
+`type: Tax.TaxClass`.
+
+**Using a type.** `type: Money` gives the field every key of the type. At the field you may:
+
+- add per-field keys: `required`, `unique`, `renamedFrom`, `computed`, `stored`, `requiredWhen`, `readonlyWhen`;
+- narrow `min` or `max`, for example `{ type: Money, min: 0.01 }`;
+- choose another enum `default`.
+
+`values`, `precision` and `scale` are fixed by the type, so declaring them at the field is an error (KARU330), even
+with the same value. A `min` below or a `max` above the type's is also KARU330.
+
+**Short fields.** A field, command input or value-object part may be a single name:
+
+| Short field | Means |
+| --- | --- |
+| `string`, `int`, `decimal`, `bool`, `date`, `datetime` | `{ type: <name>, required: true }` |
+| `Money` (a type) | `{ type: Money, required: true }` |
+| `Customer`, `Customers.Customer` (an entity) | `{ ref: <name>, required: true }` |
+| `Address`, `Customers.Address` (a value object) | `{ value: <name>, required: true }` |
+
+A short field is **required**. Add `?` to make it optional: `order: Order?`. The long form keeps `required: false` as
+its default, so `{ type: string }` is still optional. `enum` has no short form, because an enum needs its values: use
+a type or the long form. Value-object parts take built-in types and types only.
+
+The platform turns short and typed fields into the long form before checking anything else. The tables, the API and
+the screens are the same either way, so you can switch a model between the forms without a migration.
+
+| Code | Error |
+| --- | --- |
+| KARU329 | The name is not a built-in type, a type, an entity or a value object of the feature. The message suggests a close name. |
+| KARU330 | A field changes a key its type fixes, or widens the type's `min` or `max`. |
+| KARU331 | A type has the name of an entity or value object of the same feature, so a short field could mean either. |
+
 ## References
 
 A reference field points to a record of another entity. Write `ref:` with the entity's name instead of `type:`:

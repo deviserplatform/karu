@@ -52,9 +52,9 @@ Dependencies: after group 1.
 
 Files:
 - `docs/guide/build/entities-and-fields.md`
-- `docs/guide/reference/` (the diagnostic codes page, if it lists codes)
+- `docs/guide/reference/model-files.md` (the application file holds named types)
 
-- [ ] 3.1 Named types and the short form, with the money and tax class examples, the `?` rule, narrowing, and the three new codes.
+- [x] 3.1 Named types and the short form, with the money and tax class examples, the `?` rule, narrowing, and the three new codes.
 
 Test: none (documentation); check the links with `grep -n "](.*\.md" docs/guide/build/entities-and-fields.md`.
 
