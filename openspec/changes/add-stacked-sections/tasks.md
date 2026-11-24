@@ -35,8 +35,8 @@ Files:
 - `web/e2e/` (one spec), its fixture model if needed
 - `docs/guide/build/ui.md`
 
-- [ ] 2.1 `SectionMeta.layout`; `FormSection.layout`; a stacked section renders one column at compact width.
-- [ ] 2.2 Playwright: a stacked section's fields sit one per line and are narrower than a grid section's.
-- [ ] 2.3 Guide: the `layout` key with an amounts example.
+- [x] 2.1 `SectionMeta.layout`; `FormSection.layout`; a stacked section renders one column at compact width.
+- [x] 2.2 Playwright: a stacked section's fields sit one per line and are narrower than a grid section's.
+- [x] 2.3 Guide: the `layout` key with an amounts example.
 
 Test: `cd web && npm run build && npx playwright test`

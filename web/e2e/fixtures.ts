@@ -23,7 +23,7 @@ const productFields = (readOnlyStatus = false) => [
 /** The sections of ProductDetail and ProductCreate (design D11), with the trailing untitled section. */
 export const PRODUCT_SECTIONS = [
   { title: L('catalogue.pages.ProductDetail.sections.1', 'Identity'), fields: ['sku', 'name', 'brand', 'category'] },
-  { title: L('catalogue.pages.ProductDetail.sections.2', 'Pricing and warranty'), fields: ['price', 'warrantyMonths'] },
+  { title: L('catalogue.pages.ProductDetail.sections.2', 'Pricing and warranty'), fields: ['price', 'warrantyMonths'], layout: 'stacked' },
   { title: null, fields: ['status'] },
 ];
 

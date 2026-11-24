@@ -51,6 +51,8 @@ export interface SectionMeta {
   title?: Label | null;
   /** Field names, each one in the page's `fields`. */
   fields: string[];
+  /** `grid` (two columns, the default when absent) or `stacked` (one field per line in a narrow column). */
+  layout?: 'grid' | 'stacked';
 }
 export interface ActionMeta {
   name: string;

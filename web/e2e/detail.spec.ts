@@ -123,6 +123,22 @@ test.describe('sections', () => {
     });
   }
 
+  test('a stacked section shows one field per line in a narrower column', async ({ page }, ti) => {
+    await mockApi(page, [tv55()]);
+    await page.goto('/catalogue/product/7');
+    const sections = page.getByTestId('section');
+    await expect(sections.nth(1).locator('[data-layout="stacked"]')).toHaveCount(1);
+    await expect(sections.nth(0).locator('[data-layout="grid"]')).toHaveCount(1);
+    const price = (await page.getByTestId('field-price').boundingBox())!;
+    const warranty = (await page.getByTestId('field-warrantyMonths').boundingBox())!;
+    expect(warranty.y).toBeGreaterThan(price.y + price.height);
+    expect(Math.abs(warranty.x - price.x)).toBeLessThan(1);
+    if (!isPhone(ti)) {
+      const sku = (await page.getByTestId('field-sku').boundingBox())!;
+      expect(price.width).toBeLessThan(sku.width);
+    }
+  });
+
   test('a page without sections shows its fields as one untitled block', async ({ page }) => {
     await mockApi(page, [tv55()], { sections: false });
     for (const route of ['/catalogue/product/7', '/catalogue/product/new']) {

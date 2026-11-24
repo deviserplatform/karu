@@ -185,6 +185,18 @@ A detail page has `template: detail` and a `form`:
 - The create form uses the same sections, without state fields and computed fields, and drops a section left empty.
   You cannot declare `<Entity>Create` yourself.
 
+A section shows its fields in two columns. For a short summary that reads top to bottom, such as an order's amounts,
+declare `layout: stacked`. The section then shows one field per line, in a narrow column:
+
+```yaml
+        - title: Amounts
+          layout: stacked
+          fields: [subtotal, totalExclVAT, totalVAT, total]
+```
+
+`layout` is `grid` (the default) or `stacked`; any other value is an error (KARU204). The create form keeps each
+section's layout.
+
 ## Report pages
 
 A list page whose grid names a SQL query is a report: it shows the query's columns, a form for its parameters and at
