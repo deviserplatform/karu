@@ -142,6 +142,16 @@ public sealed class InProcessInvoker : IExtensionInvoker
                 return Failure(schema, $"the handler set '{name}' to {A(value!.GetType().Name)}, but '{name}' is {Is(field)}.");
             changes.Add(new(name, json));
         }
+        foreach (var (name, items) in result.CollectionChanges)
+        {
+            if (entity.FindCollection(name) is not { } child)
+                return Failure(schema, entity.HasField(name)
+                    ? $"the handler replaced '{name}' with SetChildren, but '{name}' is a field; use Set."
+                    : $"the handler replaced the collection '{name}', which '{entity.QualifiedName}' does not have.");
+            if (!ChildEffects.TryWrite(child, items, out var json, out var problem))
+                return Failure(schema, $"the handler replaced '{name}': {problem}");
+            changes.Add(new(name, json));
+        }
         return InvocationResult.ForHandler(schema.QualifiedName, [], changes);
     }
 

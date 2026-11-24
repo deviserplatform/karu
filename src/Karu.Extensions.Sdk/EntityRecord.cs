@@ -12,6 +12,7 @@ public sealed class EntityRecord
 {
     readonly object?[] _values;
     readonly Dictionary<string, int> _index;
+    readonly Dictionary<string, IReadOnlyList<EntityRecord>> _children = new(StringComparer.Ordinal);
 
     EntityRecord(EntitySchema schema, bool forCalculation)
     {
@@ -87,6 +88,32 @@ public sealed class EntityRecord
         return (ValueRecord?)value;
     }
 
+    /// <summary>The items of an aggregate root's child collection, in id order (as read) or submission order (as
+    /// submitted), each a record of the child entity without its owner field. A command handler's record and every row
+    /// of <see cref="IHandlerData.Query"/> carry all their collections; records built for other contracts carry none.
+    /// A name that is neither a collection nor a field throws <see cref="UnknownFieldException"/>; a collection this record
+    /// was not given throws <see cref="InvalidOperationException"/>, so an unloaded collection is never mistaken for an
+    /// empty one.</summary>
+    public IReadOnlyList<EntityRecord> Children(string collection)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        if (Schema.FindCollection(collection) is null) throw Unknown(collection);
+        return _children.TryGetValue(collection, out var items) ? items
+            : throw new InvalidOperationException($"{Entity}.{collection} is not loaded in this record; only command-handler records and handler data query rows carry their collections.");
+    }
+
+    /// <summary>True when this record carries the collection (see <see cref="Children"/>); an unknown name throws
+    /// <see cref="UnknownFieldException"/>.</summary>
+    public bool HasChildren(string collection)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        if (Schema.FindCollection(collection) is null) throw Unknown(collection);
+        return _children.ContainsKey(collection);
+    }
+
+    UnknownFieldException Unknown(string name) =>
+        new(Entity, name, Schema.Fields.Select(f => f.Name).Concat(Schema.Collections.Keys));
+
     (FieldSchema Schema, object? Value) Read(string field)
     {
         ArgumentNullException.ThrowIfNull(field);
@@ -111,6 +138,16 @@ public sealed class EntityRecord
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in json.EnumerateObject())
         {
+            if (schema.FindCollection(p.Name) is { } childSchema)
+            {
+                if (!seen.Add(p.Name))
+                    throw new WireFormatException($"the input for '{schema.QualifiedName}' has property '{p.Name}' twice");
+                if (forCalculation) throw new WireFormatException($"{schema.QualifiedName}.{p.Name} is a collection; a calculation's input cannot hold it");
+                if (p.Value.ValueKind != JsonValueKind.Array)
+                    throw new WireFormatException($"{schema.QualifiedName}.{p.Name}: a collection must be a JSON array, not {p.Value.ValueKind}");
+                record._children[p.Name] = p.Value.EnumerateArray().Select(item => FromJson(childSchema, item)).ToArray();
+                continue;
+            }
             var i = record.IndexOrThrow(p.Name);
             if (!seen.Add(p.Name))
                 throw new WireFormatException($"the input for '{schema.QualifiedName}' has property '{p.Name}' twice");
@@ -143,6 +180,13 @@ public sealed class EntityRecord
         var record = new EntityRecord(schema, forCalculation);
         foreach (var (name, value) in values)
         {
+            if (schema.FindCollection(name) is { } childSchema)
+            {
+                if (forCalculation)
+                    throw new FieldTypeException(schema.QualifiedName, name, $"{schema.QualifiedName}.{name} is a collection; a calculation's input cannot hold it.");
+                record._children[name] = Items(schema, name, childSchema, value);
+                continue;
+            }
             var i = record.IndexOrThrow(name);
             var field = schema.Fields[i];
             if (forCalculation && field.IsComputed)
@@ -158,8 +202,21 @@ public sealed class EntityRecord
         return record;
     }
 
+    /// <summary>A collection value of <see cref="Create"/>: null (empty), or a sequence of records of the child entity or of
+    /// dictionaries of child field values.</summary>
+    static IReadOnlyList<EntityRecord> Items(EntitySchema schema, string name, EntitySchema child, object? value) => value switch
+    {
+        null => [],
+        IEnumerable<EntityRecord> records => records.Select(r => r?.Entity == child.QualifiedName ? r
+            : throw new FieldTypeException(schema.QualifiedName, name, $"{schema.QualifiedName}.{name} holds {child.QualifiedName} records, not {r?.Entity ?? "null"}.")).ToArray(),
+        IEnumerable<IReadOnlyDictionary<string, object?>> maps => maps.Select(m => Create(child, m ?? throw new FieldTypeException(schema.QualifiedName, name,
+            $"{schema.QualifiedName}.{name} holds a null item."))).ToArray(),
+        _ => throw new FieldTypeException(schema.QualifiedName, name,
+            $"{schema.QualifiedName}.{name} is a collection of {child.QualifiedName}; {Grammar.A(value.GetType().Name)} value cannot be stored in it."),
+    };
+
     /// <summary>The record as a wire-format JSON object, one property per field in schema order (computed fields left
-    /// out when <see cref="ForCalculation"/>).</summary>
+    /// out when <see cref="ForCalculation"/>), then each collection the record carries as an array of child objects.</summary>
     public JsonElement ToJson()
     {
         using var buffer = new MemoryStream();
@@ -180,13 +237,19 @@ public sealed class EntityRecord
             writer.WritePropertyName(field.Name);
             WireFormat.Write(writer, field, _values[i]);
         }
+        foreach (var name in Schema.Collections.Keys)
+        {
+            if (!_children.TryGetValue(name, out var items)) continue;
+            writer.WriteStartArray(name);
+            foreach (var item in items) item.WriteTo(writer);
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 
     public override string ToString() => $"{Entity}#{Id?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "new"}";
 
-    int IndexOrThrow(string name) =>
-        _index.TryGetValue(name, out var i) ? i : throw new UnknownFieldException(Entity, name, Schema.Fields.Select(f => f.Name));
+    int IndexOrThrow(string name) => _index.TryGetValue(name, out var i) ? i : throw Unknown(name);
 
     static ComputedFieldException ComputedInInput(EntitySchema schema, FieldSchema field) =>
         new(schema.QualifiedName, field.Name, $"{schema.QualifiedName}.{field.Name} is calculated; a calculation's input cannot hold it.");
