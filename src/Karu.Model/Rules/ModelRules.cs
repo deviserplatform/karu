@@ -19,6 +19,8 @@ public static class ModelRules
         var declared = DatasourceRules.DeclaredDialects(model.Datasources);
         IReadOnlyList<DialectLimits> limits = known.Where(l => declared.Contains(l.Dialect))
             .OrderBy(l => l.MaxDecimalPrecision).ToList();
+        // Short and typed fields become long-form fields before any rule reads them (add-field-types design D5).
+        FieldTypeExpansion.Apply(model, limits);
         foreach (var f in model.Features) NameRules.CheckFeatureFolder(f.Item, diags);
         var tables = new Dictionary<string, string>();
         var symbols = CommandRules.Symbols(model);

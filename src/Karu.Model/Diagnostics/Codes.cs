@@ -85,6 +85,16 @@ public static class Codes
     public const string SqlFile = "KARU327";
     /// <summary>A contextual scenario name, storage literal or semantic use is invalid.</summary>
     public const string ScenarioReference = "KARU328";
+    /// <summary>A short field (<c>Name</c>, <c>Name?</c>) or <c>type: Name</c> names no built-in type, named type, entity
+    /// or value object of the feature (or the named feature), with did-you-mean (add-field-types design D4); or a
+    /// value-object part names an entity or a value object.</summary>
+    public const string TypeUnresolved = "KARU329";
+    /// <summary>A field that uses a named type declares a key the type fixes (<c>values</c>, <c>precision</c>,
+    /// <c>scale</c>), or widens the type's <c>min</c> or <c>max</c> (add-field-types design D2).</summary>
+    public const string TypeFieldOverride = "KARU330";
+    /// <summary>A named type has the name of an entity or a value object of the same feature, so a short field could
+    /// not tell them apart (add-field-types design D4).</summary>
+    public const string TypeNameClash = "KARU331";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

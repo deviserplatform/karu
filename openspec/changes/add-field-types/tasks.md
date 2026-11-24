@@ -19,15 +19,15 @@ Dependencies: none.
 Files:
 - `schemas/app.schema.json`
 - `src/Shared/FieldShorthand.cs` (new), `src/Karu.Model/Karu.Model.csproj` (compile the shared file)
-- `src/Karu.Model/FieldTypeExpansion.cs` (new), `src/Karu.Model/ModelLoader.cs`
+- `src/Karu.Model/Rules/FieldTypeExpansion.cs` (new), `src/Karu.Model/Rules/ModelRules.cs` (runs it first), `src/Karu.Model/Schema/SchemaCheck.cs` (the message for a field that is neither a name nor a block)
 - `src/Karu.Model/Diagnostics/Codes.cs` (KARU329, KARU330, KARU331)
-- `tests/Karu.Model.Tests/FieldTypeTests.cs` (new)
+- `tests/Karu.Model.Tests/FieldTypeTests.cs` (new), `tests/Karu.Data.Tests/FieldTypeSnapshotTests.cs` (new)
 
-- [ ] 1.1 Schema: the `types` key and a `fieldType` definition; fields, command inputs and value-object parts accept the string form; `type` accepts a type name. `SchemaKeywordTests` still pass.
-- [ ] 1.2 `FieldShorthand`: the grammar `Name` / `Name?`, the built-in type names, and parsing of a short field into a name and an optional flag.
-- [ ] 1.3 `FieldTypeExpansion.Apply`: a symbol table of types, entities and value objects per feature; rewrite short and typed fields of entities, command inputs and value-object parts into long-form maps with source positions; called from `ModelLoader.Load` before `ModelRules.Apply`.
-- [ ] 1.4 Checks: KARU329 for an unknown name (with did-you-mean), KARU330 for a fixed key or a widened bound, KARU331 for a type that clashes with an entity or value object; the field rules (decimal limits, enum values and default, dialect precision) applied to each type at the type; a type declaring a per-field key, a reference or another type is a schema error.
-- [ ] 1.5 Tests: each short form expands as in design D3; `?` makes a field optional; a type's constraints reach the `FieldDef`; narrowing works and widening fails; fixed keys fail; cross-feature types resolve; an unknown name has one error at the name; the clash is reported; a short-form fixture and its long-form twin give equal metamodels and equal migration snapshots.
+- [x] 1.1 Schema: the `types` key and a `fieldType` definition; fields, command inputs and value-object parts accept the string form; `type` accepts a type name. `SchemaKeywordTests` still pass.
+- [x] 1.2 `FieldShorthand`: the grammar `Name` / `Name?`, the built-in type names, and parsing of a short field into a name and an optional flag.
+- [x] 1.3 `FieldTypeExpansion.Apply`: a symbol table of types, entities and value objects per feature; rewrite short and typed fields of entities, command inputs and value-object parts into long-form maps with source positions; called first in `ModelRules.Apply`, which has the dialect limits that the type checks need.
+- [x] 1.4 Checks: KARU329 for an unknown name (with did-you-mean), KARU330 for a fixed key or a widened bound, KARU331 for a type that clashes with an entity or value object; the field rules (decimal limits, enum values and default, dialect precision) applied to each type at the type; a type declaring a per-field key, a reference or another type is a schema error.
+- [x] 1.5 Tests: each short form expands as in design D3; `?` makes a field optional; a type's constraints reach the `FieldDef`; narrowing works and widening fails; fixed keys fail; cross-feature types resolve; an unknown name has one error at the name; the clash is reported; a short-form fixture and its long-form twin give equal metamodels and equal migration snapshots.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Data.Tests && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet run --project src/Karu.Cli -- migrations check samples/backoffice`
 

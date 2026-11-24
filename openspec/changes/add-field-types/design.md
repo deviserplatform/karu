@@ -42,7 +42,7 @@ A name resolves the same way as references (ADR-0015): `Name` is looked up in th
 
 ## D5. Expansion before the rules
 
-`FieldTypeExpansion.Apply(model)` runs in `ModelLoader.Load` after every file is loaded and has passed its schema check, and before `ModelRules.Apply`.
+`FieldTypeExpansion.Apply(model, limits)` runs first in `ModelRules.Apply`. That is after every file is loaded and schema-checked, and before any other rule. It takes the dialect limits, because each type is checked once there, at the type.
 
 - It builds a symbol table from the raw trees: the types, entities and value objects of each feature.
 - It rewrites each short or typed field node into the long-form `YMap`. Every key it creates takes the source position of the node it came from, so later errors still point at the short field.
