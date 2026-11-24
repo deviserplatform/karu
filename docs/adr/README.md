@@ -33,3 +33,4 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0027](0027-notifications.md) | A generic notification mechanism with pluggable channels; in-app only for the MVP | Accepted; in-app and `log` built (add-notifications). `escalated` built (add-jobs-and-escalation). Email is the first external channel (after the MVP) |
 | [0028](0028-same-transaction-event-subscribers.md) | Event subscribers run in the command's transaction; the outbox is the exit | Accepted |
 | [0029](0029-release-distribution.md) | Release Karu as self-contained bundles per platform, plus the extension SDK as NuGet packages | Accepted; built (add-release-packaging: `.github/workflows/release.yml`) |
+| [0030](0030-named-field-types-and-shorthand.md) | Named field types and a short field syntax, expanded to the long form before validation | Proposed (add-field-types) |
