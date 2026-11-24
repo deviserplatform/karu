@@ -69,7 +69,12 @@ internal sealed class HandlerData(SaveScope scope, ContractDef contract) : IHand
         {
             var values = Pipeline.Reader.ToQueryRow(compiled, row);
             if (!values.TryGetValue("id", out var id)) { Fail("Handler data queries must select id."); return null!; }
-            var record = Pipeline.Reader.Read(scope.Connection, scope.Transaction, entity, Convert.ToInt64(id, CultureInfo.InvariantCulture))!;
+            var rowId = Convert.ToInt64(id, CultureInfo.InvariantCulture);
+            var record = Pipeline.Reader.Read(scope.Connection, scope.Transaction, entity, rowId)!;
+            // An aggregate root's row carries its live children (add-handler-child-collections).
+            foreach (var collection in entity.Children)
+                record[collection.Name] = new ChildRecords(Pipeline.Aggregates.ChildOf(collection),
+                    Pipeline.Aggregates.Read(scope.Connection, scope.Transaction, collection, rowId));
             rows.Add(Pipeline.Calculations.ForRules(entity, record, new Dictionary<string, object?>()));
         }
         return new(rows, total);
@@ -88,6 +93,9 @@ internal sealed class HandlerData(SaveScope scope, ContractDef contract) : IHand
         RecordRef reference => reference.Id,
         Karu.Extensions.Sdk.ValueRecord parts => Normalize(parts.ToDictionary()),
         IReadOnlyDictionary<string, object?> map => map.ToDictionary(pair => pair.Key, pair => Normalize(pair.Value)),
+        string => value,
+        // A collection of an aggregate root: a list of child value dictionaries (add-handler-child-collections).
+        System.Collections.IEnumerable items => items.Cast<object?>().Select(Normalize).ToList(),
         _ => value
     };
 

@@ -21,7 +21,7 @@ namespace Karu.Data.Records;
 /// <see cref="FieldRules.ValidateFields"/> on a one-field body. An <c>InvocationResult.Failure</c>, an unreadable result
 /// or a misfit throws <see cref="ExtensionFailedException"/>.</para>
 /// </summary>
-internal sealed class RecordCalculations(IExtensionInvoker? extensions)
+internal sealed class RecordCalculations(IExtensionInvoker? extensions, AppModel? model = null)
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private readonly ConcurrentDictionary<EntityDef, EntitySchema> _schemas = new(ReferenceEqualityComparer.Instance);
@@ -97,7 +97,9 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
     }
 
     /// <summary>The SDK record of <paramref name="values"/>: keys the schema lacks (the platform <c>deletedAt</c>) are
-    /// left out, and with <paramref name="forCalculation"/> so are computed fields.</summary>
+    /// left out, and with <paramref name="forCalculation"/> so are computed fields. A collection the values hold as
+    /// <see cref="ChildRecords"/> becomes the record's children (add-handler-child-collections), each child as
+    /// <see cref="ForRules"/> builds it; a calculation's record never holds collections.</summary>
     public EntityRecord ToEntityRecord(EntityDef entity, IReadOnlyDictionary<string, object?> values, bool forCalculation)
     {
         var schema = Schema(entity);
@@ -108,6 +110,10 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
             if (!values.TryGetValue(field.Name, out var value)) continue;
             sdk[field.Name] = ToSdk(entity.QualifiedName, field, value);
         }
+        if (!forCalculation)
+            foreach (var name in schema.Collections.Keys)
+                if (values.TryGetValue(name, out var value) && value is ChildRecords children)
+                    sdk[name] = children.Items.Select(item => ForRules(children.Entity, item, new Dictionary<string, object?>())).ToList();
         return EntityRecord.Create(schema, sdk, forCalculation);
     }
 
@@ -214,7 +220,8 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions)
         return result;
     }
 
-    private EntitySchema Schema(EntityDef entity) => _schemas.GetOrAdd(entity, SchemaMap.Entity);
+    private EntitySchema Schema(EntityDef entity) =>
+        _schemas.GetOrAdd(entity, e => model is null ? SchemaMap.Entity(e) : SchemaMap.Entity(e, model));
 
     private static string Text(object value) => Convert.ToString(value, Inv) ?? "";
 }

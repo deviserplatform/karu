@@ -332,6 +332,48 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
         return records;
     }
 
+    /// <summary>
+    /// The collections a command handler's record carries (add-handler-child-collections): for each collection of
+    /// <paramref name="root"/>, the items <paramref name="plan"/> submits (each with its id, null for a new item, and its
+    /// validated values, references resolved to their display text), otherwise the stored live children of
+    /// <paramref name="rootId"/> (none on create).
+    /// </summary>
+    public Dictionary<string, ChildRecords> ForHandler(SaveScope scope, EntityDef root, AggregatePlan plan, long? rootId)
+    {
+        var result = new Dictionary<string, ChildRecords>(StringComparer.Ordinal);
+        foreach (var collection in root.Children)
+        {
+            var child = ChildOf(collection);
+            if (plan.Collections.FirstOrDefault(c => c.Collection.Name == collection.Name) is { } submitted)
+            {
+                var items = new List<Record>();
+                foreach (var item in submitted.Items)
+                {
+                    var record = new Record { [child.Id.Name] = item.Id };
+                    foreach (var (name, value) in item.Values)
+                        record[name] = child.Field(name) is { Type: FieldType.Ref } field && value is long refId
+                            ? new RefValue(refId, pipeline.Reader.Display(scope.Connection, scope.Transaction, Target(field), refId))
+                            : value;
+                    items.Add(record);
+                }
+                result[collection.Name] = new ChildRecords(child, items);
+            }
+            else result[collection.Name] = new ChildRecords(child, rootId is { } id ? Read(scope.Connection, scope.Transaction, collection, id) : []);
+        }
+        return result;
+    }
+
+    /// <summary><paramref name="plan"/> with each collection of <paramref name="replaced"/> in place of its own (a handler's
+    /// collection change wins over the submitted array). Neither plan is changed.</summary>
+    public static AggregatePlan Merge(AggregatePlan plan, AggregatePlan replaced)
+    {
+        if (replaced.Collections.Count == 0) return plan;
+        var merged = new AggregatePlan();
+        merged.Collections.AddRange(plan.Collections.Where(c => replaced.Collections.All(r => r.Collection.Name != c.Collection.Name)));
+        merged.Collections.AddRange(replaced.Collections);
+        return merged;
+    }
+
     /// <summary>The child entity of <paramref name="collection"/>.</summary>
     public EntityDef ChildOf(ChildCollectionDef collection) =>
         Model.FindEntity(collection.Entity)

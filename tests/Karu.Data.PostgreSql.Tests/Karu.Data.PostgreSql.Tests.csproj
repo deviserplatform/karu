@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <Compile Include="..\shared\TestClock.cs" Link="shared\TestClock.cs" />
+    <Compile Include="..\shared\HandlerChildScenarios.cs" Link="shared\HandlerChildScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

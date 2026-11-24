@@ -60,7 +60,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// <summary>The invoker of calculations and rules (and, later, handlers and subscribers); null when none.</summary>
     public IExtensionInvoker? Extensions => extensions;
 
-    public RecordCalculations Calculations { get; } = new(extensions);
+    public RecordCalculations Calculations { get; } = new(extensions, model);
 
     public RecordRules Rules { get; } = new(extensions);
 
@@ -112,11 +112,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
-            // Step 4: the explicit create command's handler, with an empty input.
+            // Step 4: the explicit create command's handler, with an empty input; it sees the submitted collections and
+            // may replace them (add-handler-child-collections).
             if (command?.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput);
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput,
+                    Aggregates.ForHandler(scope, entity, plan, null), null, out var replaced);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+                plan = AggregateWriter.Merge(plan, replaced);
             }
         }
         else if (childErrors.Count > 0) return Invalid(childErrors);
@@ -188,11 +191,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
-            // Step 4: the explicit update command's handler, with an empty input.
+            // Step 4: the explicit update command's handler, with an empty input; it sees the submitted collections merged
+            // with the stored ones and may replace them, past the collection readonlyWhen (add-handler-child-collections).
             if (command?.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput);
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput,
+                    Aggregates.ForHandler(scope, entity, plan, id), id, out var replaced);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+                plan = AggregateWriter.Merge(plan, replaced);
             }
         }
         else if (childErrors.Count > 0) return Invalid(childErrors);
@@ -267,7 +273,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             before = Proposed(connection, tx, entity, id, NoInput);
             if (command.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, before, null, NoInput, NoInput);
+                var handlerErrors = Handle(scope, entity, command, before, null, NoInput, NoInput,
+                    Aggregates.ForHandler(scope, entity, AggregatePlan.Empty, id), id, out _);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
             }
         }
@@ -344,6 +351,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         var stored = values.ToDictionary(kv => kv.Key, kv => dialect.Values.ToDb(entity.Field(kv.Key)!, kv.Value));
         Dictionary<string, object?>? proposed = null;
+        var collections = AggregatePlan.Empty;
         if (NeedsProposed(entity, rules, command))
         {
             // add-extension-sdk D8 steps 2 and 3: the stored record plus sets and the transition target, its stored
@@ -358,16 +366,22 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             // Step 4: the command's handler, with the validated input values.
             if (command.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, validation.Values);
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, validation.Values,
+                    Aggregates.ForHandler(scope, entity, AggregatePlan.Empty, id), id, out collections);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
             }
         }
 
         // 5. Guarded write. A command with only a handler that changed nothing (and no stored calculation) has
-        // nothing to write; the record was found live in this transaction.
+        // nothing to write; the record was found live in this transaction. Collections the handler replaced follow the
+        // root in the same transaction.
+        var childAudit = collections.Collections.Count > 0 && Audits.On(scope) ? new List<ChildAudit>() : null;
         if (stored.Count == 0)
+        {
+            if (Aggregates.Write(scope, collections, id, childAudit) is { } onlyChildErrors) return Invalid(onlyChildErrors);
             return WithEvents(scope, command, entity, id, validation.Values, proposed,
-                Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => [], null));
+                Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => [], childAudit));
+        }
         UpdateGuard? guard = null;
         if (command.Transition is { } tr)
         {
@@ -387,8 +401,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
                 return WriteOutcome.Failed(WriteStatus.NotFound, CommandNotFound(entity, id));
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
         }
+        if (Aggregates.Write(scope, collections, id, childAudit) is { } childErrors) return Invalid(childErrors);
 
-        var entryId = Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => Audits.ForChange(entity, auditBefore, stored), null);
+        var entryId = Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => Audits.ForChange(entity, auditBefore, stored), childAudit);
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command.QualifiedName);
         return WithEvents(scope, command, entity, id, validation.Values, proposed, entryId);
     }
@@ -443,18 +458,27 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// stored calculations into both;</item>
     /// <item>d. with at least one change, run the entity's rules again (their errors return, code <c>rule</c>).</item>
     /// </list>
+    /// The handler's record carries <paramref name="children"/> (add-handler-child-collections). A collection it replaces
+    /// (a change under a collection name, a JSON array) is validated as a submitted collection of the root
+    /// <paramref name="rootId"/> (null on create); a problem there throws <see cref="ExtensionFailedException"/>. Its child
+    /// calculations and rules run in step d. The validated plan returns in <paramref name="collections"/> for the write;
+    /// the collection's <c>readonlyWhen</c> does not apply to it.
     /// Returns the errors that make the save Invalid; empty when the handler accepted.
     /// </summary>
     private List<FieldError> Handle(SaveScope scope, EntityDef entity, CommandDef command, Dictionary<string, object?> proposed,
-        Dictionary<string, object?>? write, IReadOnlyDictionary<string, object?> calculated, IReadOnlyDictionary<string, object?> input)
+        Dictionary<string, object?>? write, IReadOnlyDictionary<string, object?> calculated, IReadOnlyDictionary<string, object?> input,
+        IReadOnlyDictionary<string, ChildRecords> children, long? rootId, out AggregatePlan collections)
     {
+        collections = AggregatePlan.Empty;
         var handler = command.Handler!;
         var (connection, tx) = (scope.Connection, scope.Transaction);
         var invoker = extensions ?? throw new InvalidOperationException(
             $"{entity.QualifiedName} has the command handler {handler}, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
 
         // a. Invoke.
-        var call = new HandlerInput(command.QualifiedName, Calculations.ForRules(entity, proposed, calculated),
+        var record = new Dictionary<string, object?>(proposed, StringComparer.Ordinal);
+        foreach (var (name, items) in children) record[name] = items;
+        var call = new HandlerInput(command.QualifiedName, Calculations.ForRules(entity, record, calculated),
             Calculations.InputRecord(command, WithInputReferences(connection, tx, command, input)),
             scope.Request.Id, scope.Request.NextInvocation(), scope.Subscriber);
         var contract = model.FindContract(handler)!;
@@ -473,8 +497,15 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         // b. Check each change in the engine.
         var changes = new List<(FieldDef Field, object? Value)>(outcome.Changes.Count);
+        var replaced = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var (name, json) in outcome.Changes)
         {
+            if (entity.Child(name) is not null)
+            {
+                if (write is null) throw HandlerFailed(handler, $"a delete handler cannot change the record; it replaced '{name}'.");
+                replaced[name] = json;
+                continue;
+            }
             if (name == entity.Id.Name) throw HandlerFailed(handler, $"the handler changed '{name}', the record id.");
             var field = entity.Field(name);
             if (field is null || field.Name == entity.DeletedAt.Name)
@@ -510,11 +541,20 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             foreach (var (column, stored) in Expand(entity, new Dictionary<string, object?> { [field.Name] = value })) write![column] = stored;
         }
         var recalculated = StoredCalculations(entity, proposed, write!);
+        if (replaced.Count > 0)
+        {
+            var itemErrors = new List<FieldError>();
+            collections = Aggregates.Validate(scope, entity, new AggregateSubmission(EmptyObject(), replaced), rootId, itemErrors);
+            if (itemErrors.Count > 0)
+                throw HandlerFailed(handler, "the handler replaced a collection with invalid items: " +
+                    string.Join(" ", itemErrors.Select(e => $"{e.Field}: {e.Message}")));
+        }
 
         // d. requiredWhen on the changed record (D5), then the entity's rules, which hold for every stored record; the
-        // command's rules guarded the request only.
+        // command's rules guarded the request only. Then the calculations and rules of the replaced collections' items.
         var afterErrors = RequiredWhenErrors(entity, proposed);
         afterErrors.AddRange(CheckRules(entity, entity.Rules, proposed, recalculated));
+        afterErrors.AddRange(Aggregates.Check(scope, collections));
         return afterErrors;
     }
 

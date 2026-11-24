@@ -128,3 +128,19 @@ public sealed class HandlerDataTests : IDisposable
         public override HandlerResult Handle(EntityRecord record, EntityRecord input, HandlerContext context) => Action(record, context);
     }
 }
+
+/// <summary>add-handler-child-collections on SQLite; the scenarios are shared with the PostgreSQL project.</summary>
+public sealed class HandlerChildCollectionTests : IDisposable
+{
+    readonly TestSupport.TempDb db = new();
+    Karu.Tests.HandlerChildScenarios Scenarios() => new(new(db.Provider, db.Open));
+    public void Dispose() => db.Dispose();
+
+    [Fact] public void A_command_reads_and_replaces_the_stored_children() => Scenarios().A_command_reads_and_replaces_the_stored_children();
+    [Fact] public void A_handler_change_bypasses_the_collection_readonlyWhen() => Scenarios().A_handler_change_bypasses_the_collection_readonlyWhen();
+    [Fact] public void A_child_rule_failure_rolls_back() => Scenarios().A_child_rule_failure_rolls_back();
+    [Fact] public void An_invalid_item_fails_the_handler() => Scenarios().An_invalid_item_fails_the_handler();
+    [Fact] public void Handler_data_creates_and_reads_roots_with_children() => Scenarios().Handler_data_creates_and_reads_roots_with_children();
+    [Fact] public void A_nested_create_with_a_failing_child_rolls_back() => Scenarios().A_nested_create_with_a_failing_child_rolls_back();
+    [Fact] public void Create_and_update_handlers_see_and_rewrite_the_submitted_children() => Scenarios().Create_and_update_handlers_see_and_rewrite_the_submitted_children();
+}
