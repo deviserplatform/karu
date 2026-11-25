@@ -17,6 +17,18 @@ Field declarations are the largest part of an application file, and most of them
 - **Typed extension API.** The source generator reads `types:` and short fields from the `*.app.yaml` files it is given, and generates the same properties as for the long form.
 - **Docs and sample.** The guide's entities-and-fields page documents both forms. The ecommerce sample uses them.
 
+## Result in the ecommerce sample
+
+| File | Before | After |
+| --- | --- | --- |
+| `sales.app.yaml` | 839 | 578 |
+| `catalogue.app.yaml` | 292 | 221 |
+| `tax.app.yaml` | 93 | 67 |
+| `customers.app.yaml` | 84 | 64 |
+| **All application files** | **1,308** | **930** |
+
+The migration snapshot and the UI metadata (`karu ui`) are byte-identical before and after. `Commerce.cs` is unchanged: removing handlers is the job of the later changes (ownership, idempotent commands, collection commands).
+
 ## Decisions relied on
 
 - ADR-0030 (new): named field types and short field syntax.

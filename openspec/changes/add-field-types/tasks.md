@@ -63,9 +63,9 @@ Test: none (documentation); check the links with `grep -n "](.*\.md" docs/guide/
 Dependencies: after group 2. The sample lives outside this repository at `../samples/ecommerce` and consumes packed packages.
 
 Files:
-- `../samples/ecommerce/features/tax/tax.app.yaml` (`TaxClass`), `../samples/ecommerce/features/sales/sales.app.yaml` (`Money`, `VatRate`, `Quantity`), the catalogue and customers application files
+- `../samples/ecommerce/features/tax/tax.app.yaml` (`TaxClass`, `Percent`), `../samples/ecommerce/features/catalogue/catalogue.app.yaml` (`Money`, `Count`, `Units`), `../samples/ecommerce/features/sales/sales.app.yaml` (`Quantity`, `RequestKey`), `../samples/ecommerce/features/customers/customers.app.yaml`
 
-- [ ] 4.1 Declare the types and use short fields throughout; no generated migration (the snapshot is unchanged).
-- [ ] 4.2 Record the line counts before and after in this change's proposal.
+- [x] 4.1 Declare the types and use short fields throughout; no generated migration (the snapshot is unchanged).
+- [x] 4.2 Record the line counts before and after in this change's proposal.
 
 Test: `cd ../samples/ecommerce && tools/prepare.sh && ./tools/karu validate . && ./tools/karu migrations check . && ./tools/karu test . && dotnet test Ecommerce.slnx`
