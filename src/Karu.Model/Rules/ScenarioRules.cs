@@ -126,6 +126,12 @@ internal static class ScenarioRules
                     continue;
                 }
                 if (!fixture && entry.Key.Value is "rejected" or "forbidden" or "errors") continue;
+                if (!fixture && entry.Key.Value == "count")
+                {
+                    // add-idempotent-commands D7: entity names resolve as in other expectations; the schema checks the numbers.
+                    foreach (var counted in (entry.Value as ScenarioMap)?.Entries ?? []) Entity(counted.Key);
+                    continue;
+                }
                 if (Entity(entry.Key) is not { } entity) continue;
                 foreach (var value in ((ScenarioList)entry.Value).Items)
                     Fields((ScenarioMap)value, entity.Fields, entity, entity.Feature, fixture, $"entity '{entity.Name}'", expectation: !fixture);

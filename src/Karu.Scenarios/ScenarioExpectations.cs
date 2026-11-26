@@ -27,6 +27,11 @@ public sealed class ScenarioExpectations(ScenarioContext context)
         foreach (var entry in context.Scenario.Expect.Entries)
         {
             if (entry.Key.Value is "rejected" or "forbidden" or "errors") continue;
+            if (entry.Key.Value == "count")
+            {
+                problems.AddRange(Counts(feature, (ScenarioMap)entry.Value));
+                continue;
+            }
             foreach (var expected in ((ScenarioList)entry.Value).Items.Cast<ScenarioMap>())
             {
                 try
@@ -50,6 +55,20 @@ public sealed class ScenarioExpectations(ScenarioContext context)
             }
         }
         return problems.AsReadOnly();
+    }
+
+    /// <summary>The <c>count</c> expectation (add-idempotent-commands D7): the number of live records of each entity.</summary>
+    IEnumerable<ScenarioMismatch> Counts(string feature, ScenarioMap counts)
+    {
+        foreach (var (key, value) in counts.Entries)
+        {
+            var entity = resolver.Entity(feature, key.Value);
+            var expected = long.Parse(((ScenarioScalar)value).Text, System.Globalization.CultureInfo.InvariantCulture);
+            var actual = Rows(entity).Count;
+            if (actual != expected)
+                yield return new(ScenarioLocation.At(value.Source), $"{expected} live {entity.QualifiedName}",
+                    $"Found {actual} live {entity.QualifiedName}.");
+        }
     }
 
     IReadOnlyList<Dictionary<string, object?>> Rows(EntityDef entity)

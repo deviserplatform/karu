@@ -65,9 +65,9 @@ Files:
 - `schemas/scenarios.schema.json`, `src/Karu.Model/Rules/ScenarioRules.cs`, `src/Karu.Scenarios/ScenarioExpectations.cs`
 - `tests/Karu.Model.Tests/` (scenario rule cases), `tests/Karu.Cli.Tests/` (a `karu test` fixture with a passing and a failing count)
 
-- [ ] 4.1 Schema and rule (entity names resolve; values are whole numbers).
-- [ ] 4.2 Evaluation with the expected and actual numbers in the mismatch.
-- [ ] 4.3 Tests: the count scenarios.
+- [x] 4.1 Schema and rule (entity names resolve; values are whole numbers).
+- [x] 4.2 Evaluation with the expected and actual numbers in the mismatch.
+- [x] 4.3 Tests: the count scenarios.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests --filter Scenario && dotnet test tests/Karu.Cli.Tests --filter Scenario`
 
