@@ -14,6 +14,7 @@ Karu turns a YAML model, kept in Git, into a database, an HTTP API and a web app
 |---|---|---|
 | [The application repository](build/app-repository.md) | everyone | Folder layout, naming, ownership, editor and validate task |
 | [Entities and fields](build/entities-and-fields.md) | business analysts | Entities, field types, value objects, references, children, computed fields, conditions |
+| [Model style](build/model-style.md) | everyone | The style rule, `karu fmt` and `--check`, application-wide types |
 | [Commands and states](build/commands-and-states.md) | business analysts | Create, update and delete; custom commands; state machines; rules; permissions; row filters |
 | [Approvals](build/approvals.md) | business analysts | Multi-step approvals and escalation |
 | [Events and notifications](build/events-and-notifications.md) | business analysts, developers | Domain events, subscribers, notifications, audit trail |

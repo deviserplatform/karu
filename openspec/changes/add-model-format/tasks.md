@@ -65,7 +65,7 @@ Dependencies: after groups 1 and 3.
 Files:
 - `docs/guide/build/model-style.md` (new), `docs/guide/build/entities-and-fields.md` (application-wide types), `docs/guide/reference/cli.md` (`karu fmt`)
 
-- [ ] 4.1 The style rule with examples, why YAML (the measurements), `karu fmt` and `--check`, and application-wide types.
+- [x] 4.1 The style rule with examples, why YAML (the measurements), `karu fmt` and `--check`, and application-wide types.
 
 Test: none (documentation); check the links with `grep -n "](.*\.md" docs/guide/build/model-style.md`.
 

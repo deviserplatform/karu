@@ -1,6 +1,6 @@
 # CLI reference
 
-`karu` is the command-line tool for working on a model folder. It validates the model, runs scenario tests, prints the effective UI, and writes and applies migrations. It never starts a server; that is `karu-runtime` (see [Runtime configuration](../host/configuration.md)).
+`karu` is the command-line tool for working on a model folder. It validates the model, runs scenario tests, prints the effective UI, writes and applies migrations, and formats the model files. It never starts a server; that is `karu-runtime` (see [Runtime configuration](../host/configuration.md)).
 
 ```text
 karu <command>
@@ -11,6 +11,7 @@ karu <command>
   migrations add <folder> [name]
   migrations check <folder>
   migrate <folder> [--datasource <name>] [--database <file>]
+  fmt [--check] <folder>
   --version
 ```
 
@@ -21,7 +22,7 @@ Exit codes are the same for every command:
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | The model has errors, a test failed, the migrations differ, or the command failed |
+| 1 | The model has errors, a test failed, the migrations differ, a file is not formatted (`fmt --check`), or the command failed |
 | 2 | Usage error: an unknown command, a missing or unexpected argument, or an unknown feature or user. The usage text goes to standard error. |
 
 ## Model problems
@@ -106,6 +107,19 @@ karu migrate <folder> [--datasource <name>] [--database <file>]
 Applies the pending scripts of the active data source's dialect, in order, each in its own transaction. It prints `applied NNNN_<name>.sql` per script, or `database is up to date`. A failing script is rolled back and stops the run.
 
 The data source is the one named by `--datasource`, else by the environment variable `KARU_DATASOURCE`, else `default` (see `infra/datasources.yaml`). A SQLite data source writes to its configured file, or to `--database <file>` when given. A PostgreSQL data source reads its connection string from the environment variable its `connectionEnv` names. See [Databases](../host/databases.md).
+
+## fmt
+
+```text
+karu fmt <folder>
+karu fmt --check <folder>
+```
+
+Rewrites the model files in the model style: `app.yaml`, `features/*/*.app.yaml`, `*.ui.yaml`, `*.scenarios.yaml` and `infra/*.yaml`. SQL files and migrations are never touched. Every comment and the order of keys are kept. It prints `formatted <file>` for each file it changed, or `all <n> model files are formatted`.
+
+Before writing, it loads the formatted files from a scratch copy and compares them with the model as it is: each file, the warnings, the metamodel, the UI and the migration snapshot. When anything differs it prints `karu fmt would change the model: <what>; nothing was written` and exits 1. A model with errors, or a file with a construct models do not allow (anchors, aliases, tags other than `!!str`), is not formatted either.
+
+With `--check` (before or after the folder) it writes nothing: it prints each file that would change and exits 1 if there is one, so CI can refuse an unformatted model. See [Model style](../build/model-style.md).
 
 ## --version
 

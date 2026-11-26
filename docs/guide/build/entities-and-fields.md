@@ -108,6 +108,11 @@ entities:
 no per-field keys such as `required` or `unique`. Use a type of another feature with its feature name:
 `type: Tax.TaxClass`.
 
+**Application-wide types.** A type that belongs to no feature, such as money, goes under `types:` in `app.yaml`, with
+the same keys. Every feature uses it by its bare name (`total: Money`), with no feature prefix. A bare name is looked
+up in the feature's own types first, then in `app.yaml`; a feature may not declare a type, entity or value object
+with the name of an application type (KARU331). See [Model style](model-style.md#application-wide-types).
+
 **Using a type.** `type: Money` gives the field every key of the type. At the field you may:
 
 - add per-field keys: `required`, `unique`, `renamedFrom`, `computed`, `stored`, `requiredWhen`, `readonlyWhen`;
@@ -131,7 +136,8 @@ its default, so `{ type: string }` is still optional. `enum` has no short form, 
 a type or the long form. Value-object parts take built-in types and types only.
 
 The platform turns short and typed fields into the long form before checking anything else. The tables, the API and
-the screens are the same either way, so you can switch a model between the forms without a migration.
+the screens are the same either way, so you can switch a model between the forms without a migration. `karu fmt`
+writes every field that can be short in the short form ([Model style](model-style.md)).
 
 | Code | Error |
 | --- | --- |
