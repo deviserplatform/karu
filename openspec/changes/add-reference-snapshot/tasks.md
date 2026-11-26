@@ -108,8 +108,8 @@ Files:
 - `../samples/ecommerce/extensions/Ecommerce.Extensions.Tests/CommerceTests.cs` (the two "unavailable product" tests move to scenarios or HTTP tests on the platform's answer)
 - `../samples/ecommerce/features/sales/sales.scenarios.yaml`, `../samples/ecommerce/tests/http_test.py` (the behaviour changes listed in the proposal)
 
-- [ ] 6.1 Replace the C# copy and checks with the keywords; `migrations check` shows no diff; run `karu fmt`.
-- [ ] 6.2 Cover the proposal's behaviour changes in scenarios or HTTP tests, following the decision on design D9.
-- [ ] 6.3 Record the YAML and C# line counts before and after in this change's proposal.
+- [x] 6.1 Replace the C# copy and checks with the keywords; `migrations check` shows no diff; run `karu fmt`.
+- [x] 6.2 Cover the proposal's behaviour changes in scenarios or HTTP tests, following the decision on design D9.
+- [x] 6.3 Record the YAML and C# line counts before and after in this change's proposal.
 
 Test: `cd ../samples/ecommerce && tools/prepare.sh && ./tools/karu fmt --check . && ./tools/karu validate . && ./tools/karu migrations check . && ./tools/karu test . && dotnet test Ecommerce.slnx && python3 tests/http_test.py && python3 tests/http_test.py --postgres && python3 tests/http_test.py --ui`

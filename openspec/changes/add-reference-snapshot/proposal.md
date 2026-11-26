@@ -53,6 +53,19 @@ Neither part has logic beyond a path and a condition. Because they live in handl
 - The checkout refusal message becomes the platform's "Product 4 is not available.", reported as a handler error. Today it is "A product is no longer available.".
 - `ReplaceOrder` on a paid order that holds a discontinued product is refused, because the replacement's lines set the reference again. Today it succeeds. This is the open question in design D9.
 
+### Line counts (sample, measured after group 6)
+
+| | Before | After |
+| --- | --- | --- |
+| Feature YAML (`features/*/*.app.yaml`) | 606 | 605 |
+| of which `sales.app.yaml` | 391 | 390 |
+| C# (`Commerce.cs`) | 467 | 455 |
+| `Catalogue.ProductById` and `Catalogue.CategoryById` entries in `data:` lists | 6 | 2 (PlaceOrder) |
+
+The YAML count barely drops because `karu fmt` writes a reference with `refWhen` in block style (four lines instead of
+one); the four snapshot fields replace four typed fields one for one. The C# loses `Carts.Check`, the status check and
+the `sku` and `name` reads of `FromCatalogue`, and the catalogue reads of `EditOrder`.
+
 ## Decisions relied on
 
 - ADR-0034 (new): snapshots and reference conditions, when they apply, and trusted writes.

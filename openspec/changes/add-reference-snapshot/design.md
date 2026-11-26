@@ -113,3 +113,7 @@ Should `refWhen` apply to trusted platform writes?
 - The cost: `StartReplacement`, which re-creates a paid order's lines, refuses a replacement while any of its products is discontinued.
 - The alternative is to exempt trusted writes, as ownership visibility is. Then `StartReplacement` keeps working, but `PlaceOrder` keeps its one-line status check, and `refWhen` no longer says "every reference was valid when set".
 - A third option is for the sample to drop discontinued lines in `StartReplacement` (C#) and keep D6.
+
+Implemented as D6 and the accepted ADR-0034 say: trusted writes are checked. The sample's `tests/http_test.py` pins
+the consequence (`ReplaceOrder` on a paid order that holds a discontinued product is 422 `handler`, "Product N is not
+available."). The third option stays open as a sample-only change.
