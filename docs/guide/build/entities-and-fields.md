@@ -174,6 +174,90 @@ this text. There is no keyword to choose another field, so put the field you wan
 Query paths follow references with a dot: `brand.name` is the name of the product's brand. See
 [Queries and reports](queries-and-reports.md).
 
+### Reference conditions
+
+`refWhen` restricts which records a reference may be set to. It is a condition on the target's fields and reference
+paths, written like a query's `where` ([Writing conditions](#writing-conditions)):
+
+```yaml
+  CartLine:
+    fields:
+      product:  { ref: Catalogue.Product, required: true, refWhen: { status: Active } }
+      quantity: { type: int, required: true, min: 1 }
+```
+
+- The condition is checked when the reference is set or changed: on a create, on an update that changes it, on a new
+  or re-linked child item, on the item a collection command adds, and on a handler's change. A reference that stays
+  the same is not checked again, so a product discontinued after it was put in a cart does not block the cart.
+- The checks run in this order: the target is live, the caller may see it (for an owned target), then `refWhen`.
+- A target that does not match is 422 `reference` at the field (`lines[1].product` for an item, `product` for a
+  collection command's input): "Product 4 is not available.". The message names the id only, never the record.
+- Trusted platform code is checked too, because the condition is a business rule. A handler's nested create of a line
+  for a discontinued product fails the request with a `handler` error carrying the same message. A handler's own change
+  of a reference is answered as 422 `reference` at the field.
+- A null reference is not checked; `required` covers it.
+- The condition takes no parameters, and it is not available on command inputs.
+
+| Code | Error |
+| --- | --- |
+| KARU340 | `refWhen` is on a field that is not a reference, on a snapshot or on a command input; it uses a parameter; or a path or value does not fit the target. |
+
+## Snapshots
+
+A snapshot field copies a value from a referenced record when the reference is set, and keeps it after that. An
+order line keeps the product's SKU, name, price and tax class as they were when it was ordered, so later catalogue
+changes do not rewrite past orders:
+
+```yaml
+  OrderLine:
+    fields:
+      product:   { ref: Catalogue.Product, required: true, refWhen: { status: Active } }
+      quantity:  { type: int, required: true, min: 1 }
+      sku:       { snapshot: product.sku }
+      name:      { snapshot: product.name }
+      unitPrice: { snapshot: product.price }
+      taxClass:  { snapshot: product.category.taxClass }
+```
+
+- The path starts at a reference field of the same entity (not a child's owner reference), may follow further
+  references, and ends at a stored field or a value-object part (`customer.billing.city`). It cannot end at a
+  reference, a whole value field, `id`, `deletedAt` or a computed field that is not stored.
+- The field takes the type and constraints of the field at the end of the path: `max`, `min`, `values`, `precision`
+  and `scale`, and the named type, so `taxClass` above is a `Tax.TaxClass`. It does not take `unique`, `default` or
+  conditions. It is required when the first reference, every reference on the path and the source field are required.
+- A snapshot field takes only `renamedFrom`. `type`, `required` or any other key is an error.
+- It is an ordinary column. Turning `sku: { type: string, max: 40, required: true }` into `sku: { snapshot: product.sku }`
+  needs no migration when the source has the same type.
+
+**When the value is copied.** The platform copies the value in the save transaction, right after the reference
+checks and before stored calculations, `requiredWhen`, rules and the handler, so they all see it:
+- on a create (a null reference gives null);
+- on an update that changes the reference;
+- for a new child item, or one whose reference changes, in a submitted collection, a collection command or a
+  handler's replaced collection;
+- when a handler changes the reference; the record is then recalculated as usual.
+
+Every other save keeps the stored value, and that is what rules and handlers see. A product whose price changes later
+leaves the order lines as they are. The value is not copied again when the source changes; use a query path
+(`product.price`) for the current value.
+
+**Read-only.** A body that sends a snapshot field gets 422 `readOnly`: "Unit price is copied from Product and cannot
+be set.". Trusted platform code (a handler's nested write and its own changes, a subscriber, a completion) may send a
+snapshot value in the same write that sets the reference. That value is checked with the field's rules and kept
+instead of the copy, per field. This is how a replacement order keeps the old order's prices. Trusted code that
+sends a snapshot without changing its reference must send the stored value: an equal value is ignored, so a handler
+may send its lines back unchanged, and any other value fails the handler.
+
+In UI metadata a snapshot field is read-only on detail pages and in child grids, and left out of create pages.
+Generated typed accessors use the source field's C# type, and a snapshot of an enum shares the source's enum.
+
+Use a handler instead when the value depends on more than the reference, such as a tax rate that depends on the
+shipping country as well as the product's tax class.
+
+| Code | Error |
+| --- | --- |
+| KARU339 | A snapshot path does not start at a reference of the entity, goes through a field that is not a reference, or does not end at a stored field or value-object part (the message suggests a close name); a snapshot declares a key other than `renamedFrom`; it is a command input, a `sets` target, an ownership `field` or a collection `key`; or snapshots lead back to themselves. |
+
 ## Value objects
 
 A value object is a named group of fields that several entities can hold as one field, such as an address. Declare

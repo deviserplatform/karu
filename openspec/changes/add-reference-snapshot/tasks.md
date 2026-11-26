@@ -94,7 +94,7 @@ Files:
 - `docs/guide/build/entities-and-fields.md` ("References": `refWhen`; a new "Snapshots" section after it)
 - `docs/guide/build/commands-and-states.md` (collection commands: snapshot fields need no `fields` entry)
 
-- [ ] 5.1 Document `snapshot` and `refWhen` (codes KARU339 and KARU340) with the sample's order line: when each runs, what trusted code may supply, and when to use a handler instead (values that depend on more than the reference, such as the tax rate).
+- [x] 5.1 Document `snapshot` and `refWhen` (codes KARU339 and KARU340) with the sample's order line: when each runs, what trusted code may supply, and when to use a handler instead (values that depend on more than the reference, such as the tax rate).
 
 Test: none (documentation); check the links with `grep -n "](.*\.md" docs/guide/build/entities-and-fields.md docs/guide/build/commands-and-states.md`.
 

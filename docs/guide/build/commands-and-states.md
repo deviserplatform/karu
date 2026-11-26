@@ -192,6 +192,8 @@ The web UI dialog, the API and scenarios use this input like declared input.
 - `fields: [quantity]` limits the input to the listed fields (the key is always taken). A required field the command
   does not take stays unset on a new item, and an existing item keeps its stored value. The command's handler must then
   fill it (see [Extensions: Child collections in handlers](extensions.md#child-collections-in-handlers)).
+- Snapshot fields are never input: the platform copies them when the item is added, or when a `change` moves it to a
+  new key ([Snapshots](entities-and-fields.md#snapshots)). A required snapshot needs no `fields` entry and no handler.
 
 **Order of checks.** The command checks its input and availability as usual. Then the collection's `readonlyWhen`
 answers 409 `notAvailable` at `lines` while it holds. The action runs on the stored items, and the resulting collection
@@ -205,8 +207,9 @@ A collection command may also have `handler`, `rules`, `emits`, `roles` and `ava
 - `kind` (a collection command is a custom command), a collection the entity does not have, or one without a `key`;
 - `input`, `sets`, `transition` or `idempotent` next to `collection`;
 - `merge` or `fields` on `remove`; a `merge` field that is not an `int` or `decimal` field the command takes, or the key;
-- `fields` naming the key, an unknown, computed or value field;
-- a required child field without a default that the command does not take, when it has no handler to fill it;
+- `fields` naming the key, an unknown, computed, value or snapshot field;
+- a required child field without a default that the command does not take, when it has no handler to fill it (a
+  snapshot does not count: the platform fills it);
 - a child field named `new<Key>`, which would clash with the derived input.
 
 ## Idempotent commands
