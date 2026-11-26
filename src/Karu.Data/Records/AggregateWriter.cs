@@ -395,8 +395,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
         {
             if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long id) continue;
             var target = Target(field);
-            var count = Dialect.QueryCompiler.Compile(QueryResolver.Exists(target, id)).Count;
-            if (Convert.ToInt64(scope.Connection.ExecuteScalar(count.Sql, RecordReader.Params(count), scope.Transaction), Inv) == 0)
+            if (!pipeline.Reachable(scope, target, id))
                 errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {id.ToString(Inv)} does not exist."));
         }
     }

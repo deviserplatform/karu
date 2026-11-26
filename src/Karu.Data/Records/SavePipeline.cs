@@ -88,12 +88,16 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var command = Access.ExplicitCommand(model, entity, CommandKind.Create);
         Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
         var submission = Aggregates.Split(entity, body);
+        var owner = Owner(scope, entity, ref submission);
         var validation = WithDefaults(entity, submission.RootBody, FieldRules.Validate(entity, submission.RootBody));
+        if (owner is { Value: { } ownerValue })
+            validation = validation with { Values = new Dictionary<string, object?>(validation.Values, StringComparer.Ordinal) { [owner.Value.Field.Name] = ownerValue } };
         var errors = validation.Errors.ToList();
+        if (owner is { Error: { } ownerError }) errors.Add(ownerError);
         var (connection, tx) = (scope.Connection, scope.Transaction);
 
         // Step 1: reference checks join the other field errors (design D4); so do the items of the collections.
-        CheckReferences(connection, tx, entity, validation, errors);
+        CheckReferences(scope, entity, validation, errors);
         var plan = Aggregates.Validate(scope, entity, submission, null, errors);
         if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
 
@@ -168,7 +172,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var validation = FieldRules.Validate(entity, submission.RootBody, kept.Count == 0 ? null : kept.Select(f => f.Name).ToHashSet(StringComparer.Ordinal));
         var errors = validation.Errors.ToList();
 
-        CheckReferences(connection, tx, entity, validation, errors);
+        CheckReferences(scope, entity, validation, errors);
         // The submitted collections against the stored live children (ids, references, field rules). A collection whose
         // readonlyWhen holds on the stored root refuses a changed array (409), before the child rules run; the entity-level
         // readonlyWhen above has already refused the whole update.
@@ -335,7 +339,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long refId) continue;
             var target = model.FindEntity(field.Target!.QualifiedName)
                 ?? throw new InvalidOperationException($"Unknown entity '{field.Target.QualifiedName}'.");
-            if (!Exists(connection, tx, target, refId))
+            if (!Reachable(scope, target, refId))
                 errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(refId)} does not exist."));
         }
         if (errors.Count > 0) return Invalid(InFieldOrder(command.Input, errors));
@@ -514,6 +518,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             if (write is null) throw HandlerFailed(handler, $"a delete handler cannot change the record; it changed '{name}'.");
             if (entity.IsStateField(field))
                 throw HandlerFailed(handler, $"the handler changed '{name}', a state field; state fields change only through transition.");
+            if (entity.IsOwnerField(field))
+                throw HandlerFailed(handler, $"the handler changed '{name}', the owner field; the platform sets it when the record is created.");
 
             // A value field is one whole nested object, checked by the value-field rules (part errors at billing.city).
             var writable = field.Type == FieldType.Value
@@ -673,17 +679,57 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         return new ValidationResult(values, errors);
     }
 
-    /// <summary>A <c>reference</c> error for each reference value whose target has no live record.</summary>
-    private void CheckReferences(DbConnection connection, DbTransaction tx, EntityDef entity, ValidationResult validation, List<FieldError> errors)
+    /// <summary>A <c>reference</c> error for each reference value whose target has no live record, or no record the
+    /// caller may see under the target's ownership (<see cref="Reachable"/>).</summary>
+    private void CheckReferences(SaveScope scope, EntityDef entity, ValidationResult validation, List<FieldError> errors)
     {
         foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref))
         {
             if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long id) continue;
             var target = Target(field);
-            if (!Exists(connection, tx, target, id))
+            if (!Reachable(scope, target, id))
                 errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(id)} does not exist."));
         }
     }
+
+    /// <summary>
+    /// True when a reference submitted in <paramref name="scope"/> may point at the record <paramref name="id"/> of
+    /// <paramref name="target"/> (add-record-ownership D5): the record is live and, outside a trusted platform scope, one
+    /// the caller owns when the target has an ownership. Row filters do not apply.
+    /// </summary>
+    internal bool Reachable(SaveScope scope, EntityDef target, long id) =>
+        scope.PlatformOrigin is null && Karu.Data.RowFilters.Ownership.For(model, target, scope.Caller) is { } owned
+            ? Matches(scope.Connection, scope.Transaction, target, id, owned)
+            : Exists(scope.Connection, scope.Transaction, target, id);
+
+    /// <summary>
+    /// The owner value of a create (add-record-ownership D4); null when <paramref name="entity"/> has no owner field.
+    /// In a trusted platform scope an owner in the body is taken (and removed from <paramref name="submission"/>, so the
+    /// read-only check does not refuse it) after the field's rules; otherwise the caller's identity, and a body that sends
+    /// the owner keeps it, so the field rules report <c>readOnly</c>. No identity is a <c>required</c> error.
+    /// </summary>
+    private (FieldDef Field, object? Value, FieldError? Error)? Owner(SaveScope scope, EntityDef entity, ref AggregateSubmission submission)
+    {
+        if (entity.Ownership?.Field is not { } name) return null;
+        var field = entity.Field(name)!;
+        var body = submission.RootBody;
+        if (scope.PlatformOrigin is not null && body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var sent)
+            && sent.ValueKind != JsonValueKind.Null)
+        {
+            var rest = new JsonObject();
+            foreach (var p in body.EnumerateObject())
+                if (p.Name != name) rest[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+            submission = submission with { RootBody = JsonSerializer.SerializeToElement(rest) };
+            var check = FieldRules.ValidateFields([Writable(field)], JsonSerializer.SerializeToElement(new JsonObject { [name] = JsonNode.Parse(sent.GetRawText()) }),
+                entity.Label.Text);
+            return check.IsValid ? (field, check.Values[name], null) : (field, null, check.Errors[0]);
+        }
+        return Karu.Data.RowFilters.Ownership.Identity(scope.Caller) is { } identity
+            ? (field, identity, null)
+            : (field, null, new FieldError(name, "required", $"Sign in to create {Article(entity.Label.Text)}."));
+    }
+
+    private static string Article(string label) => ("aeiouAEIOU".Contains(label[0]) ? "an " : "a ") + label;
 
     private Dictionary<string, object?> Stored(EntityDef entity, ValidationResult validation) =>
         Expand(entity, validation.Values);

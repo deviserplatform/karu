@@ -40,11 +40,11 @@ Files:
 - `src/Karu.Data/Records/SavePipeline.cs` (create stamp, handler change check, reference checks), `src/Karu.Data/Records/AggregateWriter.cs` (child-row references), `src/Karu.Data/Records/FieldRules.cs` (the `readOnly` message)
 - `tests/Karu.Data.Sqlite.Tests/OwnershipTests.cs` (new), `tests/Karu.Data.PostgreSql.Tests/` (the same cases when `KARU_TEST_POSTGRES` is set)
 
-- [ ] 2.1 `Ownership.For(model, entity, caller)`: the condition of design D3; `RowFilterSource.For` ANDs it with the contract's condition.
-- [ ] 2.2 Create: the owner field is stamped from the caller, or taken from the body in a trusted scope; no identity is `required`; a sent owner is `readOnly` with the ownership message.
-- [ ] 2.3 A handler change to the owner field fails the request.
-- [ ] 2.4 References to owned records (root fields, child-row fields, command inputs) are checked against the caller's ownership condition outside trusted scopes.
-- [ ] 2.5 Tests: the scenarios of the record-ownership spec on SQLite, and on PostgreSQL when it is configured.
+- [x] 2.1 `Ownership.For(model, entity, caller)`: the condition of design D3; `RowFilterSource.For` ANDs it with the contract's condition.
+- [x] 2.2 Create: the owner field is stamped from the caller, or taken from the body in a trusted scope; no identity is `required`; a sent owner is `readOnly` with the ownership message.
+- [x] 2.3 A handler change to the owner field fails the request.
+- [x] 2.4 References to owned records (root fields, child-row fields, command inputs) are checked against the caller's ownership condition outside trusted scopes.
+- [x] 2.5 Tests: the scenarios of the record-ownership spec on SQLite, and on PostgreSQL when it is configured.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests && dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Runtime.Tests`
 
