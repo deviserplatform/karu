@@ -13,7 +13,7 @@ Namespace: `Karu.Extensions.Sdk`. The in-process host (`InProcessInvoker`, `Boun
 The SDK remains the dependency-free runtime API. Extension projects may opt into the
 separate `Karu.Extensions.Generator` analyzer to compile against read-only views and
 generated contract bases; existing untyped implementations below remain supported.
-The generator reads only `*.app.yaml` files supplied as compiler `AdditionalFiles`.
+The generator reads only `app.yaml` and `*.app.yaml` files supplied as compiler `AdditionalFiles`.
 
 ### Opt-in typed authoring
 
@@ -28,7 +28,7 @@ backoffice directory, two levels above the extension project):
   <ProjectReference Include=".../Karu.Extensions.Sdk.csproj" />
   <ProjectReference Include=".../Karu.Extensions.Generator.csproj"
                     OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-  <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+  <AdditionalFiles Include="$(KaruModelRoot)/app.yaml;$(KaruModelRoot)/features/**/*.app.yaml" />
 </ItemGroup>
 ```
 

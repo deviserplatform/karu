@@ -37,7 +37,9 @@ public class SchemaKeywordTests
     {
         var clean = File.ReadAllText(Path.Combine(TestPaths.Schemas, "manifest.schema.json"));
         Assert.Empty(Forbidden(clean, "manifest.schema.json"));
-        var tampered = clean.Replace("\"type\": \"object\",", "\"type\": \"object\", \"const\": {},");
+        const string top = "\"type\": \"object\",";
+        var at = clean.IndexOf(top, StringComparison.Ordinal) + top.Length;
+        var tampered = clean.Insert(at, " \"const\": {},");
         var found = Assert.Single(Forbidden(tampered, "manifest.schema.json"));
         Assert.Equal("manifest.schema.json/const", found);
     }
@@ -56,6 +58,16 @@ public class SchemaKeywordTests
             var file = File.ReadAllText(Path.Combine(TestPaths.Schemas, name + ".schema.json"));
             Assert.Equal(file, Schema.SchemaCheck.ReadEmbedded(name + ".schema.json"));
         }
+    }
+
+    /// <summary>The manifest's application types (add-model-format design D5) use a copy of the app schema's
+    /// fieldType definition, since the embedded schemas load without a document path for a cross-file $ref.</summary>
+    [Fact]
+    public void Manifest_types_use_the_app_schemas_field_type_definition()
+    {
+        JsonElement Definition(string name) =>
+            JsonDocument.Parse(File.ReadAllText(Path.Combine(TestPaths.Schemas, name + ".schema.json"))).RootElement.GetProperty("definitions").GetProperty("fieldType");
+        Assert.Equal(Definition("app").GetRawText(), Definition("manifest").GetRawText());
     }
 
     static void Walk(JsonElement e, string at, bool namesOnly, List<string> found)

@@ -13,9 +13,14 @@ internal static class Resolution
     /// <summary>Resolves short and typed fields (<see cref="Field.Unresolved"/>) across every supplied feature into
     /// reference, value, scalar or enum fields, as the model loader expands them (add-field-types design D6). Returns
     /// new projections for the features that had such fields; cached projections are never changed. A name that does
-    /// not resolve is KARUG002 at the field, which leaves the feature invalid.</summary>
-    internal static Feature[] Expand(IReadOnlyList<Feature> files, CancellationToken ct)
+    /// not resolve is KARUG002 at the field, which leaves the feature invalid. A bare name that is not a type of the
+    /// feature resolves to an application type of <paramref name="appTypes"/>, read from <c>app.yaml</c>
+    /// (add-model-format design D5); <paramref name="hasManifest"/> says whether <c>app.yaml</c> was supplied.</summary>
+    internal static Feature[] Expand(IReadOnlyList<Feature> files, IReadOnlyList<NamedType> appTypes, bool hasManifest, CancellationToken ct)
     {
+        var application = new Dictionary<string, NamedType>(StringComparer.Ordinal);
+        foreach (var type in appTypes)
+            if (!application.ContainsKey(type.Name)) application.Add(type.Name, type);
         var types = new Dictionary<string, NamedType>(StringComparer.Ordinal);
         foreach (var file in files)
             foreach (var type in file.Types)
@@ -39,7 +44,8 @@ internal static class Resolution
                 if (field.Type != Field.Unresolved) return field;
                 var qualified = Projection.Qualified(feature, field.Named!);
                 var where = feature.Qualifier + "." + owner + "." + field.Name;
-                if (types.TryGetValue(qualified, out var type))
+                if (types.TryGetValue(qualified, out var type)
+                    || (field.Named!.IndexOf('.') < 0 && application.TryGetValue(field.Named, out type)))
                     return new Field(field.Name, type.Type, field.Required, field.Node, type.Values, null);
                 if (part && (entities.Contains(qualified) || valueObjects.Contains(qualified)))
                     diagnostics.Add(Errors.Shape(feature.Input, field.Node, where, "value object fields must be scalar or enum"));
@@ -49,6 +55,9 @@ internal static class Resolution
                     diagnostics.Add(Errors.Shape(feature.Input, field.Node, where, "command input fields cannot be value fields"));
                 else if (valueObjects.Contains(qualified))
                     return new Field(field.Name, "value", field.Required, field.Node, Array.Empty<string>(), null, field.Named);
+                else if (field.Named!.IndexOf('.') < 0 && !hasManifest)
+                    diagnostics.Add(Errors.Shape(feature.Input, field.Node, where, "unresolved type, entity or value object '" + field.Named
+                        + "'; if it is an application type, include app.yaml as AdditionalFiles"));
                 else
                     diagnostics.Add(Errors.Shape(feature.Input, field.Node, where, "unresolved type, entity or value object '" + field.Named
                         + "'; include the feature's .app.yaml as AdditionalFiles"));

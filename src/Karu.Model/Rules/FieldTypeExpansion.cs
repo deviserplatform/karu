@@ -32,7 +32,24 @@ static class FieldTypeExpansion
             foreach (var (key, _) in Entries(root["valueObjects"])) valueObjects.Add(q + "." + key.Value);
         }
 
-        // The types: a type with an error maps to null, so its fields are left for that one error (no follow-ups).
+        // A type with an error maps to null, so its fields are left for that one error (no follow-ups).
+        YMap? Checked(YScalar key, YNode node)
+        {
+            // An unreadable type has been reported by the schema check.
+            if (node is not YMap body || body["type"] is not YScalar) return null;
+            var found = new List<Diagnostic>();
+            FieldRules.Check(key, body, limits, found);
+            diags.AddRange(found);
+            return found.Any(d => d.Severity == Severity.Error) ? null : body;
+        }
+
+        // The application types of app.yaml (add-model-format design D5), used by every feature by their bare name.
+        var appTypes = new Dictionary<string, YMap?>(StringComparer.Ordinal);
+        if (model.Manifest?.Root is YMap manifest)
+            foreach (var (key, node) in Entries(manifest["types"]))
+                if (!appTypes.ContainsKey(key.Value)) appTypes[key.Value] = Checked(key, node);
+
+        // The feature types.
         var types = new Dictionary<string, YMap?>(StringComparer.Ordinal);
         foreach (var (q, root) in features)
             foreach (var (key, node) in Entries(root["types"]))
@@ -47,13 +64,28 @@ static class FieldTypeExpansion
                     types[name] = null;
                     continue;
                 }
-                // An unreadable type has been reported by the schema check.
-                if (node is not YMap body || body["type"] is not YScalar) { types[name] = null; continue; }
-                var found = new List<Diagnostic>();
-                FieldRules.Check(key, body, limits, found);
-                diags.AddRange(found);
-                types[name] = found.Any(d => d.Severity == Severity.Error) ? null : body;
+                types[name] = Checked(key, node);
             }
+
+        // A feature type, entity or value object named like an application type is refused at the feature's
+        // declaration, so a bare name never means two things (design D5).
+        foreach (var (q, root) in features)
+            foreach (var (section, kind) in new[] { ("types", "type"), ("entities", "entity"), ("valueObjects", "value object") })
+                foreach (var (key, _) in Entries(root[section]))
+                    if (appTypes.ContainsKey(key.Value))
+                    {
+                        diags.Add(Diagnostic.Error(key, Codes.TypeNameClash,
+                            $"{kind} '{key.Value}' of feature '{q}' has the name of the application type '{key.Value}' in app.yaml, " +
+                            $"so '{key.Value}' could mean either; rename the {kind}, or use the application type"));
+                        if (section == "types") types[q + "." + key.Value] = null;
+                    }
+
+        // A name as seen from a feature: the feature's own type first, then (bare names only) the application type.
+        bool TryType(string feature, string name, out YMap? body)
+        {
+            if (types.TryGetValue(FieldShorthand.Qualify(feature, name), out body)) return true;
+            return name.IndexOf('.') < 0 && appTypes.TryGetValue(name, out body);
+        }
 
         foreach (var (q, root) in features)
         {
@@ -88,7 +120,7 @@ static class FieldTypeExpansion
             var map = Map(s);
             var qualified = FieldShorthand.Qualify(feature, name);
             if (FieldShorthand.IsBuiltIn(name)) Add(map, Key(s, "type"), Scalar(s, name));
-            else if (types.TryGetValue(qualified, out var body))
+            else if (TryType(feature, name, out var body))
             {
                 if (body == null) Add(map, Key(s, "type"), Scalar(s, name));
                 else foreach (var facet in Facets)
@@ -108,8 +140,7 @@ static class FieldTypeExpansion
         // { type: Name, ...per-field keys } (design D2). Unresolved or broken types leave the field as written.
         YMap? Typed(string feature, YScalar key, YMap field, YScalar typeName, bool part)
         {
-            var qualified = FieldShorthand.Qualify(feature, typeName.Value);
-            if (!types.TryGetValue(qualified, out var body))
+            if (!TryType(feature, typeName.Value, out var body))
             {
                 Unresolved(feature, key, typeName, typeName.Value, part, longForm: true);
                 return null;
@@ -175,6 +206,7 @@ static class FieldTypeExpansion
             }
             var candidates = types.Keys.Concat(longForm || part ? [] : entities.Concat(valueObjects))
                 .Where(n => n.StartsWith(target + ".", StringComparison.Ordinal)).Select(n => n[(target.Length + 1)..]);
+            if (!name.Contains('.')) candidates = candidates.Concat(appTypes.Keys);
             if (!name.Contains('.') && !longForm) candidates = candidates.Concat(FieldShorthand.BuiltIns);
             var suggestion = ReferenceRules.Suggest(bare, candidates);
             var kinds = longForm ? "a built-in type or a named type" : part ? "a built-in type or a named type"

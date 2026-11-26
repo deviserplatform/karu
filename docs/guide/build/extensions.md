@@ -109,14 +109,14 @@ Each extension project lives in its own folder `extensions/<Project>/`, and the 
   <ItemGroup>
     <PackageReference Include="Karu.Extensions.Sdk" Version="$(KaruVersion)" />
     <PackageReference Include="Karu.Extensions.Generator" Version="$(KaruVersion)" PrivateAssets="all" />
-    <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+    <AdditionalFiles Include="$(KaruModelRoot)/app.yaml;$(KaruModelRoot)/features/**/*.app.yaml" />
   </ItemGroup>
 
 </Project>
 ```
 
 - `KaruModelRoot` is the model folder, two levels above the project.
-- `AdditionalFiles` hands every feature's `*.app.yaml` to the generator. Keep all features in it, so that a subscriber to another feature's event finds that event.
+- `AdditionalFiles` hands `app.yaml` and every feature's `*.app.yaml` to the generator. Keep all features in it, so that a subscriber to another feature's event finds that event. `app.yaml` holds the application-wide types; without it, a field that uses one is KARUG002.
 - Without the generator, drop its `PackageReference` and the `AdditionalFiles` line, and write untyped classes (see below).
 
 ### 5. The test project

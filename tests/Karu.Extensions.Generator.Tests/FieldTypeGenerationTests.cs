@@ -111,4 +111,64 @@ public sealed class FieldTypeGenerationTests
         var line = ShortSales.Replace(from, to).Split('\n').ToList().FindIndex(l => l.Contains(to));
         Assert.Equal(line, d.Location.GetLineSpan().StartLinePosition.Line);
     }
+
+    // ---- add-model-format group 1: application types read from app.yaml (design D5) ----
+
+    const string Manifest = """
+        schemaVersion: 1
+        name: shop
+        features: [tax, sales]
+        types:
+          Money: { type: decimal, precision: 12, scale: 2, min: 0 }
+        """;
+
+    static readonly string AppSales = ShortSales.Replace("types:\n  Money: { type: decimal, precision: 12, scale: 2, min: 0 }\n", "");
+
+    [Fact]
+    public void An_application_type_generates_the_long_form_sources()
+    {
+        Assert.DoesNotContain("types:", AppSales);
+        var withManifest = GeneratorTest.Driver(new ModelText("/models/app.yaml", Manifest), new ModelText("/models/tax.app.yaml", Tax),
+            new ModelText("/models/sales.app.yaml", AppSales)).RunGeneratorsAndUpdateCompilation(GeneratorTest.Compilation(), out _, out _);
+        var longForm = Run(LongSales);
+        Assert.Empty(withManifest.GetRunResult().Diagnostics);
+        var expected = GeneratorTest.Sources(longForm);
+        var actual = GeneratorTest.Sources(withManifest);
+        Assert.Equal(expected.Keys, actual.Keys);
+        foreach (var (name, text) in expected) Assert.Equal(text, actual[name]);
+    }
+
+    [Fact]
+    public void A_feature_type_wins_over_an_application_type_of_another_kind()
+    {
+        // The loader refuses the clash (KARU331); the generator still resolves the feature's own type first.
+        var manifest = Manifest.Replace("{ type: decimal, precision: 12, scale: 2, min: 0 }", "{ type: string }");
+        var driver = GeneratorTest.Driver(new ModelText("/models/app.yaml", manifest), new ModelText("/models/tax.app.yaml", Tax),
+            new ModelText("/models/sales.app.yaml", ShortSales)).RunGeneratorsAndUpdateCompilation(GeneratorTest.Compilation(), out var compilation, out _);
+        GeneratorTest.Success(driver, compilation);
+        var total = (IPropertySymbol)compilation.GetTypeByMetadataName("Karu.Generated.Sales.Order")!.GetMembers("Total").Single();
+        Assert.Equal("decimal", total.Type.ToDisplayString());
+    }
+
+    [Fact]
+    public void Missing_app_yaml_is_KARUG002_at_the_type_naming_app_yaml()
+    {
+        var diagnostics = Run(AppSales).GetRunResult().Diagnostics;
+        Assert.Equal(2, diagnostics.Length); // total: Money and price: { type: Money }
+        Assert.All(diagnostics, d =>
+        {
+            Assert.Equal("KARUG002", d.Id);
+            Assert.Contains("include app.yaml as AdditionalFiles", d.GetMessage());
+        });
+        var line = AppSales.Split('\n').ToList().FindIndex(l => l.Contains("total: Money"));
+        Assert.Contains(diagnostics, d => d.Location.GetLineSpan().StartLinePosition.Line == line);
+    }
+
+    [Fact]
+    public void App_yaml_generates_nothing_by_itself()
+    {
+        var driver = GeneratorTest.Driver(new ModelText("/models/app.yaml", Manifest)).RunGeneratorsAndUpdateCompilation(GeneratorTest.Compilation(), out _, out _);
+        Assert.Empty(driver.GetRunResult().Diagnostics);
+        Assert.Empty(GeneratorTest.Sources(driver));
+    }
 }

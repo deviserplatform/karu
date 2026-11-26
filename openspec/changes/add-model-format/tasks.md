@@ -23,9 +23,9 @@ Files:
 - `src/Karu.Extensions.Generator/Projection.cs`, `src/Karu.Extensions.Generator/Resolution.cs` (read `app.yaml`); `samples/backoffice/extensions/*/*.csproj` list `app.yaml` in AdditionalFiles
 - `tests/Karu.Model.Tests/FieldTypeTests.cs`, `tests/Karu.Extensions.Generator.Tests/FieldTypeGenerationTests.cs`
 
-- [ ] 1.1 Schema, loader resolution order (feature, then application) and the clash check.
-- [ ] 1.2 Generator: read `types:` from `app.yaml`; KARUG002 names `app.yaml` when it is missing.
-- [ ] 1.3 Tests: the model-loading scenarios; a generator twin test with an application type.
+- [x] 1.1 Schema, loader resolution order (feature, then application) and the clash check.
+- [x] 1.2 Generator: read `types:` from `app.yaml`; KARUG002 names `app.yaml` when it is missing.
+- [x] 1.3 Tests: the model-loading scenarios; a generator twin test with an application type.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Extensions.Generator.Tests`
 

@@ -28,8 +28,9 @@ internal sealed class Feature : IEquatable<Feature>
 {
     internal Feature(ModelInput input, string qualifier, IEnumerable<Entity> entities, IEnumerable<Contract> contracts,
         IEnumerable<Command> commands, IEnumerable<Event> events, IEnumerable<Diagnostic> diagnostics, IEnumerable<ValueObject>? valueObjects = null,
-        IEnumerable<NamedType>? types = null)
+        IEnumerable<NamedType>? types = null, bool manifest = false)
     {
+        IsManifest = manifest;
         Input = input; Qualifier = qualifier; Entities = entities.ToImmutableArray(); Contracts = contracts.ToImmutableArray(); Commands = commands.ToImmutableArray(); Events = events.ToImmutableArray();
         Diagnostics = diagnostics.ToImmutableArray();
         ValueObjects = (valueObjects ?? Array.Empty<ValueObject>()).ToImmutableArray();
@@ -45,6 +46,9 @@ internal sealed class Feature : IEquatable<Feature>
     internal ImmutableArray<ValueObject> ValueObjects { get; }
     /// <summary>The feature's <c>types:</c> (add-field-types design D1).</summary>
     internal ImmutableArray<NamedType> Types { get; }
+    /// <summary>True for the application manifest <c>app.yaml</c>: it holds only the application types
+    /// (add-model-format design D5) and generates nothing itself.</summary>
+    internal bool IsManifest { get; }
     public bool Equals(Feature? other) => other != null && Input.Equals(other.Input);
     public override bool Equals(object? other) => Equals(other as Feature);
     public override int GetHashCode() => Input.GetHashCode();
@@ -140,7 +144,8 @@ internal static class Projection
 {
     sealed class Builder
     {
-        internal Builder(ModelInput input, string qualifier) { Input = input; Qualifier = qualifier; }
+        internal Builder(ModelInput input, string qualifier, bool manifest = false) { Input = input; Qualifier = qualifier; Manifest = manifest; }
+        internal bool Manifest { get; }
         internal ModelInput Input { get; }
         internal string Qualifier { get; }
         internal List<Entity> Entities { get; } = new List<Entity>();
@@ -150,7 +155,7 @@ internal static class Projection
         internal List<ValueObject> ValueObjects { get; } = new List<ValueObject>();
         internal List<NamedType> Types { get; } = new List<NamedType>();
         internal List<Diagnostic> Diagnostics { get; } = new List<Diagnostic>();
-        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics, ValueObjects, Types);
+        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics, ValueObjects, Types, Manifest);
     }
     static readonly Regex Words = new Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[-_ ]+");
     internal static string Qualifier(string name) => string.Concat(Words.Split(name).Where(w => w.Length > 0)
@@ -165,7 +170,8 @@ internal static class Projection
     {
         ct.ThrowIfCancellationRequested();
         var filename = Path.GetFileName(input.Path);
-        var feature = new Builder(input, Qualifier(filename.Substring(0, filename.Length - ".app.yaml".Length)));
+        var manifest = IsManifestFile(input.Path);
+        var feature = manifest ? new Builder(input, "", true) : new Builder(input, Qualifier(filename.Substring(0, filename.Length - ".app.yaml".Length)));
         if (input.Text == null)
         {
             feature.Diagnostics.Add(Errors.Yaml(input, null, "additional file text is unavailable"));
@@ -176,34 +182,15 @@ internal static class Projection
         foreach (var d in parsed.Diagnostics)
             feature.Diagnostics.Add(Errors.Yaml(input, new ModelYamlNode { Line = d.Line, Column = d.Column }, d.Code + ": " + d.Message));
         if (parsed.Root == null || feature.Diagnostics.Count != 0) return feature.Build();
-        if (!Map(feature, parsed.Root, feature.Qualifier)) return feature.Build();
+        if (!Map(feature, parsed.Root, manifest ? "app.yaml" : feature.Qualifier)) return feature.Build();
+        if (manifest)
+        {
+            ReadTypes(feature, parsed.Root, "app.yaml", ct);
+            return feature.Build();
+        }
         if (!ValidIdentifier(feature.Qualifier))
             feature.Diagnostics.Add(Errors.Shape(input, parsed.Root, feature.Qualifier, "feature name is not a C# identifier"));
-        var types = Find(parsed.Root, "types");
-        if (types != null && Map(feature, types, feature.Qualifier + ".types")) foreach (var entry in types.Entries)
-        {
-            ct.ThrowIfCancellationRequested();
-            var qualified = feature.Qualifier + "." + entry.Key.Value;
-            if (!Name(feature, entry.Key, feature.Qualifier) || !Map(feature, entry.Value, qualified)) continue;
-            var typeNode = Find(entry.Value, "type");
-            if (typeNode == null || typeNode.Kind != ModelYamlNodeKind.Scalar || (Emission.ScalarType(typeNode.Value) == null && typeNode.Value != "enum") || typeNode.Value == "ref")
-            {
-                feature.Diagnostics.Add(Errors.Shape(input, typeNode ?? entry.Key, qualified, "a type must name a built-in type"));
-                continue;
-            }
-            var values = new List<string>();
-            if (typeNode.Value == "enum")
-            {
-                var list = Find(entry.Value, "values");
-                if (list == null || list.Kind != ModelYamlNodeKind.Sequence || list.Items.Count == 0)
-                {
-                    feature.Diagnostics.Add(Errors.Shape(input, list ?? entry.Key, qualified, "enum values must be a nonempty sequence"));
-                    continue;
-                }
-                foreach (var value in list.Items) if (Name(feature, value, qualified)) values.Add(value.Value);
-            }
-            feature.Types.Add(new NamedType(entry.Key.Value, entry.Key, typeNode.Value, values));
-        }
+        ReadTypes(feature, parsed.Root, feature.Qualifier, ct);
         var valueObjects = Find(parsed.Root, "valueObjects");
         if (valueObjects != null && Map(feature, valueObjects, feature.Qualifier + ".valueObjects")) foreach (var entry in valueObjects.Entries)
         {
@@ -292,6 +279,41 @@ internal static class Projection
         }
         return feature.Build();
     }
+
+    /// <summary>The <c>types:</c> of a feature file, or of <c>app.yaml</c> (<paramref name="owner"/> is then "app.yaml").</summary>
+    static void ReadTypes(Builder feature, ModelYamlNode root, string owner, CancellationToken ct)
+    {
+        var input = feature.Input;
+        var types = Find(root, "types");
+        if (types == null || !Map(feature, types, owner + ".types")) return;
+        foreach (var entry in types.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var qualified = (feature.Manifest ? "" : feature.Qualifier + ".") + entry.Key.Value;
+            if (!Name(feature, entry.Key, owner) || !Map(feature, entry.Value, qualified)) continue;
+            var typeNode = Find(entry.Value, "type");
+            if (typeNode == null || typeNode.Kind != ModelYamlNodeKind.Scalar || (Emission.ScalarType(typeNode.Value) == null && typeNode.Value != "enum") || typeNode.Value == "ref")
+            {
+                feature.Diagnostics.Add(Errors.Shape(input, typeNode ?? entry.Key, qualified, "a type must name a built-in type"));
+                continue;
+            }
+            var values = new List<string>();
+            if (typeNode.Value == "enum")
+            {
+                var list = Find(entry.Value, "values");
+                if (list == null || list.Kind != ModelYamlNodeKind.Sequence || list.Items.Count == 0)
+                {
+                    feature.Diagnostics.Add(Errors.Shape(input, list ?? entry.Key, qualified, "enum values must be a nonempty sequence"));
+                    continue;
+                }
+                foreach (var value in list.Items) if (Name(feature, value, qualified)) values.Add(value.Value);
+            }
+            feature.Types.Add(new NamedType(entry.Key.Value, entry.Key, typeNode.Value, values));
+        }
+    }
+
+    /// <summary>True for the application manifest, <c>app.yaml</c> (not a feature file <c>&lt;name&gt;.app.yaml</c>).</summary>
+    internal static bool IsManifestFile(string path) => string.Equals(Path.GetFileName(path), "app.yaml", StringComparison.OrdinalIgnoreCase);
 
     static List<Field> ReadFields(Builder feature, string owner, string qualified, ModelYamlNode? fields, bool commandInput, CancellationToken ct, bool valueObjectPart = false)
     {

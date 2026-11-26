@@ -87,7 +87,8 @@ public sealed class ThemeSelectionTests : IDisposable
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(TestPaths.Schemas, "manifest.schema.json")));
         var props = doc.RootElement.GetProperty("properties");
-        Assert.Equal(["schemaVersion", "name", "label", "features", "roles", "theme"], props.EnumerateObject().Select(p => p.Name));
+        // add-model-format added the optional application types after theme.
+        Assert.Equal(["schemaVersion", "name", "label", "features", "roles", "theme", "types"], props.EnumerateObject().Select(p => p.Name));
         var theme = props.GetProperty("theme");
         Assert.Equal("string", theme.GetProperty("type").GetString());
         Assert.Equal("^[a-z][a-z0-9-]*$", theme.GetProperty("pattern").GetString());

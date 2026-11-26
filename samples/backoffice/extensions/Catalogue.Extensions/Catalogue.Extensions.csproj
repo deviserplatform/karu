@@ -5,7 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Karu.Extensions.Sdk\Karu.Extensions.Sdk.csproj" />
     <ProjectReference Include="..\..\..\..\src\Karu.Extensions.Generator\Karu.Extensions.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+    <AdditionalFiles Include="$(KaruModelRoot)/app.yaml;$(KaruModelRoot)/features/**/*.app.yaml" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -1,7 +1,8 @@
 # Typed extension generator
 
 This optional, netstandard2.0 incremental generator reads only `*.app.yaml` supplied
-as compiler `AdditionalFiles`. It does not discover folders, read UI/infrastructure
+as compiler `AdditionalFiles`, plus `app.yaml` for its application-wide `types:` (a feature
+field that names an application type without `app.yaml` among the files is KARUG002). It does not discover folders, read UI/infrastructure
 files or reference the runtime model assemblies. The same linked
 `src/Shared/ModelYamlReader.cs` parses application YAML for both compiler and runtime;
 schema/layer validation remains the runtime loader's responsibility.

@@ -94,14 +94,16 @@ public sealed class FieldTypeTests
               note: $input.carrier
         """;
 
-    /// <summary>Writes a model folder with the given features (folder name to application file) and loads it.</summary>
-    internal static T WithModel<T>(IReadOnlyDictionary<string, string> features, Func<string, T> use)
+    /// <summary>Writes a model folder with the given features (folder name to application file) and loads it.
+    /// <paramref name="types"/> is the <c>types:</c> section of app.yaml (add-model-format design D5), or null.</summary>
+    internal static T WithModel<T>(IReadOnlyDictionary<string, string> features, Func<string, T> use, string? types = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "karu-field-types-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(root, "infra"));
         try
         {
-            File.WriteAllText(Path.Combine(root, "app.yaml"), $"schemaVersion: 1\nname: shop\nfeatures: [{string.Join(", ", features.Keys)}]\n");
+            File.WriteAllText(Path.Combine(root, "app.yaml"), $"schemaVersion: 1\nname: shop\nfeatures: [{string.Join(", ", features.Keys)}]\n"
+                + (types == null ? "" : "types:\n" + types));
             File.WriteAllText(Path.Combine(root, "infra/datasources.yaml"), "default: { dialect: sqlite, file: data/shop.db }\n");
             foreach (var (name, text) in features)
             {
@@ -119,15 +121,15 @@ public sealed class FieldTypeTests
     internal static Dictionary<string, string> LongModel() =>
         new() { ["tax"] = Tax, ["customers"] = LongCustomers, ["sales"] = LongSales };
 
-    static IReadOnlyList<Diagnostic> Diagnostics(Dictionary<string, string> features) =>
-        WithModel(features, root => ModelLoader.Load(root).Diagnostics.ToList());
+    static IReadOnlyList<Diagnostic> Diagnostics(Dictionary<string, string> features, string? types = null) =>
+        WithModel(features, root => ModelLoader.Load(root).Diagnostics.ToList(), types);
 
-    static AppModel Build(Dictionary<string, string> features) => WithModel(features, root =>
+    static AppModel Build(Dictionary<string, string> features, string? types = null) => WithModel(features, root =>
     {
         var result = MetamodelBuilder.Build(root);
         Assert.True(result.Model != null, string.Join("\n", result.Diagnostics));
         return result.Model!;
-    });
+    }, types);
 
     static string Describe(FieldDef f) =>
         $"{f.Name} {f.Type} req={f.Required} uniq={f.Unique} min={f.Min} max={f.Max} p={f.Precision} s={f.Scale} " +
@@ -170,9 +172,9 @@ public sealed class FieldTypeTests
     public void Short_form_model_loads_without_diagnostics() =>
         Assert.Empty(Diagnostics(ShortModel()));
 
-    static Diagnostic Single(Dictionary<string, string> features)
+    static Diagnostic Single(Dictionary<string, string> features, string? types = null)
     {
-        var all = Diagnostics(features);
+        var all = Diagnostics(features, types);
         return Assert.Single(all);
     }
 
@@ -299,5 +301,85 @@ public sealed class FieldTypeTests
     {
         var all = Diagnostics(ShortModel(Sales.Replace("{ type: int, min: 1, max: 1000 }", "{ type: int, min: 1, max: 1000, required: true }")));
         Assert.Contains(all, d => d.Code == Codes.UnknownKey && d.Message.StartsWith("unknown key 'required'"));
+    }
+
+    // ---- add-model-format group 1: application-wide types in app.yaml (design D5) ----
+
+    const string AppMoney = "  Money: { type: decimal, precision: 12, scale: 2, min: 0 }\n";
+
+    /// <summary>The short-form model with Money moved from the sales feature to app.yaml.</summary>
+    static Dictionary<string, string> AppTypeModel(string? sales = null) =>
+        ShortModel(sales ?? Sales.Replace("  Money:    { type: decimal, precision: 12, scale: 2, min: 0 }\n", ""));
+
+    [Fact]
+    public void An_application_type_builds_the_same_metamodel_as_a_feature_type() =>
+        Assert.Equal(Fields(Build(ShortModel())), Fields(Build(AppTypeModel(), AppMoney)));
+
+    [Fact]
+    public void Money_for_every_feature()
+    {
+        var customers = Customers.Replace("shipping: Address", "shipping: Address\n      credit: Money?\n      limit: { type: Money, max: 5000 }");
+        var model = WithModel(ShortModel(Sales.Replace("  Money:    { type: decimal, precision: 12, scale: 2, min: 0 }\n", ""), customers), root =>
+        {
+            var result = MetamodelBuilder.Build(root);
+            Assert.True(result.Model != null, string.Join("\n", result.Diagnostics));
+            return result.Model!;
+        }, AppMoney);
+        var total = model.Entities.Single(e => e.QualifiedName == "Sales.Order").Fields.Single(f => f.Name == "total");
+        Assert.Equal((FieldType.Decimal, true, 12, 2, 0m), (total.Type, total.Required, total.Precision, total.Scale, total.Min));
+        var customer = model.Entities.Single(e => e.QualifiedName == "Customers.Customer");
+        Assert.False(customer.Fields.Single(f => f.Name == "credit").Required);
+        Assert.Equal(5000m, customer.Fields.Single(f => f.Name == "limit").Max);
+    }
+
+    [Fact]
+    public void A_clash_with_an_application_type_is_reported_at_the_feature_type()
+    {
+        var d = Single(ShortModel(), AppMoney);
+        Assert.Equal(Codes.TypeNameClash, d.Code);
+        Assert.Equal(("features/sales/sales.app.yaml", 2, 3), (d.File, d.Line, d.Col));
+        Assert.Equal("type 'Money' of feature 'Sales' has the name of the application type 'Money' in app.yaml, so 'Money' could mean either; " +
+            "rename the type, or use the application type", d.Message);
+    }
+
+    [Fact]
+    public void An_entity_or_value_object_named_like_an_application_type_is_a_clash()
+    {
+        var all = Diagnostics(AppTypeModel(), AppMoney + "  Order: { type: string }\n  Address: { type: string }\n");
+        Assert.Equal(2, all.Count);
+        Assert.All(all, d => Assert.Equal(Codes.TypeNameClash, d.Code));
+        Assert.Contains(all, d => d.File == "features/sales/sales.app.yaml" && d.Message.StartsWith("entity 'Order' of feature 'Sales'"));
+        Assert.Contains(all, d => d.File == "features/customers/customers.app.yaml" && d.Message.StartsWith("value object 'Address' of feature 'Customers'"));
+    }
+
+    [Fact]
+    public void An_application_type_is_not_reached_through_a_feature_prefix()
+    {
+        var d = Single(AppTypeModel(Sales.Replace("  Money:    { type: decimal, precision: 12, scale: 2, min: 0 }\n", "").Replace("total: Money", "total: Tax.Money")), AppMoney);
+        Assert.Equal(Codes.TypeUnresolved, d.Code);
+    }
+
+    [Fact]
+    public void A_misspelt_application_type_is_suggested()
+    {
+        var d = Single(AppTypeModel(Sales.Replace("  Money:    { type: decimal, precision: 12, scale: 2, min: 0 }\n", "").Replace("total: Money", "total: Mony")), AppMoney);
+        Assert.Equal(Codes.TypeUnresolved, d.Code);
+        Assert.EndsWith("did you mean 'Money'?", d.Message);
+    }
+
+    [Fact]
+    public void A_broken_application_type_is_reported_once_in_app_yaml()
+    {
+        var d = Single(AppTypeModel(), "  Money: { type: decimal, precision: 4, scale: 5, min: 0 }\n");
+        Assert.Equal(Codes.ScaleExceedsPrecision, d.Code);
+        Assert.Equal("app.yaml", d.File);
+    }
+
+    [Fact]
+    public void An_application_type_follows_the_manifest_schema()
+    {
+        var d = Single(AppTypeModel(), AppMoney + "  Count: { type: int, required: true }\n");
+        Assert.Equal(Codes.UnknownKey, d.Code);
+        Assert.Equal("app.yaml", d.File);
     }
 }

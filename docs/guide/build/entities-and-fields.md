@@ -137,7 +137,7 @@ the screens are the same either way, so you can switch a model between the forms
 | --- | --- |
 | KARU329 | The name is not a built-in type, a type, an entity or a value object of the feature. The message suggests a close name. |
 | KARU330 | A field changes a key its type fixes, or widens the type's `min` or `max`. |
-| KARU331 | A type has the name of an entity or value object of the same feature, so a short field could mean either. |
+| KARU331 | A type has the name of an entity or value object of the same feature, or a feature type, entity or value object has the name of an application type in `app.yaml`, so a short field could mean either. |
 
 ## References
 

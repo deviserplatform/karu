@@ -16,7 +16,7 @@ public sealed class ModelGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var inputs = context.AdditionalTextsProvider
-            .Where(static file => file.Path.EndsWith(".app.yaml", StringComparison.OrdinalIgnoreCase))
+            .Where(static file => file.Path.EndsWith(".app.yaml", StringComparison.OrdinalIgnoreCase) || Projection.IsManifestFile(file.Path))
             .Select(static (file, ct) => new ModelInput(file.Path, file.GetText(ct)?.ToString()))
             .WithTrackingName("ModelText");
         var parsed = inputs.Select(static (input, ct) => Projection.Parse(input, ct)).WithTrackingName("Parse");
@@ -31,7 +31,11 @@ public sealed class ModelGenerator : IIncrementalGenerator
     static Generation Generate(ImmutableArray<Feature> files, CancellationToken ct)
     {
         var output = new Generation();
-        var ordered = Resolution.Expand(files.OrderBy(f => f.Qualifier, StringComparer.Ordinal).ThenBy(f => f.Input.Path, StringComparer.Ordinal).ToArray(), ct);
+        // app.yaml holds only the application types (add-model-format design D5); its own errors are reported once.
+        var manifests = files.Where(f => f.IsManifest).OrderBy(f => f.Input.Path, StringComparer.Ordinal).ToArray();
+        foreach (var manifest in manifests) output.Diagnostics.AddRange(manifest.Diagnostics);
+        var ordered = Resolution.Expand(files.Where(f => !f.IsManifest).OrderBy(f => f.Qualifier, StringComparer.Ordinal).ThenBy(f => f.Input.Path, StringComparer.Ordinal).ToArray(),
+            manifests.SelectMany(m => m.Types).ToArray(), manifests.Length != 0, ct);
         var invalid = Resolution.Validate(ordered, output.Diagnostics, ct);
         // A value object used by any optional value field has nullable parts: such a field may hold a partial value.
         var optionalUse = new HashSet<string>(ordered.SelectMany(f => f.Entities.SelectMany(e => e.Fields)
