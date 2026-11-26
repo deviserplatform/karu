@@ -512,6 +512,7 @@ Twenty-seven of twenty-eight decisions are made. D19 is deferred: on 13 November
 | D27 | Notifications | A generic mechanism: rules in the application model, pluggable channel adapters bound in the infrastructure model; the MVP delivers in-app notifications only | Phase 3 | Decided ([ADR-0027](../adr/0027-notifications.md)) |
 | D28 | Logical types and entity identity | Language-neutral scalar catalog; user-defined ID types, default UUID/UUIDv7; reference types inherit target IDs; exact custom provider mappings; explicit date/time, offset, zone and DST semantics | Before logical-type implementation | Decided; implementation pending ([contract](#logical-types-and-entity-identity-d28)) |
 | D29 | Named field types and short fields | A feature declares `types:` (a built-in type with constraints, one level); a field is `Name` or `Name?` (built-in, type, entity or value object), required unless `?`; both expand to the long form before validation | Post-MVP | Proposed ([ADR-0030](../adr/0030-named-field-types-and-shorthand.md); change add-field-types) |
+| D30 | Record ownership | `ownership: { field, staff }` or `{ via }` on an entity: reads show the caller's own records (staff and System see all), create stamps the owner, references to owned records must be visible; ANDed with any row filter | Post-MVP | Proposed ([ADR-0031](../adr/0031-record-ownership.md); change add-record-ownership) |
 
 ## Recommendations
 
