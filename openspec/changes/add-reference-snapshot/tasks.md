@@ -80,9 +80,9 @@ Files:
 - `src/Karu.Extensions.Generator/Projection.cs`, `src/Karu.Extensions.Generator/Resolution.cs` (a snapshot field takes the source's C# type across features; one shared enum for a named type)
 - `tests/Karu.Ui.Tests`, `tests/Karu.Extensions.Generator.Tests`
 
-- [ ] 4.1 UI metadata of design D8.
-- [ ] 4.2 Generator of design D8; an unresolvable snapshot emits nothing and leaves the error to the loader.
-- [ ] 4.3 Tests: the UI metadata and generator scenarios of `reference-snapshots`.
+- [x] 4.1 UI metadata of design D8.
+- [x] 4.2 Generator of design D8; an unresolvable snapshot emits nothing and leaves the error to the loader.
+- [x] 4.3 Tests: the UI metadata and generator scenarios of `reference-snapshots`.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Ui.Tests && dotnet test tests/Karu.Extensions.Generator.Tests && cd web && npm ci && npm run build && npx playwright test`
 

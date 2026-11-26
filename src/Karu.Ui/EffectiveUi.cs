@@ -203,7 +203,7 @@ public static class EffectiveUi
         }
     }
 
-    /// <summary>A detail page: state fields, computed fields and the owner field are marked read-only, and the page carries the caller's record actions
+    /// <summary>A detail page: state fields, computed fields, the owner field and snapshots are marked read-only, and the page carries the caller's record actions
     /// and the first state machine's field as <see cref="UiPage.StateField"/>.</summary>
     private static UiPage DetailPage(AppModel model, UiOverrides ui, EntityDef entity, string name, string route, UiLabel title,
         bool isDefault, IReadOnlyList<UiField> fields, IReadOnlyList<UiSection> sections, Caller caller) => new()
@@ -248,7 +248,8 @@ public static class EffectiveUi
             var child = model.FindEntity(collection.Entity)
                 ?? throw new ArgumentException($"Child collection {collection.Name} names entity {collection.Entity}, which is not in the model");
             var fields = child.Fields.Where(f => !f.IsPlatform).Select(f => Map(model, f, column: false)).ToList();
-            fields = fields.Select(f => child.Field(f.Field) is { IsComputed: true } ? f with { ReadOnly = true } : f).ToList();
+            // Computed and snapshot fields are filled by the platform (add-reference-snapshot D8).
+            fields = fields.Select(f => child.Field(f.Field) is { IsComputed: true } or { IsSnapshot: true } ? f with { ReadOnly = true } : f).ToList();
             return new UiChildCollection(collection.Name, ToUi(collection.Label), $"{child.Feature}/{child.Name}", fields);
         }).ToList();
     }
@@ -430,13 +431,14 @@ public static class EffectiveUi
         return result;
     }
 
-    /// <summary>True for a field the user never edits: a state field, a computed field, or the owner field of an
-    /// ownership (add-record-ownership D6).</summary>
+    /// <summary>True for a field the user never edits: a state field, a computed field, the owner field of an
+    /// ownership (add-record-ownership D6), or a snapshot (add-reference-snapshot D8).</summary>
     private static bool PlatformSet(EntityDef entity, string name) =>
-        entity.StateMachine(name) != null || entity.Field(name) is { IsComputed: true } || (entity.Field(name) is { } f && entity.IsOwnerField(f));
+        entity.StateMachine(name) != null || entity.Field(name) is { IsComputed: true } or { IsSnapshot: true }
+        || (entity.Field(name) is { } f && entity.IsOwnerField(f));
 
-    /// <summary>The create page's sections: the detail sections without state fields, computed fields and the owner
-    /// field, dropping sections left empty.</summary>
+    /// <summary>The create page's sections: the detail sections without state fields, computed fields, the owner field
+    /// and snapshots, dropping sections left empty.</summary>
     private static List<UiSection> CreateSections(EntityDef entity, IReadOnlyList<UiSection> sections) =>
         sections.Select(s => s with
             {

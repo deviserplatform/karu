@@ -10,7 +10,7 @@ namespace Karu.Extensions.Generator;
 
 internal static class Resolution
 {
-    /// <summary>Resolves short and typed fields (<see cref="Field.Unresolved"/>) across every supplied feature into
+    /// <summary>Resolves short and typed fields (<see cref="Field.Unresolved"/>), then snapshot fields (<see cref="Snapshots"/>), across every supplied feature into
     /// reference, value, scalar or enum fields, as the model loader expands them (add-field-types design D6). Returns
     /// new projections for the features that had such fields; cached projections are never changed. A name that does
     /// not resolve is KARUG002 at the field, which leaves the feature invalid. A bare name that is not a type of the
@@ -69,6 +69,99 @@ internal static class Resolution
                 c.Fields.Select(f => Resolve(f, c.Name, false, true)))).ToList();
             result[i] = new Feature(feature.Input, feature.Qualifier, entityViews, feature.Contracts, commandViews, feature.Events, diagnostics, valueObjectViews, feature.Types);
         }
+        return Snapshots(result, ct);
+    }
+
+    /// <summary>
+    /// Resolves snapshot fields (add-reference-snapshot design D8) across the features: each takes the C# type of the field
+    /// at the end of its path (followed through references of any feature, and through snapshots of snapshots), required
+    /// when every step is, and the source's enum when the source is an enum, so both share one enum type. A snapshot that
+    /// does not resolve is left out and emits nothing; the model loader reports it (KARU339).
+    /// </summary>
+    static Feature[] Snapshots(Feature[] files, CancellationToken ct)
+    {
+        if (!files.Any(f => f.Entities.Any(e => e.Fields.Any(x => x.Type == Field.SnapshotType)))) return files;
+        var features = files.GroupBy(f => f.Qualifier, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var done = new Dictionary<string, Field?>(StringComparer.Ordinal);
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+
+        (Feature, Entity)? EntityOf(Feature from, string name)
+        {
+            var qualified = Projection.Qualified(from, name).Split('.');
+            return qualified.Length == 2 && features.TryGetValue(qualified[0], out var f) && f.Entities.FirstOrDefault(e => e.Name == qualified[1]) is { } e
+                ? (f, e) : null;
+        }
+
+        Field Copy(Field field, Field source, Feature sourceFeature, string sourceOwner, bool required) =>
+            new Field(field.Name, source.Type, required, field.Node, source.Values, null,
+                enumType: source.Type != "enum" ? null : source.EnumType ?? "global::Karu.Generated." + Projection.Identifier(sourceFeature.Qualifier)
+                    + "." + Projection.Identifier(sourceOwner + Projection.Property(source.Name)));
+
+        Field? Resolve(Feature feature, Entity entity, Field field)
+        {
+            ct.ThrowIfCancellationRequested();
+            var key = feature.Qualifier + "." + entity.Name + "." + field.Name;
+            if (done.TryGetValue(key, out var ready)) return ready;
+            if (!visiting.Add(key)) return null;   // a cycle: KARU339
+            var resolved = Walk(feature, entity, field);
+            visiting.Remove(key);
+            done[key] = resolved;
+            return resolved;
+        }
+
+        Field? Walk(Feature feature, Entity entity, Field field)
+        {
+            var segments = field.Snapshot!.Split('.');
+            if (segments.Length < 2) return null;
+            var (f, e) = (feature, entity);
+            var required = true;
+            for (var i = 0; i < segments.Length; i++)
+            {
+                var last = i == segments.Length - 1;
+                var step = e.Fields.FirstOrDefault(x => x.Name == segments[i]);
+                if (step == null) return null;
+                switch (step.Type)
+                {
+                    case Field.SnapshotType:
+                        if (!last || Resolve(f, e, step) is not { } inner) return null;
+                        return new Field(field.Name, inner.Type, required && inner.Required, field.Node, inner.Values, null, enumType: inner.EnumType);
+                    case "ref":
+                        if (last || step.Reference == null || EntityOf(f, step.Reference) is not { } target) return null;
+                        required &= step.Required;
+                        (f, e) = target;
+                        continue;
+                    case "value":
+                        if (i != segments.Length - 2 || step.ValueObject == null) return null;
+                        var qualified = Projection.Qualified(f, step.ValueObject).Split('.');
+                        if (qualified.Length != 2 || !features.TryGetValue(qualified[0], out var owner)
+                            || owner.ValueObjects.FirstOrDefault(v => v.Name == qualified[1]) is not { } valueObject
+                            || valueObject.Fields.FirstOrDefault(p => p.Name == segments[i + 1]) is not { } part
+                            || part.Type is "ref" or "value" or Field.Unresolved or Field.SnapshotType)
+                            return null;
+                        return Copy(field, part, owner, valueObject.Name + "Value", required && step.Required && part.Required);
+                    case Field.Unresolved:
+                        return null;
+                    default:
+                        return last ? Copy(field, step, f, e.Name, required && step.Required) : null;
+                }
+            }
+            return null;
+        }
+
+        var result = new Feature[files.Length];
+        for (var i = 0; i < files.Length; i++)
+        {
+            var feature = files[i];
+            if (!feature.Entities.Any(e => e.Fields.Any(x => x.Type == Field.SnapshotType)))
+            {
+                result[i] = feature;
+                continue;
+            }
+            var entities = feature.Entities.Select(e => new Entity(e.Name, e.Node,
+                e.Fields.Select(x => x.Type == Field.SnapshotType ? Resolve(feature, e, x) : x).OfType<Field>())).ToList();
+            result[i] = new Feature(feature.Input, feature.Qualifier, entities, feature.Contracts, feature.Commands, feature.Events, feature.Diagnostics,
+                feature.ValueObjects, feature.Types);
+        }
         return result;
     }
 
@@ -112,7 +205,8 @@ internal static class Resolution
                     if (members.TryGetValue(property, out var first))
                         diagnostics.Add(Errors.Collision(feature.Input, field.Node, owner + "." + property, first + ", " + field.Name));
                     else members.Add(property, field.Name);
-                    if (field.Type == "enum") Type(owner + property, field.Node, owner + "." + field.Name);
+                    // A snapshot of an enum shares its source's enum (add-reference-snapshot D8).
+                    if (field.Type == "enum" && field.EnumType == null) Type(owner + property, field.Node, owner + "." + field.Name);
                     if (field.Reference != null && !entities.Contains(Projection.Qualified(feature, field.Reference)))
                         diagnostics.Add(Errors.Shape(feature.Input, field.Node, feature.Qualifier + "." + owner + "." + field.Name, "unresolved entity reference '" + field.Reference + "'"));
                     if (field.ValueObject != null && !valueObjects.Contains(Projection.Qualified(feature, field.ValueObject)))

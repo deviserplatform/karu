@@ -64,10 +64,22 @@ internal sealed class Entity
 
 internal sealed class Field
 {
-    internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference, string? valueObject = null, string? named = null)
-    { Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; ValueObject = valueObject; Named = named; }
+    internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference, string? valueObject = null, string? named = null,
+        string? snapshot = null, string? enumType = null)
+    {
+        Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; ValueObject = valueObject; Named = named;
+        Snapshot = snapshot; EnumType = enumType;
+    }
     /// <summary>The <see cref="Type"/> of a short or typed field before <see cref="Resolution.Expand"/> resolves it.</summary>
     internal const string Unresolved = "named";
+    /// <summary>The <see cref="Type"/> of a snapshot field before <see cref="Resolution.Expand"/> resolves its path
+    /// (add-reference-snapshot design D8).</summary>
+    internal const string SnapshotType = "snapshot";
+    /// <summary>A snapshot field: its path as written (<c>product.category.taxClass</c>); null otherwise.</summary>
+    internal string? Snapshot { get; }
+    /// <summary>A resolved snapshot of an enum field: the source field's generated enum
+    /// (<c>global::Karu.Generated.Catalogue.CategoryTaxClass</c>), which the snapshot shares instead of getting its own.</summary>
+    internal string? EnumType { get; }
     internal string Name { get; }
     internal string Type { get; }
     internal bool Required { get; }
@@ -333,6 +345,14 @@ internal static class Projection
                 continue;
             }
             if (!Map(feature, pair.Value, name)) continue;
+            if (Find(pair.Value, "snapshot") is { } snapshot)
+            {
+                // A snapshot takes its type from its source once every feature is known; one that is invalid, or a
+                // command input, emits nothing and is left to the model loader (KARU339).
+                if (!commandInput && !valueObjectPart && snapshot.Kind == ModelYamlNodeKind.Scalar)
+                    result.Add(new Field(pair.Key.Value, Field.SnapshotType, false, pair.Key, Array.Empty<string>(), null, snapshot: snapshot.Value));
+                continue;
+            }
             var reference = Find(pair.Value, "ref");
             var typeNode = Find(pair.Value, "type");
             var valueNode = Find(pair.Value, "value");

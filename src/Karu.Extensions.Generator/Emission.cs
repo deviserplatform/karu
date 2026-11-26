@@ -67,7 +67,8 @@ internal static class Emission
         sb.AppendLine("    }");
         foreach (var field in fields)
         {
-            var enumName = "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(owner + Projection.Property(field.Name));
+            var enumName = field.EnumType
+                ?? "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(owner + Projection.Property(field.Name));
             var type = field.Type == "enum" ? enumName : field.Type == "value" ? ValueType(feature, field) : ScalarType(field.Type);
             var key = Projection.Literal(field.Name);
             string value;
@@ -153,7 +154,7 @@ internal static class Emission
 
     internal static void Enums(StringBuilder sb, string owner, ImmutableArray<Field> fields)
     {
-        foreach (var field in fields.Where(f => f.Type == "enum"))
+        foreach (var field in fields.Where(f => f.Type == "enum" && f.EnumType == null))
             sb.Append("public enum ").Append(Projection.Identifier(owner + Projection.Property(field.Name))).Append(" { ")
                 .Append(string.Join(", ", field.Values.Select(Projection.Identifier))).AppendLine(" }");
     }
