@@ -28,6 +28,18 @@ Flow style already saves a quarter of the lines. Switching to JSON would add thr
 - **Application-wide types.** `app.yaml` may declare `types:`. Every feature uses them by their bare name (`total: Money`). A feature type, entity or value object with the name of an application type is KARU331, so a name never means two things. The source generator reads `app.yaml` like a feature file.
 - **Docs and sample.** The guide gets a "Model style" page. The ecommerce sample moves `Money`, `Count` and `Units` to `app.yaml` and is formatted with `karu fmt`. `samples/backoffice` is checked with `karu fmt --check` and reformatted only if the platform tests that pin it allow it.
 
+## Measured (group 5)
+
+The ecommerce sample after add-collection-commands, before and after `karu fmt`, with `Money`, `Count` and `Units` moved to `app.yaml`:
+
+| Files | Before | After |
+| --- | --- | --- |
+| Application files (`app.yaml`, `features/*/*.app.yaml`) | 887 | 615 |
+| `features/sales/sales.app.yaml` | 548 | 391 |
+| Every model file (with UI, scenario and infrastructure files) | 1,844 | 1,248 |
+
+The sample had been written mostly in block style since the measurement above, so formatting saves 31% of its application lines. The migration snapshot and the effective UI (`karu ui .`) are unchanged. add-reference-snapshots, add-command-cascades and add-typed-handler-data are not done yet, so the sample is formatted once more when they rewrite it.
+
 ## Decisions relied on
 
 - ADR-0036 (new): one model style, enforced by `karu fmt`, and application-wide types.

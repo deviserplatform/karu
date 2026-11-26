@@ -77,7 +77,9 @@ Files:
 - `../samples/ecommerce/app.yaml` (`Money`, `Count`, `Units`), its feature files (bare type names), and every model file through `karu fmt`
 - `samples/backoffice` only if `karu fmt --check` reports changes and the pinned platform tests still pass
 
-- [ ] 5.1 Move the shared types to `app.yaml`; run `karu fmt`; the migration snapshot and the UI metadata are unchanged.
-- [ ] 5.2 Record the line counts before and after in this change's proposal.
+- [x] 5.1 Move the shared types to `app.yaml`; run `karu fmt`; the migration snapshot and the UI metadata are unchanged.
+- [x] 5.2 Record the line counts before and after in this change's proposal.
+
+Applied: `karu fmt --check samples/backoffice` reports 10 of its 12 files, and formatting them fails 23 pinned platform tests (21 in Karu.Cli.Tests and 2 in Karu.Runtime.Tests, which edit the sample by exact text or line), so `samples/backoffice` is left as written. The ecommerce sample is formatted and passes `fmt --check`, `validate`, `migrations check`, `test` (15 scenarios), `dotnet test` and `http_test.py` (also `--postgres` and `--ui`).
 
 Test: `cd ../samples/ecommerce && tools/prepare.sh && ./tools/karu fmt --check . && ./tools/karu validate . && ./tools/karu migrations check . && ./tools/karu test . && dotnet test Ecommerce.slnx && python3 tests/http_test.py`
