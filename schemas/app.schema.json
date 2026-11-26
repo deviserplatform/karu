@@ -681,7 +681,7 @@
     "field": {
     "type": ["object", "string"],
     "pattern": "^(string|int|decimal|bool|date|datetime|([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*)\\??$",
-    "description": "A field: a block giving exactly one of type, ref or value, or the short form <Name> (required) or <Name>? (optional), where <Name> is string, int, decimal, bool, date, datetime, a named type, an entity or a value object.",
+    "description": "A field: a block giving exactly one of type, ref, value or snapshot, or the short form <Name> (required) or <Name>? (optional), where <Name> is string, int, decimal, bool, date, datetime, a named type, an entity or a value object.",
     "properties": {
       "type": {
         "type": "string",
@@ -754,6 +754,15 @@
       "readonlyWhen": {
         "$ref": "#/definitions/condition",
         "description": "While this condition is true for the stored record, this field cannot be changed. Not for command inputs."
+      },
+      "snapshot": {
+        "type": "string",
+        "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)+$",
+        "description": "A copy instead of a type: a path from a reference field of this entity, such as product.price. The value is copied when the record is created or the reference changes, and is read-only otherwise. Takes its type from the field at the end of the path; only renamedFrom may be added."
+      },
+      "refWhen": {
+        "$ref": "#/definitions/condition",
+        "description": "Reference fields only: a condition on the referenced record, checked when the reference is set or changed, e.g. { status: Active }. No parameters; not for command inputs."
       }
     },
     "additionalProperties": false

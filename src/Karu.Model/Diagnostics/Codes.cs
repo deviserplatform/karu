@@ -118,6 +118,15 @@ public static class Codes
     /// a declared input, sets, transition or idempotent beside it, a bad merge or fields entry, a required child field
     /// that nothing fills, or a new-key input named like a child field (add-collection-commands design D3).</summary>
     public const string CollectionCommand = "KARU338";
+    /// <summary>A snapshot field is invalid: its path does not start with a reference of the entity, goes through a field
+    /// that is not a reference, or does not end at a stored scalar field or a value-object part (with did-you-mean); it
+    /// declares a key other than <c>renamedFrom</c>; it is a command input, a <c>sets</c> target, an ownership
+    /// <c>field</c> or a collection <c>key</c>; or snapshots lead back to themselves (add-reference-snapshot design D1).</summary>
+    public const string SnapshotField = "KARU339";
+    /// <summary>A reference condition (<c>refWhen</c>) is invalid: it uses a parameter, a path the target does not have
+    /// or a value that does not fit, or it is on a field that is not a reference, on a snapshot or on a command input
+    /// (add-reference-snapshot design D5).</summary>
+    public const string ReferenceCondition = "KARU340";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

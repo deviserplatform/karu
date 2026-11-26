@@ -339,6 +339,12 @@ static class CommandRules
                     (s != null ? $"; did you mean '{s}'?" : names.Count > 0 ? $". Fields: {string.Join(", ", names)}" : "")));
                 continue;
             }
+            if (entity.Fields[target] is YMap snapshot && snapshot["snapshot"] is YScalar copied)
+            {
+                diags.Add(Diagnostic.Error(targetKey, Codes.SnapshotField,
+                    $"{ctx} sets '{target}', but '{target}' is a snapshot of {copied.Value}; the platform copies it when '{copied.Value.Split('.')[0]}' is set, so a command cannot set it"));
+                continue;
+            }
             if ((entity.Fields[target] as YMap)?.KeyOf("computed") != null)
             {
                 diags.Add(Diagnostic.Error(targetKey, Codes.SetsTarget,

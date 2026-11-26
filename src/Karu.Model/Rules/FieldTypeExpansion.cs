@@ -105,7 +105,8 @@ static class FieldTypeExpansion
                 var expanded = node switch
                 {
                     YScalar s => Short(feature, key, s, part),
-                    YMap m when m["type"] is YScalar t && FieldShorthand.IsTypeName(t.Value) => Typed(feature, key, m, t, part),
+                    // A snapshot takes its type from its source; a type beside it is reported by the snapshot rules.
+                    YMap m when m["type"] is YScalar t && FieldShorthand.IsTypeName(t.Value) && !SnapshotRules.IsSnapshot(m) => Typed(feature, key, m, t, part),
                     _ => null,
                 };
                 if (expanded != null) fields.Entries[i] = new(key, expanded);

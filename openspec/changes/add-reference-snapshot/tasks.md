@@ -31,9 +31,9 @@ Files:
 - `src/Karu.Model/Diagnostics/Codes.cs` (KARU339, KARU340)
 - `tests/Karu.Model.Tests` (fixtures and rules), `tests/Karu.Metamodel.Tests`, `tests/Karu.Cli.Tests` (`migrations check` shows no diff for the "same column" scenario)
 
-- [ ] 1.1 Schema and metamodel of design D1, D2 and D5; `SchemaKeywordTests` still passes.
-- [ ] 1.2 Load checks KARU339 and KARU340 of D1 and D5, with did-you-mean for path segments; the amended KARU338.
-- [ ] 1.3 Tests: the declaration, use-restriction and type scenarios of `reference-snapshots`, the declaration scenarios of `entity-references`, the amended `collection-commands` scenario; a migration fixture whose ordinary field becomes a snapshot of the same type gives no diff.
+- [x] 1.1 Schema and metamodel of design D1, D2 and D5; `SchemaKeywordTests` still passes.
+- [x] 1.2 Load checks KARU339 and KARU340 of D1 and D5, with did-you-mean for path segments; the amended KARU338.
+- [x] 1.3 Tests: the declaration, use-restriction and type scenarios of `reference-snapshots`, the declaration scenarios of `entity-references`, the amended `collection-commands` scenario; a migration fixture whose ordinary field becomes a snapshot of the same type gives no diff.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Cli.Tests --filter Migration && dotnet run --project src/Karu.Cli -- validate samples/backoffice`
 

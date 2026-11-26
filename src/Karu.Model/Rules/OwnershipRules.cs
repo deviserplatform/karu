@@ -59,6 +59,12 @@ static class OwnershipRules
             return;
         }
         if (node is not YMap body) return;   // reported by the schema check
+        if (body["snapshot"] is YScalar copied)
+        {
+            diags.Add(Diagnostic.Error(field, Codes.SnapshotField,
+                $"{prefix}, but '{field.Value}' is a snapshot of {copied.Value}, which the platform copies from the reference"));
+            return;
+        }
         var kind = body["ref"] != null ? "a reference" : body["value"] != null ? "a value field" : body["computed"] != null ? "computed"
             : body["type"] is YScalar { Value: not "string" } t ? $"of type {t.Value}" : null;
         if (kind != null)

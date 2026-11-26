@@ -70,6 +70,8 @@ static class CollectionCommandRules
             return Fail(at, Codes.CollectionKey, $"{ctx}, but '{child}' has no field '{at.Value}'" + (s != null ? $"; did you mean '{s}'?" : ""), diags);
         }
         if (node is not YMap field) return false;   // reported by the schema check
+        if (field["snapshot"] is YScalar copied)
+            return Fail(at, Codes.SnapshotField, $"{ctx}, but '{at.Value}' is a snapshot of {copied.Value}; a key is a field the item is given", diags);
         var allowed = "a ref, string, int, enum or date field";
         if (field["value"] != null) return Fail(at, Codes.CollectionKey, $"{ctx}, but '{at.Value}' is a value field; a key is {allowed}", diags);
         if (field["computed"] != null) return Fail(at, Codes.CollectionKey, $"{ctx}, but '{at.Value}' is computed; a key is a field the item is given", diags);
@@ -126,7 +128,7 @@ static class CollectionCommandRules
         var action = actionNode.Value;
         var remove = action == "remove";
         var writable = child.Fields.Entries
-            .Where(e => e.Value is YMap f && f["computed"] == null && f["value"] == null && e.Key.Value != child.Key)
+            .Where(e => e.Value is YMap f && f["computed"] == null && f["value"] == null && !SnapshotRules.IsSnapshot(f) && e.Key.Value != child.Key)
             .Select(e => e.Key.Value).ToList();
 
         // fields: the child fields the command takes besides the key, in child declaration order.
@@ -144,9 +146,9 @@ static class CollectionCommandRules
                     var s = ReferenceRules.Suggest(item.Value, writable);
                     ok = Fail(item, Codes.CollectionCommand, $"'{child.ChildName}' has no field '{item.Value}'" + (s != null ? $"; did you mean '{s}'?" : ""), diags);
                 }
-                else if (field["computed"] != null || field["value"] != null)
+                else if (field["computed"] != null || field["value"] != null || SnapshotRules.IsSnapshot(field))
                     ok = Fail(item, Codes.CollectionCommand,
-                        $"'{item.Value}' is {(field["computed"] != null ? "computed" : "a value field")}, which a command input cannot set; remove it from 'fields'", diags);
+                        $"'{item.Value}' is {(field["computed"] != null ? "computed" : field["value"] != null ? "a value field" : "a snapshot")}, which a command input cannot set; remove it from 'fields'", diags);
                 else listed.Add(item.Value);
             }
             taken = writable.Where(listed.Contains).ToList();
@@ -177,7 +179,8 @@ static class CollectionCommandRules
             foreach (var (field, node) in child.Fields.Entries)
             {
                 if (field.Value == child.Key || taken.Contains(field.Value) || node is not YMap f) continue;
-                if (f["required"] is not YScalar { Value: "true" } || f["default"] != null || f["computed"] != null) continue;
+                // The platform fills a snapshot when the item is added (add-reference-snapshot design D8).
+                if (f["required"] is not YScalar { Value: "true" } || f["default"] != null || f["computed"] != null || SnapshotRules.IsSnapshot(f)) continue;
                 ok = Fail((YNode?)block.KeyOf("fields") ?? blockKey, Codes.CollectionCommand, f["value"] != null
                     ? $"'{field.Value}' is a required value field of '{child.ChildName}', which a command input cannot hold; add a handler that fills it"
                     : $"'{field.Value}' of '{child.ChildName}' is required, and {ctx} neither takes it nor has a handler to fill it; add it to 'fields', or add a handler", diags);
