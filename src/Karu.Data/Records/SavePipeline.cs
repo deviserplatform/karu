@@ -176,7 +176,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var validation = FieldRules.Validate(entity, submission.RootBody, kept.Count == 0 ? null : kept.Select(f => f.Name).ToHashSet(StringComparer.Ordinal));
         var errors = validation.Errors.ToList();
 
-        CheckReferences(scope, entity, validation, errors);
+        // A reference is checked against its refWhen only when the update changes it (add-reference-snapshot D6).
+        var before = NeedsBefore(entity) ? Reader.Read(connection, tx, entity, id) : null;
+        CheckReferences(scope, entity, validation, errors, before);
         // The submitted collections against the stored live children (ids, references, field rules). A collection whose
         // readonlyWhen holds on the stored root refuses a changed array (409), before the child rules run; the entity-level
         // readonlyWhen above has already refused the whole update.
@@ -554,8 +556,10 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             return outcome.Errors.Select(e => new FieldError(e.Field, HandlerCode, e.Message)).ToList();
         if (outcome.Changes.Count == 0) return [];
 
-        // b. Check each change in the engine.
+        // b. Check each change in the engine. A changed reference whose target does not meet its refWhen is a business
+        // refusal (422 reference at the field, add-reference-snapshot D6), not a handler failure.
         var changes = new List<(FieldDef Field, object? Value)>(outcome.Changes.Count);
+        var unavailable = new List<FieldError>();
         var replaced = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var (name, json) in outcome.Changes)
         {
@@ -589,8 +593,12 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             var value = check.Values[name];
             if (field.Type == FieldType.Ref && value is long refId && !Exists(connection, tx, Target(field), refId))
                 throw HandlerFailed(handler, $"the handler set '{name}' to {Text(refId)}: {Target(field).Label.Text} {Text(refId)} does not exist.");
+            if (field.Type == FieldType.Ref && value is long changedId && Changed(field, proposed, changedId)
+                && Unavailable(scope, field, changedId) is { } refused)
+                unavailable.Add(refused);
             changes.Add((field, value));
         }
+        if (unavailable.Count > 0) return InFieldOrder(entity.Fields, unavailable);
 
         // c. Overlay the changes, then recalculate the stored calculations from the changed record.
         foreach (var (field, value) in changes)
@@ -605,7 +613,10 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (replaced.Count > 0)
         {
             var itemErrors = new List<FieldError>();
-            collections = Aggregates.Validate(scope, entity, new AggregateSubmission(EmptyObject(), replaced), rootId, itemErrors);
+            var unavailableItems = new List<FieldError>();
+            collections = Aggregates.Validate(scope, entity, new AggregateSubmission(EmptyObject(), replaced), rootId, itemErrors,
+                unavailable: unavailableItems);
+            if (itemErrors.Count == 0 && unavailableItems.Count > 0) return unavailableItems;
             if (itemErrors.Count > 0)
                 throw HandlerFailed(handler, "the handler replaced a collection with invalid items: " +
                     string.Join(" ", itemErrors.Select(e => $"{e.Field}: {e.Message}")));
@@ -734,18 +745,61 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         return new ValidationResult(values, errors);
     }
 
-    /// <summary>A <c>reference</c> error for each reference value whose target has no live record, or no record the
-    /// caller may see under the target's ownership (<see cref="Reachable"/>).</summary>
-    private void CheckReferences(SaveScope scope, EntityDef entity, ValidationResult validation, List<FieldError> errors)
+    /// <summary>
+    /// The reference checks of step 1 (add-reference-snapshot D7), per reference in field order: a <c>reference</c> error
+    /// when the target has no live record, or no record the caller may see under the target's ownership
+    /// (<see cref="Reachable"/>); then, for a reference that is set or changed (it differs from <paramref name="before"/>,
+    /// the stored record of an update; null on create), its <c>refWhen</c> (<see cref="Unavailable"/>), whose refusals go
+    /// to <paramref name="unavailable"/> when given.
+    /// </summary>
+    internal void CheckReferences(SaveScope scope, EntityDef entity, IReadOnlyDictionary<string, object?> values, List<FieldError> errors,
+        IReadOnlyDictionary<string, object?>? before = null, List<FieldError>? unavailable = null)
     {
-        foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref))
+        foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref && f != entity.OwnerField))
         {
-            if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long id) continue;
+            if (!values.TryGetValue(field.Name, out var value) || value is not long id) continue;
             var target = Target(field);
             if (!Reachable(scope, target, id))
                 errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(id)} does not exist."));
+            else if (Changed(field, before, id) && Unavailable(scope, field, id) is { } refused)
+                (unavailable ?? errors).Add(refused);
         }
     }
+
+    private void CheckReferences(SaveScope scope, EntityDef entity, ValidationResult validation, List<FieldError> errors,
+        IReadOnlyDictionary<string, object?>? before = null) =>
+        CheckReferences(scope, entity, validation.Values, errors, before);
+
+    /// <summary>True when the reference <paramref name="field"/> is set to <paramref name="id"/> by this write: there is no
+    /// stored record (<paramref name="before"/> null), or it holds another target (or none).</summary>
+    internal static bool Changed(FieldDef field, IReadOnlyDictionary<string, object?>? before, long id) =>
+        before is null || RefId(before.GetValueOrDefault(field.Name)) != id;
+
+    /// <summary>The id of a stored or proposed reference value (a <see cref="RefValue"/> or an id); null when empty.</summary>
+    internal static long? RefId(object? value) => value switch
+    {
+        RefValue r => r.Id,
+        long l => l,
+        int i => i,
+        _ => null,
+    };
+
+    /// <summary>
+    /// D6: the <c>reference</c> error "&lt;Target&gt; &lt;id&gt; is not available." when <paramref name="field"/> has a
+    /// <c>refWhen</c> that the live target <paramref name="id"/> does not meet (evaluated in SQL in the save transaction);
+    /// null otherwise. Trusted platform writes are checked too: the condition is a business check, not a permission.
+    /// </summary>
+    internal FieldError? Unavailable(SaveScope scope, FieldDef field, long id)
+    {
+        if (field.RefWhen is not { } condition) return null;
+        var target = Target(field);
+        return Matches(scope.Connection, scope.Transaction, target, id, condition) ? null
+            : new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(id)} is not available.");
+    }
+
+    /// <summary>True when an update of <paramref name="entity"/> needs the stored record to tell which references change
+    /// (a reference with <c>refWhen</c>).</summary>
+    internal static bool NeedsBefore(EntityDef entity) => entity.Fields.Any(f => f.RefWhen is not null);
 
     /// <summary>
     /// True when a reference submitted in <paramref name="scope"/> may point at the record <paramref name="id"/> of

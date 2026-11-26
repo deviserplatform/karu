@@ -47,9 +47,9 @@ Files:
 - `src/Karu.Data/Records/CollectionActionStep.cs` (the added item; error at the key input)
 - `tests/Karu.Data.Sqlite.Tests`, `tests/Karu.Data.PostgreSql.Tests` (same rows), `tests/Karu.Runtime.Tests` (HTTP responses, nested create as a `handler` error)
 
-- [ ] 2.1 Check order of design D7: live, ownership, `refWhen`; on trusted writes too; an unchanged reference is not checked.
-- [ ] 2.2 Responses of D6 on every save path in the D3 table.
-- [ ] 2.3 Tests: the `entity-references` write scenarios on SQLite and PostgreSQL.
+- [x] 2.1 Check order of design D7: live, ownership, `refWhen`; on trusted writes too; an unchanged reference is not checked.
+- [x] 2.2 Responses of D6 on every save path in the D3 table.
+- [x] 2.3 Tests: the `entity-references` write scenarios on SQLite and PostgreSQL.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests --filter Reference && dotnet test tests/Karu.Data.PostgreSql.Tests --filter Reference && dotnet test tests/Karu.Runtime.Tests --filter Reference` (PostgreSQL with `KARU_TEST_POSTGRES` set).
 

@@ -105,8 +105,11 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// </summary>
     /// <param name="optional">Child fields not refused as <c>required</c> when an item leaves them out (the fields a
     /// collection command's <c>fields:</c> leaves to its handler, add-collection-commands D5); null for none.</param>
+    /// <param name="unavailable">When given, receives the <c>refWhen</c> refusals (add-reference-snapshot D6) instead of
+    /// <paramref name="errors"/>: a handler's replaced collection answers them as 422 <c>reference</c>, while its other item
+    /// errors are a handler failure.</param>
     public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, long? rootId, List<FieldError> errors,
-        IReadOnlySet<string>? optional = null)
+        IReadOnlySet<string>? optional = null, List<FieldError>? unavailable = null)
     {
         if (submission.Collections.Count == 0) return AggregatePlan.Empty;
         var plan = new AggregatePlan();
@@ -125,6 +128,10 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
 
             if (rootId is { } owner) cp.ExistingIds.AddRange(LiveIds(scope, child, owner));
             var existing = cp.ExistingIds.ToHashSet();
+            // The stored items, to tell which references an item changes (add-reference-snapshot D3, D6).
+            var storedItems = rootId is { } r && SavePipeline.NeedsBefore(child)
+                ? Read(scope.Connection, scope.Transaction, collection, r).ToDictionary(x => Convert.ToInt64(x[child.Id.Name], Inv))
+                : null;
             var seen = new HashSet<long>();
             var fields = child.Fields.Where(f => f != child.OwnerField).ToList();
             var keyField = collection.Key is { } keyName ? child.Field(keyName) : null;
@@ -159,7 +166,11 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 var validation = FieldRules.ValidateFields(fields, body, child.Label.Text);
                 if (itemId is null) validation = SavePipeline.WithDefaults(child, body, validation);
                 var fieldErrors = validation.Errors.Where(e => !(e.Code == "required" && e.Field is { } f && optional?.Contains(f) == true)).ToList();
-                CheckReferences(scope, child, validation, fieldErrors);
+                var before = itemId is { } storedId ? storedItems?.GetValueOrDefault(storedId) : null;
+                var refused = unavailable is null ? null : new List<FieldError>();
+                pipeline.CheckReferences(scope, child, validation.Values, fieldErrors,
+                    itemId is null ? null : before ?? (IReadOnlyDictionary<string, object?>)EmptyRecord, refused);
+                unavailable?.AddRange(refused!.Select(e => e with { Field = $"{path}.{e.Field}" }));
                 // The collection key (add-collection-commands D2): the later of two items with one key value is refused.
                 if (keyField is not null && fieldErrors.Count == 0 && validation.Values.TryGetValue(keyField.Name, out var key)
                     && Dialect.Values.ToDb(keyField, key) is { } stored && !keys.TryAdd(stored, index))
@@ -404,16 +415,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             .Select(row => Convert.ToInt64(row[compiled.Select[0].OutputName], Inv)).ToList();
     }
 
-    private void CheckReferences(SaveScope scope, EntityDef child, ValidationResult validation, List<FieldError> errors)
-    {
-        foreach (var field in child.Fields.Where(f => f.Type == FieldType.Ref && f != child.OwnerField))
-        {
-            if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long id) continue;
-            var target = Target(field);
-            if (!pipeline.Reachable(scope, target, id))
-                errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {id.ToString(Inv)} does not exist."));
-        }
-    }
+    private static readonly IReadOnlyDictionary<string, object?> EmptyRecord = new Dictionary<string, object?>();
 
     /// <summary>A key value as a message shows it: a reference by its target's display text, anything else as text.</summary>
     internal string KeyText(SaveScope scope, FieldDef key, object? value) =>
