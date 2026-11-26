@@ -56,8 +56,8 @@ Files:
 - `src/Karu.Ui/EffectiveUi.cs`
 - `tests/Karu.Ui.Tests/OwnershipUiTests.cs` (new)
 
-- [ ] 3.1 The owner field is read-only on detail pages and left out of create sections.
-- [ ] 3.2 Test: the record-ownership UI scenario.
+- [x] 3.1 The owner field is read-only on detail pages and left out of create sections.
+- [x] 3.2 Test: the record-ownership UI scenario.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Ui.Tests`
 

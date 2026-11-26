@@ -203,7 +203,7 @@ public static class EffectiveUi
         }
     }
 
-    /// <summary>A detail page: state fields and computed fields are marked read-only, and the page carries the caller's record actions
+    /// <summary>A detail page: state fields, computed fields and the owner field are marked read-only, and the page carries the caller's record actions
     /// and the first state machine's field as <see cref="UiPage.StateField"/>.</summary>
     private static UiPage DetailPage(AppModel model, UiOverrides ui, EntityDef entity, string name, string route, UiLabel title,
         bool isDefault, IReadOnlyList<UiField> fields, IReadOnlyList<UiSection> sections, Caller caller) => new()
@@ -215,8 +215,7 @@ public static class EffectiveUi
         IsDefault = isDefault,
         Entity = $"{entity.Feature}/{entity.Name}",
         DataEndpoint = $"/api/data/{entity.Feature}/{entity.Name}",
-        Fields = fields.Select(f => entity.StateMachine(f.Field) != null || entity.Field(f.Field) is { IsComputed: true }
-            ? f with { ReadOnly = true } : f).ToList(),
+        Fields = fields.Select(f => PlatformSet(entity, f.Field) ? f with { ReadOnly = true } : f).ToList(),
         Sections = sections,
         ListPage = $"{entity.Name}List",
         RecordActions = RecordActions(model, ui, entity, caller),
@@ -431,12 +430,17 @@ public static class EffectiveUi
         return result;
     }
 
-    /// <summary>The create page's sections: the detail sections without state fields and computed fields, dropping
-    /// sections left empty.</summary>
+    /// <summary>True for a field the user never edits: a state field, a computed field, or the owner field of an
+    /// ownership (add-record-ownership D6).</summary>
+    private static bool PlatformSet(EntityDef entity, string name) =>
+        entity.StateMachine(name) != null || entity.Field(name) is { IsComputed: true } || (entity.Field(name) is { } f && entity.IsOwnerField(f));
+
+    /// <summary>The create page's sections: the detail sections without state fields, computed fields and the owner
+    /// field, dropping sections left empty.</summary>
     private static List<UiSection> CreateSections(EntityDef entity, IReadOnlyList<UiSection> sections) =>
         sections.Select(s => s with
             {
-                Fields = s.Fields.Where(n => entity.StateMachine(n) == null && entity.Field(n) is not { IsComputed: true }).ToList(),
+                Fields = s.Fields.Where(n => !PlatformSet(entity, n)).ToList(),
             })
             .Where(s => s.Fields.Count > 0)
             .ToList();
