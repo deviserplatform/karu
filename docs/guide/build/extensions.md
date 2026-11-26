@@ -370,6 +370,7 @@ A command handler on an aggregate root (`aggregate: true` with `children`) can r
 - A create handler sees the submitted items, with null ids.
 - An update handler sees the submitted items of the collections in the body, and the stored children of the others.
 - A custom command or delete handler sees the stored children.
+- A [collection command](commands-and-states.md#collection-commands) handler sees the collection with the action applied: a new item has a null id and only the fields the command takes, a merged or changed item has its new values, and a removed item is gone. The other collections are the stored ones.
 
 Rows returned by `context.Data.Query` carry their children too. Records built for calculations, rules and other contracts carry none. There, `Children` throws instead of returning an empty list, so an unloaded collection is never mistaken for an empty one. `HasChildren` tells whether a record carries a collection.
 
@@ -393,7 +394,25 @@ The semantics are those of saving a root with a collection array:
 - A child left out is deleted.
 - An empty list deletes them all.
 
+A collection with a `key` refuses two items with the same key, so the merge above only matters for a collection without one.
+
 The items are validated like submitted items, then the child calculations and rules run and the children are written in the command's transaction. An id of another root's child, or a value that breaks a field rule, is an extension failure. A child rule error is a 422 at `lines[0].quantity`, and the whole command rolls back. The collection's `readonlyWhen` guards clients only: handlers may change it, as commands may change fields whose `readonlyWhen` holds. A delete handler cannot change collections.
+
+**After a collection command.** When the handler of a collection command does not call `SetChildren`, the collection with the action applied is written. When it does, its items win. A command whose `fields:` leaves a required child field out relies on its handler to fill it: the new item has an id of null, so the handler sets the field and returns the collection:
+
+```csharp
+var lines = record.Children("lines").Select(l => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+{
+    ["id"] = l.Id,
+    ["product"] = l.Ref("product")!.Id,
+    ["quantity"] = l.Get<int>("quantity"),
+    // A new line (id null) takes the catalogue price; a stored line keeps its snapshot.
+    ["unitPrice"] = l.Id is null ? PriceOf(l.Ref("product")!.Id) : l.Get<decimal>("unitPrice"),
+});
+return HandlerResult.Ok.SetChildren("lines", lines);
+```
+
+A handler that leaves such a field unset, without `SetChildren`, is an extension failure, and nothing is written.
 
 **Creating.** `context.Data.Create("Order", values)` accepts collection arrays in `values`, such as `["lines"] = new[] { lineValues, ... }`, and inserts the root and its children in one call. `data.creates` lists only roots; a child is always created through its root.
 

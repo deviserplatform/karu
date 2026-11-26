@@ -95,7 +95,7 @@ Dependencies: after groups 4 and 5.
 Files:
 - `docs/guide/build/entities-and-fields.md` (collection `key`), `docs/guide/build/commands-and-states.md` ("Collection commands"), `docs/guide/build/extensions.md` (what a handler of a collection command sees)
 
-- [ ] 6.1 Document `key`, `duplicateKey`, the three actions, `merge`, `fields`, `new<Key>`, KARU337 and KARU338.
+- [x] 6.1 Document `key`, `duplicateKey`, the three actions, `merge`, `fields`, `new<Key>`, KARU337 and KARU338.
 
 Test: none (documentation).
 

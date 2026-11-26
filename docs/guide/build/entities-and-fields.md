@@ -223,8 +223,22 @@ entities:
       preferred: { type: bool }
 ```
 
-A collection is either the child entity's name (`addresses: CustomerAddress`) or `{ entity, readonlyWhen }`. The
+A collection is either the child entity's name (`addresses: CustomerAddress`) or `{ entity, readonlyWhen, key }`. The
 `readonlyWhen` condition is on the parent's fields: while it holds, the collection cannot be changed.
+
+`key` names the child field that identifies an item in its collection, such as the product of an order line:
+
+```yaml
+    children:
+      lines: { entity: OrderLine, key: product }
+```
+
+Two live items of one parent never share a key value. Every save that proposes the collection refuses a second item
+with a key that is already used, with 422 `duplicateKey` at that item (`lines[1].product`): a create or update through
+the data API, a handler's `SetChildren` (there it is an extension failure) and a collection command. The key must be a
+required, non-computed field of type `ref`, `string`, `int`, `enum` or `date`, and not the owner field (KARU337). There
+is no database index: the check runs on the whole proposed collection before the write. A key lets
+[collection commands](commands-and-states.md#collection-commands) find an item.
 
 How children behave:
 

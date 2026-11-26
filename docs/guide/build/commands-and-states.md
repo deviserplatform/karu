@@ -80,8 +80,8 @@ If an entity has more than one state machine, every command with a transition ad
 ## Custom commands
 
 A custom command runs on one record. It names its entity with `on` and does at least one of these things: a
-`transition`, `sets`, a `handler`, or (for standard commands) `kind`. A command with only `rules` or `emits` does
-nothing and is an error.
+`transition`, `sets`, a `handler`, a `collection` edit, or (for standard commands) `kind`. A command with only `rules`
+or `emits` does nothing and is an error.
 
 | Key | Meaning |
 | --- | --- |
@@ -93,6 +93,7 @@ nothing and is an error.
 | `sets` | Entity fields the command sets: `$input.<name>`, `$now` or `$user`. |
 | `rules` | Rule contracts checked when the command runs, after the entity's rules. |
 | `handler` | A command handler contract (C#) that may change the record. |
+| `collection` | Adds, changes or removes one item of a child collection. See [Collection commands](#collection-commands). |
 | `emits` | An event, or a list of events, fired after the write. See [Events and notifications](events-and-notifications.md). |
 | `kind` | `create`, `update` or `delete`: replaces a standard command (see above). |
 
@@ -135,6 +136,78 @@ When a command runs, the platform checks its input and its availability (the rec
 applies `sets` and the transition, runs the rules and finally the handler. Everything happens in one transaction: if
 any step refuses, nothing is written. A wrong state or a false `availableWhen` answers 409 `notAvailable`; invalid
 input answers 422 with an error on each input field.
+
+## Collection commands
+
+Most edits of an aggregate's collection are the same few steps: add a line, change its quantity, swap its product,
+remove it. A collection command does them without C#. The collection must declare a
+[`key`](entities-and-fields.md#children-aggregates), which the command uses to find the item:
+
+```yaml
+entities:
+  Cart:
+    aggregate: true
+    fields:
+      status: { type: enum, required: true, values: [Open, CheckedOut], default: Open }
+    children:
+      lines: { entity: CartLine, key: product, readonlyWhen: { status: CheckedOut } }
+  CartLine:
+    fields:
+      product: Catalogue.Product
+      quantity: { type: int, required: true, min: 1, max: 1000 }
+
+commands:
+  AddItem:
+    on: Cart
+    collection: { name: lines, action: add, merge: { quantity: sum } }
+    availableWhen: { status: Open }
+  ChangeItem:
+    on: Cart
+    collection: { name: lines, action: change, merge: { quantity: sum } }
+    availableWhen: { status: Open }
+  RemoveItem:
+    on: Cart
+    collection: { name: lines, action: remove }
+    availableWhen: { status: Open }
+```
+
+The three actions:
+
+| Action | Input | What it does |
+| --- | --- | --- |
+| `add` | the key, then the other fields | Adds an item. When an item with that key is there, `merge` adds the listed fields to it (one line for P1 with quantity 5 instead of two lines). Without `merge` it is 422 `duplicateKey` at the key input. |
+| `change` | the key, the other fields, then `new<Key>` | Replaces the fields of the item with that key; the item keeps its id. `new<Key>` (here `newProduct`, optional) moves the item to another key: the old item is deleted and a new one added, or, with `merge`, the fields are added to the item that already has that key. |
+| `remove` | the key only | Deletes the item with that key. |
+
+A key that is not in the collection answers 422 `notFound` at the key input, for `change` and `remove`.
+
+**Input.** A collection command does not declare `input`. Its input comes from the child entity: the key, then the
+other fields the user can set (not computed, not the owner field, not value fields), in the child's order, with their
+types, constraints, requiredness and labels. `change` adds the optional `new<Key>` input, labelled "New <key label>".
+The web UI dialog, the API and scenarios use this input like declared input.
+
+**Options.**
+- `merge: { quantity: sum }` lists `int` or `decimal` fields that are summed into an existing item. Only `add` and
+  `change` merge. A sum above the field's `max` is 422 at `quantity`.
+- `fields: [quantity]` limits the input to the listed fields (the key is always taken). A required field the command
+  does not take stays unset on a new item, and an existing item keeps its stored value. The command's handler must then
+  fill it (see [Extensions: Child collections in handlers](extensions.md#child-collections-in-handlers)).
+
+**Order of checks.** The command checks its input and availability as usual. Then the collection's `readonlyWhen`
+answers 409 `notAvailable` at `lines` while it holds. The action runs on the stored items, and the resulting collection
+is checked like a submitted one: field rules, the key, child calculations and child rules. An error of the item the
+command added or changed is reported at the input of the same name (`quantity`). Then come the entity's rules, the
+handler and the write. The items are written with the record in one transaction, with a child audit entry for each
+item and one `Command` entry for the record. `emits` fire as for any command.
+
+A collection command may also have `handler`, `rules`, `emits`, `roles` and `availableWhen`. Each of these is an error
+(KARU338):
+- `kind` (a collection command is a custom command), a collection the entity does not have, or one without a `key`;
+- `input`, `sets`, `transition` or `idempotent` next to `collection`;
+- `merge` or `fields` on `remove`; a `merge` field that is not an `int` or `decimal` field the command takes, or the key;
+- `fields` naming the key, an unknown, computed or value field;
+- a required child field without a default that the command does not take, when it has no handler to fill it;
+- a child field named `new<Key>`, which would clash with the derived input.
 
 ## Idempotent commands
 
