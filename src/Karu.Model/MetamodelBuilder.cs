@@ -338,6 +338,8 @@ public static partial class MetamodelBuilder
     {
         var fields = (YMap)node["fields"]!;
         var stateFields = machines.Select(m => m.Field).ToHashSet();
+        var ownership = node["ownership"] as YMap;
+        if (OptionalText(ownership?["field"]) is { } ownedBy) stateFields.Add(ownedBy); // platform-set: read-only like a state field
         var defs = new List<FieldDef>();
         foreach (var (key, f) in fields.Entries)
             defs.Add(f is YMap fm && fm["value"] is YScalar v
@@ -358,6 +360,8 @@ public static partial class MetamodelBuilder
             RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
             RowFilter = OptionalText(node["rowFilter"]) is { } rowFilter ? Qualify(feature, rowFilter) : null,
+            Ownership = ownership == null ? null
+                : new OwnershipDef(OptionalText(ownership["field"]), OptionalText(ownership["via"]), Roles(ownership["staff"])),
             Rules = RuleNames(feature, node["rules"]),
             Permissions = permissions == null ? EntityPermissions.None : new EntityPermissions(
                 Roles(permissions["read"]), Roles(permissions["create"]), Roles(permissions["update"]), Roles(permissions["delete"])),

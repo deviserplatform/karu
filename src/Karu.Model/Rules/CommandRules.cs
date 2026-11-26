@@ -325,6 +325,12 @@ static class CommandRules
                     $"{ctx} sets '{target}', but '{target}' is a state field of '{entity.Name}', and a state field changes only through 'transition'"));
                 continue;
             }
+            if ((entity.Body?["ownership"] as YMap)?["field"] is YScalar { Value: var ownerField } && ownerField == target)
+            {
+                diags.Add(Diagnostic.Error(targetKey, Codes.OwnerSet,
+                    $"{ctx} sets '{target}', but '{target}' is the owner field of '{entity.Name}'; the platform sets it from the signed-in user when a record is created, and it never changes"));
+                continue;
+            }
             if (valueNode is not YScalar value) continue;   // reported by the schema check
             var targetShape = Shape(entity.Fields[target] as YMap);
             var token = SetToken.TryParse(value.Value);

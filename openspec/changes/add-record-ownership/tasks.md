@@ -24,10 +24,10 @@ Files:
 - `src/Karu.Model/Diagnostics/Codes.cs` (KARU332 to KARU335)
 - `tests/Karu.Model.Tests/OwnershipRuleTests.cs` (new)
 
-- [ ] 1.1 Schema: `ownership: { field, via, staff }` on an entity, with no other keys; `SchemaKeywordTests` still pass.
-- [ ] 1.2 Metamodel: `OwnershipDef(Field, Via, Staff)` on `EntityDef`, checked in the constructor (the field is a declared string field, or the via field a declared reference); the builder makes the owner field read-only.
-- [ ] 1.3 Rules: KARU332, KARU333, KARU334 and KARU335 as in design D1 and D4; undeclared and System staff roles through the existing role check; KARU822 counts ownership as a filter.
-- [ ] 1.4 Tests: each code at its key; a valid `field` and `via` fixture's metamodel; KARU822 for a sql query over an owned entity and for an unneeded `unfiltered`.
+- [x] 1.1 Schema: `ownership: { field, via, staff }` on an entity, with no other keys; `SchemaKeywordTests` still pass.
+- [x] 1.2 Metamodel: `OwnershipDef(Field, Via, Staff)` on `EntityDef`, checked in the constructor (the field is a declared string field, or the via field a declared reference); the builder makes the owner field read-only.
+- [x] 1.3 Rules: KARU332, KARU333, KARU334 and KARU335 as in design D1 and D4; undeclared and System staff roles through the existing role check; KARU822 counts ownership as a filter.
+- [x] 1.4 Tests: each code at its key; a valid `field` and `via` fixture's metamodel; KARU822 for a sql query over an owned entity and for an unneeded `unfiltered`.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Metamodel.Tests && dotnet run --project src/Karu.Cli -- validate samples/backoffice`
 

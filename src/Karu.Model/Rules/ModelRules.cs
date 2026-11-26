@@ -43,6 +43,7 @@ public static class ModelRules
         CommandRules.Check(model, limits, diags);
         FieldConditionRules.Check(model, diags);
         RowFilterRules.Check(model, diags);
+        OwnershipRules.Check(model, diags);
         EventRules.Check(model, diags);
         SqlQueryRules.Check(model, diags);
         SqlFileRules.Check(model, diags);

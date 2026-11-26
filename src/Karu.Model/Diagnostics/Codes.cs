@@ -95,6 +95,19 @@ public static class Codes
     /// <summary>A named type has the name of an entity or a value object of the same feature, so a short field could
     /// not tell them apart (add-field-types design D4).</summary>
     public const string TypeNameClash = "KARU331";
+    /// <summary>An ownership's <c>field</c> names no declared field, or a field that is not a writable string field
+    /// (computed, a reference or value field, another type, or one with <c>default</c>, <c>readonlyWhen</c> or
+    /// <c>requiredWhen</c>) (add-record-ownership design D1).</summary>
+    public const string OwnershipField = "KARU332";
+    /// <summary>An ownership's <c>via</c> names no declared reference field, or a reference to an entity without an
+    /// ownership by <c>field</c> (add-record-ownership design D1).</summary>
+    public const string OwnershipVia = "KARU333";
+    /// <summary>An ownership declares both or neither of <c>field</c> and <c>via</c>, <c>staff</c> with <c>via</c>, or is
+    /// declared on a child entity (add-record-ownership design D1).</summary>
+    public const string OwnershipShape = "KARU334";
+    /// <summary>A command's <c>sets</c> targets the owner field of its entity, which only the platform sets
+    /// (add-record-ownership design D4).</summary>
+    public const string OwnerSet = "KARU335";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

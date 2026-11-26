@@ -97,15 +97,19 @@ static partial class SqlQueryRules
         var anyFilter = false;
         foreach (var (item, entity) in entities)
         {
-            if (!(entity.Feature.App?["entities"] is YMap all && all[entity.Name] is YMap body && body["rowFilter"] is YScalar filter)) continue;
+            if (entity.Body is not { } body) continue;
+            var by = body["rowFilter"] is YScalar filter ? $"{filter.Value}, the row filter of {entity.QualifiedName}"
+                : body["ownership"] is YMap ? $"the ownership of {entity.QualifiedName}"
+                : null;
+            if (by == null) continue;
             anyFilter = true;
             if (!unfiltered)
                 diags.Add(Diagnostic.Error(item, Codes.SqlUnfiltered,
-                    $"the SQL is not filtered by {filter.Value}, the row filter of {entity.QualifiedName}; sql query '{name}' must say unfiltered: true to read it"));
+                    $"the SQL is not filtered by {by}; sql query '{name}' must say unfiltered: true to read it"));
         }
         if (unfiltered && complete && !anyFilter && q.KeyOf("unfiltered") is { } at)
             diags.Add(Diagnostic.Error(at, Codes.SqlUnfiltered,
-                $"sql query '{name}' says unfiltered: true, but no entity in reads has a row filter; remove unfiltered"));
+                $"sql query '{name}' says unfiltered: true, but no entity in reads has a row filter or an ownership; remove unfiltered"));
     }
 
     /// <summary>A reads item resolves like a contract's reads item (KARU905, wording of <c>ContractRules</c>): an entity of
