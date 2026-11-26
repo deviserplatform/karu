@@ -50,14 +50,14 @@ Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tes
 Dependencies: after group 2.
 
 Files:
-- `src/Karu.Data/Records/CollectionAction.cs` (new: finds the item and builds the replace-semantics array of design D5 b)
+- `src/Karu.Data/Records/CollectionActionStep.cs` (new; not `CollectionAction.cs`, which would hide the metamodel enum of that name: finds the item and builds the replace-semantics array of design D5 b)
 - `src/Karu.Data/Records/SavePipeline.cs` (`RunOnce`: the step of design D5 after availability; the plan reaches the write for commands without a handler)
 - `tests/shared/CollectionCommandScenarios.cs` (new, linked into both providers), `tests/Karu.Data.Sqlite.Tests/CollectionCommandTests.cs`, `tests/Karu.Data.PostgreSql.Tests/CollectionCommandTests.cs` (new), both test `.csproj` files
 
-- [ ] 3.1 Add, change and remove, with `merge`, `new<Key>`, `notFound` and `duplicateKey` at the key input.
-- [ ] 3.2 The collection `readonlyWhen` (409), validation, child calculations and rules, with errors of the touched item at its input.
-- [ ] 3.3 Write and audit: child entries and one `Command` entry; `emits` fire; an idempotent replay adds nothing.
-- [ ] 3.4 Tests: the add, change, remove and "follow the collection rules" scenarios on SQLite and PostgreSQL.
+- [x] 3.1 Add, change and remove, with `merge`, `new<Key>`, `notFound` and `duplicateKey` at the key input.
+- [x] 3.2 The collection `readonlyWhen` (409), validation, child calculations and rules, with errors of the touched item at its input.
+- [x] 3.3 Write and audit: child entries and one `Command` entry; `emits` fire; an idempotent replay adds nothing (a collection command cannot be idempotent: KARU338 and `CommandDef.Idempotent` refuse it).
+- [x] 3.4 Tests: the add, change, remove and "follow the collection rules" scenarios on SQLite and PostgreSQL.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests --filter CollectionCommand && dotnet test tests/Karu.Data.PostgreSql.Tests --filter CollectionCommand`
 

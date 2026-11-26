@@ -24,6 +24,7 @@
     <Compile Include="..\shared\OwnershipScenarios.cs" Link="shared\OwnershipScenarios.cs" />
     <Compile Include="..\shared\IdempotentScenarios.cs" Link="shared\IdempotentScenarios.cs" />
     <Compile Include="..\shared\CollectionKeyScenarios.cs" Link="shared\CollectionKeyScenarios.cs" />
+    <Compile Include="..\shared\CollectionCommandScenarios.cs" Link="shared\CollectionCommandScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

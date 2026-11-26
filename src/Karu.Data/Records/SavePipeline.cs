@@ -70,6 +70,10 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     internal AggregateWriter Aggregates => _aggregates ??= new AggregateWriter(this);
     private AggregateWriter? _aggregates;
 
+    /// <summary>The collection action of a custom command (add-collection-commands D5).</summary>
+    internal CollectionActionStep CollectionActions => _collectionActions ??= new CollectionActionStep(this);
+    private CollectionActionStep? _collectionActions;
+
     /// <summary>D7 step 6: the event dispatcher (D8), with the same model and invoker.</summary>
     public EventDispatcher Events { get; } = new(model, extensions);
 
@@ -344,7 +348,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// (1) live (NotFound with one <c>notFound</c> error); (2) input validation, an undefined element counting as
     /// <c>{}</c>, reference inputs live (Invalid); (3) availability (NotAvailable); (4) <c>sets</c> and the transition
     /// target, checked against the target fields (Invalid); stored calculations and rules; (5) the update guarded by the
-    /// transition's <c>from</c> states (a miss is NotFound or NotAvailable).
+    /// transition's <c>from</c> states (a miss is NotFound or NotAvailable). A collection command applies its action after
+    /// availability (<see cref="CollectionActionStep"/>); the proposed collection is written after the root, in the same
+    /// transaction, unless the handler replaces it.
     /// </summary>
     /// <exception cref="ArgumentException">The command is a <c>kind</c> command, or its entity is not in the model.</exception>
     private WriteOutcome RunOnce(SaveScope scope, CommandDef command, long id, JsonElement input)
@@ -383,6 +389,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (ActionConditions.Command(command) is { } condition && !Matches(connection, tx, entity, id, condition))
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
 
+        // 3b. The collection action (add-collection-commands D5): the proposed collection, validated, calculated and
+        // checked by its child rules, whose errors join the root's rule errors below.
+        var actionPlan = AggregatePlan.Empty;
+        List<FieldError> childErrors = [];
+        if (command.Collection is not null
+            && CollectionActions.Run(scope, command, entity, id, validation.Values, out actionPlan, out childErrors) is { } refused)
+            return refused;
+
         // 4. Values: sets, checked against the target fields, then the transition target.
         var (values, setErrors) = SetValues(command, entity, validation, scope.Caller);
         if (setErrors.Count > 0) return Invalid(setErrors);
@@ -390,7 +404,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         var stored = values.ToDictionary(kv => kv.Key, kv => dialect.Values.ToDb(entity.Field(kv.Key)!, kv.Value));
         Dictionary<string, object?>? proposed = null;
-        var collections = AggregatePlan.Empty;
+        var collections = actionPlan;
         if (NeedsProposed(entity, rules, command))
         {
             // add-extension-sdk D8 steps 2 and 3: the stored record plus sets and the transition target, its stored
@@ -400,16 +414,20 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
             var ruleErrors = RequiredWhenErrors(entity, proposed);
             ruleErrors.AddRange(CheckRules(entity, rules, proposed, calculated));
+            ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
-            // Step 4: the command's handler, with the validated input values.
+            // Step 4: the command's handler, with the validated input values. A collection it replaces wins over the
+            // collection action's.
             if (command.Handler is not null)
             {
                 var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, validation.Values,
-                    Aggregates.ForHandler(scope, entity, AggregatePlan.Empty, id), id, out collections);
+                    Aggregates.ForHandler(scope, entity, AggregatePlan.Empty, id), id, out var replaced);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+                collections = AggregateWriter.Merge(actionPlan, replaced);
             }
         }
+        else if (childErrors.Count > 0) return Invalid(childErrors);
 
         // 5. Guarded write. A command with only a handler that changed nothing (and no stored calculation) has
         // nothing to write; the record was found live in this transaction. Collections the handler replaced follow the
@@ -440,7 +458,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
                 return WriteOutcome.Failed(WriteStatus.NotFound, CommandNotFound(entity, id));
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
         }
-        if (Aggregates.Write(scope, collections, id, childAudit) is { } childErrors) return Invalid(childErrors);
+        if (Aggregates.Write(scope, collections, id, childAudit) is { } childWriteErrors) return Invalid(childWriteErrors);
 
         var entryId = Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => Audits.ForChange(entity, auditBefore, stored), childAudit);
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command.QualifiedName);
