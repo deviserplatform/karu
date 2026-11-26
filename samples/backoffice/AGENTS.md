@@ -3,7 +3,7 @@
 Guide for people and agents working in a Karu app repository. It adds to the platform rules and never replaces them.
 
 ## Layout
-- `app.yaml`: the manifest (name, features, roles, theme).
+- `app.yaml`: the manifest (name, features, roles, theme, application-wide types).
 - `features/<f>/`: `<f>.app.yaml`, `<f>.ui.yaml`, optional `<f>.scenarios.yaml` and `*.sql` query files.
 - `infra/`: `connectors`, `datasources`, `identity`, `jobs` and `notifications` `.yaml` files.
 - `themes/<name>/theme.css`: one folder per theme.
@@ -32,6 +32,7 @@ karu test .
 karu migrations add . <name>
 karu migrations check .
 karu migrate .
+karu fmt .
 ```
 
 - `validate` prints every model problem as `<file>:<line>:<col>: <error|warning> KARU<nnn>: <message>`. Fix all errors first.
@@ -39,6 +40,7 @@ karu migrate .
 - `migrations add` writes the next script for every declared dialect and updates the snapshot.
 - `migrations check` exits 1 naming each difference between the model, its snapshot and the scripts, and writes nothing.
 - `migrate` applies pending scripts to the data source. It refuses a script that still holds a `karu_review(...)` placeholder.
+- `fmt` rewrites the model files in the model style and keeps every comment. It writes nothing when the model would load differently. Run it before committing; `karu fmt --check .` is the CI form.
 
 ## Generated migrations
 Never hand-edit a generated migration or `migrations/model-snapshot.json`. Change the model, then run `migrations add`.

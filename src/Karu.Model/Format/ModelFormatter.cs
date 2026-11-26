@@ -67,6 +67,21 @@ public static class ModelFormatter
         return result.Length == 0 ? "" : result + "\n";
     }
 
+    /// <summary>A loaded tree as text without positions, quoting or the order of keys within a map: two trees with the
+    /// same text hold the same values of the same kinds (string, number, boolean, null). Used by the safety check of
+    /// <c>karu fmt</c> (design D4), which compares field order through the metamodel. For an application file
+    /// (<paramref name="application"/>), <c>required: false</c> counts as absent: it is the default, and the short
+    /// form <c>T?</c> expands to it.</summary>
+    public static string Canonical(Karu.Model.Yaml.YNode? node, bool application = false) => node switch
+    {
+        Karu.Model.Yaml.YScalar s => ModelYamlReader.ClassifyScalar(s.Value, s.Style, s.Tag) + ":" + System.Text.Json.JsonSerializer.Serialize(s.Value),
+        Karu.Model.Yaml.YMap m => "{" + string.Join(",", m.Entries
+            .Where(e => !(application && e.Key.Value == "required" && e.Value is Karu.Model.Yaml.YScalar { IsPlain: true, Value: "false" }))
+            .Select(e => Canonical(e.Key, application) + "=" + Canonical(e.Value, application)).Order(StringComparer.Ordinal)) + "}",
+        Karu.Model.Yaml.YSeq q => "[" + string.Join(",", q.Items.Select(i => Canonical(i, application))) + "]",
+        _ => "~",
+    };
+
     // ---- the tree, with positions ----
 
     enum Kind { Scalar, Map, Seq }

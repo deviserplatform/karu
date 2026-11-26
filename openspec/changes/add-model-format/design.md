@@ -32,6 +32,8 @@ Other rules:
 
 `karu fmt` loads the model before and after formatting, in memory. It writes only when both loads succeed with the same diagnostics, an equal metamodel, an equal UI model and an equal migration snapshot. Otherwise it writes nothing and reports the first file that differs. The tests also check that formatting twice changes nothing on every fixture and both samples.
 
+Applied (group 3): the loader reads folders, so "in memory" is a scratch copy of `app.yaml`, `features/`, `infra/` and `themes/` in the temp folder, with the formatted files in it; the model folder is untouched until both loads agree. The comparison is per file first (each loaded tree after type expansion, without positions, quoting or key order within a map, and with `required: false` counted as absent in application files, since `T?` expands to it), then the warnings by file and code, then the JSON of the metamodel, the UI overrides and infrastructure bindings, the effective UI and the migration snapshot.
+
 ## D5. Application-wide types
 
 - `app.yaml` (the manifest) may declare `types:` with the `fieldType` definition of `app.schema.json`.

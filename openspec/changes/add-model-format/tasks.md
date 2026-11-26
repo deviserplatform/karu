@@ -52,9 +52,9 @@ Files:
 - `samples/backoffice/.vscode/tasks.json` (a `karu fmt` task), `samples/backoffice/AGENTS.md` (the `fmt` command, run before committing)
 - `tests/Karu.Cli.Tests/FormatCommandTests.cs` (new)
 
-- [ ] 3.1 The safety check of design D4: load before and after in memory, compare diagnostics, metamodel, UI model and migration snapshot, then write.
-- [ ] 3.2 `--check`: list the files, exit 1 when any would change.
-- [ ] 3.3 Tests: the safe-and-stable and format-check scenarios.
+- [x] 3.1 The safety check of design D4: load before and after in memory, compare diagnostics, metamodel, UI model and migration snapshot, then write.
+- [x] 3.2 `--check`: list the files, exit 1 when any would change.
+- [x] 3.3 Tests: the safe-and-stable and format-check scenarios.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Cli.Tests --filter FormatCommand`
 

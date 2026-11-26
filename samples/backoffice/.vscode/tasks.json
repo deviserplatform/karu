@@ -42,6 +42,31 @@
           }
         }
       }
+    },
+    {
+      "label": "Karu: format model",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "${workspaceFolder}/../../src/Karu.Cli",
+        "--",
+        "fmt",
+        "${workspaceFolder}"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "clear": true
+      },
+      "problemMatcher": [],
+      "linux": {
+        "options": {
+          "env": {
+            "PATH": "${env:HOME}/.dotnet:${env:PATH}"
+          }
+        }
+      }
     }
   ]
 }
