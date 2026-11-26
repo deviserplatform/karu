@@ -38,3 +38,4 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0032](0032-idempotent-commands.md) | Idempotent commands: `idempotent: <input>` and a platform request table; replays run nothing | Proposed (add-idempotent-commands) |
 | [0033](0033-collection-commands.md) | Collection keys and collection commands: `key` on a child collection, `collection: { name, action }` on a custom command | Proposed (add-collection-commands; amends ADR-0023) |
 | [0036](0036-model-style-and-formatter.md) | One model style, enforced by `karu fmt`, and application-wide types; the format stays YAML | Proposed (add-model-format; numbers 0034 and 0035 are reserved for changes 5 and 6) |
+| [0037](0037-declarative-rules-and-row-filters.md) | Rules and row filters in YAML (`rules: [{ name, require, field, message }]`, `rowFilter: { where, staff }`), and conditions that compare two fields (`value: { field: <path> }`) | Proposed (add-declarative-rules-and-filters; amends ADR-0002) |
