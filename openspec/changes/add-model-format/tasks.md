@@ -37,9 +37,9 @@ Files:
 - `src/Karu.Model/Format/ModelFormatter.cs` (new), `src/Karu.Model/Format/CommentScanner.cs` (new)
 - `tests/Karu.Model.Tests/ModelFormatterTests.cs` (new)
 
-- [ ] 2.1 Scan a file with its comments attached to nodes (design D3).
-- [ ] 2.2 Write it in the style of design D2: flow or block, short fields in application files, YAML 1.2 quoting, key order kept.
-- [ ] 2.3 Tests: each model-format scenario; formatting twice is stable on every fixture under `tests/Karu.Model.Tests/fixtures` and on `samples/backoffice`; comments are kept byte for byte.
+- [x] 2.1 Scan a file with its comments attached to nodes (design D3).
+- [x] 2.2 Write it in the style of design D2: flow or block, short fields in application files, YAML 1.2 quoting, key order kept.
+- [x] 2.3 Tests: each model-format scenario; formatting twice is stable on every fixture under `tests/Karu.Model.Tests/fixtures` and on `samples/backoffice`; comments are kept byte for byte.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests --filter ModelFormatter`
 

@@ -17,6 +17,8 @@ A node is written in flow style when all of these hold; otherwise in block style
 3. The resulting line, with its indentation and key, fits in 120 characters.
 4. Its key is not one of the structural sections: the top-level keys, the entries of `entities`, `commands`, `queries`, `contracts`, `pages` and `scenarios`, and `fields`, `input`, `children`, `sets` and `where` maps. Condition trees with `all`, `any` or `not` are always block style.
 
+Applied (group 2): rule 4 is about maps; a list of scalars may be flow anywhere. "Condition trees" means a map with an `all`, `any` or `not` key, the value of `not` and the branches of `all` and `any`; the comparisons inside a branch (`total: { gt: 0 }`) follow rules 1 to 3. In infrastructure files (`infra/*.yaml`) the top-level keys name data sources, channels and the like rather than sections, so they are not structural there (`default: { dialect: sqlite, file: data/app.db }`). A trailing comment belongs to the entry on its line, so `log: { adapter: LogChannel } # development only` stays one line; a comment on a line inside a map makes that map block style.
+
 Other rules:
 - A field map that is exactly `{ type: T, required: true }`, `{ ref: E, required: true }` or `{ value: V, required: true }`, or the same without `required`, is written as `T` or `T?` (ADR-0030). This applies in application files only, and never to a map with other keys.
 - Scalars are plain unless YAML 1.2 core needs quotes: an empty string, a leading or trailing space, a value that would read as a number, boolean or null, or one with `: ` or ` #`. Karu's reader is YAML 1.2, so `on`, `yes` and `no` need no quotes.
