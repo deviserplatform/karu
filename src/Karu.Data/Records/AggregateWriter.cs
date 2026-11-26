@@ -35,6 +35,16 @@ internal sealed class ChildItem(int index, long? id, Dictionary<string, object?>
     /// <summary>The write values in storage form (value fields expanded to parts, stored calculations added); set by
     /// <see cref="AggregateWriter.Check"/>.</summary>
     public Dictionary<string, object?> Stored { get; set; } = [];
+
+    /// <summary>The stored snapshot values of a stored item whose reference does not change (add-reference-snapshot D3):
+    /// what its rules and the handler see, never written again.</summary>
+    public Dictionary<string, object?> Kept { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The references this item sets or changes, whose snapshots <see cref="AggregateWriter.Validate"/> copies.</summary>
+    internal List<FieldDef> Copy { get; } = [];
+
+    /// <summary>The snapshot values trusted code sent for this item, kept instead of the copy.</summary>
+    internal Dictionary<string, object?> Trusted { get; set; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>What a submitted collection asks for: the validated items, and for an update the live children it omits.</summary>
@@ -108,9 +118,15 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// <param name="unavailable">When given, receives the <c>refWhen</c> refusals (add-reference-snapshot D6) instead of
     /// <paramref name="errors"/>: a handler's replaced collection answers them as 422 <c>reference</c>, while its other item
     /// errors are a handler failure.</param>
+    /// <param name="trusted">True for a handler's replaced collection: the items are trusted code's, like those of a
+    /// trusted platform scope, and may carry snapshot values (add-reference-snapshot D4).</param>
+    /// <remarks>Snapshots (add-reference-snapshot D3): a new item, or one whose reference differs from the stored item's,
+    /// gets the snapshot values of that reference (one read per reference and collection), or the values trusted code
+    /// sent; a stored item that keeps its reference carries its stored values in <see cref="ChildItem.Kept"/>.</remarks>
     public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, long? rootId, List<FieldError> errors,
-        IReadOnlySet<string>? optional = null, List<FieldError>? unavailable = null)
+        IReadOnlySet<string>? optional = null, List<FieldError>? unavailable = null, bool trusted = false)
     {
+        trusted |= scope.PlatformOrigin is not null;
         if (submission.Collections.Count == 0) return AggregatePlan.Empty;
         var plan = new AggregatePlan();
         foreach (var collection in root.Children)
@@ -163,14 +179,19 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 }
                 else if (rootId is not null && item.TryGetProperty(IdKey, out _)) body = Without(item, IdKey);
 
+                var trustedErrors = new List<FieldError>();
+                var sent = trusted ? pipeline.TakeSnapshots(child, ref body, trustedErrors) : new Dictionary<string, object?>();
                 var validation = FieldRules.ValidateFields(fields, body, child.Label.Text);
                 if (itemId is null) validation = SavePipeline.WithDefaults(child, body, validation);
                 var fieldErrors = validation.Errors.Where(e => !(e.Code == "required" && e.Field is { } f && optional?.Contains(f) == true)).ToList();
+                fieldErrors.AddRange(trustedErrors);
                 var before = itemId is { } storedId ? storedItems?.GetValueOrDefault(storedId) : null;
                 var refused = unavailable is null ? null : new List<FieldError>();
                 pipeline.CheckReferences(scope, child, validation.Values, fieldErrors,
                     itemId is null ? null : before ?? (IReadOnlyDictionary<string, object?>)EmptyRecord, refused);
                 unavailable?.AddRange(refused!.Select(e => e with { Field = $"{path}.{e.Field}" }));
+                var copy = Snapshots(child, itemId is null ? null : before ?? (IReadOnlyDictionary<string, object?>)EmptyRecord, validation.Values, sent,
+                    out var kept, fieldErrors);
                 // The collection key (add-collection-commands D2): the later of two items with one key value is refused.
                 if (keyField is not null && fieldErrors.Count == 0 && validation.Values.TryGetValue(keyField.Name, out var key)
                     && Dialect.Values.ToDb(keyField, key) is { } stored && !keys.TryAdd(stored, index))
@@ -180,12 +201,72 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 itemErrors.AddRange(SavePipeline.InFieldOrder(fields, fieldErrors));
                 if (itemErrors.Count > 0)
                     errors.AddRange(itemErrors.Select(e => e with { Field = e.Field is { } f ? $"{path}.{f}" : path }));
-                else cp.Items.Add(new ChildItem(index, itemId, validation.Values.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal)));
+                else
+                {
+                    var valid = new ChildItem(index, itemId, validation.Values.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal))
+                    { Trusted = sent };
+                    valid.Copy.AddRange(copy);
+                    foreach (var (name, value) in kept) valid.Kept[name] = value;
+                    cp.Items.Add(valid);
+                }
                 index++;
             }
             cp.Removed.AddRange(cp.ExistingIds.Where(i => !seen.Contains(i)));
+            CopySnapshots(scope, cp);
         }
         return plan;
+    }
+
+    /// <summary>
+    /// The references of a child item with snapshots that the write sets or changes (against <paramref name="before"/>,
+    /// the stored item; null for a new item). For each reference that does not change, its snapshots' stored values go to
+    /// <paramref name="kept"/>, and a value trusted code sent for one of them must equal the stored value, else it is a
+    /// <c>readOnly</c> error.
+    /// </summary>
+    private List<FieldDef> Snapshots(EntityDef child, IReadOnlyDictionary<string, object?>? before, IReadOnlyDictionary<string, object?> values,
+        IReadOnlyDictionary<string, object?> sent, out Dictionary<string, object?> kept, List<FieldError> errors)
+    {
+        kept = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var copy = new List<FieldDef>();
+        if (!SnapshotReader.Has(child)) return copy;
+        foreach (var reference in child.Fields.Where(f => f.Type == FieldType.Ref && f != child.OwnerField))
+        {
+            var snapshots = SnapshotReader.Of(child, reference);
+            if (snapshots.Count == 0) continue;
+            if (SavePipeline.ChangedValue(reference, before, values.GetValueOrDefault(reference.Name)))
+            {
+                copy.Add(reference);
+                continue;
+            }
+            foreach (var s in snapshots)
+            {
+                var stored = before?.GetValueOrDefault(s.Name);
+                kept[s.Name] = stored;
+                if (sent.TryGetValue(s.Name, out var given) && !pipeline.SameStored(child, s, given, stored))
+                    errors.Add(new FieldError(s.Name, "readOnly", SavePipeline.Unchanged(s, reference)));
+            }
+        }
+        return copy;
+    }
+
+    /// <summary>The snapshot values of the items of <paramref name="cp"/> that set or change a reference: per reference,
+    /// one read of the targets of every such item, then each item's values (a trusted value wins; a null reference copies
+    /// null).</summary>
+    private void CopySnapshots(SaveScope scope, CollectionPlan cp)
+    {
+        var child = cp.Child;
+        foreach (var reference in child.Fields.Where(f => f.Type == FieldType.Ref && cp.Items.Any(i => i.Copy.Contains(f))))
+        {
+            var items = cp.Items.Where(i => i.Copy.Contains(reference)).ToList();
+            var ids = items.Select(i => SavePipeline.RefId(i.Values.GetValueOrDefault(reference.Name))).OfType<long>().Distinct().ToList();
+            var read = pipeline.Snapshots.Read(scope.Connection, scope.Transaction, child, reference, ids);
+            foreach (var item in items)
+            {
+                var copied = SavePipeline.RefId(item.Values.GetValueOrDefault(reference.Name)) is { } id ? read.GetValueOrDefault(id) : null;
+                foreach (var s in SnapshotReader.Of(child, reference))
+                    item.Values[s.Name] = item.Trusted.TryGetValue(s.Name, out var given) ? given : copied?.GetValueOrDefault(s.Name);
+            }
+        }
     }
 
     /// <summary>
@@ -205,6 +286,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
 
             var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [child.Id.Name] = item.Id };
             foreach (var (name, value) in item.Values) proposed[name] = value;
+            foreach (var (name, value) in item.Kept) proposed[name] = value;
             foreach (var field in child.Fields.Where(f => f.Type == FieldType.Ref && f != child.OwnerField))
                 if (proposed.TryGetValue(field.Name, out var value) && value is long refId)
                 {
@@ -380,6 +462,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                         record[name] = child.Field(name) is { Type: FieldType.Ref } field && value is long refId
                             ? new RefValue(refId, pipeline.Reader.Display(scope.Connection, scope.Transaction, Target(field), refId))
                             : value;
+                    foreach (var (name, value) in item.Kept) record[name] = value;
                     items.Add(record);
                 }
                 result[collection.Name] = new ChildRecords(child, items);

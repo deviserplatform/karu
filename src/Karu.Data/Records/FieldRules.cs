@@ -68,6 +68,7 @@ public static class FieldRules
             {
                 if (present) errors.Add(new(field.Name, "readOnly", field.IsComputed
                     ? $"{field.Label.Text} is calculated and cannot be set."
+                    : field.Snapshot is { } snapshot ? SnapshotReadOnly(field, fields.FirstOrDefault(f => f.Name == snapshot.Reference))
                     : $"{field.Label.Text} is generated and cannot be set."));
                 continue;
             }
@@ -88,6 +89,10 @@ public static class FieldRules
 
         return new ValidationResult(values, errors);
     }
+
+    /// <summary>The <c>readOnly</c> message of a snapshot field a body sends (add-reference-snapshot D4).</summary>
+    internal static string SnapshotReadOnly(FieldDef snapshot, FieldDef? reference) =>
+        $"{snapshot.Label.Text} is copied from {reference?.Label.Text ?? snapshot.Snapshot!.Reference} and cannot be set.";
 
     private static bool IsBlankString(FieldDef f, JsonElement j) =>
         f.Type == FieldType.String && j.ValueKind == JsonValueKind.String && j.GetString()!.Length == 0;

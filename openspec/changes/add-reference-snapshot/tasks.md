@@ -65,9 +65,9 @@ Files:
 - a snapshot reader next to `RecordReader` (one compiled select of the snapshot paths per reference, with the path joins, through the query compiler)
 - `tests/Karu.Data.Sqlite.Tests`, `tests/Karu.Data.PostgreSql.Tests`, `tests/Karu.Runtime.Tests`
 
-- [ ] 3.1 The copy of design D3 on every save path in its table, before calculations, rules and the handler, also on the fast path.
-- [ ] 3.2 Read-only and trusted values of D4.
-- [ ] 3.3 Tests: the copy and read-only scenarios of `reference-snapshots` on SQLite and PostgreSQL, including the golden SQL of the snapshot read.
+- [x] 3.1 The copy of design D3 on every save path in its table, before calculations, rules and the handler, also on the fast path.
+- [x] 3.2 Read-only and trusted values of D4.
+- [x] 3.3 Tests: the copy and read-only scenarios of `reference-snapshots` on SQLite and PostgreSQL, including the golden SQL of the snapshot read.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test Karu.slnx` (with `KARU_TEST_POSTGRES` set).
 

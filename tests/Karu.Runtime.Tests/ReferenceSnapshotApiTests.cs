@@ -10,7 +10,9 @@ public sealed class ReferenceSnapshotRuntimeFactory() : RuntimeFactory(null, "re
 
 /// <summary>add-reference-snapshot over HTTP: the entity-references write scenarios (design D6): a collection command's
 /// discontinued product is 422 <c>reference</c> at the key input, a line that keeps its product is not checked, and a
-/// handler's nested create of a discontinued product is 422 <c>handler</c> with the platform's message.</summary>
+/// handler's nested create of a discontinued product is 422 <c>handler</c> with the platform's message. The
+/// reference-snapshots scenarios (D3, D4): a new line copies its product's values, a later price change leaves them,
+/// and a body that sends one is 422 <c>readOnly</c>.</summary>
 public sealed class ReferenceSnapshotApiTests : IDisposable
 {
     private readonly ReferenceSnapshotRuntimeFactory _factory = new();
@@ -87,5 +89,41 @@ public sealed class ReferenceSnapshotApiTests : IDisposable
             await r.Content.ReadAsStringAsync());
         var orders = await Json(await _client.GetAsync("/api/data/sales/Order"));
         Assert.Equal(0, orders.GetProperty("total").GetInt32());
+    }
+
+    private async Task<JsonElement> Get(string feature, string entity, long id) =>
+        await Json(await _client.GetAsync($"/api/data/{feature}/{entity}/{id}"));
+
+    [Fact]
+    public async Task A_new_line_copies_its_product_and_keeps_it()
+    {
+        var (active, _) = await Products();
+        var order = await Create("sales", "Order", new { number = "O-1" });
+
+        using (var r = await Command("AddOrderItem", order, new { product = active, quantity = 2 }))
+            Assert.True(r.StatusCode == HttpStatusCode.OK, $"{(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+        TestSupport.Sql(_factory.ModelFolder, $"UPDATE \"catalogue_product\" SET \"price\" = '15.00' WHERE \"id\" = {active}");
+        using (var r = await Command("AddOrderItem", order, new { product = active, quantity = 1 }))
+            Assert.True(r.StatusCode == HttpStatusCode.OK, $"{(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+
+        var line = (await Get("sales", "Order", order)).GetProperty("lines")[0];
+        Assert.Equal(("P-1", "12.50", "Reduced", 3), (line.GetProperty("sku").GetString(), line.GetProperty("unitPrice").GetString(),
+            line.GetProperty("taxClass").GetString(), line.GetProperty("quantity").GetInt32()));
+    }
+
+    [Fact]
+    public async Task A_body_that_sends_a_snapshot_is_422_readOnly()
+    {
+        var (active, _) = await Products();
+        var order = await Create("sales", "Order", new { number = "O-1", lines = new[] { new { product = active, quantity = 1 } } });
+        var line = (await Get("sales", "Order", order)).GetProperty("lines")[0].GetProperty("id").GetInt64();
+
+        using var r = await _client.PutAsJsonAsync($"/api/data/sales/Order/{order}",
+            new { number = "O-1", lines = new object[] { new { id = line, product = active, quantity = 1, unitPrice = "0.01" } } });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        Assert.Equal("""{"errors":[{"field":"lines[0].unitPrice","code":"readOnly","message":"Unit price is copied from Product and cannot be set."}]}""",
+            await r.Content.ReadAsStringAsync());
+        Assert.Equal("12.50", (await Get("sales", "Order", order)).GetProperty("lines")[0].GetProperty("unitPrice").GetString());
     }
 }

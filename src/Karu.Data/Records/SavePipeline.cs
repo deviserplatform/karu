@@ -66,6 +66,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
     public RecordReader Reader { get; } = new(dialect, model);
 
+    /// <summary>The reads of snapshot values (add-reference-snapshot D3).</summary>
+    internal SnapshotReader Snapshots { get; } = new(dialect, model);
+
     /// <summary>Child collections inside the root's save (add-children-and-value-objects D5, D6).</summary>
     internal AggregateWriter Aggregates => _aggregates ??= new AggregateWriter(this);
     private AggregateWriter? _aggregates;
@@ -93,16 +96,22 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
         var submission = Aggregates.Split(entity, body);
         var owner = Owner(scope, entity, ref submission);
+        var trustedErrors = new List<FieldError>();
+        var trusted = TrustedSnapshots(scope, entity, ref submission, trustedErrors);
         var validation = WithDefaults(entity, submission.RootBody, FieldRules.Validate(entity, submission.RootBody));
         if (owner is { Value: { } ownerValue })
             validation = validation with { Values = new Dictionary<string, object?>(validation.Values, StringComparer.Ordinal) { [owner.Value.Field.Name] = ownerValue } };
         var errors = validation.Errors.ToList();
+        errors.AddRange(trustedErrors);
         if (owner is { Error: { } ownerError }) errors.Add(ownerError);
         var (connection, tx) = (scope.Connection, scope.Transaction);
 
-        // Step 1: reference checks join the other field errors (design D4); so do the items of the collections.
+        // Step 1: reference checks join the other field errors (design D4); so do the items of the collections. Then the
+        // snapshots are copied from the references (add-reference-snapshot D3).
         CheckReferences(scope, entity, validation, errors);
         var plan = Aggregates.Validate(scope, entity, submission, null, errors);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
+        validation = WithSnapshots(scope, entity, validation, null, trusted, errors);
         if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
 
         var stored = Stored(entity, validation);
@@ -173,8 +182,11 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var kept = ReadOnlyFields(connection, tx, entity, id);
         if (kept.Count > 0 && FieldReadOnlyRefusal(connection, tx, entity, id, kept, submission.RootBody) is { } fieldRefusal)
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [fieldRefusal]);
+        var trustedErrors = new List<FieldError>();
+        var trusted = TrustedSnapshots(scope, entity, ref submission, trustedErrors);
         var validation = FieldRules.Validate(entity, submission.RootBody, kept.Count == 0 ? null : kept.Select(f => f.Name).ToHashSet(StringComparer.Ordinal));
         var errors = validation.Errors.ToList();
+        errors.AddRange(trustedErrors);
 
         // A reference is checked against its refWhen only when the update changes it (add-reference-snapshot D6).
         var before = NeedsBefore(entity) ? Reader.Read(connection, tx, entity, id) : null;
@@ -185,6 +197,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var plan = Aggregates.Validate(scope, entity, submission, id, errors);
         if (Aggregates.ReadOnlyRefusal(scope, entity, id, plan, errors) is { } readOnly)
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [readOnly]);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
+        // A reference the update changes copies its snapshots; the others keep their stored values (D3).
+        validation = WithSnapshots(scope, entity, validation, before, trusted, errors);
         if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
 
         var stored = Stored(entity, validation);
@@ -560,6 +575,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         // refusal (422 reference at the field, add-reference-snapshot D6), not a handler failure.
         var changes = new List<(FieldDef Field, object? Value)>(outcome.Changes.Count);
         var unavailable = new List<FieldError>();
+        var sentSnapshots = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         var replaced = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var (name, json) in outcome.Changes)
         {
@@ -579,6 +595,12 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
                 throw HandlerFailed(handler, $"the handler changed '{name}', a state field; state fields change only through transition.");
             if (entity.IsOwnerField(field))
                 throw HandlerFailed(handler, $"the handler changed '{name}', the owner field; the platform sets it when the record is created.");
+            // A snapshot is checked once every reference change is known (add-reference-snapshot D4).
+            if (field.IsSnapshot)
+            {
+                sentSnapshots[name] = json;
+                continue;
+            }
 
             // A value field is one whole nested object, checked by the value-field rules (part errors at billing.city).
             var writable = field.Type == FieldType.Value
@@ -599,6 +621,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             changes.Add((field, value));
         }
         if (unavailable.Count > 0) return InFieldOrder(entity.Fields, unavailable);
+        if (SnapshotReader.Has(entity)) HandlerSnapshots(scope, entity, handler, proposed, changes, sentSnapshots);
 
         // c. Overlay the changes, then recalculate the stored calculations from the changed record.
         foreach (var (field, value) in changes)
@@ -615,7 +638,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             var itemErrors = new List<FieldError>();
             var unavailableItems = new List<FieldError>();
             collections = Aggregates.Validate(scope, entity, new AggregateSubmission(EmptyObject(), replaced), rootId, itemErrors,
-                unavailable: unavailableItems);
+                unavailable: unavailableItems, trusted: true);
             if (itemErrors.Count == 0 && unavailableItems.Count > 0) return unavailableItems;
             if (itemErrors.Count > 0)
                 throw HandlerFailed(handler, "the handler replaced a collection with invalid items: " +
@@ -628,6 +651,41 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         afterErrors.AddRange(CheckRules(entity, entity.Rules, proposed, recalculated));
         afterErrors.AddRange(Aggregates.Check(scope, collections));
         return afterErrors;
+    }
+
+    /// <summary>
+    /// D3 and D4 for a handler's changes: a reference it changes copies its snapshots into <paramref name="changes"/>,
+    /// except those it sends itself, which are checked with their fields' rules and kept. A snapshot it sends without
+    /// changing its reference must equal the record's value (then it is ignored); another value fails the handler.
+    /// </summary>
+    private void HandlerSnapshots(SaveScope scope, EntityDef entity, string handler, IReadOnlyDictionary<string, object?> proposed,
+        List<(FieldDef Field, object? Value)> changes, IReadOnlyDictionary<string, JsonElement> sent)
+    {
+        var changed = changes.Where(c => c.Field.Type == FieldType.Ref && ChangedValue(c.Field, proposed, c.Value))
+            .ToDictionary(c => c.Field.Name, c => c.Value, StringComparer.Ordinal);
+        foreach (var (name, json) in sent)
+        {
+            var field = entity.Field(name)!;
+            var reference = field.Snapshot!.Reference;
+            var check = FieldRules.ValidateFields([Writable(field)], JsonSerializer.SerializeToElement(new JsonObject { [name] = JsonNode.Parse(json.GetRawText()) }),
+                entity.Label.Text);
+            if (!check.IsValid)
+                throw HandlerFailed(handler, $"the handler set '{name}' to {Shown(json)}: " + string.Join(" ", check.Errors.Select(e => e.Message)));
+            var value = check.Values[name];
+            if (changed.ContainsKey(reference)) changes.Add((field, value));
+            else if (!SameStored(entity, field, value, proposed.GetValueOrDefault(name)))
+                throw HandlerFailed(handler, $"the handler changed '{name}', a snapshot of {field.Snapshot.Path}; it is copied when {reference} is set.");
+        }
+        foreach (var (name, value) in changed)
+        {
+            var reference = entity.Field(name)!;
+            var snapshots = SnapshotReader.Of(entity, reference).Where(s => !sent.ContainsKey(s.Name)).ToList();
+            if (snapshots.Count == 0) continue;
+            var copied = RefId(value) is { } id
+                ? Snapshots.Read(scope.Connection, scope.Transaction, entity, reference, [id]).GetValueOrDefault(id)
+                : null;
+            foreach (var s in snapshots) changes.Add((s, copied?.GetValueOrDefault(s.Name)));
+        }
     }
 
     /// <summary>The input values with each reference input resolved to a <see cref="RefValue"/> (display text read in
@@ -798,8 +856,92 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     }
 
     /// <summary>True when an update of <paramref name="entity"/> needs the stored record to tell which references change
-    /// (a reference with <c>refWhen</c>).</summary>
-    internal static bool NeedsBefore(EntityDef entity) => entity.Fields.Any(f => f.RefWhen is not null);
+    /// (a reference with <c>refWhen</c>, or a snapshot field).</summary>
+    internal static bool NeedsBefore(EntityDef entity) => entity.Fields.Any(f => f.RefWhen is not null || f.IsSnapshot);
+
+    /// <summary>True when <paramref name="value"/> (an id, a <see cref="RefValue"/> or null) is another target than the
+    /// reference holds in <paramref name="before"/> (always, without a stored record).</summary>
+    internal static bool ChangedValue(FieldDef field, IReadOnlyDictionary<string, object?>? before, object? value) =>
+        before is null || RefId(before.GetValueOrDefault(field.Name)) != RefId(value);
+
+    /// <summary>
+    /// D4: in a trusted platform scope, the snapshot values <paramref name="submission"/>'s root body sends (not null)
+    /// are taken out of it, so the read-only check does not refuse them, and checked with their fields' rules (errors to
+    /// <paramref name="errors"/>). Outside such a scope nothing is taken, and the field rules report <c>readOnly</c>.
+    /// </summary>
+    private Dictionary<string, object?> TrustedSnapshots(SaveScope scope, EntityDef entity, ref AggregateSubmission submission, List<FieldError> errors)
+    {
+        if (scope.PlatformOrigin is null) return new(StringComparer.Ordinal);
+        var body = submission.RootBody;
+        var values = TakeSnapshots(entity, ref body, errors);
+        submission = submission with { RootBody = body };
+        return values;
+    }
+
+    /// <summary>The snapshot values <paramref name="body"/> sends (not null), taken out of it and checked with the rules
+    /// of their fields (as writable fields); errors go to <paramref name="errors"/>. For trusted platform code only.</summary>
+    internal Dictionary<string, object?> TakeSnapshots(EntityDef entity, ref JsonElement body, List<FieldError> errors)
+    {
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (body.ValueKind != JsonValueKind.Object || !SnapshotReader.Has(entity)) return values;
+        var snapshots = entity.Fields.Where(f => f.IsSnapshot).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        if (!body.EnumerateObject().Any(p => snapshots.ContainsKey(p.Name))) return values;
+        var rest = new JsonObject();
+        var taken = new JsonObject();
+        foreach (var p in body.EnumerateObject())
+        {
+            if (!snapshots.ContainsKey(p.Name)) rest[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+            else if (p.Value.ValueKind != JsonValueKind.Null) taken[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+        }
+        body = JsonSerializer.SerializeToElement(rest);
+        var fields = snapshots.Values.Where(f => taken.ContainsKey(f.Name)).Select(Writable).ToList();
+        var check = FieldRules.ValidateFields(fields, JsonSerializer.SerializeToElement(taken), entity.Label.Text);
+        errors.AddRange(check.Errors);
+        foreach (var (name, value) in check.Values) values[name] = value;
+        return values;
+    }
+
+    /// <summary>
+    /// D3 and D4: <paramref name="validation"/> with the snapshot values of every reference this write sets or changes
+    /// (against <paramref name="before"/>, the stored record of an update; every reference on create): a value trusted
+    /// code sent (<paramref name="trusted"/>) per field, else the copy, read with one statement per reference (null for a
+    /// null reference). A trusted value for a reference that does not change must equal the stored one, else it is a
+    /// <c>readOnly</c> error. Without snapshot fields the validation is returned as is.
+    /// </summary>
+    private ValidationResult WithSnapshots(SaveScope scope, EntityDef entity, ValidationResult validation,
+        IReadOnlyDictionary<string, object?>? before, IReadOnlyDictionary<string, object?> trusted, List<FieldError> errors)
+    {
+        if (!SnapshotReader.Has(entity)) return validation;
+        var values = new Dictionary<string, object?>(validation.Values, StringComparer.Ordinal);
+        foreach (var reference in entity.Fields.Where(f => f.Type == FieldType.Ref))
+        {
+            var snapshots = SnapshotReader.Of(entity, reference);
+            if (snapshots.Count == 0) continue;
+            // A reference kept by readonlyWhen is not in the values: it does not change.
+            var set = values.TryGetValue(reference.Name, out var value) && ChangedValue(reference, before, value);
+            if (!set)
+            {
+                foreach (var s in snapshots.Where(s => trusted.ContainsKey(s.Name)))
+                    if (!SameStored(entity, s, trusted[s.Name], before?.GetValueOrDefault(s.Name)))
+                        errors.Add(new FieldError(s.Name, "readOnly", Unchanged(s, reference)));
+                continue;
+            }
+            var copied = RefId(value) is { } id
+                ? Snapshots.Read(scope.Connection, scope.Transaction, entity, reference, [id]).GetValueOrDefault(id)
+                : null;
+            foreach (var s in snapshots)
+                values[s.Name] = trusted.TryGetValue(s.Name, out var given) ? given : copied?.GetValueOrDefault(s.Name);
+        }
+        return validation with { Values = values };
+    }
+
+    /// <summary>The message of a snapshot value that trusted code changes without changing its reference (D4).</summary>
+    internal static string Unchanged(FieldDef snapshot, FieldDef reference) =>
+        $"'{snapshot.Name}' is a snapshot of {snapshot.Snapshot!.Path}; it is copied when {reference.Name} is set, and {reference.Name} did not change.";
+
+    /// <summary>True when two values of <paramref name="field"/> are equal in storage form.</summary>
+    internal bool SameStored(EntityDef entity, FieldDef field, object? a, object? b) =>
+        Equals(dialect.Values.ToDb(field, a), dialect.Values.ToDb(field, b));
 
     /// <summary>
     /// True when a reference submitted in <paramref name="scope"/> may point at the record <paramref name="id"/> of

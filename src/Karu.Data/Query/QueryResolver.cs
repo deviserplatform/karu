@@ -177,6 +177,22 @@ public static class QueryResolver
     }
 
     /// <summary>
+    /// The snapshot source values of the live <paramref name="target"/> records <paramref name="ids"/>
+    /// (add-reference-snapshot D3): the root <c>id</c>, then each of <paramref name="paths"/> (from the target, through
+    /// references: <c>sku</c>, <c>category.taxClass</c>, <c>billing.city</c>) with the LEFT JOINs of query paths, under
+    /// <c>Live(id IN ids)</c>, ordered by id. Run the compiled <c>Data</c> statement; an empty <paramref name="ids"/>
+    /// matches nothing.
+    /// </summary>
+    public static ResolvedQuery Snapshots(AppModel model, EntityDef target, IReadOnlyList<long> ids, IReadOnlyList<string> paths)
+    {
+        var scope = new Scope(Finder(model), target);
+        var id = scope.Field(target.Id.Name);
+        var select = new List<ResolvedField> { id };
+        select.AddRange(paths.Select(scope.Field));
+        return Build(scope, select, Live(target, new RCompare(id, Op.In, ids.Cast<object?>().ToList())), [new ResolvedSort(id, false)], null, null);
+    }
+
+    /// <summary>
     /// Live rows of <paramref name="referencing"/> whose reference field <paramref name="reference"/> holds
     /// <paramref name="id"/> (design D6, D9); run the compiled <c>Count</c> statement. When the reference targets
     /// <paramref name="referencing"/> itself, the row whose own id is <paramref name="id"/> is left out, so a record
