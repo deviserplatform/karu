@@ -23,6 +23,7 @@
     <Compile Include="..\shared\HandlerChildScenarios.cs" Link="shared\HandlerChildScenarios.cs" />
     <Compile Include="..\shared\OwnershipScenarios.cs" Link="shared\OwnershipScenarios.cs" />
     <Compile Include="..\shared\IdempotentScenarios.cs" Link="shared\IdempotentScenarios.cs" />
+    <Compile Include="..\shared\CollectionKeyScenarios.cs" Link="shared\CollectionKeyScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

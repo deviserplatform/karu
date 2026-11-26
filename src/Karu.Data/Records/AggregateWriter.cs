@@ -96,10 +96,12 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
 
     /// <summary>
     /// Checks every submitted collection and adds its field errors (code <c>type</c>, <c>readOnly</c>, <c>notFound</c>,
-    /// <c>duplicateChild</c>, <c>reference</c> and the field rule codes) to <paramref name="errors"/>, in collection
+    /// <c>duplicateChild</c>, <c>reference</c>, <c>duplicateKey</c> and the field rule codes) to <paramref name="errors"/>, in collection
     /// order, items in array order, each item's fields in field order. <paramref name="rootId"/> is the stored root of an
     /// update (its live children are loaded; an item <c>id</c> must be one of them) and null on create (an item
-    /// <c>id</c> is <c>readOnly</c>).
+    /// <c>id</c> is <c>readOnly</c>). A collection with a <c>key</c> refuses an otherwise valid item whose key value an
+    /// earlier item has, with <c>duplicateKey</c> at <c>lines[1].product</c> (add-collection-commands D2), so every save
+    /// path that proposes the collection checks it.
     /// </summary>
     public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, long? rootId, List<FieldError> errors)
     {
@@ -122,6 +124,8 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             var existing = cp.ExistingIds.ToHashSet();
             var seen = new HashSet<long>();
             var fields = child.Fields.Where(f => f != child.OwnerField).ToList();
+            var keyField = collection.Key is { } keyName ? child.Field(keyName) : null;
+            var keys = new Dictionary<object, int>();
             var index = 0;
             foreach (var item in json.EnumerateArray())
             {
@@ -153,6 +157,12 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 if (itemId is null) validation = SavePipeline.WithDefaults(child, body, validation);
                 var fieldErrors = validation.Errors.ToList();
                 CheckReferences(scope, child, validation, fieldErrors);
+                // The collection key (add-collection-commands D2): the later of two items with one key value is refused.
+                if (keyField is not null && fieldErrors.Count == 0 && validation.Values.TryGetValue(keyField.Name, out var key)
+                    && Dialect.Values.ToDb(keyField, key) is { } stored && !keys.TryAdd(stored, index))
+                    fieldErrors.Add(new FieldError(keyField.Name, "duplicateKey",
+                        $"{keyField.Label.Text} {KeyText(scope, keyField, key)} is listed twice in {collection.Label.Text}; " +
+                        $"{collection.Name}[{keys[stored].ToString(Inv)}] has it already."));
                 itemErrors.AddRange(SavePipeline.InFieldOrder(fields, fieldErrors));
                 if (itemErrors.Count > 0)
                     errors.AddRange(itemErrors.Select(e => e with { Field = e.Field is { } f ? $"{path}.{f}" : path }));
@@ -399,6 +409,12 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {id.ToString(Inv)} does not exist."));
         }
     }
+
+    /// <summary>A key value as a message shows it: a reference by its target's display text, anything else as text.</summary>
+    internal string KeyText(SaveScope scope, FieldDef key, object? value) =>
+        key.Type == FieldType.Ref && value is long id ? pipeline.Reader.Display(scope.Connection, scope.Transaction, Target(key), id)
+        : value is RefValue r ? r.Display
+        : RecordReader.Text(value) ?? "";
 
     private EntityDef Target(FieldDef reference) =>
         Model.FindEntity(reference.Target!.QualifiedName)

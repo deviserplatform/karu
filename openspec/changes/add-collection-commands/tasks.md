@@ -40,8 +40,8 @@ Files:
 - `src/Karu.Data/Records/AggregateWriter.cs` (`Validate`: `duplicateKey` on the proposed collection)
 - `tests/shared/CollectionKeyScenarios.cs` (new, linked into both providers), `tests/Karu.Data.Sqlite.Tests/CollectionKeyTests.cs`, `tests/Karu.Data.PostgreSql.Tests/CollectionKeyTests.cs` (new), both test `.csproj` files
 
-- [ ] 2.1 The duplicate check of design D2 on create, update and handler collection changes. A handler's duplicate is an extension failure.
-- [ ] 2.2 Tests: the "Unique keys in a collection" scenarios on SQLite and PostgreSQL, plus a collection without a key that still accepts duplicates.
+- [x] 2.1 The duplicate check of design D2 on create, update and handler collection changes. A handler's duplicate is an extension failure.
+- [x] 2.2 Tests: the "Unique keys in a collection" scenarios on SQLite and PostgreSQL, plus a collection without a key that still accepts duplicates.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests --filter CollectionKey && dotnet test tests/Karu.Data.PostgreSql.Tests --filter CollectionKey`
 
