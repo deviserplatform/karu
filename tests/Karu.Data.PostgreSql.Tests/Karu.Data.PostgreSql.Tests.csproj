@@ -24,6 +24,7 @@
     <Compile Include="..\shared\TestClock.cs" Link="shared\TestClock.cs" />
     <Compile Include="..\shared\HandlerChildScenarios.cs" Link="shared\HandlerChildScenarios.cs" />
     <Compile Include="..\shared\OwnershipScenarios.cs" Link="shared\OwnershipScenarios.cs" />
+    <Compile Include="..\shared\IdempotentScenarios.cs" Link="shared\IdempotentScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

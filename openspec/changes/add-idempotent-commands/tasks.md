@@ -51,9 +51,9 @@ Files:
 - `src/Karu.Data/Commands/CommandRequestStore.cs` (new), `src/Karu.Data/Records/SavePipeline.cs`, `src/Karu.Data/Approvals/ApprovalRuntimeContext.cs` (enables the store)
 - `tests/shared/IdempotentScenarios.cs` (new, linked into both providers), `tests/Karu.Data.Sqlite.Tests/IdempotentCommandTests.cs`, `tests/Karu.Data.PostgreSql.Tests/IdempotentCommandTests.cs` (new)
 
-- [ ] 3.1 `CommandRequestStore`: find by (command, record, key) and insert, in the scope's transaction.
-- [ ] 3.2 `SavePipeline.Run`: the replay check of design D3; store the row after a successful run.
-- [ ] 3.3 Tests: the idempotent-commands scenarios on SQLite and PostgreSQL, including no audit entry on a replay and 404 for another user's record before the key is read.
+- [x] 3.1 `CommandRequestStore`: find by (command, record, key) and insert, in the scope's transaction.
+- [x] 3.2 `SavePipeline.Run`: the replay check of design D3; store the row after a successful run.
+- [x] 3.3 Tests: the idempotent-commands scenarios on SQLite and PostgreSQL, including no audit entry on a replay and 404 for another user's record before the key is read.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests --filter IdempotentCommand`
 

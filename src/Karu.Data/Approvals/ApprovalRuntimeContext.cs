@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Karu.Data.Commands;
 using Karu.Data.Notifications;
 using Karu.Data.Platform;
 using Karu.Data.Records;
@@ -28,6 +29,7 @@ public sealed class ApprovalRuntimeContext(PlatformUserStore users, IApproverDir
     {
         pipeline.ApprovalAudit ??= new ApprovalAuditWriter(pipeline.Dialect);
         pipeline.Audit ??= new Karu.Data.Audit.AuditTrailWriter(pipeline.Dialect);
+        pipeline.Requests ??= new CommandRequestStore(pipeline.Dialect);
         pipeline.ApprovalHooks ??= new ApprovalStateHooks(new ApprovalRepository(pipeline.Dialect), pipeline.ApprovalAudit);
         pipeline.Notifications ??= _service ??= new NotificationService(pipeline.Dialect, Notifications);
         pipeline.ApprovalUsers = Users;

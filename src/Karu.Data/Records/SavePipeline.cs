@@ -303,6 +303,42 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         return WriteOutcome.Ok(id);
     }
 
+    /// <summary>The stored runs of idempotent commands (add-idempotent-commands D4); null disables replay handling
+    /// (standalone services without the runtime platform context). Set by <see cref="ApprovalRuntimeContext"/>.</summary>
+    internal Karu.Data.Commands.CommandRequestStore? Requests { get; set; }
+
+    /// <summary>
+    /// <see cref="RunOnce"/>, with the replay handling of an idempotent command (add-idempotent-commands D3): after the
+    /// live check and input validation, a request whose key is stored for this command and record answers Ok when the
+    /// caller and the other inputs match (nothing runs), and NotAvailable <c>requestKeyReused</c> when they do not. A
+    /// successful run stores its request in the same transaction; a failed one stores nothing.
+    /// </summary>
+    public WriteOutcome Run(SaveScope scope, CommandDef command, long id, JsonElement input)
+    {
+        if (command.Idempotent is not { } keyName || Requests is not { } requests || SystemRefused(scope, command)
+            || command.Kind != CommandKind.Custom || model.FindEntity(command.Entity) is not { } entity
+            || !Exists(scope.Connection, scope.Transaction, entity, id))
+            return RunOnce(scope, command, id, input);
+        var validation = FieldRules.ValidateFields(command.Input, input.ValueKind == JsonValueKind.Undefined ? EmptyObject() : input, command.Label.Text);
+        if (!validation.IsValid || Karu.Data.Commands.CommandRequest.Of(command, id, validation.Values, scope.InitiatingActor?.Id) is not { } request)
+            return RunOnce(scope, command, id, input);
+        switch (requests.Find(scope.Connection, scope.Transaction, request))
+        {
+            case Karu.Data.Commands.RequestMatch.Replay: return WriteOutcome.Ok(id);
+            case Karu.Data.Commands.RequestMatch.Reused:
+                var label = command.Input.First(f => f.Name == keyName).Label.Text;
+                return WriteOutcome.Failed(WriteStatus.NotAvailable, [new FieldError(keyName, "requestKeyReused",
+                    $"{label} '{request.Key}' was already used for {command.Label.Text} with other input; send a new key.")]);
+        }
+        var outcome = RunOnce(scope, command, id, input);
+        if (outcome.IsOk && scope.Request.DataFailure is null) requests.Record(scope.Connection, scope.Transaction, request, Now());
+        return outcome;
+    }
+
+    /// <summary>A System command from outside the platform (refused by <see cref="RunOnce"/>).</summary>
+    private static bool SystemRefused(SaveScope scope, CommandDef command) =>
+        scope.PlatformOrigin is null && (command.SystemOnly || (command.Roles.Count == 1 && command.Roles[0] == "System"));
+
     /// <summary>
     /// Run the custom <paramref name="command"/> on the live record <paramref name="id"/> (commands design D7):
     /// (1) live (NotFound with one <c>notFound</c> error); (2) input validation, an undefined element counting as
@@ -311,12 +347,11 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// transition's <c>from</c> states (a miss is NotFound or NotAvailable).
     /// </summary>
     /// <exception cref="ArgumentException">The command is a <c>kind</c> command, or its entity is not in the model.</exception>
-    public WriteOutcome Run(SaveScope scope, CommandDef command, long id, JsonElement input)
+    private WriteOutcome RunOnce(SaveScope scope, CommandDef command, long id, JsonElement input)
     {
         // Caller.Unrestricted, role/name spoofing and no-role mode never create internal platform provenance.
         // Trusted completions/subscribers bypass only user permissions; all business checks below still run.
-        if (scope.PlatformOrigin is null && (command.SystemOnly ||
-            (command.Roles.Count == 1 && command.Roles[0] == "System")))
+        if (SystemRefused(scope, command))
             return Invalid([new FieldError(null, "forbidden", "System commands may only be run by the platform.")]);
         if (command.Kind != CommandKind.Custom)
             throw new ArgumentException($"Command {command.Name} is a kind: {command.Kind.ToString().ToLowerInvariant()} command; it runs as the standard action", nameof(command));
