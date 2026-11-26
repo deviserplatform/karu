@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Row filters written in YAML
-An entity MAY declare `rowFilter: { where, staff }` instead of a contract name. `where` is a condition on the entity's fields and reference paths, without parameters, and `staff` an optional list of declared roles (KARU909 otherwise). A child entity MUST NOT have one (KARU909).
+An entity MAY declare `rowFilter: { where, staff }` instead of a contract name. `where` is an ADR-0002 condition on the entity's fields and reference paths, without parameters (KARU909 otherwise), and `staff` an optional list of declared roles (KARU909 otherwise). A child entity MUST NOT have one (KARU909).
 
 #### Scenario: Visible products
 - **GIVEN** `rowFilter: { where: { status: Active }, staff: [CatalogueManager, Admin] }` on Product
