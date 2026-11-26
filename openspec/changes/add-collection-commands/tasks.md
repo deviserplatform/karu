@@ -107,7 +107,7 @@ Files:
 - `../samples/ecommerce/features/sales/sales.app.yaml`, `../samples/ecommerce/features/sales/sales.scenarios.yaml`
 - `../samples/ecommerce/extensions/Ecommerce.Extensions/Commerce.cs`, `../samples/ecommerce/extensions/Ecommerce.Extensions.Tests/CommerceTests.cs`, `../samples/ecommerce/tests/http_test.py`, `../samples/ecommerce/tests/ui_test.cjs` if the cart actions change
 
-- [ ] 7.1 The changes of design D8.
-- [ ] 7.2 Record the line counts before and after, and the behaviour changes, in this change's proposal.
+- [x] 7.1 The changes of design D8.
+- [x] 7.2 Record the line counts before and after, and the behaviour changes, in this change's proposal.
 
 Test: `cd ../samples/ecommerce && tools/prepare.sh && ./tools/karu validate . && ./tools/karu migrations check . && ./tools/karu test . && dotnet test Ecommerce.slnx && python3 tests/http_test.py && python3 tests/http_test.py --postgres`

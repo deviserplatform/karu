@@ -92,7 +92,8 @@ The plan from D5 is written by `AggregateWriter.Write` after the root, in the sa
 
 - **Cart:** `lines` gets `key: product`. `AddItem`, `ChangeItem` and `RemoveItem` become collection commands with `merge: { quantity: sum }` on add and change, and lose their declared input. The line editing and duplicate merging go away. `ChangeCart` stays, smaller, on `UpdateCart`, `AddItem` and `ChangeItem`. It keeps the two checks the model cannot express: a product whose quantity grows must be active (row filters do not apply to references), and an update may only change the lines. It reads the stored lines through `CartById`. `OpenCart` stays on `CreateCart` with the active-product check and the "omit order" check.
 - **Order:** `lines` gets `key: product`. `AddOrderItem` (`fields: [quantity]`, merge), `ChangeOrderItem` (`fields: [quantity]`, merge) and `RemoveOrderItem` become collection commands with the `EditOrder` handler. `EditOrder` loses its find, merge and swap code. It takes the catalogue snapshot for lines with `id` null, keeps it for the others, refuses an empty order, checks expiry, re-prices and reserves again.
-- **Measured** by group 6: `sales.app.yaml` and `Commerce.cs` before and after, recorded in this proposal.
+- **Order line quantity:** `OrderLine.quantity` takes the type `Quantity` (max 1,000,000), so the derived input of the order item commands keeps the limit their declared input had.
+- **Measured** by group 7: `sales.app.yaml` and `Commerce.cs` before and after, recorded in the proposal.
 
 ## Layer rules
 
