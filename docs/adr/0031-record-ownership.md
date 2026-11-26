@@ -62,5 +62,5 @@ Built in change add-record-ownership. It amends ADR-0018: the row-filter hook ge
 
 ## More Information
 
-* Design: [openspec/changes/add-record-ownership/design.md](../../openspec/changes/add-record-ownership/design.md).
+* Design: [openspec/changes/archive/2026-11-26-add-record-ownership/design.md](../../openspec/changes/archive/2026-11-26-add-record-ownership/design.md).
 * Related: ADR-0002 (conditions), ADR-0012 (identity), ADR-0018 (row-filter hook).

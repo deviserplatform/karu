@@ -53,5 +53,5 @@ Built in change add-idempotent-commands.
 
 ## More Information
 
-* Design: [openspec/changes/add-idempotent-commands/design.md](../../openspec/changes/add-idempotent-commands/design.md).
+* Design: [openspec/changes/archive/2026-11-26-add-idempotent-commands/design.md](../../openspec/changes/archive/2026-11-26-add-idempotent-commands/design.md).
 * Related: ADR-0006 (SQL migrations), ADR-0017 (scenario tests), ADR-0023 (commands and conditions).
