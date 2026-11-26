@@ -83,7 +83,7 @@ Files:
 - `../samples/ecommerce/extensions/Ecommerce.Extensions/Commerce.cs`, `../samples/ecommerce/extensions/Ecommerce.Extensions.Tests/CommerceTests.cs`
 - the sample's scenarios and `tests/http_test.py` where they assert removed handler messages
 
-- [ ] 5.1 `ownership:` on Customer, Cart, Order and PaymentAttempt; remove the `OwnCustomer`, `OwnCart`, `OwnOrder` and `OwnPayment` row filters, `RegisterOwner`, `PreserveOwner`, `Commerce.Owned`, and the owner and own-profile checks in the cart, order and payment handlers.
-- [ ] 5.2 Record the line counts before and after in this change's proposal.
+- [x] 5.1 `ownership:` on Customer, Cart, Order and PaymentAttempt; remove the `OwnCustomer`, `OwnCart`, `OwnOrder` and `OwnPayment` row filters, `RegisterOwner`, `PreserveOwner`, `Commerce.Owned`, and the owner and own-profile checks in the cart, order and payment handlers.
+- [x] 5.2 Record the line counts before and after in this change's proposal.
 
 Test: `cd ../samples/ecommerce && tools/prepare.sh && ./tools/karu validate . && ./tools/karu migrations check . && ./tools/karu test . && dotnet test Ecommerce.slnx && python3 tests/http_test.py`

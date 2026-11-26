@@ -27,6 +27,23 @@ Each piece is easy to forget, and forgetting one leaks or corrupts another custo
 
 The owner column keeps its declared name and type, so existing data needs no migration.
 
+## Result in the ecommerce sample
+
+| File | Before | After |
+| --- | --- | --- |
+| `sales.app.yaml` | 578 | 568 |
+| `customers.app.yaml` | 64 | 37 |
+| **All application files** | **930** | **893** |
+| `Commerce.cs` | 576 | 539 |
+
+Removed:
+- C#: the row filters `OwnCustomer`, `OwnCart`, `OwnOrder` and `OwnPayment`, the handlers `RegisterOwner` and `PreserveOwner`, the helpers `Commerce.Owned` and `Commerce.Identity`, and eight owner and own-profile checks in `OpenOwnedCart` (now `OpenCart`), `ChangeCart`, `PlaceOrder`, `EditOrder` and `TakePayment`;
+- YAML: their contracts and the explicit `RegisterCustomer` and `UpdateCustomer` commands.
+
+`VisibleProducts` stays, because it filters by status, not by owner. The migration snapshot is unchanged.
+
+The HTTP test changes in two ways. A customer update that sends `owner` now answers 422 `readOnly` instead of 409. Cart grid updates no longer send the owner. It now also checks that another customer gets 404 for an order and for `AddOrderItem` on it. The unit tests of the removed classes, and the handler-level "another customer cannot edit an order" test, are gone; the platform tests cover that behaviour.
+
 ## Decisions relied on
 
 - ADR-0031 (new): record ownership in the application model. It amends ADR-0018: a declarative ownership filter beside the row-filter hook.
