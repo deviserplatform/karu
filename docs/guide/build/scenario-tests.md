@@ -93,10 +93,11 @@ If a step fails unexpectedly, the case stops there.
 | `forbidden: true` | The last step was refused because the user lacks permission. |
 | `Approval: [{ record, step, state }]` | An approval step is in `state`: `Waiting`, `Requested`, `Approved`, `Rejected`, `Cancelled` or `Skipped`. |
 | `Notification: [{ to, message }]` | A stored notification with this exact text went to a dev user, or to `{ role: X }` when a step acted as that role. |
+| `count: { <Entity>: <n>, ... }` | Exactly `n` live records of each entity exist after the steps. Use it to prove that a step created nothing, for example a replayed [idempotent command](commands-and-states.md#idempotent-commands). |
 
 You can combine a refusal with rows, for example `{ forbidden: true, Product: [{ sku: DIRECT, status: Draft }] }` to prove that nothing changed.
 
-Not supported: counting rows, proving that a row does *not* exist, checking query results, and checking the result of a step other than the last. An empty row list (`Product: []`) checks nothing.
+Not supported: proving that one particular row does *not* exist (use `count`), checking query results, and checking the result of a step other than the last. An empty row list (`Product: []`) checks nothing.
 
 ## Run them
 

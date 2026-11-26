@@ -78,7 +78,7 @@ Dependencies: after groups 3 and 4.
 Files:
 - `docs/guide/build/commands-and-states.md` ("Idempotent commands"), `docs/guide/build/scenario-tests.md` (`count`), `docs/guide/build/extensions.md` (handlers need no replay logic)
 
-- [ ] 5.1 Document `idempotent`, replays, reused keys, failed runs, KARU336 and `count`.
+- [x] 5.1 Document `idempotent`, replays, reused keys, failed runs, KARU336 and `count`.
 
 Test: none (documentation).
 

@@ -136,6 +136,40 @@ applies `sets` and the transition, runs the rules and finally the handler. Every
 any step refuses, nothing is written. A wrong state or a false `availableWhen` answers 409 `notAvailable`; invalid
 input answers 422 with an error on each input field.
 
+## Idempotent commands
+
+A client that loses the answer to a command sends it again. For a checkout or a payment, a second run would create a
+second order or charge twice. Make such a command idempotent: give it a request key input and name it in
+`idempotent`.
+
+```yaml
+commands:
+  Checkout:
+    on: Cart
+    handler: PlaceOrder
+    idempotent: requestKey
+    input:
+      requestKey: { type: string, max: 128, required: true }
+    availableWhen: { status: Open }
+```
+
+The client sends a new key for each new request and the same key when it retries. The platform then does this:
+
+- **First run.** The command runs as usual. When it succeeds, the platform stores the key, the record, the caller
+  and a fingerprint of the other inputs, in the same transaction.
+- **Retry.** The same key on the same record, from the same user with the same other inputs, answers like a success
+  with the record as it is now. Nothing runs again: no handler, no write, no audit entry and no event. The check
+  comes before `availableWhen`, so the retried checkout succeeds although the cart is no longer Open.
+- **Reused key.** The same key with other inputs, or from another user, is refused with 409 `requestKeyReused`.
+- **Failure.** A run that fails stores nothing, so the client may retry with the same key.
+
+A key belongs to one command on one record, so `checkout-1` on two carts are two requests. Handlers need no replay
+logic of their own. They still receive the key in their input, for example to pass it on to a payment provider.
+
+`idempotent` must name a required string input of a custom command (KARU336). Replays need the runtime's platform
+tables, so they work in the runtime and in `karu test`. Prove a replay in a scenario with `count`; see
+[Scenario tests](scenario-tests.md#expect-the-result).
+
 ## Read-only records
 
 `readonlyWhen` on the entity stops updates of a record while the condition holds:
