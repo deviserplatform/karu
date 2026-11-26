@@ -140,8 +140,9 @@ Rules for the files:
   `reads`. Platform tables (`karu_...`) cannot be read.
 - **Exclude deleted rows yourself.** The platform never changes your SQL. Add `"deleted_at" IS NULL` for every table
   you read, as the sample does; otherwise deleted records are counted.
-- **Row filters do not apply.** When `reads` names an entity with a `rowFilter`, declare `unfiltered: true` to
-  confirm that the report shows every row (KARU822 if missing, and also if no entity in `reads` has a row filter).
+- **Row filters and ownership do not apply.** When `reads` names an entity with a `rowFilter` or an `ownership`,
+  declare `unfiltered: true` to confirm that the report shows every row (KARU822 if missing, and also if no entity in
+  `reads` has either).
 - **Quote camelCase aliases.** PostgreSQL turns an unquoted `AS averagePrice` into `averageprice`. Write
   `AS "averagePrice"` in every dialect.
 - **Order rows in the SQL.** There is no paging, sorting, user filter or view on a SQL query.

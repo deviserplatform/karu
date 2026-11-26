@@ -70,7 +70,7 @@ Files:
 - `docs/guide/build/extensions.md` (handler data: ownership of submitted references is checked by the platform)
 - `docs/guide/build/queries-and-reports.md` (KARU822 counts ownership)
 
-- [ ] 4.1 Document `ownership` with the customer and payment examples, the identity, staff, create stamping, references, and the new codes.
+- [x] 4.1 Document `ownership` with the customer and payment examples, the identity, staff, create stamping, references, and the new codes.
 
 Test: none (documentation); check the links with `grep -n "](.*\.md" docs/guide/build/commands-and-states.md`.
 

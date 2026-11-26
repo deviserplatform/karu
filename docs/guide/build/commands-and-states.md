@@ -247,6 +247,55 @@ The web UI follows the permissions: pages a user may not read are left out of th
 only the buttons that its state, `availableWhen` and the user's roles allow. Use `karu ui <folder> --user <name>` to
 see the UI as one development user sees it (see [The UI](ui.md)).
 
+## Owned records
+
+Often a user should see and change only their own records: a customer's profile, carts and orders. Declare that with
+`ownership` on the entity, instead of writing a row filter and handlers:
+
+```yaml
+entities:
+  Customer:
+    fields:
+      owner: { type: string, max: 300, unique: true }
+      name: string
+    ownership: { field: owner, staff: [Support, Admin] }
+  PaymentAttempt:
+    fields:
+      order: Order
+      amount: Money
+    ownership: { via: order }
+```
+
+- **`field`** names a string field of the entity that holds the owner. The platform fills it when a record is created,
+  with the signed-in user's identity: their subject (`dev:ann`, `oidc:<issuer>|<sub>`), or their user name when there is
+  no subject. Declare the field yourself, so its length and uniqueness are yours. `unique: true` gives each user at most
+  one record, such as one customer profile.
+- **`staff`** lists the roles that see and change every record, for example support agents. The platform's own work
+  (scheduled jobs, approval completions, subscribers and handler data) always sees every record.
+- **`via`** names a reference field: the record belongs to whoever owns the record it points at. A payment attempt
+  belongs to the owner of its order. The referenced entity must have `ownership` with `field`. It cannot itself be owned
+  `via` another entity.
+
+What the platform does for an owned entity:
+
+- **Reads.** Lists, list pages, named queries, lookups, totals and reads by id return only the caller's records. A
+  caller who is not signed in sees none. The ownership is added like a row filter, and an entity may have both.
+- **Writes.** Updates, deletes and commands on someone else's record answer 404, as if it did not exist. A request that
+  sends the owner field gets `readOnly` ("Owner is set from the signed-in user and cannot be sent."). The owner never
+  changes after create: a handler that changes it fails the request, and `sets` cannot target it (KARU335).
+- **References.** When a user submits a reference to an owned entity, it must be one of their records. This applies to
+  a record's fields, its child rows and command inputs. A cart's `customer` can only be the user's own profile. Another
+  user's record gives the usual error: "Customer 7 does not exist."
+- **Handlers.** A handler's `context.Data.Create` may set the owner field, for example to give a replacement order the
+  original customer's ownership when a support agent starts it. Without it, the new record belongs to the user who
+  made the request. References that handlers write are not checked.
+- **UI.** The owner field is read-only on detail pages and does not appear on create pages.
+
+The checks: `field` must be a declared string field that is not computed and has no `default`, `readonlyWhen` or
+`requiredWhen` (KARU332). `via` must be a reference to an entity owned by `field` (KARU333). An ownership has
+exactly one of `field` and `via`, `staff` only with `field`, and child entities have none (KARU334). Staff roles must
+be declared in `app.yaml` (KARU811).
+
 ## Row filters
 
 Permissions decide whether a role may read an entity at all. A row filter decides which records a user sees. It is a
@@ -270,6 +319,7 @@ did not exist.
 
 Platform work is not filtered: approval completions, subscriber writes and checks such as uniqueness and references
 see every record. SQL queries are never filtered and must say `unfiltered: true` when they read an entity with a row
+filter or an ownership. For records that belong to one user, use [`ownership`](#owned-records) instead of a row
 filter.
 
 A row filter contract declares `entity` only (KARU901). The entity's `rowFilter` must name a row filter for that
