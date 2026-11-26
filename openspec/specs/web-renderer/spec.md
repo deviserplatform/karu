@@ -894,3 +894,11 @@ The shell and template migration MUST preserve every existing data-testid and fe
 - **GIVEN** the existing desktop and phone Playwright suite
 - **WHEN** tests open the relevant activity group or mobile panel before using its links
 - **THEN** all existing feature assertions still pass, alongside new shell and mode tests
+
+### Requirement: Stacked sections
+The form and detail templates SHALL render a section with `layout: stacked` as one field per line, in section order, in a column narrower than a grid section. A grid section keeps two columns from the medium breakpoint up.
+
+#### Scenario: Order amounts
+- **GIVEN** an order detail page whose `Amounts` section is stacked with subtotal, total excl VAT, total VAT and total
+- **WHEN** the page is opened on a desktop viewport
+- **THEN** the four fields appear one below the other in that order, and each input is narrower than an input of a grid section
