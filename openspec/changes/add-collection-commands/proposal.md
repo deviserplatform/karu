@@ -22,7 +22,7 @@ The model already knows the collection and its child fields. What it lacks is th
 - **Model checks.** KARU337 checks the collection `key`. KARU338 checks the `collection` declaration of a command.
 - **Docs and sample.**
   - The guide documents collection keys and collection commands.
-  - In the ecommerce sample, `AddItem`, `ChangeItem` and `RemoveItem` become collection commands. The `Carts` helper and the line editing in `ChangeCart` and `EditOrder` go away. `EditOrder` keeps re-pricing and re-reservation. The active-product check and the "only lines change" check stay in a smaller cart handler, because the model cannot express them.
+  - In the ecommerce sample, `AddItem`, `ChangeItem` and `RemoveItem` become collection commands. The line editing and duplicate merging in `ChangeCart` and `EditOrder` go away. `EditOrder` keeps re-pricing and re-reservation. `ChangeCart` stays, smaller, with the active-product check and the "only lines change" check, because the model cannot express them.
 
 Not in this change: a database index on collection keys, partial changes (keeping fields the request leaves out), merge operations other than `sum`, and per-line buttons in the collection grid.
 
