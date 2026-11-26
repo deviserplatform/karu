@@ -249,3 +249,16 @@ Implementation acceptance SHALL execute PostgreSQL regression coverage with its 
 - **GIVEN** the deliberately skipped `Karu.Data.Sqlite.Tests.ApprovalCancellationTests.Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing` and `Karu.Data.PostgreSql.Tests.ApprovalCancellationTests.Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing` from commit `bad8a8c`
 - **WHEN** the full integration regression gate runs with `KARU_TEST_POSTGRES` configured and the server reachable
 - **THEN** both exact exceptions may remain skipped, all other backend cases execute, and a new or provider-disabled skip fails acceptance without silently expanding this change to fix the separate stale-approval finding
+
+### Requirement: Count expectation
+A scenario's `expect` MAY contain `count`, a map from entity names to whole numbers of zero or more. The scenario SHALL fail when the number of live records of a named entity after the `when` steps differs, reporting the expected and actual numbers. Entity names SHALL resolve as in other expectations, and an unknown name MUST be a scenario rule error.
+
+#### Scenario: One order after a replay
+- **GIVEN** a scenario whose `when` runs `Checkout` twice with the same `requestKey`
+- **WHEN** it expects `count: { Order: 1 }`
+- **THEN** the scenario passes
+
+#### Scenario: Wrong count
+- **GIVEN** a scenario that creates two customers
+- **WHEN** it expects `count: { Customer: 1 }`
+- **THEN** the scenario fails, saying 1 live Customer was expected and 2 were found
