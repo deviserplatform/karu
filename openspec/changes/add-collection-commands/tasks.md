@@ -83,8 +83,8 @@ Files:
 - `tests/Karu.Ui.Tests/RecordActionUiTests.cs` (derived inputs in action metadata and in the effective UI command)
 - `src/Karu.Ui/EffectiveUi.cs` only if a derived input needs its child label passed through
 
-- [ ] 5.1 Tests: the "Change item input" scenario; the effective UI command shows the same inputs.
-- [ ] 5.2 Run the renderer tests. No renderer change is expected, because the inputs are ordinary command inputs.
+- [x] 5.1 Tests: the "Change item input" scenario; the effective UI command shows the same inputs.
+- [x] 5.2 Run the renderer tests. No renderer change is expected, because the inputs are ordinary command inputs.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Ui.Tests && cd web && npm ci && npm run build && npx playwright test`
 
