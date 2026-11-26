@@ -90,7 +90,7 @@ Files:
 - `../samples/ecommerce/features/sales/sales.app.yaml`, a generated migration that drops `checkoutKey`, `../samples/ecommerce/features/sales/sales.scenarios.yaml` (a replay scenario with `count`)
 - `../samples/ecommerce/extensions/Ecommerce.Extensions/Commerce.cs`, `../samples/ecommerce/extensions/Ecommerce.Extensions.Tests/CommerceTests.cs`, `../samples/ecommerce/tests/http_test.py`
 
-- [ ] 6.1 The changes of design D8.
-- [ ] 6.2 Record the line counts before and after in this change's proposal.
+- [x] 6.1 The changes of design D8.
+- [x] 6.2 Record the line counts before and after in this change's proposal.
 
 Test: `cd ../samples/ecommerce && tools/prepare.sh && ./tools/karu validate . && ./tools/karu migrations check . && ./tools/karu test . && dotnet test Ecommerce.slnx && python3 tests/http_test.py`

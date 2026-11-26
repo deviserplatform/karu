@@ -26,6 +26,27 @@ In the ecommerce sample this takes three handlers, a unique column on Order, and
   - In the ecommerce sample, `Checkout`, `ReplaceOrder` and `PayOrder` become idempotent, and their handlers lose the replay logic. The "cart is closed", "only paid orders" and "already has a replacement" checks become `availableWhen`.
   - `Order.checkoutKey` is dropped with a generated migration.
 
+## Result in the ecommerce sample
+
+| File | Before | After |
+| --- | --- | --- |
+| `sales.app.yaml` | 568 | 561 |
+| **All application files** | **893** | **886** |
+| `Commerce.cs` | 539 | 525 |
+
+Removed:
+- the replay branches of `PlaceOrder`, `StartReplacement` and `TakePayment`, with their "cart is closed", "only paid orders", "only pending orders" and "already has a replacement" checks (now `availableWhen`);
+- the `Order.checkoutKey` column (generated migration `0004_drop_checkout_key.sql`);
+- the `OrderById` query, and `PaymentByKey` from `TakePayment`'s data.
+
+`RefundHandler` keeps its per-order refund key, as design D8 explains. A new scenario, "A retried payment with the same key runs once", sends `PayOrder` twice and expects `count: { PaymentAttempt: 1 }`.
+
+The HTTP test changes in two ways:
+- A different key on a checked-out cart, a new key on a paid order and a second replacement request now answer 409 (availability) instead of 422 (handler).
+- Reusing a payment key with another method now answers 409 `requestKeyReused`. Before, the handler silently returned success.
+
+The unit tests of the removed replay branches are gone; the platform tests cover replays.
+
 ## Decisions relied on
 
 - ADR-0032 (new): idempotent commands with a platform request table.
