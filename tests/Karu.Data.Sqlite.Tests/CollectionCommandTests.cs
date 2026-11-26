@@ -21,4 +21,8 @@ public sealed class CollectionCommandTests : IDisposable
     [Fact] public void Lines_of_a_checked_out_cart() => Scenarios().Lines_of_a_checked_out_cart();
     [Fact] public void A_child_rule_refuses_the_item() => Scenarios().A_child_rule_refuses_the_item();
     [Fact] public void An_untouched_item_error_keeps_its_path() => Scenarios().An_untouched_item_error_keeps_its_path();
+    [Fact] public void Handlers_see_the_proposed_collection() => Scenarios().Handlers_see_the_proposed_collection();
+    [Fact] public void Without_a_replacement_the_action_is_written() => Scenarios().Without_a_replacement_the_action_is_written();
+    [Fact] public void A_handler_that_leaves_a_required_field_unset_fails() => Scenarios().A_handler_that_leaves_a_required_field_unset_fails();
+    [Fact] public void A_collection_command_handler_reads_the_proposed_lines() => Scenarios().A_collection_command_handler_reads_the_proposed_lines();
 }

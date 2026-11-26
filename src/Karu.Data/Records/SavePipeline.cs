@@ -421,13 +421,15 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             // collection action's.
             if (command.Handler is not null)
             {
+                // It sees the collection with the action applied (add-collection-commands D6).
                 var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, validation.Values,
-                    Aggregates.ForHandler(scope, entity, AggregatePlan.Empty, id), id, out var replaced);
+                    Aggregates.ForHandler(scope, entity, actionPlan, id), id, out var replaced);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
                 collections = AggregateWriter.Merge(actionPlan, replaced);
             }
         }
         else if (childErrors.Count > 0) return Invalid(childErrors);
+        CollectionActions.EnsureFilled(command, actionPlan, collections);
 
         // 5. Guarded write. A command with only a handler that changed nothing (and no stored calculation) has
         // nothing to write; the record was found live in this transaction. Collections the handler replaced follow the

@@ -112,7 +112,7 @@ internal sealed class CollectionActionStep(SavePipeline pipeline)
         var submission = new AggregateSubmission(JsonDocument.Parse("{}").RootElement,
             new Dictionary<string, JsonElement> { [collection.Name] = JsonSerializer.SerializeToElement(array) });
         var errors = new List<FieldError>();
-        plan = Aggregates.Validate(scope, root, submission, rootId, errors);
+        plan = Aggregates.Validate(scope, root, submission, rootId, errors, Unfilled(child, action));
         var inputs = command.Input.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         FieldError AtInput(FieldError e) => AtInputOf(e, collection.Name, touched, inputs, moved ? (action.Key, action.NewKeyInput!) : null);
         if (errors.Count > 0)
@@ -123,6 +123,36 @@ internal sealed class CollectionActionStep(SavePipeline pipeline)
         ruleErrors = Aggregates.Check(scope, plan).Select(AtInput).ToList();
         return null;
     }
+
+    /// <summary>
+    /// The write-time check of a collection command whose <c>fields:</c> leaves required child fields to its handler (D5):
+    /// when <paramref name="written"/> still holds the action's own collection plan (the handler did not replace it), every
+    /// item must have a value for each of them. A missing one is the handler's fault (<see cref="ExtensionFailedException"/>).
+    /// </summary>
+    public void EnsureFilled(CommandDef command, AggregatePlan actionPlan, AggregatePlan written)
+    {
+        if (command.Collection is not { } action || actionPlan.Collections.Count == 0) return;
+        var cp = actionPlan.Collections[0];
+        if (!written.Collections.Contains(cp)) return;
+        var unfilled = Unfilled(cp.Child, action);
+        foreach (var item in cp.Items)
+            foreach (var name in unfilled)
+            {
+                if (item.Values.TryGetValue(name, out var value) && value is not null) continue;
+                var message = $"{cp.Child.Field(name)!.Label.Text} of {cp.Collection.Name}[{item.Index.ToString(Inv)}] is required, " +
+                    $"and {command.Label.Text} does not take it; its handler must fill it with SetChildren(\"{cp.Collection.Name}\", ...).";
+                if (command.Handler is not { } handler)
+                    throw new InvalidOperationException($"{command.QualifiedName}: {message} The command has no handler, which the model check refuses.");
+                throw new ExtensionFailedException(handler, Karu.Extensions.InProcessInvoker.Failed(handler, message));
+            }
+    }
+
+    /// <summary>The required child fields without a default that an add or change does not take (the key and
+    /// <c>fields:</c> aside): a new item leaves them unset for the handler.</summary>
+    private static IReadOnlySet<string> Unfilled(EntityDef child, CollectionActionDef action) =>
+        action.Action == CollectionAction.Remove ? new HashSet<string>()
+        : Writable(child).Where(f => f.Required && f.Default is null && f.Name != action.Key && !action.Fields.Contains(f.Name))
+            .Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>An error of the touched item <c>lines[t].quantity</c> at the input <c>quantity</c> when the command takes
     /// that field (the key of a moved item at the new-key input); every other error as it is.</summary>

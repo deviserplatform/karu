@@ -103,7 +103,10 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// earlier item has, with <c>duplicateKey</c> at <c>lines[1].product</c> (add-collection-commands D2), so every save
     /// path that proposes the collection checks it.
     /// </summary>
-    public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, long? rootId, List<FieldError> errors)
+    /// <param name="optional">Child fields not refused as <c>required</c> when an item leaves them out (the fields a
+    /// collection command's <c>fields:</c> leaves to its handler, add-collection-commands D5); null for none.</param>
+    public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, long? rootId, List<FieldError> errors,
+        IReadOnlySet<string>? optional = null)
     {
         if (submission.Collections.Count == 0) return AggregatePlan.Empty;
         var plan = new AggregatePlan();
@@ -155,7 +158,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
 
                 var validation = FieldRules.ValidateFields(fields, body, child.Label.Text);
                 if (itemId is null) validation = SavePipeline.WithDefaults(child, body, validation);
-                var fieldErrors = validation.Errors.ToList();
+                var fieldErrors = validation.Errors.Where(e => !(e.Code == "required" && e.Field is { } f && optional?.Contains(f) == true)).ToList();
                 CheckReferences(scope, child, validation, fieldErrors);
                 // The collection key (add-collection-commands D2): the later of two items with one key value is refused.
                 if (keyField is not null && fieldErrors.Count == 0 && validation.Values.TryGetValue(keyField.Name, out var key)
@@ -346,7 +349,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// The collections a command handler's record carries (add-handler-child-collections): for each collection of
     /// <paramref name="root"/>, the items <paramref name="plan"/> submits (each with its id, null for a new item, and its
     /// validated values, references resolved to their display text), otherwise the stored live children of
-    /// <paramref name="rootId"/> (none on create).
+    /// <paramref name="rootId"/> (none on create). For a collection command the plan is the collection with the action
+    /// applied (add-collection-commands D6): merged and changed items with their new values, no removed item, and a new
+    /// item without the fields the command leaves to its handler.
     /// </summary>
     public Dictionary<string, ChildRecords> ForHandler(SaveScope scope, EntityDef root, AggregatePlan plan, long? rootId)
     {

@@ -20,7 +20,9 @@ namespace Karu.Tests;
 /// <c>Cart</c> root whose <c>lines</c> (product, quantity at most 1000000; the rule <c>LineLimit</c> refuses a quantity
 /// above <see cref="LineLimit.Limit"/>) are keyed by <c>product</c> and read-only while it is CheckedOut. Commands:
 /// <c>AddItem</c> and <c>ChangeItem</c> merge quantities, <c>AddOnce</c> and <c>SetItem</c> do not, <c>RemoveItem</c>.
-/// AddItem emits <c>CartChanged</c>, whose subscriber counts its calls.
+/// AddItem emits <c>CartChanged</c>, whose subscriber counts its calls. An <c>Order</c> root whose <c>lines</c> (product
+/// key, quantity, a required <c>sku</c>) are edited by <c>AddOrderItem</c> (<c>fields: [quantity]</c>, merge) and
+/// <c>RemoveOrderItem</c>, both with the handler <c>Shop.Reprice</c> (D6).
 /// </summary>
 internal sealed class CollectionCommandScenarios : IApproverDirectory
 {
@@ -44,6 +46,24 @@ internal sealed class CollectionCommandScenarios : IApproverDirectory
     static readonly EntityDef CartLine = new("shop", "CartLine", [LineProduct, LineQuantity],
         owner: new OwnerDef("Shop.Cart", "lines"), ownerField: FieldDef.ForOwner("shop", "CartLine", "Cart", To("Cart")))
     { Rules = ["Shop.LineLimit"] };
+
+    static readonly EntityDef Order = new("shop", "Order",
+        [new("number", FieldType.String, "number", L("Order", "number"), required: true, max: 20)], isAggregate: true,
+        children: [new ChildCollectionDef("lines", "Shop.OrderLine", new Label("shop.Order.lines", "Lines"), Key: "product")]);
+
+    static readonly FieldDef OrderProduct = new("product", FieldType.Ref, Naming.ReferenceColumn("product"), L("OrderLine", "product"), required: true, target: To("Product"));
+    static readonly FieldDef OrderQuantity = new("quantity", FieldType.Int, "quantity", L("OrderLine", "quantity"), required: true, min: 1);
+
+    static readonly EntityDef OrderLine = new("shop", "OrderLine",
+        [OrderProduct, OrderQuantity, new("sku", FieldType.String, "sku", L("OrderLine", "sku"), required: true, max: 40)],
+        owner: new OwnerDef("Shop.Order", "lines"), ownerField: FieldDef.ForOwner("shop", "OrderLine", "Order", To("Order")));
+
+    static readonly CommandDef AddOrderItem = new("AddOrderItem", "shop", "Shop.Order", CommandKind.Custom, null, null,
+        [OrderProduct, OrderQuantity], [], [], handler: "Shop.Reprice",
+        collection: new CollectionActionDef("lines", CollectionAction.Add, "product", ["quantity"], ["quantity"]));
+    static readonly CommandDef RemoveOrderItem = new("RemoveOrderItem", "shop", "Shop.Order", CommandKind.Custom, null, null,
+        [OrderProduct], [], [], handler: "Shop.Reprice",
+        collection: new CollectionActionDef("lines", CollectionAction.Remove, "product", [], []));
 
     static CommandDef Collection(string name, CollectionAction action, bool merge, IReadOnlyList<string>? emits = null)
     {
@@ -69,6 +89,7 @@ internal sealed class CollectionCommandScenarios : IApproverDirectory
     readonly AppModel model;
     readonly LineLimit limit = new();
     readonly Counter counter = new();
+    readonly Reprice reprice = new();
     readonly CommandService commands;
     readonly RecordService records;
     readonly Caller ann = new("ann", new HashSet<string>()) { Subject = "dev:ann" };
@@ -79,18 +100,19 @@ internal sealed class CollectionCommandScenarios : IApproverDirectory
         this.db = db;
         var lineLimit = new ContractDef("LineLimit", "shop", MetaKind.Rule, "Shop.CartLine", null, []);
         var count = new ContractDef("CountChanges", "shop", MetaKind.EventHandler, "", null, [], "Shop.CartChanged");
-        model = new AppModel("shop", "Shop", [new FeatureDef("shop", "Shop", [Product, Cart, CartLine], [])
+        var repriceContract = new ContractDef("Reprice", "shop", MetaKind.CommandHandler, "Shop.Order", null, []);
+        model = new AppModel("shop", "Shop", [new FeatureDef("shop", "Shop", [Product, Cart, CartLine, Order, OrderLine], [])
         {
-            Commands = [AddItem, AddOnce, ChangeItem, SetItem, RemoveItem],
-            Contracts = [lineLimit, count],
+            Commands = [AddItem, AddOnce, ChangeItem, SetItem, RemoveItem, AddOrderItem, RemoveOrderItem],
+            Contracts = [lineLimit, count, repriceContract],
             Events = [new EventDef("CartChanged", "shop", [])],
             Subscribers = [new SubscriberDef("Shop.CartChanged", "Shop.CountChanges", "shop")],
         }], [new DataSourceDef("default", "sqlite", null)]);
         var invoker = new InProcessInvoker([new BoundContract(SchemaMap.Contract(lineLimit, model), limit),
-            new BoundContract(SchemaMap.Contract(count, model), counter)]);
+            new BoundContract(SchemaMap.Contract(count, model), counter), new BoundContract(SchemaMap.Contract(repriceContract, model), reprice)]);
         db.Provider.RegisterTypeHandlers();
         using (var c = db.Open())
-            foreach (var e in new[] { Product, Cart, CartLine })
+            foreach (var e in new[] { Product, Cart, CartLine, Order, OrderLine })
                 c.Execute(string.Join("\n", SchemaOperation.ForNewEntity(e).Select(db.Provider.Ddl.Render)));
         new PlatformMigrationRunner(db.Provider.PlatformMigrations).Initialize((c, t) => new PlatformRegistrySynchronizer(db.Provider).Synchronize(model, c, t));
         var users = new PlatformUserStore(db.Provider);
@@ -340,6 +362,95 @@ internal sealed class CollectionCommandScenarios : IApproverDirectory
 
         var error = Assert.Single(r.Errors);
         Assert.Equal(("lines[0].quantity", "rule"), (error.Field, error.Code));
+    }
+
+    long NewOrder() => Create(Order, new { number = "O-1", lines = new object[] { new { product = p1, quantity = 1, sku = "S-P1" }, new { product = p2, quantity = 2, sku = "S-P2" } } });
+
+    /// <summary>The live lines of an order as (id, product, quantity, sku), in id order.</summary>
+    List<(long Id, long Product, int Quantity, string Sku)> OrderLines(long order)
+    {
+        using var c = db.Open();
+        return c.Query($"SELECT id, product_id, quantity, sku FROM shop_order_line WHERE order_id = {order} AND deleted_at IS NULL ORDER BY id")
+            .Select(r => ((long)Convert.ToInt64(r.id), (long)Convert.ToInt64(r.product_id), (int)Convert.ToInt32(r.quantity), (string)r.sku)).ToList();
+    }
+
+    static Dictionary<string, object?> V(params (string Key, object? Value)[] values) => values.ToDictionary(v => v.Key, v => v.Value);
+
+    /// <summary>"Re-price after adding a line": the handler sees the stored lines with their ids and the new line with id
+    /// null, only its key and quantity set; the lines it returns are written.</summary>
+    public void Handlers_see_the_proposed_collection()
+    {
+        var order = NewOrder();
+        var before = OrderLines(order);
+        reprice.Action = record =>
+        {
+            var lines = record.Children("lines");
+            Assert.Equal([before[0].Id, before[1].Id, null], lines.Select(l => l.Id));
+            Assert.Equal("S-P1", lines[0].Get<string>("sku"));
+            Assert.Equal(p3, lines[2].Ref("product")!.Id);
+            Assert.Equal("P3", lines[2].Ref("product")!.Display);
+            Assert.Equal(1, lines[2].Get<int>("quantity"));
+            Assert.Null(lines[2].Get<string?>("sku"));
+            return HandlerResult.Ok.SetChildren("lines", lines.Select(l => V(("id", l.Id), ("product", l.Ref("product")!.Id),
+                ("quantity", l.Get<int>("quantity")), ("sku", l.Get<string?>("sku") ?? "S-" + l.Ref("product")!.Display))));
+        };
+
+        var r = Run(AddOrderItem, order, new { product = p3, quantity = 1 });
+
+        Assert.True(r.IsOk, Errors(r));
+        Assert.Equal([.. before, (OrderLines(order)[2].Id, p3, 1, "S-P3")], OrderLines(order));
+    }
+
+    /// <summary>A handler that does not replace the collection gets the action's result written: a merge into a stored
+    /// line, which keeps its sku.</summary>
+    public void Without_a_replacement_the_action_is_written()
+    {
+        var order = NewOrder();
+        var before = OrderLines(order);
+
+        Assert.True(Run(AddOrderItem, order, new { product = p1, quantity = 4 }).IsOk);
+
+        Assert.Equal([before[0] with { Quantity = 5 }, before[1]], OrderLines(order));
+    }
+
+    /// <summary>A <c>fields:</c> handler that leaves the new line's required sku unset is an extension failure; nothing
+    /// is written.</summary>
+    public void A_handler_that_leaves_a_required_field_unset_fails()
+    {
+        var order = NewOrder();
+        var before = OrderLines(order);
+        reprice.Action = _ => HandlerResult.Ok;
+
+        var failure = Assert.Throws<ExtensionFailedException>(() => Run(AddOrderItem, order, new { product = p3, quantity = 1 }));
+
+        Assert.Contains("lines[2]", failure.Message);
+        Assert.Contains("SetChildren", failure.Message);
+        Assert.Equal(before, OrderLines(order));
+    }
+
+    /// <summary>"Collection command reads the proposed lines" (command-handlers): after a remove, the handler sees only
+    /// the lines that are left.</summary>
+    public void A_collection_command_handler_reads_the_proposed_lines()
+    {
+        var order = NewOrder();
+        var before = OrderLines(order);
+        IReadOnlyList<long?> seen = [];
+        reprice.Action = record =>
+        {
+            seen = record.Children("lines").Select(l => l.Id).ToList();
+            return HandlerResult.Ok;
+        };
+
+        Assert.True(Run(RemoveOrderItem, order, new { product = p2 }).IsOk);
+
+        Assert.Equal([before[0].Id], seen);
+        Assert.Equal([before[0]], OrderLines(order));
+    }
+
+    sealed class Reprice : CommandHandler
+    {
+        public Func<EntityRecord, HandlerResult> Action { get; set; } = _ => HandlerResult.Ok;
+        public override HandlerResult Handle(EntityRecord record, EntityRecord input, HandlerContext context) => Action(record);
     }
 
     sealed class LineLimit : Rule

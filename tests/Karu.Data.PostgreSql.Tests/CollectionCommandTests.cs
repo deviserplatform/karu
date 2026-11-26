@@ -25,4 +25,8 @@ public class CollectionCommandTests
     [PostgresFact] public void Lines_of_a_checked_out_cart() => Run(s => s.Lines_of_a_checked_out_cart());
     [PostgresFact] public void A_child_rule_refuses_the_item() => Run(s => s.A_child_rule_refuses_the_item());
     [PostgresFact] public void An_untouched_item_error_keeps_its_path() => Run(s => s.An_untouched_item_error_keeps_its_path());
+    [PostgresFact] public void Handlers_see_the_proposed_collection() => Run(s => s.Handlers_see_the_proposed_collection());
+    [PostgresFact] public void Without_a_replacement_the_action_is_written() => Run(s => s.Without_a_replacement_the_action_is_written());
+    [PostgresFact] public void A_handler_that_leaves_a_required_field_unset_fails() => Run(s => s.A_handler_that_leaves_a_required_field_unset_fails());
+    [PostgresFact] public void A_collection_command_handler_reads_the_proposed_lines() => Run(s => s.A_collection_command_handler_reads_the_proposed_lines());
 }

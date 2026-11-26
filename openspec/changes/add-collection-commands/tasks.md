@@ -68,10 +68,10 @@ Dependencies: after group 3.
 Files:
 - `src/Karu.Data/Records/SavePipeline.cs` (`Aggregates.ForHandler` gets the action's plan; the handler's `SetChildren` wins through `AggregateWriter.Merge`)
 - `src/Karu.Data/Records/AggregateWriter.cs` (`fields:` items: fields left out are not required before the handler; a handler that leaves them unset is an extension failure)
-- `tests/shared/CollectionCommandScenarios.cs`, `tests/shared/HandlerChildScenarios.cs`
+- `tests/shared/CollectionCommandScenarios.cs` (`HandlerChildScenarios.cs` stays unchanged: its order lines have no key on purpose, because its create handler merges duplicate products)
 
-- [ ] 4.1 The handler record of design D6, and the write of the action's plan or the handler's.
-- [ ] 4.2 Tests: the "Handlers see the proposed collection" scenario, "Collection command reads the proposed lines", and a `fields:` handler that leaves a required field unset.
+- [x] 4.1 The handler record of design D6, and the write of the action's plan or the handler's.
+- [x] 4.2 Tests: the "Handlers see the proposed collection" scenario, "Collection command reads the proposed lines", and a `fields:` handler that leaves a required field unset.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests --filter "CollectionCommand|HandlerChild" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "CollectionCommand|HandlerChild"`
 
