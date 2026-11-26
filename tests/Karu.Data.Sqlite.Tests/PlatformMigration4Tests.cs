@@ -45,7 +45,7 @@ public sealed class PlatformMigration4Tests
 
         new PlatformMigrationRunner(fixture.Provider.PlatformMigrations).Initialize();
 
-        Assert.Equal([1, 2, 3, 4, 5], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
         Assert.Equal(["Approver", "Approver"], db.Query<string>("SELECT source FROM karu_approval_assignment ORDER BY id"));
         Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_approval_step WHERE escalate_after IS NULL AND escalate_role IS NULL AND escalate_at IS NULL AND escalated_at IS NULL"));
         Assert.Equal(before, db.Query<string>(AuditSql).ToArray());

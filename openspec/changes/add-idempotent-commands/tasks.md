@@ -38,8 +38,8 @@ Files:
 - `docs/design/platform-tables.md`
 - `tests/Karu.Data.Sqlite.Tests/PlatformMigrationAcceptanceTests.cs`, `tests/Karu.Data.PostgreSql.Tests/PlatformMigrationAcceptanceTests.cs`
 
-- [ ] 2.1 The table of design D5 on both dialects, registered as script 6.
-- [ ] 2.2 Tests: the migration lists include `0006_command_requests.sql`; the unique constraint holds.
+- [x] 2.1 The table of design D5 on both dialects, registered as script 6.
+- [x] 2.2 Tests: the migration lists include `0006_command_requests.sql`; the unique constraint holds.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.Sqlite.Tests --filter PlatformMigration && dotnet test tests/Karu.Data.PostgreSql.Tests --filter PlatformMigration`
 

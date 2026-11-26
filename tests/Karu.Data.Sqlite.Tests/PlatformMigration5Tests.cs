@@ -56,7 +56,7 @@ public sealed class PlatformMigration5Tests
 
         new PlatformMigrationRunner(fixture.Provider.PlatformMigrations).Initialize();
 
-        Assert.Equal([1, 2, 3, 4, 5], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
         Assert.Equal(0, db.QuerySingle<int>("SELECT count(*) FROM karu_user_role"));
         foreach (var table in Tables.Where(table => table != "karu_platform_migrations"))
             Assert.Equal(before[table], Snapshot(db, table));

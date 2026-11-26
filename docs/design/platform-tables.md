@@ -3,10 +3,12 @@
 Tables the platform owns, apart from the tables of model entities. All names start with `karu_` (a reserved
 prefix, see the metamodel naming rule). They back approvals ([ADR-0025](../adr/0025-multi-step-approvals.md)),
 notifications ([ADR-0027](../adr/0027-notifications.md)) and the audit trail
-([ADR-0018](../adr/0018-cross-cutting-scope.md)). All of them are built: the runtime applies five platform migrations
-per provider (`0001_approvals.sql`, `0002_audit.sql`, `0003_notifications.sql`, `0004_jobs_and_escalation.sql`,
-`0005_user_roles.sql` in `src/Karu.Data.Sqlite` and `src/Karu.Data.PostgreSql`), written by add-approvals-engine,
-add-conditions-audit-row-filter, add-notifications, add-jobs-and-escalation and add-oidc-sign-in.
+([ADR-0018](../adr/0018-cross-cutting-scope.md)), and the request keys of idempotent commands
+([ADR-0032](../adr/0032-idempotent-commands.md)). The runtime applies six platform migrations per provider
+(`0001_approvals.sql`, `0002_audit.sql`, `0003_notifications.sql`, `0004_jobs_and_escalation.sql`,
+`0005_user_roles.sql`, `0006_command_requests.sql` in `src/Karu.Data.Sqlite` and `src/Karu.Data.PostgreSql`), written
+by add-approvals-engine, add-conditions-audit-row-filter, add-notifications, add-jobs-and-escalation, add-oidc-sign-in
+and add-idempotent-commands.
 
 ## Rules
 
@@ -34,6 +36,8 @@ erDiagram
     karu_user ||--o{ karu_notification : "is recipient"
     karu_user |o--o{ karu_audit_entry : "acts in"
     karu_user ||--o{ karu_user_role : "holds"
+    karu_user |o--o{ karu_command_request : "sent"
+    karu_entity_type ||--o{ karu_command_request : "record of"
     karu_entity_type ||--o{ karu_audit_entry : "audited record of"
     karu_audit_entry |o--o{ karu_audit_entry : "caused"
     karu_audit_entry ||--o{ karu_audit_change : "changes"
@@ -177,6 +181,17 @@ Built on SQLite and PostgreSQL (add-jobs-and-escalation, archived 2026-11-14): p
   (`actor_kind` `System`) and the `escalated` notification rows; `escalated_at` is set in the same transaction, which is
   why a step escalates once. A step with nobody to add keeps `escalated_at` NULL and is tried again at the next run.
 - Not built: a run admin view or API, retention of run rows, a job store shared by several runtimes.
+
+## Command requests (change: add-idempotent-commands)
+
+Platform migration 6 (`0006_command_requests.sql`, one per provider) adds `karu_command_request`.
+
+| Table | Columns | Notes |
+| --- | --- | --- |
+| `karu_command_request` | `id` PK, `entity_type_id` FK→`karu_entity_type`, `record_id`, `command_name` (*snapshot*), `request_key`, `actor_id` NULL FK→`karu_user`, `input_hash`, `created_at` | One row per successful run of an idempotent command, written in the command's transaction. Unique `(entity_type_id, record_id, command_name, request_key)`. `input_hash` is the SHA-256 (64 hex characters) of the other inputs. `actor_id` is null for a caller who is not a persisted user. Checks: `record_id > 0`, non-empty `command_name` and `request_key`. Append-only, no soft delete. |
+
+- A repeated request matches on the unique key. It is a replay when `actor_id` and `input_hash` are equal too; otherwise the key was reused (409).
+- Not built: retention of old rows (`created_at` allows a purge later).
 
 ## Transaction rule
 

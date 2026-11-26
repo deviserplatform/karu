@@ -13,7 +13,7 @@ In the ecommerce sample this takes three handlers, a unique column on Order, and
 
 - **`idempotent: <input>` on a custom command** names one of its required string inputs as the request key. For example `Checkout: { on: Cart, idempotent: requestKey, input: { requestKey: RequestKey } }`.
 - **Replays.**
-  - The platform keeps one row per successful run of an idempotent command: the command, the record, the key, the caller and a hash of the other inputs. It is written in the command's own transaction.
+  - The platform keeps one row per successful run of an idempotent command: the record, the command, the key, the caller and a hash of the other inputs. It is written in the command's own transaction.
   - A request with a stored key, the same record and the same other input answers like a success, with the record as it is now. Nothing runs again: no handler, no write, no audit entry, no event.
   - The replay check comes after the record's live check and input validation, and before availability. So a replayed checkout succeeds even though the cart is no longer Open.
   - The same key with other input, or from another caller, is 409 `requestKeyReused` and runs nothing.
