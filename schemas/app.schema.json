@@ -46,9 +46,14 @@
             "additionalProperties": {
               "type": ["string", "object"],
               "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
-              "description": "The child entity, or { entity: <Entity>, readonlyWhen: <condition on the root> }.",
+              "description": "The child entity, or { entity: <Entity>, key: <field>, readonlyWhen: <condition on the root> }.",
               "properties": {
                 "entity": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][A-Za-z0-9]*$",
+                  "description": "The child field that identifies an item in the collection; two live items of one root never share it."
+                },
                 "readonlyWhen": {
                   "$ref": "#/definitions/condition",
                   "description": "While this condition on the stored root is true, the collection cannot be changed."
@@ -267,6 +272,30 @@
               "type": "string",
               "pattern": "^[a-z][A-Za-z0-9]*$",
               "description": "The required string input that carries a request key. A repeated request with the same key, caller and input answers like the first and runs nothing; the same key with other input is 409."
+            },
+            "collection": {
+              "type": "object",
+              "description": "Edits one item of a child collection of the record, found by the collection's key. The input is derived from the child entity.",
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$", "description": "The collection, which declares a key." },
+                "action": { "type": "string", "enum": ["add", "change", "remove"], "description": "Add an item, change the item with the key, or remove it." },
+                "merge": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "description": "On add and change: when the item's key is already there, these number fields are added to that item.",
+                  "patternProperties": { "^[a-z][A-Za-z0-9]*$": { "type": "string", "enum": ["sum"] } },
+                  "additionalProperties": false
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+                  "description": "On add and change: the child fields the command takes besides the key; a handler fills the others."
+                }
+              },
+              "required": ["name", "action"],
+              "additionalProperties": false
             }
           },
           "required": ["on"],

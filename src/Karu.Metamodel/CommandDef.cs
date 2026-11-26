@@ -67,14 +67,24 @@ public sealed record CommandDef
     /// <param name="handler">Qualified name of the command handler contract, e.g. Catalogue.ApplyPriceChange; null when
     /// the command has none.</param>
     /// <param name="emits">Qualified names of the events the command fires, in declaration order; empty when null.</param>
+    /// <param name="collection">The collection item the command edits (add-collection-commands); null when none. Its
+    /// input must be the derived input: the key, the fields, then the new-key input on change.</param>
     public CommandDef(
         string name, string feature, string entity, CommandKind kind, TransitionDef? transition, ConditionDef? availableWhen,
         IReadOnlyList<FieldDef> input, IReadOnlyList<SetDef> sets, IReadOnlyList<string> roles,
-        string? handler = null, IReadOnlyList<string>? emits = null)
+        string? handler = null, IReadOnlyList<string>? emits = null, CollectionActionDef? collection = null)
     {
         if (!entity.Contains('.')) throw new ArgumentException($"Command {name}: the entity must be qualified, e.g. Catalogue.Product", nameof(entity));
-        if (kind == CommandKind.Custom && transition == null && sets.Count == 0 && handler == null)
-            throw new ArgumentException($"Command {name} declares neither a transition, sets nor a handler");
+        if (kind == CommandKind.Custom && transition == null && sets.Count == 0 && handler == null && collection == null)
+            throw new ArgumentException($"Command {name} declares neither a transition, sets, a handler nor a collection action");
+        if (collection != null)
+        {
+            if (kind != CommandKind.Custom || transition != null || sets.Count > 0)
+                throw new ArgumentException($"Command {name}: a collection action belongs to a custom command without a transition or sets");
+            string[] derived = [collection.Key, .. collection.Fields, .. collection.NewKeyInput is { } nk ? [nk] : Array.Empty<string>()];
+            if (!input.Select(f => f.Name).SequenceEqual(derived))
+                throw new ArgumentException($"Command {name}: the input of a collection action must be {string.Join(", ", derived)}", nameof(input));
+        }
         if (handler != null && !handler.Contains('.'))
             throw new ArgumentException($"Command {name}: the handler must be a qualified contract name, e.g. Catalogue.ApplyPriceChange", nameof(handler));
         emits ??= [];
@@ -97,6 +107,7 @@ public sealed record CommandDef
         Roles = roles.ToArray();
         Handler = handler;
         Emits = emits.ToArray();
+        Collection = collection;
         Label = new Label($"{feature}.commands.{name}", Naming.LabelText(name));
     }
 
@@ -111,6 +122,7 @@ public sealed record CommandDef
         get => _idempotent;
         init => _idempotent = value is null ? null
             : Kind != CommandKind.Custom ? throw new ArgumentException($"Command {Name} of kind {Kind} cannot be idempotent")
+            : Collection != null ? throw new ArgumentException($"Command {Name} edits a collection item, so it cannot be idempotent")
             : Input.Any(f => f.Name == value && f.Type == FieldType.String && f.Required) ? value
             : throw new ArgumentException($"Command {Name}: the idempotent input '{value}' must be a declared, required string input");
     }
@@ -133,6 +145,8 @@ public sealed record CommandDef
     public string? Handler { get; }
     /// <summary>Qualified names of the events the command fires, in declaration order; empty when none.</summary>
     public IReadOnlyList<string> Emits { get; }
+    /// <summary>The collection item the command edits (add-collection-commands); null when it edits none.</summary>
+    public CollectionActionDef? Collection { get; }
     /// <summary>Key <c>&lt;feature&gt;.commands.&lt;Name&gt;</c>, text from the name, e.g. "Publish product".</summary>
     public Label Label { get; }
 

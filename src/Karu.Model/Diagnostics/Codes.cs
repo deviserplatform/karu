@@ -111,6 +111,13 @@ public static class Codes
     /// <summary>A command's <c>idempotent</c> is on a <c>kind</c> command, or names no declared, required string input
     /// (add-idempotent-commands design D1).</summary>
     public const string IdempotentKey = "KARU336";
+    /// <summary>A collection's <c>key</c> names no required, non-computed scalar field of the child entity of type ref,
+    /// string, int, enum or date (add-collection-commands design D2).</summary>
+    public const string CollectionKey = "KARU337";
+    /// <summary>A command's <c>collection</c> block is invalid: a kind command, an unknown collection or one without a key,
+    /// a declared input, sets, transition or idempotent beside it, a bad merge or fields entry, a required child field
+    /// that nothing fills, or a new-key input named like a child field (add-collection-commands design D3).</summary>
+    public const string CollectionCommand = "KARU338";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

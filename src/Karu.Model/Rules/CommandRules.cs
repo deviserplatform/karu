@@ -6,7 +6,7 @@ using Karu.Model.Yaml;
 namespace Karu.Model.Rules;
 
 /// <summary>State machine and command rules (design D3): state machine targets, states and defaults (KARU801–803),
-/// command <c>on</c> (KARU310/311), names (KARU305/505), shape (KARU807, counting <c>handler</c>), transitions (KARU804–806), <c>sets</c>
+/// command <c>on</c> (KARU310/311), names (KARU305/505), shape (KARU807, counting <c>handler</c> and <c>collection</c>), transitions (KARU804–806), <c>sets</c>
 /// (KARU808/809, a computed target included), <c>rules</c> on a delete command (KARU904), input fields (KARU301–311,
 /// and KARU903 for <c>computed</c>/<c>stored</c>), and the conditions <c>availableWhen</c> and <c>readonlyWhen</c>
 /// (KARU320–323). A feature whose application file has YAML or schema errors is skipped, so one broken key does not
@@ -204,10 +204,12 @@ static class CommandRules
             var kind = (c["kind"] as YScalar)?.Value;
             var transitionKey = c.KeyOf("transition");
 
-            // Shape (KARU807): rules and emits alone do nothing; a handler does (add-handlers-and-events D4).
-            if (kind == null && transitionKey == null && c.KeyOf("sets") == null && c.KeyOf("handler") == null)
+            // Shape (KARU807): rules and emits alone do nothing; a handler does (add-handlers-and-events D4), and so does a
+            // collection action (add-collection-commands D3).
+            var collectionCommand = c.KeyOf("collection") != null;
+            if (kind == null && transitionKey == null && c.KeyOf("sets") == null && c.KeyOf("handler") == null && !collectionCommand)
                 diags.Add(Diagnostic.Error(key, Codes.CommandShape,
-                    $"{ctx} does nothing: a command declares 'transition', 'sets', 'handler' or 'kind'"));
+                    $"{ctx} does nothing: a command declares 'transition', 'sets', 'handler', 'collection' or 'kind'"));
             if (kind != null)
             {
                 if (transitionKey != null)
@@ -230,11 +232,12 @@ static class CommandRules
                 diags.Add(Diagnostic.Error(fieldKey, Codes.CommandShape,
                     $"{ctx} declares 'field', which names the state field of a transition, but has no 'transition'; remove 'field'"));
 
-            // Input fields: the entity field rules.
+            // Input fields: the entity field rules. A collection command's input is derived from child fields, which the
+            // entity rules have checked, and CollectionCommandRules reports what is wrong with its block (KARU338).
             var inputs = c["input"] as YMap;
-            if (c["idempotent"] is YScalar idempotent) CheckIdempotent(ctx, kind, idempotent, inputs, diags);
+            if (c["idempotent"] is YScalar idempotent && !collectionCommand) CheckIdempotent(ctx, kind, idempotent, inputs, diags);
             var columns = new Dictionary<string, string>();
-            foreach (var (inputKey, inputNode) in inputs?.Entries ?? [])
+            foreach (var (inputKey, inputNode) in collectionCommand ? [] : inputs?.Entries ?? [])
             {
                 NameRules.CheckField(inputKey, columns, diags, reference: inputNode is YMap m && m["ref"] != null);
                 if (inputNode is not YMap input) continue;

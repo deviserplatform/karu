@@ -23,7 +23,7 @@ commands:
     availableWhen: { status: Open }
 ```
 
-`key` only exists in the long form of a collection entry. The metamodel keeps it as `ChildCollectionDef.Key` and the command's block as `CommandDef.Collection` (`CollectionActionDef`: collection name, action, merge fields, input fields).
+`key` only exists in the long form of a collection entry. The checks and the derived input live in `CollectionCommandRules`, which runs right after the field-type expansion, so every later rule and the builder see an ordinary `input`. The command rules skip the input checks of a collection command, because the child's field rules already ran. The metamodel keeps it as `ChildCollectionDef.Key` and the command's block as `CommandDef.Collection` (`CollectionActionDef`: collection name, action, merge fields, input fields).
 
 ## D2. The key (KARU337)
 
@@ -55,7 +55,7 @@ The builder expands the block into ordinary `CommandDef.Input` fields before the
 - `change`: the same, then `new<Key>` (`newProduct`): the key's type, optional;
 - `remove`: the key only.
 
-Writable means not the owner field, not computed and not a platform field. Each input is the child's `FieldDef` with its constraints, requiredness and default, labelled with the child field's label (`Sales.CartLine.quantity`). `new<Key>` gets the label text "New <key label>". So input validation, reference reachability (ownership), the UI form, the effective UI command and scenarios need no change.
+Writable means not the owner field, not computed, not a platform field and not a value field, because command inputs hold no value fields. A required value field of the child therefore needs a handler, or the command is KARU338. Each input is the child's `FieldDef` with its constraints, requiredness and default, labelled with the child field's label (`Sales.CartLine.quantity`). `new<Key>` gets the label text "New <key label>". So input validation, reference reachability (ownership), the UI form, the effective UI command and scenarios need no change.
 
 ## D5. Where the action runs
 

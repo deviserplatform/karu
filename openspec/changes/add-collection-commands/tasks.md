@@ -22,13 +22,13 @@ Files:
 - `schemas/app.schema.json` (`key` on a collection entry; `collection` with `name`, `action`, `merge`, `fields` on a command)
 - `src/Karu.Metamodel/ChildCollectionDef.cs` (`Key`), `src/Karu.Metamodel/CollectionActionDef.cs` (new), `src/Karu.Metamodel/CommandDef.cs` (`Collection`; a custom command with only `collection` is accepted)
 - `src/Karu.Model/MetamodelBuilder.cs` (reads both keys; derives the input of design D4)
-- `src/Karu.Model/Rules/AggregateRules.cs` (KARU337), `src/Karu.Model/Rules/CommandRules.cs` (KARU338), `src/Karu.Model/Diagnostics/Codes.cs`
-- `tests/Karu.Metamodel.Tests/` (`CommandDef` with a collection action), `tests/Karu.Model.Tests/CollectionCommandTests.cs` (new)
+- `src/Karu.Model/Rules/CollectionCommandRules.cs` (new: KARU337, KARU338 and the derived input), `src/Karu.Model/Rules/ModelRules.cs`, `src/Karu.Model/Rules/CommandRules.cs` (shape counts `collection`; no input checks on a collection command), `src/Karu.Model/Diagnostics/Codes.cs`
+- `tests/Karu.Metamodel.Tests/CollectionActionMetamodelTests.cs` (new), `tests/Karu.Model.Tests/CollectionCommandTests.cs` (new), and the shape and allowed-keys messages in existing tests
 
-- [ ] 1.1 Schema and metamodel types. The builder sets `Key` and `Collection`.
-- [ ] 1.2 Derived input (design D4): order, constraints, requiredness, labels, and `new<Key>` on change.
-- [ ] 1.3 KARU337 (design D2) and every KARU338 case of design D3, each at its key.
-- [ ] 1.4 Tests: the declaration, merge, fields and derived input scenarios, and each KARU337 and KARU338 case.
+- [x] 1.1 Schema and metamodel types. The builder sets `Key` and `Collection`.
+- [x] 1.2 Derived input (design D4): order, constraints, requiredness, labels, and `new<Key>` on change.
+- [x] 1.3 KARU337 (design D2) and every KARU338 case of design D3, each at its key.
+- [x] 1.4 Tests: the declaration, merge, fields and derived input scenarios, and each KARU337 and KARU338 case.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Model.Tests --filter CollectionCommand`
 

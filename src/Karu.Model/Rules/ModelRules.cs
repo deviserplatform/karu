@@ -21,6 +21,8 @@ public static class ModelRules
             .OrderBy(l => l.MaxDecimalPrecision).ToList();
         // Short and typed fields become long-form fields before any rule reads them (add-field-types design D5).
         FieldTypeExpansion.Apply(model, limits);
+        // Collection commands get their input from the child entity before any rule reads it (add-collection-commands D4).
+        CollectionCommandRules.Apply(model);
         foreach (var f in model.Features) NameRules.CheckFeatureFolder(f.Item, diags);
         var tables = new Dictionary<string, string>();
         var symbols = CommandRules.Symbols(model);

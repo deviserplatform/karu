@@ -347,7 +347,7 @@ public static partial class MetamodelBuilder
                 : BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value)));
         var children = ((node["children"] as YMap)?.Entries ?? [])
             .Select(c => new ChildCollectionDef(c.Key.Value, Qualify(feature, ChildLocal(ChildEntityName(c.Value))),
-                Label.ForField(feature, entity, c.Key.Value)))
+                Label.ForField(feature, entity, c.Key.Value), Key: OptionalText((c.Value as YMap)?["key"])))
             .ToArray();
         FieldDef? ownerField = null;
         if (owner is { } o)
@@ -462,8 +462,14 @@ public static partial class MetamodelBuilder
             transition = new TransitionDef(field, from, Text(t["to"]));
         }
         var availableWhen = c["availableWhen"] is { } w ? Condition(entity, w, $"command '{name}' availableWhen", entities) : null;
+        var collection = c["collection"] is YMap block ? CollectionAction(entity, block, c["input"] as YMap) : null;
+        // A collection command's input is derived from the child (CollectionCommandRules): it carries the child fields'
+        // labels, and the new-key input a label of the command's own (add-collection-commands D4).
+        var child = collection is null ? null : ChildLocal(entity.Children.First(x => x.Name == collection.Collection).Entity);
         var input = ((c["input"] as YMap)?.Entries ?? [])
-            .Select(e => BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders, commandInput: true))
+            .Select(e => child != null && e.Key.Value != collection!.NewKeyInput
+                ? BuildField(entity.Feature, child, e.Key.Value, (YMap)e.Value, folders, commandInput: true)
+                : BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders, commandInput: true))
             .ToArray();
         var sets = ((c["sets"] as YMap)?.Entries ?? [])
             .Select(e => new SetDef(e.Key.Value, SetToken.TryParse(Text(e.Value))
@@ -483,12 +489,32 @@ public static partial class MetamodelBuilder
             null => [],
             _ => throw new InvalidOperationException($"Unvalidated emits of command '{name}'"),
         };
-        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles, handler, emits)
+        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles, handler, emits, collection)
         {
             Rules = rules,
             SystemOnly = systemOnly,
             Idempotent = OptionalText(c["idempotent"]),
         };
+    }
+
+    /// <summary>The <c>collection</c> block of a command on <paramref name="root"/>. The fields it takes are the derived
+    /// input between the key and the new-key input (CollectionCommandRules has checked the block and written that input).</summary>
+    static CollectionActionDef CollectionAction(EntityDef root, YMap block, YMap? input)
+    {
+        var name = Text(block["name"]);
+        var key = root.Children.First(x => x.Name == name).Key
+            ?? throw new InvalidOperationException($"Unvalidated collection '{name}' without a key on '{root.Name}'");
+        var action = Text(block["action"]) switch
+        {
+            "add" => Karu.Metamodel.CollectionAction.Add,
+            "change" => Karu.Metamodel.CollectionAction.Change,
+            "remove" => Karu.Metamodel.CollectionAction.Remove,
+            var a => throw new InvalidOperationException($"Unvalidated collection action '{a}'"),
+        };
+        var newKey = action == Karu.Metamodel.CollectionAction.Change ? CollectionActionDef.NewKeyName(key) : null;
+        var fields = (input?.Entries ?? []).Select(e => e.Key.Value).Where(n => n != key && n != newKey).ToArray();
+        var merge = ((block["merge"] as YMap)?.Entries ?? []).Select(e => e.Key.Value).ToArray();
+        return new CollectionActionDef(name, action, key, fields, merge);
     }
 
     // Approval references are semantically checked by ApprovalRules (group 3). Guards here reject

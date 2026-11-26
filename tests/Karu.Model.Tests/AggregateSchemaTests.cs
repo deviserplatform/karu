@@ -33,7 +33,7 @@ public class AggregateSchemaTests
         Assert.Equal(2, errors.Count);
         var unknown = Assert.Single(errors, d => d.Code == Codes.UnknownKey);
         Assert.Equal((7, 20), (unknown.Line, unknown.Col));
-        Assert.Equal("unknown key 'entiy' in collection 'addresses' of entity 'Customer'. Did you mean 'entity'? Allowed keys: entity, readonlyWhen",
+        Assert.Equal("unknown key 'entiy' in collection 'addresses' of entity 'Customer'. Did you mean 'entity'? Allowed keys: entity, key, readonlyWhen",
             unknown.Message);
         var missing = Assert.Single(errors, d => d.Code == Codes.MissingRequired);
         Assert.Equal((7, 7), (missing.Line, missing.Col));
