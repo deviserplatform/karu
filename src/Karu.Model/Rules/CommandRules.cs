@@ -67,6 +67,33 @@ static class CommandRules
         }
     }
 
+    /// <summary>KARU336 (add-idempotent-commands D1): <c>idempotent</c> names a declared, required string input of a custom
+    /// command.</summary>
+    static void CheckIdempotent(string ctx, string? kind, YScalar idempotent, YMap? inputs, List<Diagnostic> diags)
+    {
+        var prefix = $"{ctx} is idempotent: '{idempotent.Value}' must name a required string input that carries the request key";
+        if (kind != null)
+        {
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey,
+                $"{ctx} has kind: {kind}, and a standard command takes no input, so it cannot be idempotent; remove 'idempotent', or make it a custom command"));
+            return;
+        }
+        if (inputs?[idempotent.Value] is not { } node)
+        {
+            var strings = (inputs?.Entries ?? []).Where(e => e.Value is YMap m && m["type"] is YScalar { Value: "string" }).Select(e => e.Key.Value);
+            var s = ReferenceRules.Suggest(idempotent.Value, strings);
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey,
+                $"{prefix}, but the command has no input '{idempotent.Value}'" + (s != null ? $"; did you mean '{s}'?" : $"; add e.g. input: {{ {idempotent.Value}: {{ type: string, max: 128, required: true }} }}")));
+            return;
+        }
+        if (node is not YMap input) return;   // reported by the schema check
+        if (input["type"] is not YScalar { Value: "string" } || input["ref"] != null)
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey, $"{prefix}, but '{idempotent.Value}' is not a string input"));
+        else if (input["required"] is not YScalar { Value: "true" })
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey,
+                $"{prefix}, but '{idempotent.Value}' is optional; make it required (drop the '?' or add required: true)"));
+    }
+
     /// <summary>The file has YAML (1xx) or schema (2xx) errors.</summary>
     internal static bool HasStructuralErrors(string file, List<Diagnostic> diags) =>
         diags.Any(d => d.Severity == Severity.Error && d.File == file
@@ -205,6 +232,7 @@ static class CommandRules
 
             // Input fields: the entity field rules.
             var inputs = c["input"] as YMap;
+            if (c["idempotent"] is YScalar idempotent) CheckIdempotent(ctx, kind, idempotent, inputs, diags);
             var columns = new Dictionary<string, string>();
             foreach (var (inputKey, inputNode) in inputs?.Entries ?? [])
             {

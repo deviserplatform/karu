@@ -22,9 +22,9 @@ Files:
 - `src/Karu.Model/Rules/CommandRules.cs`, `src/Karu.Model/Diagnostics/Codes.cs` (KARU336)
 - `tests/Karu.Model.Tests/IdempotentCommandTests.cs` (new)
 
-- [ ] 1.1 Schema and metamodel; the builder sets `Idempotent`.
-- [ ] 1.2 KARU336: on a `kind` command; no such input; not a string; not required.
-- [ ] 1.3 Tests: the declaration scenarios and each KARU336 case at `idempotent`.
+- [x] 1.1 Schema and metamodel; the builder sets `Idempotent`.
+- [x] 1.2 KARU336: on a `kind` command; no such input; not a string; not required.
+- [x] 1.3 Tests: the declaration scenarios and each KARU336 case at `idempotent`.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Model.Tests --filter IdempotentCommand`
 

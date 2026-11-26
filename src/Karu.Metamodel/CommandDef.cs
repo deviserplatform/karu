@@ -103,6 +103,19 @@ public sealed record CommandDef
     /// <summary>Platform-only permission, never an ordinary application role.</summary>
     public bool SystemOnly { get; init; }
 
+    /// <summary>The input that carries the request key of an idempotent command (add-idempotent-commands D1): a
+    /// declared, required string input; null when the command is not idempotent.</summary>
+    /// <exception cref="ArgumentException">On a kind command, or the input is not a required string input.</exception>
+    public string? Idempotent
+    {
+        get => _idempotent;
+        init => _idempotent = value is null ? null
+            : Kind != CommandKind.Custom ? throw new ArgumentException($"Command {Name} of kind {Kind} cannot be idempotent")
+            : Input.Any(f => f.Name == value && f.Type == FieldType.String && f.Required) ? value
+            : throw new ArgumentException($"Command {Name}: the idempotent input '{value}' must be a declared, required string input");
+    }
+    readonly string? _idempotent;
+
     public string Name { get; }
     /// <summary>Folder name of the declaring feature (the command URL segment), e.g. catalogue.</summary>
     public string Feature { get; }

@@ -108,6 +108,9 @@ public static class Codes
     /// <summary>A command's <c>sets</c> targets the owner field of its entity, which only the platform sets
     /// (add-record-ownership design D4).</summary>
     public const string OwnerSet = "KARU335";
+    /// <summary>A command's <c>idempotent</c> is on a <c>kind</c> command, or names no declared, required string input
+    /// (add-idempotent-commands design D1).</summary>
+    public const string IdempotentKey = "KARU336";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

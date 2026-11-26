@@ -487,6 +487,7 @@ public static partial class MetamodelBuilder
         {
             Rules = rules,
             SystemOnly = systemOnly,
+            Idempotent = OptionalText(c["idempotent"]),
         };
     }
 

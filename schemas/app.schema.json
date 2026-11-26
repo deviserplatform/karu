@@ -262,6 +262,11 @@
               "minItems": 1,
               "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
               "description": "The event, or a list of events, of this feature that the command fires after its write."
+            },
+            "idempotent": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "description": "The required string input that carries a request key. A repeated request with the same key, caller and input answers like the first and runs nothing; the same key with other input is 409."
             }
           },
           "required": ["on"],
