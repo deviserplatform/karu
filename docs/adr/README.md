@@ -37,5 +37,6 @@ MADR format. Source: [design plan](../design/karu-design-plan.md).
 | [0031](0031-record-ownership.md) | Record ownership in the application model: `ownership` on an entity, enforced through the row-filter path | Proposed (add-record-ownership) |
 | [0032](0032-idempotent-commands.md) | Idempotent commands: `idempotent: <input>` and a platform request table; replays run nothing | Proposed (add-idempotent-commands) |
 | [0033](0033-collection-commands.md) | Collection keys and collection commands: `key` on a child collection, `collection: { name, action }` on a custom command | Proposed (add-collection-commands; amends ADR-0023) |
-| [0036](0036-model-style-and-formatter.md) | One model style, enforced by `karu fmt`, and application-wide types; the format stays YAML | Proposed (add-model-format; numbers 0034 and 0035 are reserved for changes 5 and 6) |
+| [0034](0034-reference-snapshots-and-conditions.md) | Reference snapshots (`snapshot: <path>`, copied when the reference is set, then read-only) and reference conditions (`refWhen`, checked when the reference is set or changed) | Proposed (add-reference-snapshot) |
+| [0036](0036-model-style-and-formatter.md) | One model style, enforced by `karu fmt`, and application-wide types; the format stays YAML | Proposed (add-model-format; number 0035 is reserved for change 6) |
 | [0037](0037-row-filters-in-yaml.md) | Row filters in YAML (`rowFilter: { where, staff }`, staff and `System` see every record); rules in YAML and conditions that compare two fields deferred | Proposed (add-yaml-row-filters) |
