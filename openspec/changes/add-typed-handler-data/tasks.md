@@ -41,9 +41,16 @@ Files:
 - `src/Karu.Extensions.Generator/HandlerEmission.cs` (`withContext` reads the new lists instead of `HasData`; output unchanged)
 - `tests/Karu.Extensions.Generator.Tests` (`ProjectionParityTests` for queries, `GeneratorDiagnosticTests` for KARUG002, `IncrementalGenerationTests` for a changed query)
 
-- [ ] 2.1 Project queries and the three lists; unresolvable or ineligible targets emit nothing (D7).
-- [ ] 2.2 KARUG002 at a cross-feature `data:` entry whose feature is not supplied.
-- [ ] 2.3 Tests: the "Cross-feature target without its file" scenario; the parity of query parameter types with the runtime loader; goldens unchanged; an edited query invalidates only its file's projection.
+- [x] 2.1 Project queries and the three lists; unresolvable or ineligible targets emit nothing (D7).
+- [x] 2.2 KARUG002 at a cross-feature `data:` entry whose feature is not supplied.
+- [x] 2.3 Tests: the "Cross-feature target without its file" scenario; the parity of query parameter types with the runtime loader; goldens unchanged; an edited query invalidates only its file's projection.
+
+Notes (group 2):
+- `Contract.HasData` stays (the `data:` node is present) beside the three lists, so a handler's typed base keeps exactly today's context overload, also for `data: {}`.
+- The generator has no `InternalsVisibleTo`, so the projection is tested through its output: the parity of query parameter types with the runtime loader moved to group 3 (`HandlerDataGenerationTests`), where the typed signatures exist.
+- Query parameters are `type` (string, int, decimal, bool, date, datetime) or `ref`. The loader has no enum parameter (`MetamodelBuilder.BuildParams`), so D3's enum row does not apply. Defaults apply to enum fields only (KARU312), so D6's "has a default" means an enum default, on the field or its named type.
+- Collection commands (ADR-0033) are custom but take a collection item, not their `input:` fields: they get no typed call (use `Run`).
+- Group 1's tests are in `tests/Karu.Extensions.Testing.Tests/HandlerDataHelperTests.cs` (fixture `fixtures/handler-data`): `Karu.Extensions.Tests` does not reference `FakeHandlerData`.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Generator.Tests -p:UseSharedCompilation=false`
 

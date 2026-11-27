@@ -116,4 +116,19 @@ public class IncrementalGenerationTests
         Assert.ThrowsAny<OperationCanceledException>(() => GeneratorTest.Driver(new ModelText("/catalogue.app.yaml", EntityViewTests.Model))
             .RunGenerators(GeneratorTest.Compilation(), cancellation.Token));
     }
+
+    [Fact]
+    public void Editing_a_query_reparses_only_its_file()
+    {
+        const string catalogue = "entities: {Stock: {fields: {onHand: {type: int}}}}\nqueries: {StockByProduct: {from: Stock, select: [id], params: {productId: {type: int}}}}";
+        var first = new ModelText("/catalogue.app.yaml", catalogue);
+        var second = new ModelText("/sales.app.yaml",
+            "entities: {Cart: {}}\ncontracts: {PlaceOrder: {kind: commandHandler, input: Cart, data: {queries: [Catalogue.StockByProduct]}}}\ncommands: {Checkout: {on: Cart, handler: PlaceOrder}}");
+        var compilation = GeneratorTest.Compilation();
+        var driver = GeneratorTest.Driver(first, second).RunGenerators(compilation);
+        driver = driver.ReplaceAdditionalText(first, new ModelText(first.Path, catalogue.Replace("type: int", "type: string"))).RunGenerators(compilation);
+        var outputs = Assert.Single(driver.GetRunResult().Results).TrackedSteps["Parse"].SelectMany(s => s.Outputs).ToArray();
+        Assert.Equal(1, outputs.Count(o => o.Reason == IncrementalStepRunReason.Cached));
+        Assert.Equal(1, outputs.Count(o => o.Reason == IncrementalStepRunReason.Modified));
+    }
 }

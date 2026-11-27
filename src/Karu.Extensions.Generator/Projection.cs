@@ -28,9 +28,10 @@ internal sealed class Feature : IEquatable<Feature>
 {
     internal Feature(ModelInput input, string qualifier, IEnumerable<Entity> entities, IEnumerable<Contract> contracts,
         IEnumerable<Command> commands, IEnumerable<Event> events, IEnumerable<Diagnostic> diagnostics, IEnumerable<ValueObject>? valueObjects = null,
-        IEnumerable<NamedType>? types = null, bool manifest = false)
+        IEnumerable<NamedType>? types = null, bool manifest = false, IEnumerable<Query>? queries = null)
     {
         IsManifest = manifest;
+        Queries = (queries ?? Array.Empty<Query>()).ToImmutableArray();
         Input = input; Qualifier = qualifier; Entities = entities.ToImmutableArray(); Contracts = contracts.ToImmutableArray(); Commands = commands.ToImmutableArray(); Events = events.ToImmutableArray();
         Diagnostics = diagnostics.ToImmutableArray();
         ValueObjects = (valueObjects ?? Array.Empty<ValueObject>()).ToImmutableArray();
@@ -46,6 +47,8 @@ internal sealed class Feature : IEquatable<Feature>
     internal ImmutableArray<ValueObject> ValueObjects { get; }
     /// <summary>The feature's <c>types:</c> (add-field-types design D1).</summary>
     internal ImmutableArray<NamedType> Types { get; }
+    /// <summary>The feature's YAML <c>queries:</c>, as handler data targets (add-typed-handler-data design D7).</summary>
+    internal ImmutableArray<Query> Queries { get; }
     /// <summary>True for the application manifest <c>app.yaml</c>: it holds only the application types
     /// (add-model-format design D5) and generates nothing itself.</summary>
     internal bool IsManifest { get; }
@@ -56,26 +59,50 @@ internal sealed class Feature : IEquatable<Feature>
 
 internal sealed class Entity
 {
-    internal Entity(string name, ModelYamlNode node, IEnumerable<Field> fields) { Name = name; Node = node; Fields = fields.ToImmutableArray(); }
+    internal Entity(string name, ModelYamlNode node, IEnumerable<Field> fields, string? ownerField = null, IEnumerable<ChildCollection>? children = null)
+    {
+        Name = name; Node = node; Fields = fields.ToImmutableArray(); OwnerField = ownerField;
+        Children = (children ?? Array.Empty<ChildCollection>()).ToImmutableArray();
+    }
     internal string Name { get; }
     internal ModelYamlNode Node { get; }
     internal ImmutableArray<Field> Fields { get; }
+    /// <summary>The field of <c>ownership: { field }</c> (ADR-0031), which trusted code may supply on create; null otherwise.</summary>
+    internal string? OwnerField { get; }
+    /// <summary>The entity's <c>children:</c> collections, in declaration order.</summary>
+    internal ImmutableArray<ChildCollection> Children { get; }
+    /// <summary>The same entity with other fields (resolution never changes the rest).</summary>
+    internal Entity With(IEnumerable<Field> fields) => new Entity(Name, Node, fields, OwnerField, Children);
+}
+
+/// <summary>A collection of an aggregate root: its name and the child entity as written (a local name, or qualified with
+/// the root's own feature).</summary>
+internal sealed class ChildCollection
+{
+    internal ChildCollection(string name, ModelYamlNode node, string entity) { Name = name; Node = node; Entity = entity; }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+    internal string Entity { get; }
 }
 
 internal sealed class Field
 {
     internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference, string? valueObject = null, string? named = null,
-        string? snapshot = null, string? enumType = null)
+        string? snapshot = null, string? enumType = null, bool computed = false, bool hasDefault = false)
     {
         Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; ValueObject = valueObject; Named = named;
-        Snapshot = snapshot; EnumType = enumType;
+        Snapshot = snapshot; EnumType = enumType; Computed = computed; HasDefault = hasDefault;
     }
+    /// <summary>A computed field (<c>computed:</c>): never written by a caller.</summary>
+    internal bool Computed { get; }
+    /// <summary>The field, or its named type, has a <c>default</c>: a caller may leave it out.</summary>
+    internal bool HasDefault { get; }
     /// <summary>The <see cref="Type"/> of a short or typed field before <see cref="Resolution.Expand"/> resolves it.</summary>
     internal const string Unresolved = "named";
     /// <summary>The <see cref="Type"/> of a snapshot field before <see cref="Resolution.Expand"/> resolves its path
     /// (add-reference-snapshot design D8).</summary>
     internal const string SnapshotType = "snapshot";
-    /// <summary>A snapshot field: its path as written (<c>product.category.taxClass</c>); null otherwise.</summary>
+    /// <summary>A snapshot field: its path as written (<c>product.category.taxClass</c>), kept once it is resolved; null otherwise.</summary>
     internal string? Snapshot { get; }
     /// <summary>A resolved snapshot of an enum field: the source field's generated enum
     /// (<c>global::Karu.Generated.Catalogue.CategoryTaxClass</c>), which the snapshot shares instead of getting its own.</summary>
@@ -96,7 +123,9 @@ internal sealed class Field
 /// <summary>A feature's <c>types:</c> entry: a built-in type (an enum with its values) that fields name.</summary>
 internal sealed class NamedType
 {
-    internal NamedType(string name, ModelYamlNode node, string type, IEnumerable<string> values) { Name = name; Node = node; Type = type; Values = values.ToImmutableArray(); }
+    internal NamedType(string name, ModelYamlNode node, string type, IEnumerable<string> values, bool hasDefault = false)
+    { Name = name; Node = node; Type = type; Values = values.ToImmutableArray(); HasDefault = hasDefault; }
+    internal bool HasDefault { get; }
     internal string Name { get; }
     internal ModelYamlNode Node { get; }
     internal string Type { get; }
@@ -120,8 +149,18 @@ internal sealed class Generation
 
 internal sealed class Command
 {
-    internal Command(string name, string entity, string handler, ModelYamlNode node, ModelYamlNode? entityNode, ModelYamlNode? handlerNode, IEnumerable<Field> fields)
-    { Name = name; Entity = entity; Handler = handler; Node = node; EntityNode = entityNode; HandlerNode = handlerNode; Fields = fields.ToImmutableArray(); }
+    internal Command(string name, string entity, string handler, ModelYamlNode node, ModelYamlNode? entityNode, ModelYamlNode? handlerNode, IEnumerable<Field> fields,
+        bool custom = true, bool collection = false)
+    {
+        Name = name; Entity = entity; Handler = handler; Node = node; EntityNode = entityNode; HandlerNode = handlerNode; Fields = fields.ToImmutableArray();
+        IsCustom = custom; IsCollection = collection;
+    }
+    /// <summary>A custom command: no <c>kind</c> (create, update and delete are standard commands).</summary>
+    internal bool IsCustom { get; }
+    /// <summary>A collection command (<c>collection:</c>, ADR-0033): its input is a collection item, not its <c>input:</c> fields.</summary>
+    internal bool IsCollection { get; }
+    /// <summary>The same command with other fields (resolution never changes the rest).</summary>
+    internal Command With(IEnumerable<Field> fields) => new Command(Name, Entity, Handler, Node, EntityNode, HandlerNode, fields, IsCustom, IsCollection);
     internal string Name { get; }
     internal string Entity { get; }
     internal string Handler { get; }
@@ -140,9 +179,23 @@ internal sealed class Event
 
 internal sealed class Contract
 {
-    internal Contract(string name, string kind, string input, string output, ModelYamlNode node, ModelYamlNode? inputNode, IEnumerable<string>? uses = null)
-    { Name = name; Kind = kind; Input = input; Output = output; Node = node; InputNode = inputNode; Uses = (uses ?? Enumerable.Empty<string>()).ToImmutableArray(); }
-    internal bool HasData { get; set; }
+    internal Contract(string name, string kind, string input, string output, ModelYamlNode node, ModelYamlNode? inputNode, IEnumerable<string>? uses = null,
+        bool hasData = false, IEnumerable<DataTarget>? queries = null, IEnumerable<DataTarget>? creates = null, IEnumerable<DataTarget>? commands = null)
+    {
+        Name = name; Kind = kind; Input = input; Output = output; Node = node; InputNode = inputNode; Uses = (uses ?? Enumerable.Empty<string>()).ToImmutableArray();
+        HasData = hasData;
+        DataQueries = (queries ?? Array.Empty<DataTarget>()).ToImmutableArray();
+        DataCreates = (creates ?? Array.Empty<DataTarget>()).ToImmutableArray();
+        DataCommands = (commands ?? Array.Empty<DataTarget>()).ToImmutableArray();
+    }
+    /// <summary>The contract declares <c>data:</c>, so its typed handler takes a context.</summary>
+    internal bool HasData { get; }
+    /// <summary>The <c>data: { queries }</c> entries, as written (local or qualified).</summary>
+    internal ImmutableArray<DataTarget> DataQueries { get; }
+    /// <summary>The <c>data: { creates }</c> entries, as written.</summary>
+    internal ImmutableArray<DataTarget> DataCreates { get; }
+    /// <summary>The <c>data: { commands }</c> entries, as written.</summary>
+    internal ImmutableArray<DataTarget> DataCommands { get; }
     internal ImmutableArray<string> Uses { get; }
     internal string Name { get; }
     internal string Kind { get; }
@@ -150,6 +203,44 @@ internal sealed class Contract
     internal string Output { get; }
     internal ModelYamlNode Node { get; }
     internal ModelYamlNode? InputNode { get; }
+}
+
+/// <summary>One entry of a <c>data:</c> list: the target as written and its node.</summary>
+internal sealed class DataTarget
+{
+    internal DataTarget(string name, ModelYamlNode node) { Name = name; Node = node; }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+}
+
+/// <summary>A feature's <c>queries:</c> entry, as far as typed handler data needs it (add-typed-handler-data design D7).</summary>
+internal sealed class Query
+{
+    internal Query(string name, ModelYamlNode node, string from, IEnumerable<QueryParam> parameters, bool selectsId, bool sql)
+    { Name = name; Node = node; From = from; Params = parameters.ToImmutableArray(); SelectsId = selectsId; IsSql = sql; }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+    /// <summary>The <c>from</c> entity as written; empty when missing.</summary>
+    internal string From { get; }
+    /// <summary>The <c>params</c> in declaration order; null <see cref="QueryParam.Type"/> for one the generator cannot type.</summary>
+    internal ImmutableArray<QueryParam> Params { get; }
+    /// <summary><c>select</c> lists <c>id</c>, as a handler data query must.</summary>
+    internal bool SelectsId { get; }
+    /// <summary>An SQL query (<c>sql:</c>), which handler data cannot run.</summary>
+    internal bool IsSql { get; }
+}
+
+/// <summary>A query parameter: <c>type</c> a built-in scalar type, or "ref" with the entity of <c>ref:</c>.</summary>
+internal sealed class QueryParam
+{
+    internal QueryParam(string name, ModelYamlNode node, string? type, string? reference, bool required)
+    { Name = name; Node = node; Type = type; Reference = reference; Required = required; }
+    internal string Name { get; }
+    internal ModelYamlNode Node { get; }
+    /// <summary>string, int, decimal, bool, date, datetime or ref; null for a declaration the model loader refuses.</summary>
+    internal string? Type { get; }
+    internal string? Reference { get; }
+    internal bool Required { get; }
 }
 
 internal static class Projection
@@ -166,8 +257,9 @@ internal static class Projection
         internal List<Event> Events { get; } = new List<Event>();
         internal List<ValueObject> ValueObjects { get; } = new List<ValueObject>();
         internal List<NamedType> Types { get; } = new List<NamedType>();
+        internal List<Query> Queries { get; } = new List<Query>();
         internal List<Diagnostic> Diagnostics { get; } = new List<Diagnostic>();
-        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics, ValueObjects, Types, Manifest);
+        internal Feature Build() => new Feature(Input, Qualifier, Entities, Contracts, Commands, Events, Diagnostics, ValueObjects, Types, Manifest, Queries);
     }
     static readonly Regex Words = new Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[-_ ]+");
     internal static string Qualifier(string name) => string.Concat(Words.Split(name).Where(w => w.Length > 0)
@@ -218,7 +310,18 @@ internal static class Projection
             if (!Name(feature, entry.Key, feature.Qualifier) || !Map(feature, entry.Value, feature.Qualifier + "." + entry.Key.Value)) continue;
             var entityName = entry.Key.Value;
             var entityFields = ReadFields(feature, entityName, feature.Qualifier + "." + entityName, Find(entry.Value, "fields"), false, ct);
-            feature.Entities.Add(new Entity(entityName, entry.Key, entityFields));
+            // Ownership and children only shape typed handler data writes; the model loader checks them.
+            var ownerField = Find(entry.Value, "ownership") is { Kind: ModelYamlNodeKind.Mapping } ownership
+                && Find(ownership, "field") is { Kind: ModelYamlNodeKind.Scalar } owner && owner.Value.Length != 0 ? owner.Value : null;
+            var children = new List<ChildCollection>();
+            if (Find(entry.Value, "children") is { Kind: ModelYamlNodeKind.Mapping } collections)
+                foreach (var collection in collections.Entries)
+                {
+                    var child = collection.Value.Kind == ModelYamlNodeKind.Mapping ? Find(collection.Value, "entity") : collection.Value;
+                    if (collection.Key.Kind == ModelYamlNodeKind.Scalar && child is { Kind: ModelYamlNodeKind.Scalar } && child.Value.Length != 0)
+                        children.Add(new ChildCollection(collection.Key.Value, collection.Key, child.Value));
+                }
+            feature.Entities.Add(new Entity(entityName, entry.Key, entityFields, ownerField, children));
         }
         var contracts = Find(parsed.Root, "contracts");
         if (contracts != null && Map(feature, contracts, feature.Qualifier + ".contracts")) foreach (var entry in contracts.Entries)
@@ -248,7 +351,13 @@ internal static class Projection
             var usedPorts = uses != null && uses.Kind == ModelYamlNodeKind.Sequence
                 ? uses.Items.Where(item => item.Kind == ModelYamlNodeKind.Scalar && item.Value.Length != 0).Select(item => item.Value).ToArray()
                 : new string[0];
-            feature.Contracts.Add(new Contract(entry.Key.Value, kind.Value, entityInput?.Value ?? "", output?.Value ?? "", entry.Key, entityInput, usedPorts) { HasData = Find(entry.Value, "data") != null });
+            var data = Find(entry.Value, "data");
+            DataTarget[] Targets(string key) => kind.Value == "commandHandler" && data != null && data.Kind == ModelYamlNodeKind.Mapping
+                && Find(data, key) is { Kind: ModelYamlNodeKind.Sequence } list
+                ? list.Items.Where(item => item.Kind == ModelYamlNodeKind.Scalar && item.Value.Length != 0).Select(item => new DataTarget(item.Value, item)).ToArray()
+                : new DataTarget[0];
+            feature.Contracts.Add(new Contract(entry.Key.Value, kind.Value, entityInput?.Value ?? "", output?.Value ?? "", entry.Key, entityInput, usedPorts,
+                data != null, Targets("queries"), Targets("creates"), Targets("commands")));
         }
         var declarations = Find(parsed.Root, "commands");
         if (declarations != null && Map(feature, declarations, feature.Qualifier + ".commands")) foreach (var entry in declarations.Entries)
@@ -269,7 +378,8 @@ internal static class Projection
             if (kind != null && commandInput != null)
                 feature.Diagnostics.Add(Errors.Shape(input, commandInput, qualified, "an explicit standard command declares no input fields"));
             var fields = ReadFields(feature, entry.Key.Value + "Input", qualified, commandInput, true, ct);
-            feature.Commands.Add(new Command(entry.Key.Value, entity?.Value ?? "", handler?.Value ?? "", entry.Key, entity, handler, fields));
+            feature.Commands.Add(new Command(entry.Key.Value, entity?.Value ?? "", handler?.Value ?? "", entry.Key, entity, handler, fields,
+                kind == null, Find(entry.Value, "collection") != null));
         }
         declarations = Find(parsed.Root, "events");
         if (declarations != null && Map(feature, declarations, feature.Qualifier + ".events")) foreach (var entry in declarations.Entries)
@@ -289,6 +399,7 @@ internal static class Projection
             }
             feature.Events.Add(new Event(entry.Key.Value, entry.Key, fields));
         }
+        ReadQueries(feature, Find(parsed.Root, "queries"), ct);
         return feature.Build();
     }
 
@@ -320,7 +431,37 @@ internal static class Projection
                 }
                 foreach (var value in list.Items) if (Name(feature, value, qualified)) values.Add(value.Value);
             }
-            feature.Types.Add(new NamedType(entry.Key.Value, entry.Key, typeNode.Value, values));
+            feature.Types.Add(new NamedType(entry.Key.Value, entry.Key, typeNode.Value, values, Find(entry.Value, "default") != null));
+        }
+    }
+
+    /// <summary>The <c>queries:</c> of a feature (add-typed-handler-data design D7). Nothing here is an error: a query
+    /// the generator cannot use gets no typed call, and the model loader reports what is wrong with it.</summary>
+    static void ReadQueries(Builder feature, ModelYamlNode? queries, CancellationToken ct)
+    {
+        if (queries == null || queries.Kind != ModelYamlNodeKind.Mapping) return;
+        foreach (var entry in queries.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (entry.Key.Kind != ModelYamlNodeKind.Scalar || !ValidIdentifier(entry.Key.Value) || entry.Value.Kind != ModelYamlNodeKind.Mapping) continue;
+            var from = Find(entry.Value, "from") is { Kind: ModelYamlNodeKind.Scalar } f ? f.Value : "";
+            var select = Find(entry.Value, "select");
+            var selectsId = select != null && select.Kind == ModelYamlNodeKind.Sequence && select.Items.Any(i => i.Kind == ModelYamlNodeKind.Scalar && i.Value == "id");
+            var parameters = new List<QueryParam>();
+            if (Find(entry.Value, "params") is { Kind: ModelYamlNodeKind.Mapping } map)
+                foreach (var pair in map.Entries)
+                {
+                    if (pair.Key.Kind != ModelYamlNodeKind.Scalar) continue;
+                    var body = pair.Value.Kind == ModelYamlNodeKind.Mapping ? pair.Value : null;
+                    var type = body != null ? Find(body, "type") : null;
+                    var reference = body != null ? Find(body, "ref") : null;
+                    var required = body != null && Find(body, "required") is { } flag && bool.TryParse(flag.Value, out var on) && on;
+                    string? typed = null;
+                    if (type != null && reference == null && type.Kind == ModelYamlNodeKind.Scalar && Emission.ScalarType(type.Value) != null && type.Value != "ref") typed = type.Value;
+                    else if (reference != null && type == null && reference.Kind == ModelYamlNodeKind.Scalar && reference.Value.Length != 0) typed = "ref";
+                    parameters.Add(new QueryParam(pair.Key.Value, pair.Key, typed, typed == "ref" ? reference!.Value : null, required));
+                }
+            feature.Queries.Add(new Query(entry.Key.Value, entry.Key, from, parameters, selectsId, Find(entry.Value, "sql") != null));
         }
     }
 
@@ -385,7 +526,7 @@ internal static class Projection
                 if (typedRequired != null && typedRequired.ScalarKind != ModelYamlScalarKind.Boolean)
                     feature.Diagnostics.Add(Errors.Shape(feature.Input, typedRequired, name, "required must be a boolean"));
                 result.Add(new Field(pair.Key.Value, Field.Unresolved, typedRequired != null && bool.TryParse(typedRequired.Value, out var typedFlag) && typedFlag,
-                    pair.Key, Array.Empty<string>(), null, named: type));
+                    pair.Key, Array.Empty<string>(), null, named: type, computed: Find(pair.Value, "computed") != null, hasDefault: Find(pair.Value, "default") != null));
                 continue;
             }
             if ((reference != null && (typeNode != null || reference.Kind != ModelYamlNodeKind.Scalar || reference.Value.Length == 0))
@@ -412,7 +553,8 @@ internal static class Projection
                         feature.Diagnostics.Add(Errors.Collision(feature.Input, value, owner + Property(pair.Key.Value) + "." + value.Value, "enum infrastructure, " + value.Value));
                 }
             }
-            result.Add(new Field(pair.Key.Value, type, required != null && bool.TryParse(required.Value, out var flag) && flag, pair.Key, enumValues, reference?.Value));
+            result.Add(new Field(pair.Key.Value, type, required != null && bool.TryParse(required.Value, out var flag) && flag, pair.Key, enumValues, reference?.Value,
+                computed: Find(pair.Value, "computed") != null, hasDefault: Find(pair.Value, "default") != null));
         }
         return result;
     }
