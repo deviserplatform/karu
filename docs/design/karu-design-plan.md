@@ -519,6 +519,7 @@ Twenty-seven of twenty-eight decisions are made. D19 is deferred: on 13 November
 | D35 | Command cascades | Rejected: chaining commands (`then:`, `forEach:`) stays in C# handlers, because it needs loops, branches and value bindings; design principle 1 is unchanged; typed handler data makes handlers cheaper instead | Post-MVP | Rejected ([ADR-0035](../adr/0035-command-cascades.md)) |
 | D31 | Model style and formatter | The format stays YAML; block style for structure, flow style for small leaf maps, short fields; `karu fmt` (and `--check`) rewrites files without changing meaning; `app.yaml` may declare `types:` for every feature | Post-MVP | Decided; built ([ADR-0036](../adr/0036-model-style-and-formatter.md); change add-model-format) |
 | D36 | Row filters in YAML | `rowFilter:` may be `{ where, staff }`, an ADR-0002 condition without parameters, with staff and System seeing every record; contract names keep working for filters that need code; YAML rules and field-to-field comparisons deferred | Post-MVP | Decided; implementation pending ([ADR-0037](../adr/0037-row-filters-in-yaml.md); change add-yaml-row-filters) |
+| D37 | Typed handler data | The generator emits one `IHandlerData` extension method per target named in a `data:` list (typed query parameters and rows, `<Command>Args` and `<Entity>Values` with `required` members); the lists stay the run-time permission boundary and the string calls keep working | Post-MVP | Proposed ([ADR-0038](../adr/0038-typed-handler-data.md); change add-typed-handler-data) |
 
 ## Recommendations
 
