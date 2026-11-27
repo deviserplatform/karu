@@ -1127,6 +1127,8 @@ form as a `JsonNode`. A throwing filter, another kind of contract or an unimplem
 Command-handler contracts may declare `data: { queries: [...], creates: [...], commands: [...] }`.
 `HandlerContext.Data` implements `IHandlerData`: `Query` returns paged full source records plus a total, `Create` returns the new ID, and `Run` executes a custom command. Names must be declared; queries must be YAML queries selecting `id`. All operations share the root transaction, and a failed operation marks it for rollback. Nesting is limited to five levels. Listed operations are service capabilities that bypass public roles and row filters; validate ownership in the root handler. Business checks, soft-delete handling and auditing still apply.
 
+`HandlerDataExtensions.QueryAll(query, parameters)` returns every row of a query: it reads pages of 100 in order and stops when the rows reach the total or a page is empty. The generated typed calls (ADR-0038; see [the generator README](../Karu.Extensions.Generator/README.md#handler-data)) use it for their queries, and helpers may call it directly. Use `Query` with a page and size to read one page.
+
 `HandlerContext.User` is the stable caller subject, `UtcNow` is the platform clock and `Services` carries invocation-local dependencies. `IExtensionInvoker.InvokeHandlerAsync` carries these services explicitly; decorators must forward it. The original invocation method remains supported. Row-filter context additionally exposes optional `Subject`; its `User` retains the display name.
 
 See [the guide](../../docs/guide/build/extensions.md#transaction-data-capabilities) for declaration examples, authorization semantics and `ExtensionTestHost.Data` test fakes.

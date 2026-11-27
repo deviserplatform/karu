@@ -26,8 +26,8 @@ Files:
 - `src/Karu.Extensions.Sdk/README.md` (one paragraph)
 - `tests/Karu.Extensions.Tests` (against `FakeHandlerData`)
 
-- [ ] 1.1 `QueryAll` of design D3 and D8: pages of 100 in order, stop at the total or an empty page.
-- [ ] 1.2 Tests: the "QueryAll against the fake" scenario, an empty result (one call), a total reached exactly on a page boundary.
+- [x] 1.1 `QueryAll` of design D3 and D8: pages of 100 in order, stop at the total or an empty page.
+- [x] 1.2 Tests: the "QueryAll against the fake" scenario, an empty result (one call), a total reached exactly on a page boundary.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Extensions.Tests`
 

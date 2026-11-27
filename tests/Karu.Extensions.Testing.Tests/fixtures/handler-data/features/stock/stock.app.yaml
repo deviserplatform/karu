@@ -1,0 +1,15 @@
+# Handler data fixture (add-typed-handler-data): QueryAll and the generated typed calls against FakeHandlerData.
+entities:
+  Item:
+    fields:
+      sku: { type: string, required: true, max: 40 }
+      onHand: { type: int, required: true }
+queries:
+  Items:
+    from: Item
+    select: [id, sku]
+    orderBy: [id]
+contracts:
+  Restock: { kind: commandHandler, input: Item, data: { queries: [Items] } }
+commands:
+  RestockItem: { on: Item, handler: Restock }
