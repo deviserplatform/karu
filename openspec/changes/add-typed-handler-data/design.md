@@ -79,6 +79,7 @@ The compiler cannot know which contract a shared helper runs under. A call that 
 
 - All data calls become typed; query rows are read through views (`stock.OnHand`). Shared helpers keep `HandlerContext` parameters.
 - The four `ById` query parameters typed `int` become `ref:` (D3 maps `int` to `int`, and record ids are `long`). If the loader refuses a `ref` parameter compared with `id`, the parameters stay `int` and the calls cast; group 5 records which.
+  - Outcome (group 5): the loader refuses it (KARU325: "'id' is of type id and the parameter 'productId' refers to Catalogue.Product"), so the four parameters stay `int`. The calls cast with `checked((int)id)`, and the sample's fakes read those parameters with `Convert.ToInt64`, because a typed call passes an `int` where the string call passed a `long`. Letting a `ref` parameter compare with `id` would be a loader change and is left for a later change.
 - Handlers may wrap their record with the entity view where that shortens reads; moving a handler to a typed base is not required.
 
 ## Risks / Trade-offs

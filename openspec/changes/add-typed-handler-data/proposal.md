@@ -36,7 +36,7 @@ A misspelt query, parameter, command, input or field name, or a value of the wro
 - **Generator diagnostics.** A target in another feature whose file is not supplied is KARUG002 on the `data:` entry; a generated name that collides (for example a custom command `CreateOrder` next to a created entity `Order`) is KARUG003.
 - **Sample** (`../samples/ecommerce`):
   - Every string data call in `Commerce.cs` becomes a typed call; `Commerce.All`, `Commerce.One` and `Commerce.Values` go away where nothing else uses them, and rows are read through typed views.
-  - The `ById` query parameters typed `int` (`CartById.cartId`, `Catalogue.ProductById.productId`, `Catalogue.CategoryById.categoryId`, `Customers.CustomerById.customerId`) become `ref:` to their entity, so they take a record id (`long`) without a cast. This changes no SQL and no behaviour.
+  - The `ById` query parameters typed `int` (`CartById.cartId`, `Catalogue.ProductById.productId`, `Catalogue.CategoryById.categoryId`, `Customers.CustomerById.customerId`) become `ref:` to their entity, so they take a record id (`long`) without a cast. This changes no SQL and no behaviour. (Not done: the loader refuses a `ref` parameter compared with `id`; see design D9.)
   - The shared handler classes (`BalanceHandler`, `ReservationHandler`, `RefundHandler`) and shared helpers (`Orders.Reserve`, `Orders.Release`, `TaxRules.For`) keep their shape.
   - `samples/backoffice` stays unchanged; generator fixtures under `tests/` cover the cases.
 
@@ -44,16 +44,19 @@ A misspelt query, parameter, command, input or field name, or a value of the wro
 
 None. Scenarios, HTTP tests and UI tests pass unchanged.
 
-### Line counts (sample, to be measured after group 5)
+### Line counts (sample, measured after group 5)
 
 | | Before | After |
 | --- | --- | --- |
-| Feature YAML (`features/*/*.app.yaml`) | 605 | |
-| of which `sales.app.yaml` | 390 | |
-| C# (`Commerce.cs`) | 455 | |
-| String `Run`/`Create` calls, string queries, `Commerce.Values` dictionaries | 16, 11, 15 | 0, 0, 0 |
+| Feature YAML (`features/*/*.app.yaml`) | 605 | 605 |
+| of which `sales.app.yaml` | 390 | 390 |
+| C# (`Commerce.cs`) | 455 | 450 |
+| String `Run`/`Create` calls, string queries, `Commerce.Values` dictionaries for handler data | 16, 11, 15 | 0, 0, 0 |
+| String-keyed `Get<T>`/`Ref` reads | 52 | 34 |
 
-This change is about compile-time safety more than size: the drop in C# lines is expected to be small, and the YAML does not change except for the four parameter types. The plan's target of about 250 lines for `Commerce.cs` is not reached by this change; pricing, tax, stock balances, reservations and the payment adapter stay in C# by design (ADR-0035, ADR-0037).
+The five `Commerce.Values` dictionaries left are not handler data: the two `SetChildren` item builders of `Orders.Changes` (typed handler changes are a non-goal), the `InitializeStock` subscriber write and the two `Payments` port calls. The remaining string reads are on handler records and cart or order lines (`record.Children(...)`), which this change does not type. The four `ById` parameters stayed `int` (design D9), so the YAML did not change.
+
+This change is about compile-time safety more than size: the drop in C# lines is expected to be small, and the YAML does not change (the four parameter types stayed `int`, design D9). The plan's target of about 250 lines for `Commerce.cs` is not reached by this change; pricing, tax, stock balances, reservations and the payment adapter stay in C# by design (ADR-0035, ADR-0037).
 
 ## Decisions relied on
 
@@ -66,6 +69,6 @@ This change is about compile-time safety more than size: the drop in C# lines is
 
 ## Models touched
 
-- Application model: none (no keyword added; the sample changes four query parameter types).
+- Application model: none (no keyword added; the sample YAML is unchanged).
 - UI model: none.
 - Infrastructure model: none.

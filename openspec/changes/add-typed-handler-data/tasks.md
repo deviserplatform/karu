@@ -101,8 +101,13 @@ Files:
 - `../samples/ecommerce/features/catalogue/catalogue.app.yaml`, `features/customers/customers.app.yaml`, `features/sales/sales.app.yaml` (the four `ById` parameters as `ref:`, design D9)
 - `../samples/ecommerce/extensions/Ecommerce.Extensions.Tests/CommerceTests.cs` (only where a test reads a value dictionary that changed shape, for example an enum now sent by name)
 
-- [ ] 5.1 Replace every string data call; `migrations check` shows no diff; run `karu fmt`.
-- [ ] 5.2 All existing scenarios, unit, HTTP and UI tests pass unchanged; record in design D9 whether the `ref` parameters were accepted.
-- [ ] 5.3 Record the line counts and remaining string calls before and after in this change's proposal.
+- [x] 5.1 Replace every string data call; `migrations check` shows no diff; run `karu fmt`.
+- [x] 5.2 All existing scenarios, unit, HTTP and UI tests pass unchanged; record in design D9 whether the `ref` parameters were accepted.
+- [x] 5.3 Record the line counts and remaining string calls before and after in this change's proposal.
+
+Notes (group 5):
+- The four `ById` parameters stayed `int`: the loader refuses a `ref` parameter compared with `id` (design D9). `karu fmt --check`, `validate` and `migrations check` are clean, and the YAML is unchanged.
+- `CommerceTests.cs` changed in two places: the fakes read the `int` parameters with `Convert.ToInt64`, and the snapshot assertion checks that `sku` is left out instead of null.
+- `python3 tests/http_test.py --postgres` reads `KARU_ECOMMERCE_TEST_POSTGRES`, which must name a dedicated empty database.
 
 Test: `cd ../samples/ecommerce && tools/prepare.sh && ./tools/karu fmt --check . && ./tools/karu validate . && ./tools/karu migrations check . && ./tools/karu test . && dotnet test Ecommerce.slnx && python3 tests/http_test.py && python3 tests/http_test.py --postgres && python3 tests/http_test.py --ui`
