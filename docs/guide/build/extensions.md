@@ -348,11 +348,35 @@ contracts:
     input: Cart
     data:
       queries: [CartLines, Catalogue.StockByProduct]
-      creates: [Order, OrderLine]
+      creates: [Order, Reservation]
       commands: [Catalogue.ReserveStock]
 ```
 
-Override the three-argument `Handle(record, input, context)` method. `context.Data.Query(name, parameters, page, size)` returns `HandlerQueryResult`: typed source `EntityRecord` rows and a total. The named query must be YAML, select `id`, and target a root entity. Its selection chooses matching IDs; the handler receives each complete source record, including calculated fields. Pages contain at most 100 records. `context.Data.Create(entity, values)` returns the new ID; `context.Data.Run(command, id, input)` runs a custom command. Local and qualified names work. The typed generator supplies context overloads when a contract declares `data` or `uses`.
+Override the three-argument `Handle(record, input, context)` method. The typed generator supplies context overloads when a contract declares `data` or `uses`.
+
+**Typed calls.** For every target named in a `data:` list, the [typed generator](../../../src/Karu.Extensions.Generator/README.md#handler-data) emits an extension method on `context.Data`, in the target feature's class `<Feature>Data` (ADR-0038). Reserving stock in the ecommerce sample reads:
+
+```csharp
+using Karu.Generated.Catalogue;
+using Karu.Generated.Sales;
+
+foreach (var stock in context.Data.StockByProduct(productId))           // IReadOnlyList<Stock>, every page
+{
+    if (stock.OnHand - stock.Reserved < quantity) throw new HandlerDataException("Insufficient stock.");
+    context.Data.ReserveStock(stock.Id!.Value, new() { Quantity = quantity });
+    context.Data.CreateReservation(new() { Order = orderId, Stock = stock.Id.Value, Quantity = quantity });
+}
+```
+
+- A query takes its `params` as typed arguments: required ones first, then optional ones, which default to null and are then left out. A `ref:` parameter takes a record id (`long`). The call returns every row as the `from` entity's view. Name the arguments when a query has two parameters of the same type, `data.Between(from: a, to: b)`, so reordering them in YAML breaks the build instead of swapping the values.
+- A custom command takes the record id and a `<Command>Args`. A root entity is `Create<Entity>(<Entity>Values)` and returns the new id; a collection of the root takes a list of `<Child>Values`, and a value field its `<ValueObject>Value`.
+- A field that is required in the model and has no default is a C# `required` member: leaving it out fails the build. The ownership field and snapshots may be left out; the platform fills them. Computed fields are not there.
+- A misspelt name, a wrong type or a renamed field fails the build. When the last `data:` entry that names a target is removed, its method goes too.
+- When two imported features have a target of the same name, the call is ambiguous: write `CatalogueData.StockByProduct(context.Data, id)`.
+
+The lists are still the permission boundary, checked when the call runs. A shared helper that takes `HandlerContext` or `IHandlerData` may call any generated method. Under a contract that does not declare the target, the call is refused with the same message as the string call, and the command rolls back. A target in another feature needs that feature's `.app.yaml` among the extension project's `AdditionalFiles`, or the build fails with KARUG002 at the `data:` entry. A generated name that collides, such as a custom command `CreateLog` next to a created `Log`, is KARUG003. A collection command gets no typed method because it takes a collection item: call `Run` for it.
+
+**String calls.** The typed methods call these, which stay available. `context.Data.Query(name, parameters, page, size)` returns `HandlerQueryResult`: typed source `EntityRecord` rows and a total. The named query must be YAML, select `id`, and target a root entity. Its selection chooses matching IDs; the handler receives each complete source record, including calculated fields. Pages contain at most 100 records. `context.Data.Create(entity, values)` returns the new ID; `context.Data.Run(command, id, input)` runs a custom command. Local and qualified names work. `context.Data.QueryAll(name, parameters)` reads every page of a query.
 
 These are **service capabilities**: listed operations bypass caller roles and row filters, while still excluding deleted records and applying validation, rules, transitions, audit and events. The public root operation retains its permission, row-filter and ownership checks. The platform checks that references a user submits to an entity with `ownership` point at the user's own records (see [Owned records](commands-and-states.md#owned-records)). Validate any other rule about customer-supplied references in the handler. A handler of an [idempotent command](commands-and-states.md#idempotent-commands) needs no replay check: a retried request never reaches it. Keep sensitive operations `[System]` so clients cannot invoke them directly. Data access is available only to command handlers, not calculations or rules; `reads` remains a declaration only.
 
@@ -360,7 +384,7 @@ All operations reuse the root connection and transaction under the dialect's wri
 
 `context.User` is the initiating identity subject (falling back to the caller name for standalone callers); `context.UtcNow` is the platform clock. Row filters retain `context.User` as the display name and additionally expose `context.Subject` for stable ownership. Use the subject to distinguish OIDC users whose display names coincide.
 
-For tests, `host.Data("Sales.PlaceOrder")` makes a `FakeHandlerData` limited to the contract's grants. Configure `OnQuery`, `OnCreate` and `OnRun`, then pass `new HandlerServices(data, userSubject, utcNow)` to `host.Handle`. The fake records query calls, creates and command calls; it performs no persistence. Use scenarios and HTTP tests to verify rollback, authorization and concurrency.
+For tests, `host.Data("Sales.PlaceOrder")` makes a `FakeHandlerData` limited to the contract's grants. Configure `OnQuery`, `OnCreate` and `OnRun`, then pass `new HandlerServices(data, userSubject, utcNow)` to `host.Handle`. The fake records query calls, creates and command calls; it performs no persistence. Typed calls reach it as string calls, so `data.Creates` holds enums by name and references as ids. Use scenarios and HTTP tests to verify rollback, authorization and concurrency.
 
 ## Child collections in handlers
 

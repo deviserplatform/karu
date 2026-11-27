@@ -88,7 +88,7 @@ Files:
 - `src/Karu.Extensions.Generator/README.md` (a "Handler data" section; amend "No write builders ... are generated" to name the handler data exception)
 - `docs/guide/build/extensions.md` (its handler data section): typed calls first, string calls as the fallback, named arguments for same-typed parameters, ambiguity across features (D3, Risks)
 
-- [ ] 4.1 Document the typed calls with the sample's reservation code, the run-time grant (D2) and KARUG002/KARUG003.
+- [x] 4.1 Document the typed calls with the sample's reservation code, the run-time grant (D2) and KARUG002/KARUG003.
 
 Test: none (documentation); check the links with `grep -n "](.*\.md" src/Karu.Extensions.Generator/README.md` and the edited guide page.
 
