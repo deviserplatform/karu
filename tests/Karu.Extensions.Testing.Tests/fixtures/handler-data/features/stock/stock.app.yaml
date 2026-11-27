@@ -1,15 +1,42 @@
-# Handler data fixture (add-typed-handler-data): QueryAll and the generated typed calls against FakeHandlerData.
+# Handler data fixture (add-typed-handler-data): QueryAll and the generated typed calls against FakeHandlerData. The
+# test project compiles this file as AdditionalFiles, so its tests call the generated StockData methods.
+valueObjects:
+  Place:
+    fields:
+      shelf: { type: string, required: true, max: 20 }
 entities:
   Item:
     fields:
       sku: { type: string, required: true, max: 40 }
       onHand: { type: int, required: true }
+      kind: { type: enum, required: true, values: [Part, Tool], default: Part }
+  Movement:
+    fields:
+      item: Item
+      quantity: int
+      kind: { type: enum, required: true, values: [In, Out], default: In }
+      place: { value: Place }
 queries:
   Items:
     from: Item
     select: [id, sku]
     orderBy: [id]
+  ItemsBySku:
+    from: Item
+    select: [id]
+    params:
+      sku: { type: string, required: true }
+    where:
+      sku: { param: sku }
 contracts:
-  Restock: { kind: commandHandler, input: Item, data: { queries: [Items] } }
+  Restock: { kind: commandHandler, input: Item, data: { queries: [Items, ItemsBySku], creates: [Movement], commands: [Count] } }
+  Peek: { kind: commandHandler, input: Item }
 commands:
   RestockItem: { on: Item, handler: Restock }
+  PeekItem: { on: Item, handler: Peek }
+  Count:
+    on: Item
+    input:
+      quantity: { type: int, required: true }
+    sets:
+      onHand: $input.quantity

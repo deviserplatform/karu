@@ -15,6 +15,10 @@ var subscribed = ((IEventSubscriber)new PriceSubscriber()).Handle(e);
 if (subscribed.Writes.Single() is not CreateWrite write || !Equals(write.Values["price"], 110m)) return 4;
 if (!ReferenceEquals(record, Product.Wrap(record).Record)) return 5;
 if (((IApproverResolver)new Resolver()).Resolve(record).Single() != "dev:manager") return 6;
+// Typed handler data (add-typed-handler-data): a typed query and a typed create through the string API.
+var data = new Data(record);
+foreach (var product in data.Expensive(1000m)) data.CreatePriceChange(new() { Product = 7, Price = product.Price });
+if (data.Created is not { } created || !Equals(created["product"], 7L) || !Equals(created["price"], 1299m) || !Equals(data.Asked?["above"], 1000m)) return 7;
 Console.WriteLine("All five typed contracts invoked successfully.");
 return 0;
 
@@ -37,4 +41,17 @@ public sealed class Resolver : PickApproverApproverResolver
 public sealed class PriceSubscriber : RecordPriceEventSubscriber
 {
     public override SubscriberResult Handle(ProductRepricedEvent e) => SubscriberResult.Ok.Create("PriceChange", new Dictionary<string, object?> { ["price"] = e.Price });
+}
+
+public sealed class Data(EntityRecord row) : IHandlerData
+{
+    public IReadOnlyDictionary<string, object?>? Asked { get; private set; }
+    public IReadOnlyDictionary<string, object?>? Created { get; private set; }
+    public HandlerQueryResult Query(string query, IReadOnlyDictionary<string, object?>? parameters = null, int page = 1, int size = 100)
+    {
+        Asked = parameters;
+        return query == "Catalogue.Expensive" ? new([row], 1) : new([], 0);
+    }
+    public long Create(string entity, IReadOnlyDictionary<string, object?> values) { if (entity == "Catalogue.PriceChange") Created = values; return 1; }
+    public void Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null) { }
 }

@@ -2,17 +2,25 @@ entities:
   Product:
     fields:
       price: {type: decimal, required: true}
+  PriceChange:
+    fields:
+      product: {ref: Product, required: true}
+      price: {type: decimal, required: true}
+queries:
+  Expensive: {from: Product, select: [id], params: {above: {type: decimal, required: true}}, where: {price: {op: gt, param: above}}}
 contracts:
   IsPremium: {kind: calculation, input: Product, output: bool}
   CheckPrice: {kind: rule, input: Product}
   ApplyPrice: {kind: commandHandler, input: Product}
   RecordPrice: {kind: eventHandler, event: ProductRepriced}
   PickApprover: {kind: approverResolver, input: Product}
+  LogPrices: {kind: commandHandler, input: Product, data: {queries: [Expensive], creates: [PriceChange]}}
 commands:
   Reprice:
     on: Product
     input: {percent: {type: int, required: true}}
     handler: ApplyPrice
+  Log: {on: Product, handler: LogPrices}
 events:
   ProductRepriced:
     fields: {price: decimal}

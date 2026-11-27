@@ -68,6 +68,12 @@ public sealed class ModelGenerator : IIncrementalGenerator
                 output.Sources.Add(feature.Qualifier + "." + contract.Name + "EventSubscriber.g.cs", EventEmission.Subscriber(feature, contract, eventFeature, eventName));
             }
         }
+        // Typed handler data (add-typed-handler-data): one class per feature with a declared target.
+        foreach (var pair in Resolution.DataCalls(ordered, invalid, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            DataEmission.Emit(pair.Key, pair.Value, output);
+        }
         return output;
     }
 }

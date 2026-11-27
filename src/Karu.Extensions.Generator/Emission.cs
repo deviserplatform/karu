@@ -87,8 +87,23 @@ internal static class Emission
         }
     }
 
+    /// <summary>The generated enum of an enum field of <paramref name="owner"/> (an entity, <c>&lt;Command&gt;Input</c> or
+    /// <c>&lt;ValueObject&gt;Value</c>), or the source's enum for a snapshot of an enum.</summary>
+    internal static string EnumType(Feature feature, string owner, Field field) => field.EnumType
+        ?? "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(owner + Projection.Property(field.Name));
+
+    /// <summary>The C# type of a field in a typed handler data write (add-typed-handler-data design D6): as in the views,
+    /// except that a reference is a record id (<c>long</c>).</summary>
+    internal static string WriteType(Feature feature, string owner, Field field) => field.Type switch
+    {
+        "enum" => EnumType(feature, owner, field),
+        "value" => ValueType(feature, field),
+        "ref" => "global::System.Int64",
+        _ => ScalarType(field.Type)!
+    };
+
     /// <summary>The generated record type of a value field: <c>global::Karu.Generated.&lt;Feature&gt;.&lt;ValueObject&gt;Value</c>.</summary>
-    static string ValueType(Feature feature, Field field)
+    internal static string ValueType(Feature feature, Field field)
     {
         var qualified = Projection.Qualified(feature, field.ValueObject!).Split('.');
         return "global::Karu.Generated." + Projection.Identifier(qualified[0]) + "." + Projection.Identifier(qualified[1] + "Value");

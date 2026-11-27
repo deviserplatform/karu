@@ -66,10 +66,17 @@ Files:
 - `tests/Karu.Extensions.Generator.Tests` (new `HandlerDataGenerationTests`: compile and invoke against `FakeHandlerData`; `ConsumerBuildTests`: one typed data call in the cold consumers; `GeneratorDiagnosticTests`: KARUG003)
 - `tests/Karu.Runtime.Tests` or `tests/Karu.Data.Sqlite.Tests` (one fixture extension calling the typed methods through the real runtime, including a root with children and a value field)
 
-- [ ] 3.1 Query methods of D3 (typed parameters, null optional parameters left out, typed rows from `QueryAll`).
-- [ ] 3.2 Command and create methods of D4 and D5 with the write classes of D6 (required members, platform fields optional, computed fields absent, enums by name, references as ids, value fields as parts, children as lists).
-- [ ] 3.3 KARUG003 collisions of D7.
-- [ ] 3.4 Tests: every scenario of the delta spec, including the rename scenarios as failing consumer builds and the run-time refusal of an undeclared target.
+- [x] 3.1 Query methods of D3 (typed parameters, null optional parameters left out, typed rows from `QueryAll`).
+- [x] 3.2 Command and create methods of D4 and D5 with the write classes of D6 (required members, platform fields optional, computed fields absent, enums by name, references as ids, value fields as parts, children as lists).
+- [x] 3.3 KARUG003 collisions of D7.
+- [x] 3.4 Tests: every scenario of the delta spec, including the rename scenarios as failing consumer builds and the run-time refusal of an undeclared target.
+
+Notes (group 3):
+- The rename scenarios run as in-memory compilations (`HandlerDataGenerationTests`: CS1061 at the call, CS1739 for a renamed parameter), and the cold consumers (`fixtures/consumers/all-kinds`) build and run one typed query and create.
+- The run-time refusal runs in `Karu.Extensions.Testing.Tests/HandlerDataHelperTests.cs` (same message as the string call, against `FakeHandlerData`) and through the real runtime in `Karu.Runtime.Tests/TypedHandlerDataApiTests.cs` (fixture `typed-handler-data`: 422 `handler` with the runtime's message, the nested create rolled back).
+- A command's `args` parameter is required when one of its input fields is required, and `= null` otherwise (D4 has `= null` always, which lets a call skip a required input).
+- Collections in `ToValues()` are `List<IReadOnlyDictionary<string, object?>>`, the type the sample's tests read.
+- Further KARUG003 cases besides D7's: a query parameter named `data` (the receiver), and a query named `Parameters` or `Rows` (the generated helpers).
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Extensions.Generator.Tests -p:UseSharedCompilation=false && dotnet test tests/Karu.Extensions.Tests && dotnet test tests/Karu.Runtime.Tests && dotnet test Karu.slnx`
 

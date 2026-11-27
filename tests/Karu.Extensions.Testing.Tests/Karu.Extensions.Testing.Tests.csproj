@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Karu.Extensions.Generator/Karu.Extensions.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <AdditionalFiles Include="fixtures/resolvers/features/catalogue/catalogue.app.yaml" />
+    <AdditionalFiles Include="fixtures/handler-data/features/stock/stock.app.yaml" />
     <ProjectReference Include="..\..\src\Karu.Extensions.Testing\Karu.Extensions.Testing.csproj" />
     <!-- The fixture extension projects of Karu.Extensions.Tests, as normal assembly references: an extension test
          project references its extension project the same way. -->
