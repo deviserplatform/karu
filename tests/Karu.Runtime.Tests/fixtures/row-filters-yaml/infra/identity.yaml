@@ -1,0 +1,6 @@
+devIdentity:
+  users:
+    - { name: customer.dev, roles: [Customer] }
+    - { name: clerk.dev, roles: [Clerk] }
+    - { name: manager.dev, roles: [CatalogueManager] }
+    - { name: admin.dev, roles: [Admin] }

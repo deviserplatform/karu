@@ -60,15 +60,22 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// <summary>The invoker of calculations and rules (and, later, handlers and subscribers); null when none.</summary>
     public IExtensionInvoker? Extensions => extensions;
 
-    public RecordCalculations Calculations { get; } = new(extensions);
+    public RecordCalculations Calculations { get; } = new(extensions, model);
 
     public RecordRules Rules { get; } = new(extensions);
 
     public RecordReader Reader { get; } = new(dialect, model);
 
+    /// <summary>The reads of snapshot values (add-reference-snapshot D3).</summary>
+    internal SnapshotReader Snapshots { get; } = new(dialect, model);
+
     /// <summary>Child collections inside the root's save (add-children-and-value-objects D5, D6).</summary>
     internal AggregateWriter Aggregates => _aggregates ??= new AggregateWriter(this);
     private AggregateWriter? _aggregates;
+
+    /// <summary>The collection action of a custom command (add-collection-commands D5).</summary>
+    internal CollectionActionStep CollectionActions => _collectionActions ??= new CollectionActionStep(this);
+    private CollectionActionStep? _collectionActions;
 
     /// <summary>D7 step 6: the event dispatcher (D8), with the same model and invoker.</summary>
     public EventDispatcher Events { get; } = new(model, extensions);
@@ -88,13 +95,23 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var command = Access.ExplicitCommand(model, entity, CommandKind.Create);
         Calculations.Require(entity, rules, command?.Handler, Subscribers(command));
         var submission = Aggregates.Split(entity, body);
+        var owner = Owner(scope, entity, ref submission);
+        var trustedErrors = new List<FieldError>();
+        var trusted = TrustedSnapshots(scope, entity, ref submission, trustedErrors);
         var validation = WithDefaults(entity, submission.RootBody, FieldRules.Validate(entity, submission.RootBody));
+        if (owner is { Value: { } ownerValue })
+            validation = validation with { Values = new Dictionary<string, object?>(validation.Values, StringComparer.Ordinal) { [owner.Value.Field.Name] = ownerValue } };
         var errors = validation.Errors.ToList();
+        errors.AddRange(trustedErrors);
+        if (owner is { Error: { } ownerError }) errors.Add(ownerError);
         var (connection, tx) = (scope.Connection, scope.Transaction);
 
-        // Step 1: reference checks join the other field errors (design D4); so do the items of the collections.
-        CheckReferences(connection, tx, entity, validation, errors);
+        // Step 1: reference checks join the other field errors (design D4); so do the items of the collections. Then the
+        // snapshots are copied from the references (add-reference-snapshot D3).
+        CheckReferences(scope, entity, validation, errors);
         var plan = Aggregates.Validate(scope, entity, submission, null, errors);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
+        validation = WithSnapshots(scope, entity, validation, null, trusted, errors);
         if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
 
         var stored = Stored(entity, validation);
@@ -112,11 +129,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
-            // Step 4: the explicit create command's handler, with an empty input.
+            // Step 4: the explicit create command's handler, with an empty input; it sees the submitted collections and
+            // may replace them (add-handler-child-collections).
             if (command?.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput);
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput,
+                    Aggregates.ForHandler(scope, entity, plan, null), null, out var replaced);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+                plan = AggregateWriter.Merge(plan, replaced);
             }
         }
         else if (childErrors.Count > 0) return Invalid(childErrors);
@@ -162,16 +182,24 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var kept = ReadOnlyFields(connection, tx, entity, id);
         if (kept.Count > 0 && FieldReadOnlyRefusal(connection, tx, entity, id, kept, submission.RootBody) is { } fieldRefusal)
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [fieldRefusal]);
+        var trustedErrors = new List<FieldError>();
+        var trusted = TrustedSnapshots(scope, entity, ref submission, trustedErrors);
         var validation = FieldRules.Validate(entity, submission.RootBody, kept.Count == 0 ? null : kept.Select(f => f.Name).ToHashSet(StringComparer.Ordinal));
         var errors = validation.Errors.ToList();
+        errors.AddRange(trustedErrors);
 
-        CheckReferences(connection, tx, entity, validation, errors);
+        // A reference is checked against its refWhen only when the update changes it (add-reference-snapshot D6).
+        var before = NeedsBefore(entity) ? Reader.Read(connection, tx, entity, id) : null;
+        CheckReferences(scope, entity, validation, errors, before);
         // The submitted collections against the stored live children (ids, references, field rules). A collection whose
         // readonlyWhen holds on the stored root refuses a changed array (409), before the child rules run; the entity-level
         // readonlyWhen above has already refused the whole update.
         var plan = Aggregates.Validate(scope, entity, submission, id, errors);
         if (Aggregates.ReadOnlyRefusal(scope, entity, id, plan, errors) is { } readOnly)
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [readOnly]);
+        if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
+        // A reference the update changes copies its snapshots; the others keep their stored values (D3).
+        validation = WithSnapshots(scope, entity, validation, before, trusted, errors);
         if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
 
         var stored = Stored(entity, validation);
@@ -188,11 +216,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
-            // Step 4: the explicit update command's handler, with an empty input.
+            // Step 4: the explicit update command's handler, with an empty input; it sees the submitted collections merged
+            // with the stored ones and may replace them, past the collection readonlyWhen (add-handler-child-collections).
             if (command?.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput);
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, NoInput,
+                    Aggregates.ForHandler(scope, entity, plan, id), id, out var replaced);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+                plan = AggregateWriter.Merge(plan, replaced);
             }
         }
         else if (childErrors.Count > 0) return Invalid(childErrors);
@@ -267,7 +298,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             before = Proposed(connection, tx, entity, id, NoInput);
             if (command.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, before, null, NoInput, NoInput);
+                var handlerErrors = Handle(scope, entity, command, before, null, NoInput, NoInput,
+                    Aggregates.ForHandler(scope, entity, AggregatePlan.Empty, id), id, out _);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
             }
         }
@@ -292,20 +324,57 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         return WriteOutcome.Ok(id);
     }
 
+    /// <summary>The stored runs of idempotent commands (add-idempotent-commands D4); null disables replay handling
+    /// (standalone services without the runtime platform context). Set by <see cref="ApprovalRuntimeContext"/>.</summary>
+    internal Karu.Data.Commands.CommandRequestStore? Requests { get; set; }
+
+    /// <summary>
+    /// <see cref="RunOnce"/>, with the replay handling of an idempotent command (add-idempotent-commands D3): after the
+    /// live check and input validation, a request whose key is stored for this command and record answers Ok when the
+    /// caller and the other inputs match (nothing runs), and NotAvailable <c>requestKeyReused</c> when they do not. A
+    /// successful run stores its request in the same transaction; a failed one stores nothing.
+    /// </summary>
+    public WriteOutcome Run(SaveScope scope, CommandDef command, long id, JsonElement input)
+    {
+        if (command.Idempotent is not { } keyName || Requests is not { } requests || SystemRefused(scope, command)
+            || command.Kind != CommandKind.Custom || model.FindEntity(command.Entity) is not { } entity
+            || !Exists(scope.Connection, scope.Transaction, entity, id))
+            return RunOnce(scope, command, id, input);
+        var validation = FieldRules.ValidateFields(command.Input, input.ValueKind == JsonValueKind.Undefined ? EmptyObject() : input, command.Label.Text);
+        if (!validation.IsValid || Karu.Data.Commands.CommandRequest.Of(command, id, validation.Values, scope.InitiatingActor?.Id) is not { } request)
+            return RunOnce(scope, command, id, input);
+        switch (requests.Find(scope.Connection, scope.Transaction, request))
+        {
+            case Karu.Data.Commands.RequestMatch.Replay: return WriteOutcome.Ok(id);
+            case Karu.Data.Commands.RequestMatch.Reused:
+                var label = command.Input.First(f => f.Name == keyName).Label.Text;
+                return WriteOutcome.Failed(WriteStatus.NotAvailable, [new FieldError(keyName, "requestKeyReused",
+                    $"{label} '{request.Key}' was already used for {command.Label.Text} with other input; send a new key.")]);
+        }
+        var outcome = RunOnce(scope, command, id, input);
+        if (outcome.IsOk && scope.Request.DataFailure is null) requests.Record(scope.Connection, scope.Transaction, request, Now());
+        return outcome;
+    }
+
+    /// <summary>A System command from outside the platform (refused by <see cref="RunOnce"/>).</summary>
+    private static bool SystemRefused(SaveScope scope, CommandDef command) =>
+        scope.PlatformOrigin is null && (command.SystemOnly || (command.Roles.Count == 1 && command.Roles[0] == "System"));
+
     /// <summary>
     /// Run the custom <paramref name="command"/> on the live record <paramref name="id"/> (commands design D7):
     /// (1) live (NotFound with one <c>notFound</c> error); (2) input validation, an undefined element counting as
     /// <c>{}</c>, reference inputs live (Invalid); (3) availability (NotAvailable); (4) <c>sets</c> and the transition
     /// target, checked against the target fields (Invalid); stored calculations and rules; (5) the update guarded by the
-    /// transition's <c>from</c> states (a miss is NotFound or NotAvailable).
+    /// transition's <c>from</c> states (a miss is NotFound or NotAvailable). A collection command applies its action after
+    /// availability (<see cref="CollectionActionStep"/>); the proposed collection is written after the root, in the same
+    /// transaction, unless the handler replaces it.
     /// </summary>
     /// <exception cref="ArgumentException">The command is a <c>kind</c> command, or its entity is not in the model.</exception>
-    public WriteOutcome Run(SaveScope scope, CommandDef command, long id, JsonElement input)
+    private WriteOutcome RunOnce(SaveScope scope, CommandDef command, long id, JsonElement input)
     {
         // Caller.Unrestricted, role/name spoofing and no-role mode never create internal platform provenance.
         // Trusted completions/subscribers bypass only user permissions; all business checks below still run.
-        if (scope.PlatformOrigin is null && (command.SystemOnly ||
-            (command.Roles.Count == 1 && command.Roles[0] == "System")))
+        if (SystemRefused(scope, command))
             return Invalid([new FieldError(null, "forbidden", "System commands may only be run by the platform.")]);
         if (command.Kind != CommandKind.Custom)
             throw new ArgumentException($"Command {command.Name} is a kind: {command.Kind.ToString().ToLowerInvariant()} command; it runs as the standard action", nameof(command));
@@ -328,7 +397,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long refId) continue;
             var target = model.FindEntity(field.Target!.QualifiedName)
                 ?? throw new InvalidOperationException($"Unknown entity '{field.Target.QualifiedName}'.");
-            if (!Exists(connection, tx, target, refId))
+            if (!Reachable(scope, target, refId))
                 errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(refId)} does not exist."));
         }
         if (errors.Count > 0) return Invalid(InFieldOrder(command.Input, errors));
@@ -337,6 +406,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (ActionConditions.Command(command) is { } condition && !Matches(connection, tx, entity, id, condition))
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
 
+        // 3b. The collection action (add-collection-commands D5): the proposed collection, validated, calculated and
+        // checked by its child rules, whose errors join the root's rule errors below.
+        var actionPlan = AggregatePlan.Empty;
+        List<FieldError> childErrors = [];
+        if (command.Collection is not null
+            && CollectionActions.Run(scope, command, entity, id, validation.Values, out actionPlan, out childErrors) is { } refused)
+            return refused;
+
         // 4. Values: sets, checked against the target fields, then the transition target.
         var (values, setErrors) = SetValues(command, entity, validation, scope.Caller);
         if (setErrors.Count > 0) return Invalid(setErrors);
@@ -344,6 +421,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         var stored = values.ToDictionary(kv => kv.Key, kv => dialect.Values.ToDb(entity.Field(kv.Key)!, kv.Value));
         Dictionary<string, object?>? proposed = null;
+        var collections = actionPlan;
         if (NeedsProposed(entity, rules, command))
         {
             // add-extension-sdk D8 steps 2 and 3: the stored record plus sets and the transition target, its stored
@@ -353,21 +431,33 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
             var ruleErrors = RequiredWhenErrors(entity, proposed);
             ruleErrors.AddRange(CheckRules(entity, rules, proposed, calculated));
+            ruleErrors.AddRange(childErrors);
             if (ruleErrors.Count > 0) return Invalid(ruleErrors);
 
-            // Step 4: the command's handler, with the validated input values.
+            // Step 4: the command's handler, with the validated input values. A collection it replaces wins over the
+            // collection action's.
             if (command.Handler is not null)
             {
-                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, validation.Values);
+                // It sees the collection with the action applied (add-collection-commands D6).
+                var handlerErrors = Handle(scope, entity, command, proposed, stored, calculated, validation.Values,
+                    Aggregates.ForHandler(scope, entity, actionPlan, id), id, out var replaced);
                 if (handlerErrors.Count > 0) return Invalid(handlerErrors);
+                collections = AggregateWriter.Merge(actionPlan, replaced);
             }
         }
+        else if (childErrors.Count > 0) return Invalid(childErrors);
+        CollectionActions.EnsureFilled(command, actionPlan, collections);
 
         // 5. Guarded write. A command with only a handler that changed nothing (and no stored calculation) has
-        // nothing to write; the record was found live in this transaction.
+        // nothing to write; the record was found live in this transaction. Collections the handler replaced follow the
+        // root in the same transaction.
+        var childAudit = collections.Collections.Count > 0 && Audits.On(scope) ? new List<ChildAudit>() : null;
         if (stored.Count == 0)
+        {
+            if (Aggregates.Write(scope, collections, id, childAudit) is { } onlyChildErrors) return Invalid(onlyChildErrors);
             return WithEvents(scope, command, entity, id, validation.Values, proposed,
-                Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => [], null));
+                Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => [], childAudit));
+        }
         UpdateGuard? guard = null;
         if (command.Transition is { } tr)
         {
@@ -387,8 +477,9 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
                 return WriteOutcome.Failed(WriteStatus.NotFound, CommandNotFound(entity, id));
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [CommandNotAvailable(connection, tx, command, entity, id)]);
         }
+        if (Aggregates.Write(scope, collections, id, childAudit) is { } childWriteErrors) return Invalid(childWriteErrors);
 
-        var entryId = Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => Audits.ForChange(entity, auditBefore, stored), null);
+        var entryId = Audits.Record(scope, entity, id, AuditActions.Command, command.QualifiedName, () => Audits.ForChange(entity, auditBefore, stored), childAudit);
         ApprovalHooks?.After(scope, entity, id, approvalBefore, command.QualifiedName);
         return WithEvents(scope, command, entity, id, validation.Values, proposed, entryId);
     }
@@ -443,21 +534,33 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// stored calculations into both;</item>
     /// <item>d. with at least one change, run the entity's rules again (their errors return, code <c>rule</c>).</item>
     /// </list>
+    /// The handler's record carries <paramref name="children"/> (add-handler-child-collections). A collection it replaces
+    /// (a change under a collection name, a JSON array) is validated as a submitted collection of the root
+    /// <paramref name="rootId"/> (null on create); a problem there throws <see cref="ExtensionFailedException"/>. Its child
+    /// calculations and rules run in step d. The validated plan returns in <paramref name="collections"/> for the write;
+    /// the collection's <c>readonlyWhen</c> does not apply to it.
     /// Returns the errors that make the save Invalid; empty when the handler accepted.
     /// </summary>
     private List<FieldError> Handle(SaveScope scope, EntityDef entity, CommandDef command, Dictionary<string, object?> proposed,
-        Dictionary<string, object?>? write, IReadOnlyDictionary<string, object?> calculated, IReadOnlyDictionary<string, object?> input)
+        Dictionary<string, object?>? write, IReadOnlyDictionary<string, object?> calculated, IReadOnlyDictionary<string, object?> input,
+        IReadOnlyDictionary<string, ChildRecords> children, long? rootId, out AggregatePlan collections)
     {
+        collections = AggregatePlan.Empty;
         var handler = command.Handler!;
         var (connection, tx) = (scope.Connection, scope.Transaction);
         var invoker = extensions ?? throw new InvalidOperationException(
             $"{entity.QualifiedName} has the command handler {handler}, so the record and command services need an extension invoker (IExtensionInvoker); none was given.");
 
         // a. Invoke.
-        var call = new HandlerInput(command.QualifiedName, Calculations.ForRules(entity, proposed, calculated),
+        var record = new Dictionary<string, object?>(proposed, StringComparer.Ordinal);
+        foreach (var (name, items) in children) record[name] = items;
+        var call = new HandlerInput(command.QualifiedName, Calculations.ForRules(entity, record, calculated),
             Calculations.InputRecord(command, WithInputReferences(connection, tx, command, input)),
             scope.Request.Id, scope.Request.NextInvocation(), scope.Subscriber);
-        var outcome = invoker.InvokeAsync(handler, call.ToJson()).GetAwaiter().GetResult();
+        var contract = model.FindContract(handler)!;
+        var services = new HandlerServices(new HandlerData(scope, contract), scope.Caller.Subject ?? scope.Caller.Name, Now());
+        var outcome = invoker.InvokeHandlerAsync(handler, call.ToJson(), services).GetAwaiter().GetResult();
+        if (scope.Request.DataFailure is { } dataFailure) return [new FieldError(null, HandlerCode, dataFailure)];
         if (outcome.Failure is { } failure)
             throw outcome.Port is { } port
                 ? new PortFailedException(outcome.Contract, port, failure, scope.Request.Id)
@@ -468,10 +571,20 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             return outcome.Errors.Select(e => new FieldError(e.Field, HandlerCode, e.Message)).ToList();
         if (outcome.Changes.Count == 0) return [];
 
-        // b. Check each change in the engine.
+        // b. Check each change in the engine. A changed reference whose target does not meet its refWhen is a business
+        // refusal (422 reference at the field, add-reference-snapshot D6), not a handler failure.
         var changes = new List<(FieldDef Field, object? Value)>(outcome.Changes.Count);
+        var unavailable = new List<FieldError>();
+        var sentSnapshots = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var replaced = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var (name, json) in outcome.Changes)
         {
+            if (entity.Child(name) is not null)
+            {
+                if (write is null) throw HandlerFailed(handler, $"a delete handler cannot change the record; it replaced '{name}'.");
+                replaced[name] = json;
+                continue;
+            }
             if (name == entity.Id.Name) throw HandlerFailed(handler, $"the handler changed '{name}', the record id.");
             var field = entity.Field(name);
             if (field is null || field.Name == entity.DeletedAt.Name)
@@ -480,6 +593,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             if (write is null) throw HandlerFailed(handler, $"a delete handler cannot change the record; it changed '{name}'.");
             if (entity.IsStateField(field))
                 throw HandlerFailed(handler, $"the handler changed '{name}', a state field; state fields change only through transition.");
+            if (entity.IsOwnerField(field))
+                throw HandlerFailed(handler, $"the handler changed '{name}', the owner field; the platform sets it when the record is created.");
+            // A snapshot is checked once every reference change is known (add-reference-snapshot D4).
+            if (field.IsSnapshot)
+            {
+                sentSnapshots[name] = json;
+                continue;
+            }
 
             // A value field is one whole nested object, checked by the value-field rules (part errors at billing.city).
             var writable = field.Type == FieldType.Value
@@ -494,8 +615,13 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             var value = check.Values[name];
             if (field.Type == FieldType.Ref && value is long refId && !Exists(connection, tx, Target(field), refId))
                 throw HandlerFailed(handler, $"the handler set '{name}' to {Text(refId)}: {Target(field).Label.Text} {Text(refId)} does not exist.");
+            if (field.Type == FieldType.Ref && value is long changedId && Changed(field, proposed, changedId)
+                && Unavailable(scope, field, changedId) is { } refused)
+                unavailable.Add(refused);
             changes.Add((field, value));
         }
+        if (unavailable.Count > 0) return InFieldOrder(entity.Fields, unavailable);
+        if (SnapshotReader.Has(entity)) HandlerSnapshots(scope, entity, handler, proposed, changes, sentSnapshots);
 
         // c. Overlay the changes, then recalculate the stored calculations from the changed record.
         foreach (var (field, value) in changes)
@@ -507,12 +633,59 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             foreach (var (column, stored) in Expand(entity, new Dictionary<string, object?> { [field.Name] = value })) write![column] = stored;
         }
         var recalculated = StoredCalculations(entity, proposed, write!);
+        if (replaced.Count > 0)
+        {
+            var itemErrors = new List<FieldError>();
+            var unavailableItems = new List<FieldError>();
+            collections = Aggregates.Validate(scope, entity, new AggregateSubmission(EmptyObject(), replaced), rootId, itemErrors,
+                unavailable: unavailableItems, trusted: true);
+            if (itemErrors.Count == 0 && unavailableItems.Count > 0) return unavailableItems;
+            if (itemErrors.Count > 0)
+                throw HandlerFailed(handler, "the handler replaced a collection with invalid items: " +
+                    string.Join(" ", itemErrors.Select(e => $"{e.Field}: {e.Message}")));
+        }
 
         // d. requiredWhen on the changed record (D5), then the entity's rules, which hold for every stored record; the
-        // command's rules guarded the request only.
+        // command's rules guarded the request only. Then the calculations and rules of the replaced collections' items.
         var afterErrors = RequiredWhenErrors(entity, proposed);
         afterErrors.AddRange(CheckRules(entity, entity.Rules, proposed, recalculated));
+        afterErrors.AddRange(Aggregates.Check(scope, collections));
         return afterErrors;
+    }
+
+    /// <summary>
+    /// D3 and D4 for a handler's changes: a reference it changes copies its snapshots into <paramref name="changes"/>,
+    /// except those it sends itself, which are checked with their fields' rules and kept. A snapshot it sends without
+    /// changing its reference must equal the record's value (then it is ignored); another value fails the handler.
+    /// </summary>
+    private void HandlerSnapshots(SaveScope scope, EntityDef entity, string handler, IReadOnlyDictionary<string, object?> proposed,
+        List<(FieldDef Field, object? Value)> changes, IReadOnlyDictionary<string, JsonElement> sent)
+    {
+        var changed = changes.Where(c => c.Field.Type == FieldType.Ref && ChangedValue(c.Field, proposed, c.Value))
+            .ToDictionary(c => c.Field.Name, c => c.Value, StringComparer.Ordinal);
+        foreach (var (name, json) in sent)
+        {
+            var field = entity.Field(name)!;
+            var reference = field.Snapshot!.Reference;
+            var check = FieldRules.ValidateFields([Writable(field)], JsonSerializer.SerializeToElement(new JsonObject { [name] = JsonNode.Parse(json.GetRawText()) }),
+                entity.Label.Text);
+            if (!check.IsValid)
+                throw HandlerFailed(handler, $"the handler set '{name}' to {Shown(json)}: " + string.Join(" ", check.Errors.Select(e => e.Message)));
+            var value = check.Values[name];
+            if (changed.ContainsKey(reference)) changes.Add((field, value));
+            else if (!SameStored(entity, field, value, proposed.GetValueOrDefault(name)))
+                throw HandlerFailed(handler, $"the handler changed '{name}', a snapshot of {field.Snapshot.Path}; it is copied when {reference} is set.");
+        }
+        foreach (var (name, value) in changed)
+        {
+            var reference = entity.Field(name)!;
+            var snapshots = SnapshotReader.Of(entity, reference).Where(s => !sent.ContainsKey(s.Name)).ToList();
+            if (snapshots.Count == 0) continue;
+            var copied = RefId(value) is { } id
+                ? Snapshots.Read(scope.Connection, scope.Transaction, entity, reference, [id]).GetValueOrDefault(id)
+                : null;
+            foreach (var s in snapshots) changes.Add((s, copied?.GetValueOrDefault(s.Name)));
+        }
     }
 
     /// <summary>The input values with each reference input resolved to a <see cref="RefValue"/> (display text read in
@@ -630,17 +803,184 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         return new ValidationResult(values, errors);
     }
 
-    /// <summary>A <c>reference</c> error for each reference value whose target has no live record.</summary>
-    private void CheckReferences(DbConnection connection, DbTransaction tx, EntityDef entity, ValidationResult validation, List<FieldError> errors)
+    /// <summary>
+    /// The reference checks of step 1 (add-reference-snapshot D7), per reference in field order: a <c>reference</c> error
+    /// when the target has no live record, or no record the caller may see under the target's ownership
+    /// (<see cref="Reachable"/>); then, for a reference that is set or changed (it differs from <paramref name="before"/>,
+    /// the stored record of an update; null on create), its <c>refWhen</c> (<see cref="Unavailable"/>), whose refusals go
+    /// to <paramref name="unavailable"/> when given.
+    /// </summary>
+    internal void CheckReferences(SaveScope scope, EntityDef entity, IReadOnlyDictionary<string, object?> values, List<FieldError> errors,
+        IReadOnlyDictionary<string, object?>? before = null, List<FieldError>? unavailable = null)
     {
-        foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref))
+        foreach (var field in entity.Fields.Where(f => f.Type == FieldType.Ref && f != entity.OwnerField))
         {
-            if (!validation.Values.TryGetValue(field.Name, out var value) || value is not long id) continue;
+            if (!values.TryGetValue(field.Name, out var value) || value is not long id) continue;
             var target = Target(field);
-            if (!Exists(connection, tx, target, id))
+            if (!Reachable(scope, target, id))
                 errors.Add(new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(id)} does not exist."));
+            else if (Changed(field, before, id) && Unavailable(scope, field, id) is { } refused)
+                (unavailable ?? errors).Add(refused);
         }
     }
+
+    private void CheckReferences(SaveScope scope, EntityDef entity, ValidationResult validation, List<FieldError> errors,
+        IReadOnlyDictionary<string, object?>? before = null) =>
+        CheckReferences(scope, entity, validation.Values, errors, before);
+
+    /// <summary>True when the reference <paramref name="field"/> is set to <paramref name="id"/> by this write: there is no
+    /// stored record (<paramref name="before"/> null), or it holds another target (or none).</summary>
+    internal static bool Changed(FieldDef field, IReadOnlyDictionary<string, object?>? before, long id) =>
+        before is null || RefId(before.GetValueOrDefault(field.Name)) != id;
+
+    /// <summary>The id of a stored or proposed reference value (a <see cref="RefValue"/> or an id); null when empty.</summary>
+    internal static long? RefId(object? value) => value switch
+    {
+        RefValue r => r.Id,
+        long l => l,
+        int i => i,
+        _ => null,
+    };
+
+    /// <summary>
+    /// D6: the <c>reference</c> error "&lt;Target&gt; &lt;id&gt; is not available." when <paramref name="field"/> has a
+    /// <c>refWhen</c> that the live target <paramref name="id"/> does not meet (evaluated in SQL in the save transaction);
+    /// null otherwise. Trusted platform writes are checked too: the condition is a business check, not a permission.
+    /// </summary>
+    internal FieldError? Unavailable(SaveScope scope, FieldDef field, long id)
+    {
+        if (field.RefWhen is not { } condition) return null;
+        var target = Target(field);
+        return Matches(scope.Connection, scope.Transaction, target, id, condition) ? null
+            : new FieldError(field.Name, "reference", $"{target.Label.Text} {Text(id)} is not available.");
+    }
+
+    /// <summary>True when an update of <paramref name="entity"/> needs the stored record to tell which references change
+    /// (a reference with <c>refWhen</c>, or a snapshot field).</summary>
+    internal static bool NeedsBefore(EntityDef entity) => entity.Fields.Any(f => f.RefWhen is not null || f.IsSnapshot);
+
+    /// <summary>True when <paramref name="value"/> (an id, a <see cref="RefValue"/> or null) is another target than the
+    /// reference holds in <paramref name="before"/> (always, without a stored record).</summary>
+    internal static bool ChangedValue(FieldDef field, IReadOnlyDictionary<string, object?>? before, object? value) =>
+        before is null || RefId(before.GetValueOrDefault(field.Name)) != RefId(value);
+
+    /// <summary>
+    /// D4: in a trusted platform scope, the snapshot values <paramref name="submission"/>'s root body sends (not null)
+    /// are taken out of it, so the read-only check does not refuse them, and checked with their fields' rules (errors to
+    /// <paramref name="errors"/>). Outside such a scope nothing is taken, and the field rules report <c>readOnly</c>.
+    /// </summary>
+    private Dictionary<string, object?> TrustedSnapshots(SaveScope scope, EntityDef entity, ref AggregateSubmission submission, List<FieldError> errors)
+    {
+        if (scope.PlatformOrigin is null) return new(StringComparer.Ordinal);
+        var body = submission.RootBody;
+        var values = TakeSnapshots(entity, ref body, errors);
+        submission = submission with { RootBody = body };
+        return values;
+    }
+
+    /// <summary>The snapshot values <paramref name="body"/> sends (not null), taken out of it and checked with the rules
+    /// of their fields (as writable fields); errors go to <paramref name="errors"/>. For trusted platform code only.</summary>
+    internal Dictionary<string, object?> TakeSnapshots(EntityDef entity, ref JsonElement body, List<FieldError> errors)
+    {
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (body.ValueKind != JsonValueKind.Object || !SnapshotReader.Has(entity)) return values;
+        var snapshots = entity.Fields.Where(f => f.IsSnapshot).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        if (!body.EnumerateObject().Any(p => snapshots.ContainsKey(p.Name))) return values;
+        var rest = new JsonObject();
+        var taken = new JsonObject();
+        foreach (var p in body.EnumerateObject())
+        {
+            if (!snapshots.ContainsKey(p.Name)) rest[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+            else if (p.Value.ValueKind != JsonValueKind.Null) taken[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+        }
+        body = JsonSerializer.SerializeToElement(rest);
+        var fields = snapshots.Values.Where(f => taken.ContainsKey(f.Name)).Select(Writable).ToList();
+        var check = FieldRules.ValidateFields(fields, JsonSerializer.SerializeToElement(taken), entity.Label.Text);
+        errors.AddRange(check.Errors);
+        foreach (var (name, value) in check.Values) values[name] = value;
+        return values;
+    }
+
+    /// <summary>
+    /// D3 and D4: <paramref name="validation"/> with the snapshot values of every reference this write sets or changes
+    /// (against <paramref name="before"/>, the stored record of an update; every reference on create): a value trusted
+    /// code sent (<paramref name="trusted"/>) per field, else the copy, read with one statement per reference (null for a
+    /// null reference). A trusted value for a reference that does not change must equal the stored one, else it is a
+    /// <c>readOnly</c> error. Without snapshot fields the validation is returned as is.
+    /// </summary>
+    private ValidationResult WithSnapshots(SaveScope scope, EntityDef entity, ValidationResult validation,
+        IReadOnlyDictionary<string, object?>? before, IReadOnlyDictionary<string, object?> trusted, List<FieldError> errors)
+    {
+        if (!SnapshotReader.Has(entity)) return validation;
+        var values = new Dictionary<string, object?>(validation.Values, StringComparer.Ordinal);
+        foreach (var reference in entity.Fields.Where(f => f.Type == FieldType.Ref))
+        {
+            var snapshots = SnapshotReader.Of(entity, reference);
+            if (snapshots.Count == 0) continue;
+            // A reference kept by readonlyWhen is not in the values: it does not change.
+            var set = values.TryGetValue(reference.Name, out var value) && ChangedValue(reference, before, value);
+            if (!set)
+            {
+                foreach (var s in snapshots.Where(s => trusted.ContainsKey(s.Name)))
+                    if (!SameStored(entity, s, trusted[s.Name], before?.GetValueOrDefault(s.Name)))
+                        errors.Add(new FieldError(s.Name, "readOnly", Unchanged(s, reference)));
+                continue;
+            }
+            var copied = RefId(value) is { } id
+                ? Snapshots.Read(scope.Connection, scope.Transaction, entity, reference, [id]).GetValueOrDefault(id)
+                : null;
+            foreach (var s in snapshots)
+                values[s.Name] = trusted.TryGetValue(s.Name, out var given) ? given : copied?.GetValueOrDefault(s.Name);
+        }
+        return validation with { Values = values };
+    }
+
+    /// <summary>The message of a snapshot value that trusted code changes without changing its reference (D4).</summary>
+    internal static string Unchanged(FieldDef snapshot, FieldDef reference) =>
+        $"'{snapshot.Name}' is a snapshot of {snapshot.Snapshot!.Path}; it is copied when {reference.Name} is set, and {reference.Name} did not change.";
+
+    /// <summary>True when two values of <paramref name="field"/> are equal in storage form.</summary>
+    internal bool SameStored(EntityDef entity, FieldDef field, object? a, object? b) =>
+        Equals(dialect.Values.ToDb(field, a), dialect.Values.ToDb(field, b));
+
+    /// <summary>
+    /// True when a reference submitted in <paramref name="scope"/> may point at the record <paramref name="id"/> of
+    /// <paramref name="target"/> (add-record-ownership D5): the record is live and, outside a trusted platform scope, one
+    /// the caller owns when the target has an ownership. Row filters do not apply.
+    /// </summary>
+    internal bool Reachable(SaveScope scope, EntityDef target, long id) =>
+        scope.PlatformOrigin is null && Karu.Data.RowFilters.Ownership.For(model, target, scope.Caller) is { } owned
+            ? Matches(scope.Connection, scope.Transaction, target, id, owned)
+            : Exists(scope.Connection, scope.Transaction, target, id);
+
+    /// <summary>
+    /// The owner value of a create (add-record-ownership D4); null when <paramref name="entity"/> has no owner field.
+    /// In a trusted platform scope an owner in the body is taken (and removed from <paramref name="submission"/>, so the
+    /// read-only check does not refuse it) after the field's rules; otherwise the caller's identity, and a body that sends
+    /// the owner keeps it, so the field rules report <c>readOnly</c>. No identity is a <c>required</c> error.
+    /// </summary>
+    private (FieldDef Field, object? Value, FieldError? Error)? Owner(SaveScope scope, EntityDef entity, ref AggregateSubmission submission)
+    {
+        if (entity.Ownership?.Field is not { } name) return null;
+        var field = entity.Field(name)!;
+        var body = submission.RootBody;
+        if (scope.PlatformOrigin is not null && body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var sent)
+            && sent.ValueKind != JsonValueKind.Null)
+        {
+            var rest = new JsonObject();
+            foreach (var p in body.EnumerateObject())
+                if (p.Name != name) rest[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+            submission = submission with { RootBody = JsonSerializer.SerializeToElement(rest) };
+            var check = FieldRules.ValidateFields([Writable(field)], JsonSerializer.SerializeToElement(new JsonObject { [name] = JsonNode.Parse(sent.GetRawText()) }),
+                entity.Label.Text);
+            return check.IsValid ? (field, check.Values[name], null) : (field, null, check.Errors[0]);
+        }
+        return Karu.Data.RowFilters.Ownership.Identity(scope.Caller) is { } identity
+            ? (field, identity, null)
+            : (field, null, new FieldError(name, "required", $"Sign in to create {Article(entity.Label.Text)}."));
+    }
+
+    private static string Article(string label) => ("aeiouAEIOU".Contains(label[0]) ? "an " : "a ") + label;
 
     private Dictionary<string, object?> Stored(EntityDef entity, ValidationResult validation) =>
         Expand(entity, validation.Values);

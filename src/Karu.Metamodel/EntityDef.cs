@@ -137,6 +137,32 @@ public sealed record EntityDef
     }
     readonly string? _rowFilter;
 
+    /// <summary>The row filter written in YAML (<c>rowFilter: { where, staff }</c>, add-yaml-row-filters); null when the
+    /// entity has none. Exclusive with <see cref="RowFilter"/>, the contract name: an entity has one or the other.</summary>
+    public RowFilterDef? RowFilterWhere { get; init; }
+
+    /// <summary>Who owns a record (add-record-ownership): the owner field and staff roles, or the reference through
+    /// which the record belongs to the owner of another record; null when the entity is not owned.</summary>
+    /// <exception cref="ArgumentException">On a child entity; or the field is not a declared, read-only string field;
+    /// or the via field is not a declared reference.</exception>
+    public OwnershipDef? Ownership
+    {
+        get => _ownership;
+        init
+        {
+            if (value is not null)
+            {
+                if (IsChild) throw new ArgumentException($"Entity {Name} is a child entity and cannot have an ownership");
+                if (value.Field is { } owner && DeclaredFields.FirstOrDefault(f => f.Name == owner) is not { Type: FieldType.String, ReadOnly: true, IsComputed: false })
+                    throw new ArgumentException($"Entity {Name}: the owner field '{owner}' must be a declared, read-only string field");
+                if (value.Via is { } via && DeclaredFields.FirstOrDefault(f => f.Name == via) is not { Type: FieldType.Ref })
+                    throw new ArgumentException($"Entity {Name}: the ownership via '{via}' must be a declared reference field");
+            }
+            _ownership = value;
+        }
+    }
+    readonly OwnershipDef? _ownership;
+
     /// <summary>The entity's read, create, update and delete role lists; <see cref="EntityPermissions.None"/> when
     /// the feature has no entry for it.</summary>
     public EntityPermissions Permissions { get; init; } = EntityPermissions.None;
@@ -161,6 +187,45 @@ public sealed record EntityDef
     /// <summary>True when <paramref name="field"/> is the field of one of the entity's state machines.</summary>
     public bool IsStateField(FieldDef field) => StateMachines.Any(m => m.Field == field.Name);
 
+    /// <summary>True when <paramref name="field"/> is the owner field of the entity's <see cref="Ownership"/>.</summary>
+    public bool IsOwnerField(FieldDef field) => Ownership?.Field is { } owner && owner == field.Name;
+
     /// <summary>The state machine on <paramref name="field"/>, or null.</summary>
     public StateMachineDef? StateMachine(string field) => StateMachines.FirstOrDefault(m => m.Field == field);
+}
+
+/// <summary>An entity's ownership (add-record-ownership): exactly one of <paramref name="Field"/> (the declared string
+/// field holding the owner's identity) and <paramref name="Via"/> (a reference field; the record belongs to the owner of
+/// the referenced record). <paramref name="Staff"/> lists the roles that see every record; it is empty with
+/// <paramref name="Via"/>, which uses the target's staff roles.</summary>
+public sealed record OwnershipDef
+{
+    public OwnershipDef(string? field, string? via, IReadOnlyList<string>? staff = null)
+    {
+        if ((field is null) == (via is null)) throw new ArgumentException("An ownership names exactly one of field and via");
+        if (via is not null && staff is { Count: > 0 }) throw new ArgumentException("An ownership via a reference takes its staff roles from the target");
+        Field = field;
+        Via = via;
+        Staff = Array.AsReadOnly((staff ?? []).ToArray());
+    }
+
+    public string? Field { get; }
+    public string? Via { get; }
+    public IReadOnlyList<string> Staff { get; }
+}
+
+/// <summary>A row filter written in YAML (add-yaml-row-filters design D2): <paramref name="Condition"/> narrows every read and
+/// write check of the entity for callers without one of the <paramref name="Staff"/> roles; it takes no parameters and
+/// is checked when the model loads. Staff may be empty (every caller except the platform job caller is filtered).</summary>
+public sealed record RowFilterDef
+{
+    public RowFilterDef(ConditionDef condition, IReadOnlyList<string>? staff = null)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        Condition = condition;
+        Staff = Array.AsReadOnly((staff ?? []).ToArray());
+    }
+
+    public ConditionDef Condition { get; }
+    public IReadOnlyList<string> Staff { get; }
 }

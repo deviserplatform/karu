@@ -23,8 +23,8 @@ my-app/
 
 | File | Layer | Schema | Holds | Guide |
 |---|---|---|---|---|
-| `app.yaml` | manifest | `manifest.schema.json` | `schemaVersion`, `name`, `label`, `features`, `roles`, `theme` | [Tutorial](../tutorial.md), [The application repository](../build/app-repository.md) |
-| `features/<f>/<f>.app.yaml` | application | `app.schema.json` | Entities, value objects, state machines, commands, rules, approvals, events, queries, contracts, ports, permissions | [Entities and fields](../build/entities-and-fields.md), [Commands and states](../build/commands-and-states.md), [Approvals](../build/approvals.md), [Events and notifications](../build/events-and-notifications.md), [Queries and reports](../build/queries-and-reports.md) |
+| `app.yaml` | manifest | `manifest.schema.json` | `schemaVersion`, `name`, `label`, `features`, `roles`, `theme`, `types` | [Tutorial](../tutorial.md), [The application repository](../build/app-repository.md), [Model style](../build/model-style.md) |
+| `features/<f>/<f>.app.yaml` | application | `app.schema.json` | Named types, entities, value objects, state machines, commands, rules, approvals, events, queries, contracts, ports, permissions | [Entities and fields](../build/entities-and-fields.md), [Commands and states](../build/commands-and-states.md), [Approvals](../build/approvals.md), [Events and notifications](../build/events-and-notifications.md), [Queries and reports](../build/queries-and-reports.md) |
 | `features/<f>/<f>.ui.yaml` | UI | `ui.schema.json` | Overrides of the computed UI: pages, views, navigation, actions | [UI](../build/ui.md) |
 | `features/<f>/<f>.scenarios.yaml` | tests | `scenarios.schema.json` | Scenario cases: `given`, `when`, `expect` | [Scenario tests](../build/scenario-tests.md) |
 | `infra/datasources.yaml` | infrastructure | `datasources.schema.json` | Named data sources (`default` and others): dialect, SQLite file or connection-string variable | [Databases](../host/databases.md) |

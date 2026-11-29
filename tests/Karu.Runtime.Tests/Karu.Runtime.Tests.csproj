@@ -28,6 +28,8 @@
   <ItemGroup>
     <ProjectReference Include="fixtures/extensions/extensions/Runtime.Extensions/Runtime.Extensions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/handlers/extensions/Runtime.Handlers/Runtime.Handlers.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/reference-snapshots/extensions/Runtime.Snapshots/Runtime.Snapshots.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="fixtures/typed-handler-data/extensions/Runtime.TypedData/Runtime.TypedData.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/approval-extensions/extensions/Runtime.Approvals/Runtime.Approvals.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/field-conditions/extensions/Runtime.FieldConditions/Runtime.FieldConditions.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="fixtures/row-filters/extensions/Runtime.RowFilters/Runtime.RowFilters.csproj" ReferenceOutputAssembly="false" />

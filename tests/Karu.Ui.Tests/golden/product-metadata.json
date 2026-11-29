@@ -291,7 +291,8 @@
             "price",
             "warrantyMonths",
             "status"
-          ]
+          ],
+          "layout": "grid"
         }
       ]
     },
@@ -412,7 +413,8 @@
             "price",
             "warrantyMonths",
             "status"
-          ]
+          ],
+          "layout": "grid"
         }
       ],
       "listPage": "ProductList",
@@ -518,7 +520,8 @@
         {
           "fields": [
             "name"
-          ]
+          ],
+          "layout": "grid"
         }
       ]
     },
@@ -549,7 +552,8 @@
         {
           "fields": [
             "name"
-          ]
+          ],
+          "layout": "grid"
         }
       ],
       "listPage": "BrandList",
@@ -674,7 +678,8 @@
           "fields": [
             "name",
             "parent"
-          ]
+          ],
+          "layout": "grid"
         }
       ]
     },
@@ -715,7 +720,8 @@
           "fields": [
             "name",
             "parent"
-          ]
+          ],
+          "layout": "grid"
         }
       ],
       "listPage": "CategoryList",

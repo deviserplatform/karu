@@ -163,6 +163,13 @@ public sealed class SchemaCheck
                     return Diag(null, file, e.Token, Codes.WrongType,
                         $"{collection} must be a child entity name, or {{ entity: <Entity>, readonlyWhen: <condition> }}, but is {Show(e.Token)}");
                 }
+                if (Key(e.Token?.Parent?.Parent) is "fields" or "input")
+                {
+                    var field = Describe(e.Token).TrimStart();
+                    if (field.StartsWith("in ", StringComparison.Ordinal)) field = field[3..];
+                    return Diag(null, file, e.Token, Codes.WrongType,
+                        $"{field} must be a type name (string, Money, Customers.Customer, or Order? for optional) or a block of keys, but is {Show(e.Token)}");
+                }
                 return TypeError(e, file, "a page or entity name, or { page: <Page>, view: <View> }");
             case ValidationErrorKind.NotInEnumeration:
             {

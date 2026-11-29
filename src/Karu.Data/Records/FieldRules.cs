@@ -22,16 +22,20 @@ public static class FieldRules
     /// <summary>Validates a record body against every field of <paramref name="entity"/>; an unknown key names the
     /// entity (<see cref="ValidateFields"/> with the entity's fields and label). A state field in the body gets
     /// <c>readOnly</c> with the message <c>"&lt;Label&gt; changes only through commands."</c> (design D6); a computed field
-    /// in the body gets <c>readOnly</c> with <c>"&lt;Label&gt; is calculated and cannot be set."</c> (add-extension-sdk D9).</summary>
+    /// in the body gets <c>readOnly</c> with <c>"&lt;Label&gt; is calculated and cannot be set."</c> (add-extension-sdk D9); the
+    /// owner field of an ownership with <c>"&lt;Label&gt; is set from the signed-in user and cannot be sent."</c>
+    /// (add-record-ownership D4).</summary>
     /// <param name="keep">Field names the save keeps at their stored value (a field whose <c>readonlyWhen</c> holds, design
     /// D6): skipped entirely, so neither <c>required</c> nor a value is produced for them. Null keeps nothing.</param>
     public static ValidationResult Validate(EntityDef entity, JsonElement body, IReadOnlySet<string>? keep = null)
     {
         var result = ValidateFields(entity.Fields, body, entity.Label.Text, keep);
-        if (entity.StateMachines.Count == 0 || !result.Errors.Any(e => e.Code == "readOnly")) return result;
+        if ((entity.StateMachines.Count == 0 && entity.Ownership?.Field is null) || !result.Errors.Any(e => e.Code == "readOnly")) return result;
         var errors = result.Errors.Select(e =>
-            e is { Code: "readOnly", Field: { } name } && entity.Field(name) is { } f && entity.IsStateField(f)
-                ? e with { Message = $"{f.Label.Text} changes only through commands." }
+            e is { Code: "readOnly", Field: { } name } && entity.Field(name) is { } f
+                ? entity.IsStateField(f) ? e with { Message = $"{f.Label.Text} changes only through commands." }
+                : entity.IsOwnerField(f) ? e with { Message = $"{f.Label.Text} is set from the signed-in user and cannot be sent." }
+                : e
                 : e).ToList();
         return result with { Errors = errors };
     }
@@ -64,6 +68,7 @@ public static class FieldRules
             {
                 if (present) errors.Add(new(field.Name, "readOnly", field.IsComputed
                     ? $"{field.Label.Text} is calculated and cannot be set."
+                    : field.Snapshot is { } snapshot ? SnapshotReadOnly(field, fields.FirstOrDefault(f => f.Name == snapshot.Reference))
                     : $"{field.Label.Text} is generated and cannot be set."));
                 continue;
             }
@@ -84,6 +89,10 @@ public static class FieldRules
 
         return new ValidationResult(values, errors);
     }
+
+    /// <summary>The <c>readOnly</c> message of a snapshot field a body sends (add-reference-snapshot D4).</summary>
+    internal static string SnapshotReadOnly(FieldDef snapshot, FieldDef? reference) =>
+        $"{snapshot.Label.Text} is copied from {reference?.Label.Text ?? snapshot.Snapshot!.Reference} and cannot be set.";
 
     private static bool IsBlankString(FieldDef f, JsonElement j) =>
         f.Type == FieldType.String && j.ValueKind == JsonValueKind.String && j.GetString()!.Length == 0;

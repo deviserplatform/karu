@@ -1,0 +1,3 @@
+devIdentity:
+  users:
+    - { name: admin.dev, roles: [Admin] }

@@ -22,6 +22,13 @@
 
   <ItemGroup>
     <Compile Include="..\shared\TestClock.cs" Link="shared\TestClock.cs" />
+    <Compile Include="..\shared\HandlerChildScenarios.cs" Link="shared\HandlerChildScenarios.cs" />
+    <Compile Include="..\shared\OwnershipScenarios.cs" Link="shared\OwnershipScenarios.cs" />
+    <Compile Include="..\shared\IdempotentScenarios.cs" Link="shared\IdempotentScenarios.cs" />
+    <Compile Include="..\shared\CollectionKeyScenarios.cs" Link="shared\CollectionKeyScenarios.cs" />
+    <Compile Include="..\shared\CollectionCommandScenarios.cs" Link="shared\CollectionCommandScenarios.cs" />
+    <Compile Include="..\shared\ReferenceConditionScenarios.cs" Link="shared\ReferenceConditionScenarios.cs" />
+    <Compile Include="..\shared\ReferenceSnapshotScenarios.cs" Link="shared\ReferenceSnapshotScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

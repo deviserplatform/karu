@@ -1,0 +1,8 @@
+pages:
+  ProductDetail:
+    template: detail
+    form:
+      entity: Product
+      sections:
+        - { title: Identity, fields: [sku] }
+        - { title: Pricing, fields: [price], layout: stacked }

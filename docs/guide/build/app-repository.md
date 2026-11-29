@@ -202,12 +202,23 @@ assumes the bundle's `bin/` folder is on your `PATH`; otherwise put the full pat
           "file": 1, "line": 2, "column": 3, "severity": 4, "code": 5, "message": 6
         }
       }
+    },
+    {
+      "label": "Karu: format model",
+      "type": "process",
+      "command": "karu",
+      "args": ["fmt", "${workspaceFolder}"],
+      "presentation": { "reveal": "always", "clear": true },
+      "problemMatcher": []
     }
   ]
 }
 ```
 
-Run it with **Terminal > Run Build Task** (Ctrl+Shift+B). The schemas catch wrong keys and values while you type.
+The second task, "Karu: format model", runs `karu fmt` (see [Model style](model-style.md)); run it with
+**Terminal > Run Task** before committing.
+
+Run the validate task with **Terminal > Run Build Task** (Ctrl+Shift+B). The schemas catch wrong keys and values while you type.
 Checks that need the whole model, such as a reference to an entity that does not exist, appear only when you run the
 task.
 
@@ -224,6 +235,7 @@ karu ui . catalogue
 karu migrations add . add-orders
 karu migrations check .
 karu migrate .
+karu fmt .
 ```
 
 See the [CLI reference](../reference/cli.md) for every option, and [Model files](../reference/model-files.md) for the

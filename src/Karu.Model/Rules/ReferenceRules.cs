@@ -11,6 +11,8 @@ sealed class EntitySymbol(FeatureSymbols feature, YScalar key, YMap? body)
     public string Name => Key.Value;
     public YScalar Key { get; } = key;
     public YMap? Fields { get; } = body?["fields"] as YMap;
+    /// <summary>The entity's declaration (null when malformed).</summary>
+    public YMap? Body { get; } = body;
     public string QualifiedName => $"{Feature.Qualifier}.{Name}";
 }
 

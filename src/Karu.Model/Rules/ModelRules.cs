@@ -19,6 +19,12 @@ public static class ModelRules
         var declared = DatasourceRules.DeclaredDialects(model.Datasources);
         IReadOnlyList<DialectLimits> limits = known.Where(l => declared.Contains(l.Dialect))
             .OrderBy(l => l.MaxDecimalPrecision).ToList();
+        // Short and typed fields become long-form fields before any rule reads them (add-field-types design D5).
+        FieldTypeExpansion.Apply(model, limits);
+        // Snapshot fields take the long form of their source (add-reference-snapshot design D2).
+        SnapshotRules.Apply(model);
+        // Collection commands get their input from the child entity before any rule reads it (add-collection-commands D4).
+        CollectionCommandRules.Apply(model);
         foreach (var f in model.Features) NameRules.CheckFeatureFolder(f.Item, diags);
         var tables = new Dictionary<string, string>();
         var symbols = CommandRules.Symbols(model);
@@ -40,7 +46,9 @@ public static class ModelRules
         ConnectorBindingRules.Check(model, ports, diags);
         CommandRules.Check(model, limits, diags);
         FieldConditionRules.Check(model, diags);
+        SnapshotRules.Check(model, diags);
         RowFilterRules.Check(model, diags);
+        OwnershipRules.Check(model, diags);
         EventRules.Check(model, diags);
         SqlQueryRules.Check(model, diags);
         SqlFileRules.Check(model, diags);

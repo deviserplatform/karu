@@ -66,7 +66,7 @@ public class SqlQueryRuleTests
     [Fact]
     public void Unneeded_unfiltered_is_KARU822_at_the_keyword() =>
         ExtFixture.Single("sql-query-unneeded-unfiltered", App, 16, 5, Codes.SqlUnfiltered,
-            "sql query 'BrandSummary' says unfiltered: true, but no entity in reads has a row filter; remove unfiltered");
+            "sql query 'BrandSummary' says unfiltered: true, but no entity in reads has a row filter or an ownership; remove unfiltered");
 
     [Fact]
     public void The_wave_1_fixtures_that_read_unfiltered_entities_no_longer_say_unfiltered()

@@ -1,0 +1,13 @@
+# Runtime test fixture (add-reference-snapshot): products a cart or an order line may point at while they are Active.
+entities:
+  Category:
+    fields:
+      name:     { type: string, required: true, max: 80 }
+      taxClass: { type: enum, values: [Standard, Reduced], default: Standard, required: true }
+  Product:
+    fields:
+      sku:      { type: string, required: true, unique: true, max: 40 }
+      name:     { type: string, required: true, max: 120 }
+      price:    { type: decimal, required: true, min: 0, precision: 12, scale: 2 }
+      status:   { type: enum, values: [Active, Discontinued], default: Active, required: true }
+      category: { ref: Category, required: true }

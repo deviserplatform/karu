@@ -80,8 +80,8 @@ If an entity has more than one state machine, every command with a transition ad
 ## Custom commands
 
 A custom command runs on one record. It names its entity with `on` and does at least one of these things: a
-`transition`, `sets`, a `handler`, or (for standard commands) `kind`. A command with only `rules` or `emits` does
-nothing and is an error.
+`transition`, `sets`, a `handler`, a `collection` edit, or (for standard commands) `kind`. A command with only `rules`
+or `emits` does nothing and is an error.
 
 | Key | Meaning |
 | --- | --- |
@@ -93,6 +93,7 @@ nothing and is an error.
 | `sets` | Entity fields the command sets: `$input.<name>`, `$now` or `$user`. |
 | `rules` | Rule contracts checked when the command runs, after the entity's rules. |
 | `handler` | A command handler contract (C#) that may change the record. |
+| `collection` | Adds, changes or removes one item of a child collection. See [Collection commands](#collection-commands). |
 | `emits` | An event, or a list of events, fired after the write. See [Events and notifications](events-and-notifications.md). |
 | `kind` | `create`, `update` or `delete`: replaces a standard command (see above). |
 
@@ -135,6 +136,115 @@ When a command runs, the platform checks its input and its availability (the rec
 applies `sets` and the transition, runs the rules and finally the handler. Everything happens in one transaction: if
 any step refuses, nothing is written. A wrong state or a false `availableWhen` answers 409 `notAvailable`; invalid
 input answers 422 with an error on each input field.
+
+## Collection commands
+
+Most edits of an aggregate's collection are the same few steps: add a line, change its quantity, swap its product,
+remove it. A collection command does them without C#. The collection must declare a
+[`key`](entities-and-fields.md#children-aggregates), which the command uses to find the item:
+
+```yaml
+entities:
+  Cart:
+    aggregate: true
+    fields:
+      status: { type: enum, required: true, values: [Open, CheckedOut], default: Open }
+    children:
+      lines: { entity: CartLine, key: product, readonlyWhen: { status: CheckedOut } }
+  CartLine:
+    fields:
+      product: Catalogue.Product
+      quantity: { type: int, required: true, min: 1, max: 1000 }
+
+commands:
+  AddItem:
+    on: Cart
+    collection: { name: lines, action: add, merge: { quantity: sum } }
+    availableWhen: { status: Open }
+  ChangeItem:
+    on: Cart
+    collection: { name: lines, action: change, merge: { quantity: sum } }
+    availableWhen: { status: Open }
+  RemoveItem:
+    on: Cart
+    collection: { name: lines, action: remove }
+    availableWhen: { status: Open }
+```
+
+The three actions:
+
+| Action | Input | What it does |
+| --- | --- | --- |
+| `add` | the key, then the other fields | Adds an item. When an item with that key is there, `merge` adds the listed fields to it (one line for P1 with quantity 5 instead of two lines). Without `merge` it is 422 `duplicateKey` at the key input. |
+| `change` | the key, the other fields, then `new<Key>` | Replaces the fields of the item with that key; the item keeps its id. `new<Key>` (here `newProduct`, optional) moves the item to another key: the old item is deleted and a new one added, or, with `merge`, the fields are added to the item that already has that key. |
+| `remove` | the key only | Deletes the item with that key. |
+
+A key that is not in the collection answers 422 `notFound` at the key input, for `change` and `remove`.
+
+**Input.** A collection command does not declare `input`. Its input comes from the child entity: the key, then the
+other fields the user can set (not computed, not the owner field, not value fields), in the child's order, with their
+types, constraints, requiredness and labels. `change` adds the optional `new<Key>` input, labelled "New <key label>".
+The web UI dialog, the API and scenarios use this input like declared input.
+
+**Options.**
+- `merge: { quantity: sum }` lists `int` or `decimal` fields that are summed into an existing item. Only `add` and
+  `change` merge. A sum above the field's `max` is 422 at `quantity`.
+- `fields: [quantity]` limits the input to the listed fields (the key is always taken). A required field the command
+  does not take stays unset on a new item, and an existing item keeps its stored value. The command's handler must then
+  fill it (see [Extensions: Child collections in handlers](extensions.md#child-collections-in-handlers)).
+- Snapshot fields are never input: the platform copies them when the item is added, or when a `change` moves it to a
+  new key ([Snapshots](entities-and-fields.md#snapshots)). A required snapshot needs no `fields` entry and no handler.
+
+**Order of checks.** The command checks its input and availability as usual. Then the collection's `readonlyWhen`
+answers 409 `notAvailable` at `lines` while it holds. The action runs on the stored items, and the resulting collection
+is checked like a submitted one: field rules, the key, child calculations and child rules. An error of the item the
+command added or changed is reported at the input of the same name (`quantity`). Then come the entity's rules, the
+handler and the write. The items are written with the record in one transaction, with a child audit entry for each
+item and one `Command` entry for the record. `emits` fire as for any command.
+
+A collection command may also have `handler`, `rules`, `emits`, `roles` and `availableWhen`. Each of these is an error
+(KARU338):
+- `kind` (a collection command is a custom command), a collection the entity does not have, or one without a `key`;
+- `input`, `sets`, `transition` or `idempotent` next to `collection`;
+- `merge` or `fields` on `remove`; a `merge` field that is not an `int` or `decimal` field the command takes, or the key;
+- `fields` naming the key, an unknown, computed, value or snapshot field;
+- a required child field without a default that the command does not take, when it has no handler to fill it (a
+  snapshot does not count: the platform fills it);
+- a child field named `new<Key>`, which would clash with the derived input.
+
+## Idempotent commands
+
+A client that loses the answer to a command sends it again. For a checkout or a payment, a second run would create a
+second order or charge twice. Make such a command idempotent: give it a request key input and name it in
+`idempotent`.
+
+```yaml
+commands:
+  Checkout:
+    on: Cart
+    handler: PlaceOrder
+    idempotent: requestKey
+    input:
+      requestKey: { type: string, max: 128, required: true }
+    availableWhen: { status: Open }
+```
+
+The client sends a new key for each new request and the same key when it retries. The platform then does this:
+
+- **First run.** The command runs as usual. When it succeeds, the platform stores the key, the record, the caller
+  and a fingerprint of the other inputs, in the same transaction.
+- **Retry.** The same key on the same record, from the same user with the same other inputs, answers like a success
+  with the record as it is now. Nothing runs again: no handler, no write, no audit entry and no event. The check
+  comes before `availableWhen`, so the retried checkout succeeds although the cart is no longer Open.
+- **Reused key.** The same key with other inputs, or from another user, is refused with 409 `requestKeyReused`.
+- **Failure.** A run that fails stores nothing, so the client may retry with the same key.
+
+A key belongs to one command on one record, so `checkout-1` on two carts are two requests. Handlers need no replay
+logic of their own. They still receive the key in their input, for example to pass it on to a payment provider.
+
+`idempotent` must name a required string input of a custom command (KARU336). Replays need the runtime's platform
+tables, so they work in the runtime and in `karu test`. Prove a replay in a scenario with `count`; see
+[Scenario tests](scenario-tests.md#expect-the-result).
 
 ## Read-only records
 
@@ -247,10 +357,123 @@ The web UI follows the permissions: pages a user may not read are left out of th
 only the buttons that its state, `availableWhen` and the user's roles allow. Use `karu ui <folder> --user <name>` to
 see the UI as one development user sees it (see [The UI](ui.md)).
 
+## Owned records
+
+Often a user should see and change only their own records: a customer's profile, carts and orders. Declare that with
+`ownership` on the entity, instead of writing a row filter and handlers:
+
+```yaml
+entities:
+  Customer:
+    fields:
+      owner: { type: string, max: 300, unique: true }
+      name: string
+    ownership: { field: owner, staff: [Support, Admin] }
+  PaymentAttempt:
+    fields:
+      order: Order
+      amount: Money
+    ownership: { via: order }
+```
+
+- **`field`** names a string field of the entity that holds the owner. The platform fills it when a record is created,
+  with the signed-in user's identity: their subject (`dev:ann`, `oidc:<issuer>|<sub>`), or their user name when there is
+  no subject. Declare the field yourself, so its length and uniqueness are yours. `unique: true` gives each user at most
+  one record, such as one customer profile.
+- **`staff`** lists the roles that see and change every record, for example support agents. The platform's own work
+  (scheduled jobs, approval completions, subscribers and handler data) always sees every record.
+- **`via`** names a reference field: the record belongs to whoever owns the record it points at. A payment attempt
+  belongs to the owner of its order. The referenced entity must have `ownership` with `field`. It cannot itself be owned
+  `via` another entity.
+
+What the platform does for an owned entity:
+
+- **Reads.** Lists, list pages, named queries, lookups, totals and reads by id return only the caller's records. A
+  caller who is not signed in sees none. The ownership is added like a row filter, and an entity may have both.
+- **Writes.** Updates, deletes and commands on someone else's record answer 404, as if it did not exist. A request that
+  sends the owner field gets `readOnly` ("Owner is set from the signed-in user and cannot be sent."). The owner never
+  changes after create: a handler that changes it fails the request, and `sets` cannot target it (KARU335).
+- **References.** When a user submits a reference to an owned entity, it must be one of their records. This applies to
+  a record's fields, its child rows and command inputs. A cart's `customer` can only be the user's own profile. Another
+  user's record gives the usual error: "Customer 7 does not exist."
+- **Handlers.** A handler's `context.Data.Create` may set the owner field, for example to give a replacement order the
+  original customer's ownership when a support agent starts it. Without it, the new record belongs to the user who
+  made the request. References that handlers write are not checked.
+- **UI.** The owner field is read-only on detail pages and does not appear on create pages.
+
+The checks: `field` must be a declared string field that is not computed and has no `default`, `readonlyWhen` or
+`requiredWhen` (KARU332). `via` must be a reference to an entity owned by `field` (KARU333). An ownership has
+exactly one of `field` and `via`, `staff` only with `field`, and child entities have none (KARU334). Staff roles must
+be declared in `app.yaml` (KARU811).
+
 ## Row filters
 
-Permissions decide whether a role may read an entity at all. A row filter decides which records a user sees. It is a
-C# contract of kind `rowFilter` that returns a condition for the current user, and the entity names it:
+Permissions decide whether a role may read an entity at all. A row filter decides which records a user sees. Most
+row filters are plain conditions, and you write them in YAML. Only a filter that needs code is a C# contract.
+
+### A row filter in YAML
+
+`rowFilter` takes a `where` condition and an optional `staff` list. This hides every product that is not active from
+everyone except the catalogue, warehouse and support staff and admins:
+
+```yaml
+entities:
+  Product:
+    fields:
+      status: { type: enum, values: [Draft, Active, Discontinued] }
+      # ...
+    rowFilter:
+      where:
+        status: Active
+      staff: [CatalogueManager, Warehouse, Support, Admin]
+```
+
+- **`where`** is a condition on the entity's fields and reference paths (such as `brand.country`), written as in
+  `availableWhen` (see [ADR 0002](../../adr/0002-structured-conditions.md)). A caller sees a record only while it
+  holds.
+- **`staff`** lists the roles that see every record. Leave it out when nobody is exempt.
+
+`karu fmt` writes the filter in this block style, also when you write it on one line.
+
+A filter takes no parameters. A condition cannot compare one field with another, and it cannot use the user's name.
+Use a [contract](#a-row-filter-in-c) for those.
+
+#### With ownership
+
+An entity may have `rowFilter` and [`ownership`](#owned-records). A caller who is not exempt must pass both: the
+filters are ANDed. Each has its own `staff` list, so a role that is staff for one is still filtered by the other.
+
+The platform's own work (scheduled jobs, approval completions, subscribers and handler data) is never filtered by
+either. This is the platform caller `System`. A user whose role claim is named `System` is not that caller and is
+filtered like anyone else. Do not list `System` in `staff` (KARU909).
+
+#### What it applies to
+
+The platform adds the condition to every read of the entity: lists, list pages, named and report queries, lookups,
+totals and reads by id. A view or a user filter cannot widen it. A hidden record answers 404 to a read, and also to
+an update, a delete and a command, as if it did not exist; nothing is written. A role without permission for the
+operation still gets 403 first.
+
+Checks such as uniqueness and references see every record. A `sql` query is never filtered and must say
+`unfiltered: true` when it reads an entity with a row filter or an ownership.
+
+#### Checked at load
+
+The model fails to load (KARU909) when:
+
+- a `staff` role is not declared in `app.yaml`, or is `System`;
+- the condition uses `{ param: ... }`;
+- the condition names a field the entity does not have, or compares a field with a value it does not allow;
+- the entity is a child entity. Its rows are reached through the parent.
+
+A YAML filter needs no extension and no contract. An entity has either `rowFilter` in YAML or a contract name, not
+both. For the reasons behind this, see [ADR 0037](../../adr/0037-row-filters-in-yaml.md).
+
+### A row filter in C#
+
+Write a contract when the filter needs code: it depends on the user's name beyond what `ownership` covers, or on data
+the condition grammar cannot express, such as comparing two fields. The contract is of kind `rowFilter`, returns a
+condition for the current user, and the entity names it:
 
 ```yaml
 entities:
@@ -263,17 +486,14 @@ contracts:
   ProductsForRole: { kind: rowFilter, entity: Product }
 ```
 
-In the sample, `ProductsForRole` hides draft products from Sales and returns no condition for Managers. The platform
-adds the condition to every read of the entity: lists, list pages, named queries, lookups, totals and reads by id. A
-view or a user filter cannot widen it. A hidden record answers 404 to reads, updates, deletes and commands, as if it
-did not exist.
-
-Platform work is not filtered: approval completions, subscriber writes and checks such as uniqueness and references
-see every record. SQL queries are never filtered and must say `unfiltered: true` when they read an entity with a row
-filter.
+In the backoffice sample, `ProductsForRole` hides draft products from Sales and returns no condition for Managers.
+The platform adds the condition in the same places as above, and a hidden record answers 404 in the same way. The
+contract receives the user's name and roles, and decides for itself who is exempt.
 
 A row filter contract declares `entity` only (KARU901). The entity's `rowFilter` must name a row filter for that
 entity (KARU909), and a row filter that no entity uses is KARU908.
+
+For records that belong to one user, use [`ownership`](#owned-records) instead of either form.
 
 ## Test your commands
 

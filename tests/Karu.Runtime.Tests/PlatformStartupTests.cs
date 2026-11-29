@@ -23,7 +23,7 @@ public sealed class PlatformStartupTests
         Assert.Equal(3, error.ExitCode);
         Assert.Equal("registryConflict: Registry 'Catalogue.Product' conflicts with its previous identity.", Assert.Single(error.Messages));
         Assert.Equal(new[] { "Catalogue.Item", "Catalogue.Product" }, db.Query<string>("SELECT qualified_name FROM karu_entity_type ORDER BY qualified_name").ToArray());
-        Assert.Equal(5, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(6, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
     }
 
     [Fact] public void Sqlite_failed_platform_script_is_exit_3_and_rolls_back_journal() => FailedScript(false);
@@ -73,7 +73,7 @@ public sealed class PlatformStartupTests
         using (var app = fixture.Build()) { }
         Assert.Equal(before, db.Query("SELECT id, qualified_name FROM karu_entity_type ORDER BY qualified_name")
             .Select(row => $"{row.id}:{row.qualified_name}").ToArray());
-        Assert.Equal(5, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(6, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         Assert.Equal(0, db.QuerySingle<int>("SELECT count(*) FROM karu_user"));
     }
 
@@ -87,7 +87,7 @@ public sealed class PlatformStartupTests
             await using (var app = RuntimeHost.Build(new(root), env: _ => null)) { }
             await using (var app = RuntimeHost.Build(new(root), env: _ => null)) { }
             using var db = new SqliteProvider(TestSupport.DatabaseOf(root)).Connections.Open();
-            Assert.Equal(5, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+            Assert.Equal(6, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
             Assert.Equal(new[] { "Catalogue.Brand", "Catalogue.Category", "Catalogue.Product" },
                 db.Query<string>("SELECT qualified_name FROM karu_entity_type ORDER BY qualified_name").ToArray());
             Assert.Equal(0, db.QuerySingle<int>("SELECT count(*) FROM karu_user"));

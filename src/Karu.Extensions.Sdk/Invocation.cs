@@ -11,6 +11,10 @@ namespace Karu.Extensions.Sdk;
 public interface IExtensionInvoker
 {
     Task<InvocationResult> InvokeAsync(string contract, JsonElement input, CancellationToken ct = default);
+
+    /// <summary>Invokes a handler with explicit transaction-local services. Older invokers keep their original behaviour.</summary>
+    Task<InvocationResult> InvokeHandlerAsync(string contract, JsonElement input, HandlerServices services, CancellationToken ct = default)
+        => InvokeAsync(contract, input, ct);
 }
 
 /// <summary>
@@ -740,7 +744,7 @@ public static class SubscriberInput
 public sealed class RowFilterInput
 {
     /// <exception cref="ArgumentException">An empty contract or entity, or an empty role.</exception>
-    public RowFilterInput(string contract, string entity, string? user, IEnumerable<string> roles)
+    public RowFilterInput(string contract, string entity, string? user, IEnumerable<string> roles, string? subject = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(contract);
         ArgumentException.ThrowIfNullOrEmpty(entity);
@@ -754,6 +758,7 @@ public sealed class RowFilterInput
         Contract = contract;
         Entity = entity;
         User = user;
+        Subject = subject;
         Roles = set.ToArray();
     }
 
@@ -762,10 +767,11 @@ public sealed class RowFilterInput
     /// <summary>The filtered entity's qualified name.</summary>
     public string Entity { get; }
     public string? User { get; }
+    public string? Subject { get; }
     public IReadOnlyList<string> Roles { get; }
 
     /// <summary>The context a row filter receives.</summary>
-    public RowFilterContext ToContext() => new(Entity, User, new HashSet<string>(Roles, StringComparer.Ordinal));
+    public RowFilterContext ToContext() => new(Entity, User, new HashSet<string>(Roles, StringComparer.Ordinal)) { Subject = Subject };
 
     public JsonElement ToJson()
     {
@@ -784,6 +790,7 @@ public sealed class RowFilterInput
         writer.WriteString("entity", Entity);
         if (User is null) writer.WriteNull("user");
         else writer.WriteString("user", User);
+        if (Subject is not null) writer.WriteString("subject", Subject);
         writer.WriteStartArray("roles");
         foreach (var role in Roles) writer.WriteStringValue(role);
         writer.WriteEndArray();
@@ -803,7 +810,7 @@ public sealed class RowFilterInput
     public static RowFilterInput FromJson(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
-        string? contract = null, entity = null, user = null;
+        string? contract = null, entity = null, user = null, subject = null;
         var hasUser = false;
         var kindOk = false;
         List<string>? roles = null;
@@ -818,6 +825,7 @@ public sealed class RowFilterInput
                 case "kind":
                     kindOk = Str(p) == InvocationResult.KindName(ContractKind.RowFilter) ? true : throw Bad("has a kind other than rowFilter");
                     break;
+                case "subject": subject = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : throw Bad("has an invalid subject"); break;
                 case "user":
                     hasUser = true;
                     user = p.Value.ValueKind == JsonValueKind.Null ? null : Str(p);
@@ -835,7 +843,7 @@ public sealed class RowFilterInput
         if (string.IsNullOrEmpty(entity)) throw Bad("has no entity");
         if (!hasUser) throw Bad("has no user (use null for none)");
         if (roles is null) throw Bad("has no roles");
-        return new RowFilterInput(contract, entity, user, roles);
+        return new RowFilterInput(contract, entity, user, roles, subject);
     }
 
     static string Str(JsonProperty p) =>

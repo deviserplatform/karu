@@ -127,7 +127,7 @@ public static class PlatformSqlBuilder
             PlatformTable.User or PlatformTable.ApprovalRequest or PlatformTable.ApprovalStep or PlatformTable.ApprovalAssignment
                 or PlatformTable.ApprovalAudit or PlatformTable.AuditEntry or PlatformTable.AuditChange
                 or PlatformTable.NotificationChannel or PlatformTable.Notification or PlatformTable.NotificationDelivery
-                or PlatformTable.JobRun or PlatformTable.UserRole
+                or PlatformTable.JobRun or PlatformTable.UserRole or PlatformTable.CommandRequest
                 => throw new ArgumentException("Only registry tables may be renamed.", nameof(table)),
             _ => throw new ArgumentException("Only registry tables may be renamed.", nameof(table))
         };
@@ -153,6 +153,7 @@ public static class PlatformSqlBuilder
             "karu_notification" => new HashSet<string>(StringComparer.Ordinal) { "definition_id", "recipient_id", "entity_type_id", "record_id", "message_key", "message_text", "created_at", "read_at" },
             "karu_notification_delivery" => new HashSet<string>(StringComparer.Ordinal) { "notification_id", "channel_id", "status", "attempts", "last_error", "next_attempt_at", "sent_at" },
             "karu_job_run" => new HashSet<string>(StringComparer.Ordinal) { "job_name", "started_at", "finished_at", "status", "error_summary", "model_commit" },
+            "karu_command_request" => new HashSet<string>(StringComparer.Ordinal) { "entity_type_id", "record_id", "command_name", "request_key", "actor_id", "input_hash", "created_at" },
             _ => throw new ArgumentException("Unknown platform table.", nameof(insert))
         };
         if (insert.Values.Count == 0) throw new ArgumentException("Platform insert requires values.", nameof(insert));

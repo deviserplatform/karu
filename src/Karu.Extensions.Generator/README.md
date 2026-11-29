@@ -1,7 +1,8 @@
 # Typed extension generator
 
 This optional, netstandard2.0 incremental generator reads only `*.app.yaml` supplied
-as compiler `AdditionalFiles`. It does not discover folders, read UI/infrastructure
+as compiler `AdditionalFiles`, plus `app.yaml` for its application-wide `types:` (a feature
+field that names an application type without `app.yaml` among the files is KARUG002). It does not discover folders, read UI/infrastructure
 files or reference the runtime model assemblies. The same linked
 `src/Shared/ModelYamlReader.cs` parses application YAML for both compiler and runtime;
 schema/layer validation remains the runtime loader's responsibility.
@@ -202,7 +203,8 @@ event feature is KARUG002 on the YAML reference, with a request to include its f
 Typed reads do not turn result dictionaries into typed writes. Handler change types,
 subscriber permitted targets, payload validation, permission checks and transactional
 rollback remain the existing runtime's responsibility. No write builders, serializers,
-reference navigation or new invocation protocol are generated.
+reference navigation or new invocation protocol are generated, except the handler data
+write classes of [Handler data](#handler-data) (ADR-0038).
 
 ## Approver resolvers
 
@@ -251,14 +253,81 @@ context-form `Handle(EntityRecord, EntityRecord, HandlerContext)` override that 
 the sealed two-argument form throws `InvalidOperationException` ("<Contract> uses ports and
 runs with a context."). Contracts without `uses` generate the same source as before.
 
+## Handler data
+
+A command handler reads queries, creates root records and runs custom commands through
+`context.Data` (`IHandlerData`), for the targets named in its contract's `data:` lists.
+For every query, root entity and custom command named in a `data:` list of any supplied
+contract, the generator emits one extension method on `IHandlerData` in the target
+feature's static class `<Feature>Data` (namespace `Karu.Generated.<Feature>`, ADR-0038):
+
+```csharp
+using Karu.Generated.Catalogue;
+using Karu.Generated.Sales;
+
+foreach (var stock in context.Data.StockByProduct(productId))      // IReadOnlyList<Stock>
+{
+    if (stock.OnHand - stock.Reserved < quantity) throw new HandlerDataException("Insufficient stock.");
+    context.Data.ReserveStock(stock.Id!.Value, new() { Quantity = quantity });
+    context.Data.CreateReservation(new() { Order = orderId, Stock = stock.Id.Value, Quantity = quantity });
+}
+```
+
+* A query keeps its name. Its `params` are typed parameters, required ones first and
+  optional ones as nullable `= null`, each in declaration order: `string`, `int`,
+  `decimal`, `bool`, `DateOnly` (`date`), `DateTime` (`datetime`) and `long` for a
+  `ref:` parameter (a record id). A null optional parameter is left out. The method
+  returns every row as the `from` entity's view, read page by page with
+  `HandlerDataExtensions.QueryAll`. Use `data.Query(...)` to read one page.
+* A custom command keeps its name and takes the record id and a `<Command>Args`; the
+  `args` parameter is optional when no input field is required, and absent when the
+  command has no input fields.
+* A root entity is `Create<Entity>(<Entity>Values)` and returns the new id.
+
+`<Command>Args` and `<Entity>Values` are sealed classes with `init` properties typed as
+in the views, except that a reference is a record id (`long`). A value field takes its
+`<ValueObject>Value`, and a collection of an aggregate root takes
+`IReadOnlyList<<Child>Values>`. A field that is required in the model and has no default
+is a C# `required` member, so leaving it out fails the build (CS9035). The ownership
+field and snapshot fields are nullable even when required, because the platform fills
+them. Every other property is nullable too, and a null one is left out of the call, so
+the platform's default applies. Computed fields are not there. Enums are sent by their
+declared names, references as ids and value fields as their parts.
+
+The `data:` lists stay the permission boundary. Each method calls the string `Query`,
+`Run` or `Create` with the target's qualified name, so the runtime still refuses a
+target that the running contract does not declare, with the same message. A shared
+helper may call a method that another contract declares: that compiles, and is refused
+at run time under a contract that does not declare it. When the last `data:` entry that
+names a target is removed, its method is removed too, and a call to it fails the build.
+The string calls, `FakeHandlerData` and the test helpers are unchanged; the typed calls
+reach a fake as the string calls would.
+
+Name parameters in a call to a query that has two parameters of the same type
+(`data.Between(from: a, to: b)`): reordering them in YAML then breaks the build instead of
+swapping values. When two imported features both have a target of the same name, the
+call is ambiguous. Name the class instead: `CatalogueData.StockByProduct(context.Data, id)`.
+
+Targets that handler data cannot use get no method; the model loader reports them. These
+are a query with `sql:`, without `id` in `select` or with an unknown `from`, a child
+entity, and a standard command. A collection command (ADR-0033) gets no method either,
+because it takes a collection item: use `Run`. A target in another feature whose
+`.app.yaml` is not supplied is KARUG002 at the `data:` entry. A generated name that
+collides is KARUG003 at the later `data:` entry. Examples: a custom command `CreateLog`
+next to a created `Log`, a write class named like an existing generated type, a field
+named `toValues` or like its class, a query parameter named `data`, or a query named
+`Parameters` or `Rows`. `HandlerDataGenerationTests` compiles and invokes these cases.
+
 ## Diagnostics and incremental behavior
 
 All diagnostics are errors located in the supplied additional file:
 
 * KARUG001: unreadable or invalid YAML, including the shared reader's original code,
   message and location for parser failures.
-* KARUG002: unsupported projection shape/type or unresolved required reference.
-* KARUG003: duplicate feature identity or generated member/type name collision.
+* KARUG002: unsupported projection shape/type or unresolved required reference,
+  including a `data:` target in a feature that is not supplied.
+* KARUG003: duplicate feature identity or generated member/type name collision,
+  including the handler data names of [Handler data](#handler-data).
 
 An invalid feature does not emit its declarations. Other application sections remain
 the runtime validator's responsibility; this is not full model validation.

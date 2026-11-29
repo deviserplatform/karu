@@ -1,0 +1,40 @@
+# Runtime test fixture (add-reference-snapshot): cart and order lines that only take Active products (refWhen), and
+# order lines that copy the product's sku, price and category tax class (snapshot). PlaceOrder's handler
+# (extensions/Runtime.Snapshots) creates an Order with a line per cart line; AddOrderItem needs no handler, because the
+# platform fills the snapshots. Migrations are generated into a temp copy at test setup and are not committed.
+entities:
+  Cart:
+    aggregate: true
+    fields:
+      note: { type: string, max: 100 }
+    children:
+      lines: { entity: CartLine, key: product }
+  CartLine:
+    fields:
+      product:  { ref: Catalogue.Product, required: true, refWhen: { status: Active } }
+      quantity: { type: int, required: true, min: 1 }
+  Order:
+    aggregate: true
+    fields:
+      number: { type: string, required: true, max: 20 }
+    children:
+      lines: { entity: OrderLine, key: product }
+  OrderLine:
+    fields:
+      product:   { ref: Catalogue.Product, required: true, refWhen: { status: Active } }
+      quantity:  { type: int, required: true, min: 1 }
+      sku:       { snapshot: product.sku }
+      unitPrice: { snapshot: product.price }
+      taxClass:  { snapshot: product.category.taxClass }
+
+contracts:
+  Checkout: { kind: commandHandler, input: Cart, data: { creates: [Order] } }
+
+commands:
+  AddItem:
+    on: Cart
+    collection: { name: lines, action: add, merge: { quantity: sum } }
+  PlaceOrder: { on: Cart, handler: Checkout }
+  AddOrderItem:
+    on: Order
+    collection: { name: lines, action: add, fields: [quantity], merge: { quantity: sum } }

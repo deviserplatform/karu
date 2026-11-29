@@ -109,14 +109,14 @@ Each extension project lives in its own folder `extensions/<Project>/`, and the 
   <ItemGroup>
     <PackageReference Include="Karu.Extensions.Sdk" Version="$(KaruVersion)" />
     <PackageReference Include="Karu.Extensions.Generator" Version="$(KaruVersion)" PrivateAssets="all" />
-    <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+    <AdditionalFiles Include="$(KaruModelRoot)/app.yaml;$(KaruModelRoot)/features/**/*.app.yaml" />
   </ItemGroup>
 
 </Project>
 ```
 
 - `KaruModelRoot` is the model folder, two levels above the project.
-- `AdditionalFiles` hands every feature's `*.app.yaml` to the generator. Keep all features in it, so that a subscriber to another feature's event finds that event.
+- `AdditionalFiles` hands `app.yaml` and every feature's `*.app.yaml` to the generator. Keep all features in it, so that a subscriber to another feature's event finds that event. `app.yaml` holds the application-wide types; without it, a field that uses one is KARUG002.
 - Without the generator, drop its `PackageReference` and the `AdditionalFiles` line, and write untyped classes (see below).
 
 ### 5. The test project
@@ -211,7 +211,7 @@ public sealed class IsPremium : Calculation<bool>
 
 ### What extensions may do
 
-- **Return results, never write.** A handler returns changes to its own record (`HandlerResult.Ok.Set(...)`), and a subscriber returns writes (`SubscriberResult.Ok.Create(...)` or `.Run(...)`). Karu applies them in the same transaction, with the usual validation and rules.
+- **Use the platform save pipeline.** A handler returns changes to its own record (`HandlerResult.Ok.Set(...)`) and may coordinate declared transaction data operations (below). A subscriber returns writes (`SubscriberResult.Ok.Create(...)` or `.Run(...)`). Karu applies these in the same transaction, with the usual validation and rules.
 - **No outside calls,** except from a command handler through a declared port (see [Connectors and jobs](connectors-and-jobs.md)). Mail, HTTP and files cannot be rolled back.
 - **Stay cheap.** A row filter runs on every read of its entity.
 - An exception in extension code rolls the request back and answers 500 `extensionFailed`. The details go to the log only.
@@ -336,3 +336,108 @@ Names are qualified: `Catalogue.IsPremium`, `Catalogue.RepriceProduct`. A failur
 ## Reference
 
 The [extension SDK reference](../../../src/Karu.Extensions.Sdk/README.md) covers the record API and field types, value objects, handler and subscriber results and their limits, ports, jobs, notification channels, identity adapters and every test helper. The sample `samples/backoffice/extensions/` in the Karu repository implements every contract kind with tests.
+
+## Transaction data capabilities
+
+A command handler can coordinate related records without opening a database connection. Declare its service operations explicitly:
+
+```yaml
+contracts:
+  PlaceOrder:
+    kind: commandHandler
+    input: Cart
+    data:
+      queries: [CartLines, Catalogue.StockByProduct]
+      creates: [Order, Reservation]
+      commands: [Catalogue.ReserveStock]
+```
+
+Override the three-argument `Handle(record, input, context)` method. The typed generator supplies context overloads when a contract declares `data` or `uses`.
+
+**Typed calls.** For every target named in a `data:` list, the [typed generator](../../../src/Karu.Extensions.Generator/README.md#handler-data) emits an extension method on `context.Data`, in the target feature's class `<Feature>Data` (ADR-0038). Reserving stock in the ecommerce sample reads:
+
+```csharp
+using Karu.Generated.Catalogue;
+using Karu.Generated.Sales;
+
+foreach (var stock in context.Data.StockByProduct(productId))           // IReadOnlyList<Stock>, every page
+{
+    if (stock.OnHand - stock.Reserved < quantity) throw new HandlerDataException("Insufficient stock.");
+    context.Data.ReserveStock(stock.Id!.Value, new() { Quantity = quantity });
+    context.Data.CreateReservation(new() { Order = orderId, Stock = stock.Id.Value, Quantity = quantity });
+}
+```
+
+- A query takes its `params` as typed arguments: required ones first, then optional ones, which default to null and are then left out. A `ref:` parameter takes a record id (`long`). The call returns every row as the `from` entity's view. Name the arguments when a query has two parameters of the same type, `data.Between(from: a, to: b)`, so reordering them in YAML breaks the build instead of swapping the values.
+- A custom command takes the record id and a `<Command>Args`. A root entity is `Create<Entity>(<Entity>Values)` and returns the new id; a collection of the root takes a list of `<Child>Values`, and a value field its `<ValueObject>Value`.
+- A field that is required in the model and has no default is a C# `required` member: leaving it out fails the build. The ownership field and snapshots may be left out; the platform fills them. Computed fields are not there.
+- A misspelt name, a wrong type or a renamed field fails the build. When the last `data:` entry that names a target is removed, its method goes too.
+- When two imported features have a target of the same name, the call is ambiguous: write `CatalogueData.StockByProduct(context.Data, id)`.
+
+The lists are still the permission boundary, checked when the call runs. A shared helper that takes `HandlerContext` or `IHandlerData` may call any generated method. Under a contract that does not declare the target, the call is refused with the same message as the string call, and the command rolls back. A target in another feature needs that feature's `.app.yaml` among the extension project's `AdditionalFiles`, or the build fails with KARUG002 at the `data:` entry. A generated name that collides, such as a custom command `CreateLog` next to a created `Log`, is KARUG003. A collection command gets no typed method because it takes a collection item: call `Run` for it.
+
+**String calls.** The typed methods call these, which stay available. `context.Data.Query(name, parameters, page, size)` returns `HandlerQueryResult`: typed source `EntityRecord` rows and a total. The named query must be YAML, select `id`, and target a root entity. Its selection chooses matching IDs; the handler receives each complete source record, including calculated fields. Pages contain at most 100 records. `context.Data.Create(entity, values)` returns the new ID; `context.Data.Run(command, id, input)` runs a custom command. Local and qualified names work. `context.Data.QueryAll(name, parameters)` reads every page of a query.
+
+These are **service capabilities**: listed operations bypass caller roles and row filters, while still excluding deleted records and applying validation, rules, transitions, audit and events. The public root operation retains its permission, row-filter and ownership checks. The platform checks that references a user submits to an entity with `ownership` point at the user's own records (see [Owned records](commands-and-states.md#owned-records)). Validate any other rule about customer-supplied references in the handler. A handler of an [idempotent command](commands-and-states.md#idempotent-commands) needs no replay check: a retried request never reaches it. Keep sensitive operations `[System]` so clients cannot invoke them directly. Data access is available only to command handlers, not calculations or rules; `reads` remains a declaration only.
+
+All operations reuse the root connection and transaction under the dialect's write gate. A failed nested operation prevents commit even when extension code catches its `HandlerDataException`. Nested operations stop at five levels, share the root clock source and are linked to the root audit entry. Existing subscriber restrictions on outside calls still apply. The host passes services explicitly per invocation; invoker decorators must forward `InvokeHandlerAsync` as well as `InvokeAsync`.
+
+`context.User` is the initiating identity subject (falling back to the caller name for standalone callers); `context.UtcNow` is the platform clock. Row filters retain `context.User` as the display name and additionally expose `context.Subject` for stable ownership. Use the subject to distinguish OIDC users whose display names coincide.
+
+For tests, `host.Data("Sales.PlaceOrder")` makes a `FakeHandlerData` limited to the contract's grants. Configure `OnQuery`, `OnCreate` and `OnRun`, then pass `new HandlerServices(data, userSubject, utcNow)` to `host.Handle`. The fake records query calls, creates and command calls; it performs no persistence. Typed calls reach it as string calls, so `data.Creates` holds enums by name and references as ids. Use scenarios and HTTP tests to verify rollback, authorization and concurrency.
+
+## Child collections in handlers
+
+A command handler on an aggregate root (`aggregate: true` with `children`) can read and replace the root's collections.
+
+**Reading.** The handler's record carries every collection: `record.Children("lines")` returns child `EntityRecord`s, without the owner field.
+- A create handler sees the submitted items, with null ids.
+- An update handler sees the submitted items of the collections in the body, and the stored children of the others.
+- A custom command or delete handler sees the stored children.
+- A [collection command](commands-and-states.md#collection-commands) handler sees the collection with the action applied: a new item has a null id and only the fields the command takes, a merged or changed item has its new values, and a removed item is gone. The other collections are the stored ones.
+
+Rows returned by `context.Data.Query` carry their children too. Records built for calculations, rules and other contracts carry none. There, `Children` throws instead of returning an empty list, so an unloaded collection is never mistaken for an empty one. `HasChildren` tells whether a record carries a collection.
+
+**Replacing.** Return the new collection with `SetChildren`:
+
+```csharp
+var lines = record.Children("lines");
+return HandlerResult.Ok.SetChildren("lines", lines
+    .GroupBy(l => l.Ref("product")!.Id)
+    .Select(g => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+    {
+        ["id"] = g.First().Id,                         // keep the first line's id: it is updated in place
+        ["product"] = g.Key,
+        ["quantity"] = g.Sum(l => l.Get<int>("quantity")),
+    }));
+```
+
+The semantics are those of saving a root with a collection array:
+- An item with an `id` updates that live child.
+- An item without an `id` adds a child.
+- A child left out is deleted.
+- An empty list deletes them all.
+
+A collection with a `key` refuses two items with the same key, so the merge above only matters for a collection without one.
+
+The items are validated like submitted items, then the child calculations and rules run and the children are written in the command's transaction. An id of another root's child, or a value that breaks a field rule, is an extension failure. A child rule error is a 422 at `lines[0].quantity`, and the whole command rolls back. The collection's `readonlyWhen` guards clients only: handlers may change it, as commands may change fields whose `readonlyWhen` holds. A delete handler cannot change collections.
+
+**After a collection command.** When the handler of a collection command does not call `SetChildren`, the collection with the action applied is written. When it does, its items win. A command whose `fields:` leaves a required child field out relies on its handler to fill it: the new item has an id of null, so the handler sets the field and returns the collection:
+
+```csharp
+var lines = record.Children("lines").Select(l => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+{
+    ["id"] = l.Id,
+    ["product"] = l.Ref("product")!.Id,
+    ["quantity"] = l.Get<int>("quantity"),
+    // A new line (id null) takes the catalogue price; a stored line keeps its snapshot.
+    ["unitPrice"] = l.Id is null ? PriceOf(l.Ref("product")!.Id) : l.Get<decimal>("unitPrice"),
+});
+return HandlerResult.Ok.SetChildren("lines", lines);
+```
+
+A handler that leaves such a field unset, without `SetChildren`, is an extension failure, and nothing is written.
+
+**Creating.** `context.Data.Create("Order", values)` accepts collection arrays in `values`, such as `["lines"] = new[] { lineValues, ... }`, and inserts the root and its children in one call. `data.creates` lists only roots; a child is always created through its root.
+
+**Tests.** `host.Record("Sales.Order", values)` takes a collection as a sequence of child value dictionaries. `HandlerOutcome.Children("lines")` returns the items a handler set with `SetChildren` (null when it did not replace the collection), with typed values and `id` as a `long`. The typed generator does not project collections: read them through the wrapper's `Record.Children`.

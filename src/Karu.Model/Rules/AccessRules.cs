@@ -55,6 +55,9 @@ static class AccessRules
         }
         var feature = Naming.PascalCase(folder);
         var permissions = app["permissions"] as YMap;
+        foreach (var (key, body) in (app["entities"] as YMap)?.Entries ?? [])
+            if (((body as YMap)?["ownership"] as YMap)?["staff"] is YSeq staff)
+                CheckRoles(staff, $"the staff roles of the ownership of '{key.Value}'", roles, diags);
         var children = AggregateRules.Collect(feature, app);
 
         foreach (var (key, value) in permissions?.Entries ?? [])

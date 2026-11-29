@@ -12,6 +12,7 @@ namespace Karu.Extensions.Sdk;
 /// <param name="Roles">The caller's roles (empty for none, and for an unrestricted platform caller).</param>
 public sealed record RowFilterContext(string Entity, string? User, IReadOnlySet<string> Roles)
 {
+    public string? Subject { get; init; }
     public string Entity { get; } = string.IsNullOrEmpty(Entity)
         ? throw new ArgumentException("A row filter context needs an entity.", nameof(Entity))
         : Entity;

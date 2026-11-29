@@ -6,7 +6,7 @@ using Karu.Model.Yaml;
 namespace Karu.Model.Rules;
 
 /// <summary>State machine and command rules (design D3): state machine targets, states and defaults (KARU801–803),
-/// command <c>on</c> (KARU310/311), names (KARU305/505), shape (KARU807, counting <c>handler</c>), transitions (KARU804–806), <c>sets</c>
+/// command <c>on</c> (KARU310/311), names (KARU305/505), shape (KARU807, counting <c>handler</c> and <c>collection</c>), transitions (KARU804–806), <c>sets</c>
 /// (KARU808/809, a computed target included), <c>rules</c> on a delete command (KARU904), input fields (KARU301–311,
 /// and KARU903 for <c>computed</c>/<c>stored</c>), and the conditions <c>availableWhen</c> and <c>readonlyWhen</c>
 /// (KARU320–323). A feature whose application file has YAML or schema errors is skipped, so one broken key does not
@@ -65,6 +65,33 @@ static class CommandRules
                         $"no command makes the move {from} → {to} of '{machine.Name}'; add a command with " +
                         $"on: {machine.Entity.Name} and transition: {{ from: {from}, to: {to} }}, or remove the move"));
         }
+    }
+
+    /// <summary>KARU336 (add-idempotent-commands D1): <c>idempotent</c> names a declared, required string input of a custom
+    /// command.</summary>
+    static void CheckIdempotent(string ctx, string? kind, YScalar idempotent, YMap? inputs, List<Diagnostic> diags)
+    {
+        var prefix = $"{ctx} is idempotent: '{idempotent.Value}' must name a required string input that carries the request key";
+        if (kind != null)
+        {
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey,
+                $"{ctx} has kind: {kind}, and a standard command takes no input, so it cannot be idempotent; remove 'idempotent', or make it a custom command"));
+            return;
+        }
+        if (inputs?[idempotent.Value] is not { } node)
+        {
+            var strings = (inputs?.Entries ?? []).Where(e => e.Value is YMap m && m["type"] is YScalar { Value: "string" }).Select(e => e.Key.Value);
+            var s = ReferenceRules.Suggest(idempotent.Value, strings);
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey,
+                $"{prefix}, but the command has no input '{idempotent.Value}'" + (s != null ? $"; did you mean '{s}'?" : $"; add e.g. input: {{ {idempotent.Value}: {{ type: string, max: 128, required: true }} }}")));
+            return;
+        }
+        if (node is not YMap input) return;   // reported by the schema check
+        if (input["type"] is not YScalar { Value: "string" } || input["ref"] != null)
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey, $"{prefix}, but '{idempotent.Value}' is not a string input"));
+        else if (input["required"] is not YScalar { Value: "true" })
+            diags.Add(Diagnostic.Error(idempotent, Codes.IdempotentKey,
+                $"{prefix}, but '{idempotent.Value}' is optional; make it required (drop the '?' or add required: true)"));
     }
 
     /// <summary>The file has YAML (1xx) or schema (2xx) errors.</summary>
@@ -177,10 +204,12 @@ static class CommandRules
             var kind = (c["kind"] as YScalar)?.Value;
             var transitionKey = c.KeyOf("transition");
 
-            // Shape (KARU807): rules and emits alone do nothing; a handler does (add-handlers-and-events D4).
-            if (kind == null && transitionKey == null && c.KeyOf("sets") == null && c.KeyOf("handler") == null)
+            // Shape (KARU807): rules and emits alone do nothing; a handler does (add-handlers-and-events D4), and so does a
+            // collection action (add-collection-commands D3).
+            var collectionCommand = c.KeyOf("collection") != null;
+            if (kind == null && transitionKey == null && c.KeyOf("sets") == null && c.KeyOf("handler") == null && !collectionCommand)
                 diags.Add(Diagnostic.Error(key, Codes.CommandShape,
-                    $"{ctx} does nothing: a command declares 'transition', 'sets', 'handler' or 'kind'"));
+                    $"{ctx} does nothing: a command declares 'transition', 'sets', 'handler', 'collection' or 'kind'"));
             if (kind != null)
             {
                 if (transitionKey != null)
@@ -203,10 +232,12 @@ static class CommandRules
                 diags.Add(Diagnostic.Error(fieldKey, Codes.CommandShape,
                     $"{ctx} declares 'field', which names the state field of a transition, but has no 'transition'; remove 'field'"));
 
-            // Input fields: the entity field rules.
+            // Input fields: the entity field rules. A collection command's input is derived from child fields, which the
+            // entity rules have checked, and CollectionCommandRules reports what is wrong with its block (KARU338).
             var inputs = c["input"] as YMap;
+            if (c["idempotent"] is YScalar idempotent && !collectionCommand) CheckIdempotent(ctx, kind, idempotent, inputs, diags);
             var columns = new Dictionary<string, string>();
-            foreach (var (inputKey, inputNode) in inputs?.Entries ?? [])
+            foreach (var (inputKey, inputNode) in collectionCommand ? [] : inputs?.Entries ?? [])
             {
                 NameRules.CheckField(inputKey, columns, diags, reference: inputNode is YMap m && m["ref"] != null);
                 if (inputNode is not YMap input) continue;
@@ -308,6 +339,12 @@ static class CommandRules
                     (s != null ? $"; did you mean '{s}'?" : names.Count > 0 ? $". Fields: {string.Join(", ", names)}" : "")));
                 continue;
             }
+            if (entity.Fields[target] is YMap snapshot && snapshot["snapshot"] is YScalar copied)
+            {
+                diags.Add(Diagnostic.Error(targetKey, Codes.SnapshotField,
+                    $"{ctx} sets '{target}', but '{target}' is a snapshot of {copied.Value}; the platform copies it when '{copied.Value.Split('.')[0]}' is set, so a command cannot set it"));
+                continue;
+            }
             if ((entity.Fields[target] as YMap)?.KeyOf("computed") != null)
             {
                 diags.Add(Diagnostic.Error(targetKey, Codes.SetsTarget,
@@ -323,6 +360,12 @@ static class CommandRules
             {
                 diags.Add(Diagnostic.Error(targetKey, Codes.SetsTarget,
                     $"{ctx} sets '{target}', but '{target}' is a state field of '{entity.Name}', and a state field changes only through 'transition'"));
+                continue;
+            }
+            if ((entity.Body?["ownership"] as YMap)?["field"] is YScalar { Value: var ownerField } && ownerField == target)
+            {
+                diags.Add(Diagnostic.Error(targetKey, Codes.OwnerSet,
+                    $"{ctx} sets '{target}', but '{target}' is the owner field of '{entity.Name}'; the platform sets it from the signed-in user when a record is created, and it never changes"));
                 continue;
             }
             if (valueNode is not YScalar value) continue;   // reported by the schema check

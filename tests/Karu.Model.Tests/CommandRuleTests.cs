@@ -196,7 +196,7 @@ public class CommandRuleTests
     public void Command_that_does_nothing()
     {
         var app = With("  Touch:\n    on: Product\n");
-        SingleError(app, "Touch", Codes.CommandShape, "a command declares 'transition', 'sets', 'handler' or 'kind'");
+        SingleError(app, "Touch", Codes.CommandShape, "a command declares 'transition', 'sets', 'handler', 'collection' or 'kind'");
     }
 
     [Fact]

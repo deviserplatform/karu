@@ -32,7 +32,7 @@ public sealed class PlatformMigrationAcceptanceTests
         using var check = fixture.Provider.OpenConnection();
         Assert.Equal(0, fixture.TableCount(check));
         runner.Initialize();
-        Assert.Equal(5, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(6, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         Assert.Equal(0, check.QuerySingle<int>("SELECT count(*) FROM karu_entity_type"));
     }
 
@@ -41,7 +41,7 @@ public sealed class PlatformMigrationAcceptanceTests
     {
         using var fixture = new Fixture();
         new PlatformMigrationRunner(fixture.Provider).Initialize();
-        Assert.Equal([1, 2, 3, 4, 5], fixture.Provider.Scripts.Select(item => item.Version));
+        Assert.Equal([1, 2, 3, 4, 5, 6], fixture.Provider.Scripts.Select(item => item.Version));
         // Every applied script (approvals 1, audit 2, notifications 3) refuses a changed name or checksum.
         foreach (var script in fixture.Provider.Scripts)
         foreach (var modified in new[] { script with { Name = "renamed.sql" }, script with { Sql = script.Sql + "\n-- modified" } })
@@ -70,7 +70,7 @@ public sealed class PlatformMigrationAcceptanceTests
             new PlatformMigrationRunner(fixture.Provider).Initialize((_, _) => called = true));
         Assert.Contains("future", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(called);
-        Assert.Equal(6, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(7, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         Assert.Equal("future-checksum", db.QuerySingle<string>("SELECT checksum FROM karu_platform_migrations WHERE version=99"));
     }
 
@@ -78,7 +78,7 @@ public sealed class PlatformMigrationAcceptanceTests
     public void Later_script_failure_rolls_back_every_new_version_and_journal_row()
     {
         using var fixture = new Fixture();
-        var scripts = fixture.Provider.Scripts.Concat([new PlatformScript(6, "0006_broken.sql", "INVALID_SECOND_SCRIPT;")]).ToArray();
+        var scripts = fixture.Provider.Scripts.Concat([new PlatformScript(7, "0007_broken.sql", "INVALID_SECOND_SCRIPT;")]).ToArray();
         Assert.ThrowsAny<DbException>(() => new PlatformMigrationRunner(new Override(fixture.Provider, scripts)).Initialize());
         using var db = fixture.Provider.OpenConnection();
         Assert.Equal(0, fixture.TableCount(db));
@@ -168,8 +168,8 @@ public sealed class PlatformMigrationAcceptanceTests
     {
         using var fixture = Initialized();
         using var db = fixture.Provider.OpenConnection();
-        Assert.Equal([1, 2, 3, 4, 5], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
-        Assert.Equal(["0001_approvals.sql", "0002_audit.sql", "0003_notifications.sql", "0004_jobs_and_escalation.sql", "0005_user_roles.sql"], db.Query<string>("SELECT name FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal(["0001_approvals.sql", "0002_audit.sql", "0003_notifications.sql", "0004_jobs_and_escalation.sql", "0005_user_roles.sql", "0006_command_requests.sql"], db.Query<string>("SELECT name FROM karu_platform_migrations ORDER BY version"));
         Assert.Equal(["karu_audit_change", "karu_audit_entry"], db.Query<string>("SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_name LIKE 'karu_audit_%' ORDER BY table_name"));
         Assert.Equal(["ix_karu_audit_entry_actor", "ix_karu_audit_entry_cause", "ix_karu_audit_entry_record"], db.Query<string>("SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() AND indexname LIKE 'ix_karu_audit_%' ORDER BY indexname"));
         Assert.Equal(["karu_notification", "karu_notification_channel", "karu_notification_definition", "karu_notification_delivery"], db.Query<string>("SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_name LIKE 'karu_notification%' ORDER BY table_name"));
@@ -189,7 +189,7 @@ public sealed class PlatformMigrationAcceptanceTests
         var counts = new[] { "karu_user", "karu_entity_type", "karu_approval_definition", "karu_approval_request" }.Select(table => db.QuerySingle<int>($"SELECT count(*) FROM {table}")).ToArray();
         var requested = db.QuerySingle<string>("SELECT status || record_id FROM karu_approval_request");
         new PlatformMigrationRunner(fixture.Provider).Initialize();
-        Assert.Equal([1, 2, 3, 4, 5], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
         Assert.Equal(before, db.Query<string>("SELECT version || ':' || checksum FROM karu_platform_migrations WHERE version=1").Single());
         Assert.Equal(["karu_audit_change", "karu_audit_entry"], db.Query<string>("SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_name LIKE 'karu_audit_%' ORDER BY table_name"));
         Assert.Equal(counts, new[] { "karu_user", "karu_entity_type", "karu_approval_definition", "karu_approval_request" }.Select(table => db.QuerySingle<int>($"SELECT count(*) FROM {table}")).ToArray());
@@ -210,14 +210,32 @@ public sealed class PlatformMigrationAcceptanceTests
         var requested = db.QuerySingle<string>("SELECT status || record_id FROM karu_approval_request");
         new PlatformMigrationRunner(fixture.Provider).Initialize();
         var after = db.Query<string>("SELECT version || ':' || name || ':' || checksum FROM karu_platform_migrations ORDER BY version").ToArray();
-        Assert.Equal(5, after.Length);
+        Assert.Equal(6, after.Length);
         Assert.Equal(journal, after.Take(2));
         Assert.StartsWith("4:0004_jobs_and_escalation.sql:", after[3]);
         Assert.StartsWith("5:0005_user_roles.sql:", after[4]);
+        Assert.StartsWith("6:0006_command_requests.sql:", after[5]);
         Assert.StartsWith("3:0003_notifications.sql:", after[2]);
         Assert.Equal(4, db.Query<string>("SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_name LIKE 'karu_notification%' ORDER BY table_name").Count());
         Assert.Equal(requested, db.QuerySingle<string>("SELECT status || record_id FROM karu_approval_request"));
         Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_user"));
+    }
+
+    [PostgresFact]
+    public void Command_request_keys_are_unique_per_record_and_command()
+    {
+        using var fixture = Initialized();
+        using var db = fixture.Provider.OpenConnection();
+        Seed(db);
+        const string insert = "INSERT INTO karu_command_request(entity_type_id,record_id,command_name,request_key,actor_id,input_hash,created_at) VALUES(1,@record,@command,@key,1,@hash,'2026-01-01 00:00:00.123')";
+        var hash = new string('a', 64);
+        db.Execute(insert, new { record = 7L, command = "Sales.Checkout", key = "k1", hash });
+        db.Execute(insert, new { record = 8L, command = "Sales.Checkout", key = "k1", hash });
+        db.Execute(insert, new { record = 7L, command = "Sales.PayOrder", key = "k1", hash });
+        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = 7L, command = "Sales.Checkout", key = "k1", hash }));
+        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = 9L, command = "Sales.Checkout", key = "", hash }));
+        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = 9L, command = "Sales.Checkout", key = "k1", hash = "short" }));
+        Assert.Equal(3, db.QuerySingle<int>("SELECT count(*) FROM karu_command_request"));
     }
 
     [PostgresFact]

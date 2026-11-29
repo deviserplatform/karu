@@ -298,7 +298,7 @@ public class RecordActionUiTests(ITestOutputHelper output)
         var section = Assert.Single(create.Sections!);
         Assert.Null(section.Title);
         Assert.Equal(["name"], section.Fields);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"fields":["name"]}]"""), Pilot.JsonPage(For("Manager"), "BrandCreate")["sections"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"fields":["name"],"layout":"grid"}]"""), Pilot.JsonPage(For("Manager"), "BrandCreate")["sections"]));
     }
 
     [Fact]
@@ -310,4 +310,70 @@ public class RecordActionUiTests(ITestOutputHelper output)
     }
 
     private static string Json(object? value) => System.Text.Json.JsonSerializer.Serialize(value, UiMetadata.JsonOptions);
+
+    /// <summary>add-collection-commands "Change item input": a collection command's derived input (the key, the child's
+    /// fields with their constraints, then the optional new key) reaches the action metadata and the effective UI JSON
+    /// (what <c>karu ui</c> prints) like declared input.</summary>
+    [Fact]
+    public void Change_item_input()
+    {
+        const string catalogue = """
+            entities:
+              Product:
+                fields:
+                  name: string
+            """;
+        const string sales = """
+            types:
+              Quantity: { type: int, min: 1, max: 1000000 }
+            entities:
+              Cart:
+                aggregate: true
+                fields:
+                  note: string?
+                children:
+                  lines: { entity: CartLine, key: product }
+              CartLine:
+                fields:
+                  product: Catalogue.Product
+                  quantity: Quantity
+            commands:
+              ChangeItem:
+                on: Cart
+                collection: { name: lines, action: change, merge: { quantity: sum } }
+            """;
+        var root = Path.Combine(Path.GetTempPath(), "karu-collection-ui-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "infra"));
+            File.WriteAllText(Path.Combine(root, "app.yaml"), "schemaVersion: 1\nname: shop\nfeatures: [catalogue, sales]\n");
+            File.WriteAllText(Path.Combine(root, "infra/datasources.yaml"), "default: { dialect: sqlite, file: data/shop.db }\n");
+            foreach (var (name, text) in new[] { ("catalogue", catalogue), ("sales", sales) })
+            {
+                Directory.CreateDirectory(Path.Combine(root, "features", name));
+                File.WriteAllText(Path.Combine(root, "features", name, name + ".app.yaml"), text);
+            }
+            var build = Karu.Model.MetamodelBuilder.Build(root);
+            Assert.True(build.Model != null, string.Join("\n", build.Diagnostics));
+            var m = EffectiveUi.Compute(build.Model!, build.Ui);
+
+            var change = Pilot.Page(m, "CartDetail").RecordActions!.Single(a => a.Name == "ChangeItem");
+            Assert.Equal(["product", "quantity", "newProduct"], change.Input!.Select(f => f.Field));
+            var (product, quantity, newProduct) = (change.Input![0], change.Input[1], change.Input[2]);
+            Assert.Equal(("ref", (bool?)true, "sales.CartLine.product"), (product.Type, product.Required, product.Label.Key));
+            Assert.Equal(("int", (bool?)true, (object?)1L, (object?)1000000L, "sales.CartLine.quantity"),
+                (quantity.Type, quantity.Required, (object?)quantity.Min, (object?)quantity.Max, quantity.Label.Key));
+            Assert.Equal(("ref", (bool?)null, "New product"), (newProduct.Type, newProduct.Required, newProduct.Label.Text));
+            Assert.Equal(product.Lookup, newProduct.Lookup);
+            Assert.NotNull(product.Lookup);
+
+            var json = Pilot.JsonPage(m, "CartDetail")["recordActions"]!.AsArray().Single(a => (string?)a!["name"] == "ChangeItem")!["input"]!.AsArray();
+            output.WriteLine(json.ToJsonString());
+            Assert.Equal(["product", "quantity", "newProduct"], json.Select(f => (string?)f!["field"]));
+            Assert.True((bool)json[0]!["required"]!);
+            Assert.Equal(1, (int)json[1]!["min"]!);
+            Assert.False(json[2]!.AsObject().ContainsKey("required"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

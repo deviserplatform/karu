@@ -38,7 +38,8 @@ public class GeneratorDiagnosticTests
     [InlineData("entities: []")]
     [InlineData("entities: { Product: [] }")]
     [InlineData("entities: { Product: { fields: [] } }")]
-    [InlineData("entities: { Product: { fields: { price: decimal } } }")]
+    [InlineData("entities: { Product: { fields: { price: Money } } }")]
+    [InlineData("entities: { Product: { fields: { price: 3 } } }")]
     [InlineData("entities: { Product: { fields: { price: {type: money} } } }")]
     [InlineData("entities: { Product: { fields: { price: {type: int, required: 'yes'} } } }")]
     [InlineData("entities: { Product: { fields: { status: {type: enum, values: []} } } }")]
@@ -136,6 +137,49 @@ public class GeneratorDiagnosticTests
     public void Enum_type_names_cannot_be_shadowed_by_an_unrelated_entity_property()
     {
         var (driver, compilation) = GeneratorTest.Run("entities: {Product: {fields: {status: {type: enum, values: [Active]}, productStatus: {type: string}}}}");
+        GeneratorTest.Success(driver, compilation);
+    }
+
+    // --- typed handler data (add-typed-handler-data design D7) ---
+
+    [Fact]
+    public void A_cross_feature_data_target_without_its_file_is_KARUG002_at_the_entry()
+    {
+        const string yaml = """
+            entities:
+              Cart: {}
+            contracts:
+              PlaceOrder: { kind: commandHandler, input: Cart, data: { queries: [Catalogue.StockByProduct] } }
+            commands:
+              Checkout: { on: Cart, handler: PlaceOrder }
+            """;
+        var (driver, _) = GeneratorTest.Run(yaml, path: "/models/sales.app.yaml");
+        var error = Assert.Single(driver.GetRunResult().Diagnostics);
+        Assert.Equal("KARUG002", error.Id);
+        Assert.Contains("data target 'Catalogue.StockByProduct' is in feature 'Catalogue', which is not supplied; include that feature's .app.yaml as AdditionalFiles", error.GetMessage());
+        var span = error.Location.GetLineSpan();
+        Assert.Equal(3, span.StartLinePosition.Line);
+        Assert.Equal("Catalogue.StockByProduct", yaml.Split('\n')[3].Substring(span.StartLinePosition.Character, "Catalogue.StockByProduct".Length));
+    }
+
+    [Fact]
+    public void Supplying_the_target_feature_clears_KARUG002()
+    {
+        var catalogue = new ModelText("/models/catalogue.app.yaml", "entities: {Stock: {}}\nqueries: {StockByProduct: {from: Stock, select: [id]}}");
+        var sales = new ModelText("/models/sales.app.yaml",
+            "entities: {Cart: {}}\ncontracts: {PlaceOrder: {kind: commandHandler, input: Cart, data: {queries: [Catalogue.StockByProduct]}}}\ncommands: {Checkout: {on: Cart, handler: PlaceOrder}}");
+        var driver = GeneratorTest.Driver(catalogue, sales).RunGeneratorsAndUpdateCompilation(GeneratorTest.Compilation(), out var compilation, out _);
+        GeneratorTest.Success(driver, compilation);
+    }
+
+    [Theory]
+    [InlineData("data: { queries: [Missing] }")]
+    [InlineData("data: { creates: [Missing], commands: [Missing] }")]
+    [InlineData("data: { queries: [Sales.Missing.Deep] }")]
+    public void A_data_target_that_does_not_resolve_is_left_to_the_model_loader(string data)
+    {
+        var (driver, compilation) = GeneratorTest.Run("entities: {Cart: {}}\ncontracts: {PlaceOrder: {kind: commandHandler, input: Cart, " + data
+            + "}}\ncommands: {Checkout: {on: Cart, handler: PlaceOrder}}", path: "/models/sales.app.yaml");
         GeneratorTest.Success(driver, compilation);
     }
 }

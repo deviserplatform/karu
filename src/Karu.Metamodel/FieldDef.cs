@@ -4,6 +4,16 @@ namespace Karu.Metamodel;
 /// table. Strings instead of an <see cref="EntityDef"/>, so self references do not create object cycles.</summary>
 public sealed record ReferenceTarget(string QualifiedName, string Table);
 
+/// <summary>Where a snapshot field copies its value from (ADR-0034).</summary>
+/// <param name="Path">The declared path, e.g. <c>product.category.taxClass</c>.</param>
+/// <param name="Reference">The first segment: a reference field of the same entity, whose change triggers the copy.</param>
+/// <param name="Source">The field at the end of the path (a stored scalar field or a value-object part).</param>
+public sealed record SnapshotDef(string Path, string Reference, FieldDef Source)
+{
+    /// <summary>The path from the referenced record: <c>category.taxClass</c> for <c>product.category.taxClass</c>.</summary>
+    public string TargetPath => Path[(Reference.Length + 1)..];
+}
+
 public sealed record FieldDef
 {
     public const int DefaultPrecision = 15;
@@ -124,6 +134,16 @@ public sealed record FieldDef
     /// <summary>While this condition is true for the stored record, the field cannot be changed; null when absent. May
     /// use reference paths.</summary>
     public ConditionDef? ReadonlyWhen { get; init; }
+
+    /// <summary>Set for a snapshot field (<c>sku: { snapshot: product.sku }</c>, ADR-0034): the platform copies the value
+    /// from the end of the path when the record is created or <see cref="SnapshotDef.Reference"/> changes, and the field
+    /// is <see cref="ReadOnly"/> otherwise. Null for other fields. Set by the builder once every entity exists.</summary>
+    public SnapshotDef? Snapshot { get; init; }
+    /// <summary>Reference fields only: the condition the target record must meet when the reference is set or changed
+    /// (<c>refWhen</c>, ADR-0034), on the target's fields and reference paths; null when absent.</summary>
+    public ConditionDef? RefWhen { get; init; }
+    /// <summary>True when <see cref="Snapshot"/> is set.</summary>
+    public bool IsSnapshot => Snapshot != null;
 
     /// <summary>The part of a value field by name, or null.</summary>
     public FieldDef? Part(string name) => Parts.FirstOrDefault(p => p.Name == name);

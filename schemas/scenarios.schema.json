@@ -193,10 +193,16 @@
         "forbidden": { "type": "boolean", "enum": [true] },
         "errors": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/error" } },
         "Approval": { "type": "array", "items": { "$ref": "#/definitions/approval" } },
-        "Notification": { "type": "array", "items": { "$ref": "#/definitions/notification" } }
+        "Notification": { "type": "array", "items": { "$ref": "#/definitions/notification" } },
+        "count": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "The number of live records of each entity after the steps, e.g. count: { Order: 1 }.",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        }
       },
       "patternProperties": {
-        "^(?!(?:rejected|forbidden|errors|Approval|Notification|results|live|deleted)$).+$": { "$ref": "#/definitions/rows" }
+        "^(?!(?:rejected|forbidden|errors|Approval|Notification|results|live|deleted|count)$).+$": { "$ref": "#/definitions/rows" }
       },
       "additionalProperties": false
     }

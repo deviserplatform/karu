@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: an extension project built by Karu.Runtime.Tests (ProjectReference, ReferenceOutputAssembly=false). Its
+       handlers call the typed handler data methods of Karu.Extensions.Generator (add-typed-handler-data). -->
+  <PropertyGroup>
+    <KaruModelRoot Condition="'$(KaruModelRoot)' == ''">$(MSBuildThisFileDirectory)../..</KaruModelRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\..\..\src\Karu.Extensions.Sdk\Karu.Extensions.Sdk.csproj" />
+    <ProjectReference Include="..\..\..\..\..\..\src\Karu.Extensions.Generator\Karu.Extensions.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <AdditionalFiles Include="$(KaruModelRoot)/features/**/*.app.yaml" />
+  </ItemGroup>
+
+</Project>

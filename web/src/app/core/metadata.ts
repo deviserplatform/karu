@@ -51,6 +51,8 @@ export interface SectionMeta {
   title?: Label | null;
   /** Field names, each one in the page's `fields`. */
   fields: string[];
+  /** `grid` (two columns, the default when absent) or `stacked` (one field per line in a narrow column). */
+  layout?: 'grid' | 'stacked';
 }
 export interface ActionMeta {
   name: string;
@@ -140,6 +142,12 @@ export interface ChildCollectionMeta {
   entity: string;
   fields: FieldMeta[];
 }
+export interface RelatedGridMeta {
+  title: Label;
+  dataEndpoint: string;
+  parameter: string;
+  columns: FieldMeta[];
+}
 export interface PageMeta {
   name: string;
   template: string;
@@ -172,6 +180,7 @@ export interface PageMeta {
   maxRows?: number;
   // form and detail
   children?: ChildCollectionMeta[];
+  related?: RelatedGridMeta[];
   fields?: FieldMeta[];
   /** Fields grouped in order; absent means one untitled section with `fields`. */
   sections?: SectionMeta[];

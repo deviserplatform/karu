@@ -155,7 +155,8 @@ public sealed class AppRepositoryKitTests : IDisposable
     public void Validate_task_is_the_default_build_task_running_karu_validate_on_the_workspace()
     {
         var tasks = Jsonc(".vscode/tasks.json").GetProperty("tasks");
-        var task = Assert.Single(tasks.EnumerateArray());
+        Assert.Equal(["Karu: validate model", "Karu: format model"], tasks.EnumerateArray().Select(t => t.GetProperty("label").GetString()!).ToArray());
+        var task = tasks[0];
         Assert.Equal("Karu: validate model", task.GetProperty("label").GetString());
         Assert.Equal("process", task.GetProperty("type").GetString());
         Assert.Equal("dotnet", task.GetProperty("command").GetString());
@@ -171,6 +172,20 @@ public sealed class AppRepositoryKitTests : IDisposable
         Assert.Equal("karu", matcher.GetProperty("source").GetString());
         Assert.Equal(["relative", "${workspaceFolder}"], matcher.GetProperty("fileLocation").EnumerateArray().Select(a => a.GetString()!).ToArray());
         Assert.Equal(@"^(.+):(\d+):(\d+): (error|warning) (KARU\d+): (.*)$", matcher.GetProperty("pattern").GetProperty("regexp").GetString());
+    }
+
+    /// <summary>add-model-format group 3: the format task runs karu fmt on the workspace; it is not the build task.</summary>
+    [Fact]
+    public void Format_task_runs_karu_fmt_on_the_workspace()
+    {
+        var task = Jsonc(".vscode/tasks.json").GetProperty("tasks")[1];
+        Assert.Equal("process", task.GetProperty("type").GetString());
+        Assert.Equal("dotnet", task.GetProperty("command").GetString());
+        Assert.Equal(["run", "--project", "${workspaceFolder}/../../src/Karu.Cli", "--", "fmt", "${workspaceFolder}"],
+            task.GetProperty("args").EnumerateArray().Select(a => a.GetString()!).ToArray());
+        Assert.False(task.TryGetProperty("group", out _));
+        Assert.Equal("${env:HOME}/.dotnet:${env:PATH}", task.GetProperty("linux").GetProperty("options").GetProperty("env").GetProperty("PATH").GetString());
+        Assert.Contains("karu fmt .", GuideCommands());
     }
 
     [Fact]

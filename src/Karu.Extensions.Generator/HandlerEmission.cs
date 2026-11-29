@@ -45,7 +45,7 @@ internal static class HandlerEmission
             .Append("public abstract class ").Append(name).AppendLine(" : global::Karu.Extensions.Sdk.CommandHandler")
             .AppendLine("{")
             .Append("    public const string ContractName = ").Append(Projection.Literal(qualified)).AppendLine(";");
-        var withContext = contract.Uses.Length != 0;
+        var withContext = contract.Uses.Length != 0 || contract.HasData;
         foreach (var item in bound)
             builder.Append("    public abstract global::Karu.Extensions.Sdk.HandlerResult Handle(").Append(recordType)
                 .Append(" record, ").Append(Type(item.Owner.Qualifier + "." + item.Command.Name + "Input")).Append(" input")

@@ -85,6 +85,48 @@ public static class Codes
     public const string SqlFile = "KARU327";
     /// <summary>A contextual scenario name, storage literal or semantic use is invalid.</summary>
     public const string ScenarioReference = "KARU328";
+    /// <summary>A short field (<c>Name</c>, <c>Name?</c>) or <c>type: Name</c> names no built-in type, named type, entity
+    /// or value object of the feature (or the named feature), with did-you-mean (add-field-types design D4); or a
+    /// value-object part names an entity or a value object.</summary>
+    public const string TypeUnresolved = "KARU329";
+    /// <summary>A field that uses a named type declares a key the type fixes (<c>values</c>, <c>precision</c>,
+    /// <c>scale</c>), or widens the type's <c>min</c> or <c>max</c> (add-field-types design D2).</summary>
+    public const string TypeFieldOverride = "KARU330";
+    /// <summary>A named type has the name of an entity or a value object of the same feature, so a short field could
+    /// not tell them apart (add-field-types design D4).</summary>
+    public const string TypeNameClash = "KARU331";
+    /// <summary>An ownership's <c>field</c> names no declared field, or a field that is not a writable string field
+    /// (computed, a reference or value field, another type, or one with <c>default</c>, <c>readonlyWhen</c> or
+    /// <c>requiredWhen</c>) (add-record-ownership design D1).</summary>
+    public const string OwnershipField = "KARU332";
+    /// <summary>An ownership's <c>via</c> names no declared reference field, or a reference to an entity without an
+    /// ownership by <c>field</c> (add-record-ownership design D1).</summary>
+    public const string OwnershipVia = "KARU333";
+    /// <summary>An ownership declares both or neither of <c>field</c> and <c>via</c>, <c>staff</c> with <c>via</c>, or is
+    /// declared on a child entity (add-record-ownership design D1).</summary>
+    public const string OwnershipShape = "KARU334";
+    /// <summary>A command's <c>sets</c> targets the owner field of its entity, which only the platform sets
+    /// (add-record-ownership design D4).</summary>
+    public const string OwnerSet = "KARU335";
+    /// <summary>A command's <c>idempotent</c> is on a <c>kind</c> command, or names no declared, required string input
+    /// (add-idempotent-commands design D1).</summary>
+    public const string IdempotentKey = "KARU336";
+    /// <summary>A collection's <c>key</c> names no required, non-computed scalar field of the child entity of type ref,
+    /// string, int, enum or date (add-collection-commands design D2).</summary>
+    public const string CollectionKey = "KARU337";
+    /// <summary>A command's <c>collection</c> block is invalid: a kind command, an unknown collection or one without a key,
+    /// a declared input, sets, transition or idempotent beside it, a bad merge or fields entry, a required child field
+    /// that nothing fills, or a new-key input named like a child field (add-collection-commands design D3).</summary>
+    public const string CollectionCommand = "KARU338";
+    /// <summary>A snapshot field is invalid: its path does not start with a reference of the entity, goes through a field
+    /// that is not a reference, or does not end at a stored scalar field or a value-object part (with did-you-mean); it
+    /// declares a key other than <c>renamedFrom</c>; it is a command input, a <c>sets</c> target, an ownership
+    /// <c>field</c> or a collection <c>key</c>; or snapshots lead back to themselves (add-reference-snapshot design D1).</summary>
+    public const string SnapshotField = "KARU339";
+    /// <summary>A reference condition (<c>refWhen</c>) is invalid: it uses a parameter, a path the target does not have
+    /// or a value that does not fit, or it is on a field that is not a reference, on a snapshot or on a command input
+    /// (add-reference-snapshot design D5).</summary>
+    public const string ReferenceCondition = "KARU340";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

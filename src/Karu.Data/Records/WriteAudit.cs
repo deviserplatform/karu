@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Dapper;
+using Karu.Data.Platform;
 using Karu.Data.Audit;
 using Karu.Metamodel;
 
@@ -98,6 +100,17 @@ internal sealed class WriteAudit(SavePipeline pipeline)
     {
         if (!On(scope)) return null;
         var entry = Append(scope, entity, id, action, command, changes(), scope.CauseEntryId);
+        if (scope.Depth > 0 && scope.CauseEntryId is null) scope.Request.PendingAuditCauses.Add(entry);
+        if (scope.Depth == 0)
+        {
+            foreach (var nested in scope.Request.PendingAuditCauses)
+            {
+                var sql = pipeline.Dialect.QueryCompiler.Compile(new PlatformUpdate(PlatformTable.AuditEntry,
+                    new Dictionary<PlatformColumn, object?> { [PlatformColumn.CauseEntryId] = entry }, [(PlatformColumn.Id, nested), (PlatformColumn.CauseEntryId, null)]));
+                scope.Connection.Execute(sql.Sql, new DynamicParameters(sql.Parameters), scope.Transaction);
+            }
+            scope.Request.PendingAuditCauses.Clear();
+        }
         if (children is not null)
             foreach (var child in children) Append(scope, child.Entity, child.Id, child.Action, null, child.Changes, entry);
         return entry;

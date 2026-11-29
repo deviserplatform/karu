@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\ModelYamlReader.cs" Link="Shared\ModelYamlReader.cs" />
+    <Compile Include="..\Shared\FieldShorthand.cs" Link="Shared\FieldShorthand.cs" />
+    <InternalsVisibleTo Include="Karu.Model.Tests" />
   </ItemGroup>
 
   <ItemGroup>

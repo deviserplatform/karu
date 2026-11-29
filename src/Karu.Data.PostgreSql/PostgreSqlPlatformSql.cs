@@ -14,7 +14,7 @@ public sealed class PostgreSqlPlatformSql : IPlatformSql
 
 public sealed class PostgreSqlPlatformMigrationProvider(IConnectionFactory connections) : IPlatformMigrationProvider
 {
-    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", Resource("0001_approvals.sql")), new(2, "0002_audit.sql", Resource("0002_audit.sql")), new(3, "0003_notifications.sql", Resource("0003_notifications.sql")), new(4, "0004_jobs_and_escalation.sql", Resource("0004_jobs_and_escalation.sql")), new(5, "0005_user_roles.sql", Resource("0005_user_roles.sql"))];
+    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", Resource("0001_approvals.sql")), new(2, "0002_audit.sql", Resource("0002_audit.sql")), new(3, "0003_notifications.sql", Resource("0003_notifications.sql")), new(4, "0004_jobs_and_escalation.sql", Resource("0004_jobs_and_escalation.sql")), new(5, "0005_user_roles.sql", Resource("0005_user_roles.sql")), new(6, "0006_command_requests.sql", Resource("0006_command_requests.sql"))];
     public string CreateJournal => "CREATE TABLE IF NOT EXISTS karu_platform_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());";
     public string ReadJournal => "SELECT version,name,checksum FROM karu_platform_migrations ORDER BY version;";
     public string InsertJournal => "INSERT INTO karu_platform_migrations(version,name,checksum) VALUES(@version,@name,@checksum);";

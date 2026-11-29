@@ -61,9 +61,15 @@ public sealed class EntitySchema
 {
     readonly Dictionary<string, FieldSchema> _byName;
 
+    static readonly IReadOnlyDictionary<string, EntitySchema> NoCollections =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<string, EntitySchema>(new Dictionary<string, EntitySchema>());
+
     /// <param name="qualifiedName">The entity's qualified name, e.g. <c>Catalogue.Product</c>.</param>
     /// <param name="fields">The fields in declaration order. Names are unique, and at most one field is an id.</param>
-    public EntitySchema(string qualifiedName, IEnumerable<FieldSchema> fields)
+    /// <param name="collections">An aggregate root only: its child collections in declaration order, each the collection
+    /// name mapped to the child's schema (without the owner field). A name is not also a field name. Null is none.</param>
+    public EntitySchema(string qualifiedName, IEnumerable<FieldSchema> fields,
+        IEnumerable<KeyValuePair<string, EntitySchema>>? collections = null)
     {
         if (string.IsNullOrEmpty(qualifiedName)) throw new ArgumentException("An entity schema needs a name.", nameof(qualifiedName));
         ArgumentNullException.ThrowIfNull(fields);
@@ -80,7 +86,24 @@ public sealed class EntitySchema
         if (ids.Length > 1) throw new ArgumentException($"Entity '{qualifiedName}' has more than one id field.", nameof(fields));
         if (ids.Length == 1 && ids[0].IsComputed) throw new ArgumentException($"Entity '{qualifiedName}': the id field cannot be computed.", nameof(fields));
         IdField = ids.FirstOrDefault();
+        if (collections is null) { Collections = NoCollections; return; }
+        var children = new Dictionary<string, EntitySchema>(StringComparer.Ordinal);
+        foreach (var (name, child) in collections)
+        {
+            if (string.IsNullOrEmpty(name)) throw new ArgumentException($"Entity '{qualifiedName}' lists a collection without a name.", nameof(collections));
+            ArgumentNullException.ThrowIfNull(child, nameof(collections));
+            if (_byName.ContainsKey(name) || !children.TryAdd(name, child))
+                throw new ArgumentException($"Entity '{qualifiedName}' lists the name '{name}' twice.", nameof(collections));
+        }
+        Collections = new System.Collections.ObjectModel.ReadOnlyDictionary<string, EntitySchema>(children);
     }
+
+    /// <summary>An aggregate root's child collections: the collection name mapped to the child's schema (without its
+    /// owner field); empty for every other entity.</summary>
+    public IReadOnlyDictionary<string, EntitySchema> Collections { get; }
+
+    /// <summary>The child schema of the collection with that exact (ordinal) name, or null.</summary>
+    public EntitySchema? FindCollection(string name) => Collections.GetValueOrDefault(name);
 
     /// <summary>The qualified name, e.g. <c>Catalogue.Product</c>.</summary>
     public string QualifiedName { get; }

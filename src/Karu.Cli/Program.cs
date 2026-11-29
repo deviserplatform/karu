@@ -11,7 +11,7 @@ using Karu.Scenarios;
 
 namespace Karu.Cli;
 
-/// <summary>The <c>karu</c> console: validate, test, ui, migrations add, migrations check, migrate, --version. Arguments are parsed by hand (no packages).</summary>
+/// <summary>The <c>karu</c> console: validate, test, ui, migrations add, migrations check, migrate, fmt, --version. Arguments are parsed by hand (no packages).</summary>
 public static class Program
 {
     public const string Usage = """
@@ -24,11 +24,13 @@ public static class Program
           migrations add <folder> [name]                              Write the next SQL migration script for every declared dialect
           migrations check <folder>                                   Exit 1 naming each difference between the model, its snapshot and every declared dialect's scripts; writes nothing
           migrate <folder> [--datasource <name>] [--database <file>]  Apply pending migration scripts to the data source
+          fmt [--check] <folder>                                      Rewrite the model files in the model style; --check writes nothing and exits 1 naming each file that would change
           --version                                                   Print the Karu version
 
         ui prints the UI as a user with every role sees it, or with --user as that dev user (infra/identity.yaml) sees it.
         migrate uses the data source named by --datasource, else KARU_DATASOURCE, else default;
         --database overrides the file of a sqlite data source.
+        fmt keeps every comment and the order of keys, and writes nothing when the formatted model would load differently.
         """;
 
     /// <summary>The informational version (ADR-0029): the release tag's version, or 0.0.0-dev for local builds, with the
@@ -52,6 +54,9 @@ public static class Program
             case "migrations" when args.Length is 3 or 4 && args[1] == "add": return MigrationsAdd(args[2], args.Length == 4 ? args[3] : null, io);
             case "migrations" when args.Length == 3 && args[1] == "check": return MigrationsCheck(args[2], io);
             case "migrate": return MigrateCommand(args, io);
+            case "fmt" when args.Length == 2 && !args[1].StartsWith("--"): return FormatCommand.Run(args[1], check: false, stdout, stderr);
+            case "fmt" when args.Length == 3 && args[1] == "--check": return FormatCommand.Run(args[2], check: true, stdout, stderr);
+            case "fmt" when args.Length == 3 && args[2] == "--check": return FormatCommand.Run(args[1], check: true, stdout, stderr);
             default: return io.UsageError($"unknown or incomplete command: {string.Join(' ', args)}");
         }
     }

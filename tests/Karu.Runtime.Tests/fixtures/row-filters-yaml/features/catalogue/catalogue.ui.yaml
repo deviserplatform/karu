@@ -1,0 +1,6 @@
+pages:
+  ProductList:
+    template: list
+    grid: { query: AllProducts, columns: [sku, name, status], userFilters: [sku, name, status] }
+navigation:
+  - { label: Catalogue, items: [ProductList] }

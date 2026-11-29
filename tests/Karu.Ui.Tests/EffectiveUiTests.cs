@@ -58,7 +58,7 @@ public class EffectiveUiTests(ITestOutputHelper output)
         new FormDef("Catalogue.Product",
         [
             new SectionDef("Identity", ["sku", "name", "brand", "category"]),
-            new SectionDef("Pricing and warranty", ["price", "warrantyMonths"]),
+            new SectionDef("Pricing and warranty", ["price", "warrantyMonths"], SectionLayout.Stacked),
         ]));
 
     /// <summary>The sample UI file of design D11, plus optional extra pages and other navigation.</summary>
@@ -190,9 +190,10 @@ public class EffectiveUiTests(ITestOutputHelper output)
         Assert.Equal([new UiLabel("catalogue.pages.ProductDetail.sections.1", "Identity"),
             new UiLabel("catalogue.pages.ProductDetail.sections.2", "Pricing and warranty"), null], detail.Sections!.Select(s => s.Title));
         Assert.Equal(["sku,name,brand,category", "price,warrantyMonths", "status"], detail.Sections!.Select(s => string.Join(",", s.Fields)));
+        Assert.Equal(["grid", "stacked", "grid"], detail.Sections!.Select(s => s.Layout));
         Assert.Equal(["sku", "name", "brand", "category", "price", "warrantyMonths", "status"], detail.Fields!.Select(f => f.Field));
         var create = Page(m, "ProductCreate");
-        Assert.Equal(detail.Sections!.Select(s => (s.Title, string.Join(",", s.Fields))), create.Sections!.Select(s => (s.Title, string.Join(",", s.Fields))));
+        Assert.Equal(detail.Sections!.Select(s => (s.Title, string.Join(",", s.Fields), s.Layout)), create.Sections!.Select(s => (s.Title, string.Join(",", s.Fields), s.Layout)));
         Assert.Equal(Json(detail.Fields), Json(create.Fields));
         Assert.Equal("/api/lookup/catalogue/Brand", detail.Fields!.Single(f => f.Field == "brand").Lookup);
     }
@@ -302,8 +303,8 @@ public class EffectiveUiTests(ITestOutputHelper output)
             """), list["filters"]![2]), list["filters"]![2]!.ToJsonString());
         Assert.Equal(["name", "template", "route", "title", "isDefault", "entity", "dataEndpoint", "fields", "sections", "listPage", "recordActions"],
             detail.Select(p => p.Key));
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"fields":["name"]}]"""), brandCreate["sections"]), brandCreate["sections"]!.ToJsonString());
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"title":{"key":"catalogue.pages.ProductDetail.sections.1","text":"Identity"},"fields":["sku","name","brand","category"]}"""),
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"fields":["name"],"layout":"grid"}]"""), brandCreate["sections"]), brandCreate["sections"]!.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"title":{"key":"catalogue.pages.ProductDetail.sections.1","text":"Identity"},"fields":["sku","name","brand","category"],"layout":"grid"}"""),
             detail["sections"]![0]));
     }
 }

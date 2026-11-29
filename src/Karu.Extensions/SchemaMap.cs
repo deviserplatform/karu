@@ -37,17 +37,30 @@ public static class SchemaMap
     public static EntitySchema Entity(EntityDef entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return new EntitySchema(entity.QualifiedName, entity.Fields
-            .Where(f => !ReferenceEquals(f, entity.DeletedAt) && !ReferenceEquals(f, entity.OwnerField))
-            .Select(Field));
+        return new EntitySchema(entity.QualifiedName, Fields(entity));
     }
+
+    /// <summary>As <see cref="Entity(EntityDef)"/>, plus an aggregate root's child collections (add-handler-child-collections):
+    /// each collection name mapped to its child's schema, in declaration order, looked up in <paramref name="model"/>.</summary>
+    public static EntitySchema Entity(EntityDef entity, AppModel model)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(model);
+        if (entity.Children.Count == 0) return Entity(entity);
+        return new EntitySchema(entity.QualifiedName, Fields(entity), entity.Children.Select(c => new KeyValuePair<string, EntitySchema>(c.Name,
+            Entity(model.FindEntity(c.Entity) ?? throw new ArgumentException($"Collection '{c.Name}' of '{entity.QualifiedName}' holds '{c.Entity}', which the model does not declare.", nameof(entity))))));
+    }
+
+    static IEnumerable<FieldSchema> Fields(EntityDef entity) => entity.Fields
+        .Where(f => !ReferenceEquals(f, entity.DeletedAt) && !ReferenceEquals(f, entity.OwnerField))
+        .Select(Field);
 
     /// <summary>
     /// The contract as the invoker sees it (add-handlers-and-events design D6):
     /// <list type="bullet">
     /// <item>a calculation, rule or approver resolver: its input entity (looked up in <paramref name="model"/>) and a calculation's output
     /// kind; a row filter: the filtered entity as input, no output;</item>
-    /// <item>a command handler: its input entity and <c>commands</c>, every command of the model whose handler it is (in
+    /// <item>a command handler: its input entity with its child collections and <c>commands</c>, every command of the model whose handler it is (in
     /// model order), mapped to <see cref="CommandInput"/>;</item>
     /// <item>an event handler: the event's schema (<see cref="Event"/>) as input, and as <c>targets</c> its own
     /// feature's entities and custom commands.</item>
@@ -70,7 +83,7 @@ public static class SchemaMap
                 var commands = model.Commands
                     .Where(c => c.Handler == contract.QualifiedName)
                     .ToDictionary(c => c.QualifiedName, CommandInput, StringComparer.Ordinal);
-                return new ContractSchema(contract.QualifiedName, kind, Entity(InputOf(contract, model)), null, commands: commands,
+                return new ContractSchema(contract.QualifiedName, kind, Entity(InputOf(contract, model), model), null, commands: commands,
                     uses: contract.Uses.Count == 0 ? null : contract.Uses);
             case Karu.Metamodel.ContractKind.EventHandler:
                 var @event = model.FindEvent(contract.Event!)

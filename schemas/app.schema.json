@@ -46,9 +46,14 @@
             "additionalProperties": {
               "type": ["string", "object"],
               "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
-              "description": "The child entity, or { entity: <Entity>, readonlyWhen: <condition on the root> }.",
+              "description": "The child entity, or { entity: <Entity>, key: <field>, readonlyWhen: <condition on the root> }.",
               "properties": {
                 "entity": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][A-Za-z0-9]*$",
+                  "description": "The child field that identifies an item in the collection; two live items of one root never share it."
+                },
                 "readonlyWhen": {
                   "$ref": "#/definitions/condition",
                   "description": "While this condition on the stored root is true, the collection cannot be changed."
@@ -59,9 +64,37 @@
             }
           },
           "rowFilter": {
-            "type": "string",
-            "pattern": "^[A-Z][A-Za-z0-9]*$",
-            "description": "The rowFilter contract of this feature that narrows which records a caller sees."
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z][A-Za-z0-9]*$",
+                "description": "The rowFilter contract of this feature that narrows which records a caller sees."
+              },
+              { "$ref": "#/definitions/rowFilterMap" }
+            ]
+          },
+          "ownership": {
+            "type": "object",
+            "minProperties": 1,
+            "description": "Who owns a record: { field: owner, staff: [Support] } (the string field holding the owner's identity, and the roles that see every record) or { via: order } (the owner of the referenced record). Callers see and change only the records they own.",
+            "properties": {
+              "field": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "description": "The declared string field that holds the owner's identity; set by the platform when a record is created."
+              },
+              "via": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "description": "A reference field; the record belongs to the owner of the record it points at."
+              },
+              "staff": {
+                "type": "array",
+                "items": { "$ref": "#/definitions/role" },
+                "description": "Roles that see and change every record (only with field)."
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": ["fields"],
@@ -239,6 +272,35 @@
               "minItems": 1,
               "items": { "type": "string", "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" },
               "description": "The event, or a list of events, of this feature that the command fires after its write."
+            },
+            "idempotent": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "description": "The required string input that carries a request key. A repeated request with the same key, caller and input answers like the first and runs nothing; the same key with other input is 409."
+            },
+            "collection": {
+              "type": "object",
+              "description": "Edits one item of a child collection of the record, found by the collection's key. The input is derived from the child entity.",
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$", "description": "The collection, which declares a key." },
+                "action": { "type": "string", "enum": ["add", "change", "remove"], "description": "Add an item, change the item with the key, or remove it." },
+                "merge": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "description": "On add and change: when the item's key is already there, these number fields are added to that item.",
+                  "patternProperties": { "^[a-z][A-Za-z0-9]*$": { "type": "string", "enum": ["sum"] } },
+                  "additionalProperties": false
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+                  "description": "On add and change: the child fields the command takes besides the key; a handler fills the others."
+                }
+              },
+              "required": ["name", "action"],
+              "additionalProperties": false
             }
           },
           "required": ["on"],
@@ -300,6 +362,14 @@
         "required": ["on", "handler"],
         "additionalProperties": false
       }
+    },
+    "types": {
+      "type": "object",
+      "description": "Named field types by name (PascalCase): a built-in type with its constraints, used by fields as type: <Name> or as the short form <Name>.",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*$": { "$ref": "#/definitions/fieldType" }
+      },
+      "additionalProperties": false
     },
     "valueObjects": {
       "type": "object",
@@ -614,13 +684,17 @@
       "additionalProperties": false
     },
     "field": {
-    "type": "object",
-    "description": "A field. Give exactly one of type, ref or value.",
+    "type": ["object", "string"],
+    "pattern": "^(string|int|decimal|bool|date|datetime|([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*)\\??$",
+    "description": "A field: a block giving exactly one of type, ref, value or snapshot, or the short form <Name> (required) or <Name>? (optional), where <Name> is string, int, decimal, bool, date, datetime, a named type, an entity or a value object.",
     "properties": {
       "type": {
         "type": "string",
-        "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"],
-        "description": "Data type."
+        "anyOf": [
+          { "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"] },
+          { "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" }
+        ],
+        "description": "Data type: a built-in type, or a named type from types: (Money, or Feature.Money)."
       },
       "ref": {
         "type": "string",
@@ -685,18 +759,55 @@
       "readonlyWhen": {
         "$ref": "#/definitions/condition",
         "description": "While this condition is true for the stored record, this field cannot be changed. Not for command inputs."
+      },
+      "snapshot": {
+        "type": "string",
+        "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)+$",
+        "description": "A copy instead of a type: a path from a reference field of this entity, such as product.price. The value is copied when the record is created or the reference changes, and is read-only otherwise. Takes its type from the field at the end of the path; only renamedFrom may be added."
+      },
+      "refWhen": {
+        "$ref": "#/definitions/condition",
+        "description": "Reference fields only: a condition on the referenced record, checked when the reference is set or changed, e.g. { status: Active }. No parameters; not for command inputs."
       }
     },
     "additionalProperties": false
   },
-    "valueObjectField": {
+    "fieldType": {
       "type": "object",
-      "description": "A part of a value object: a scalar field. No ref, value, computed, stored or unique.",
+      "description": "A named field type: a built-in type and its constraints. Per-field keys (required, unique, renamedFrom, ...) belong on the fields that use it.",
       "properties": {
         "type": {
           "type": "string",
           "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"],
-          "description": "Data type."
+          "description": "The built-in type."
+        },
+        "min": { "type": "number", "description": "Minimum length (string) or value (number); a field may only raise it." },
+        "max": { "type": "number", "description": "Maximum length (string) or value (number); a field may only lower it." },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "Allowed values for type: enum; fixed for every field of this type."
+        },
+        "precision": { "type": "integer", "minimum": 1, "maximum": 28, "description": "Decimal types only: total digits, 1 to 28 (default 15); fixed for every field." },
+        "scale": { "type": "integer", "minimum": 0, "maximum": 28, "description": "Decimal types only: digits after the point (default 2); fixed for every field." },
+        "default": { "type": "string", "description": "Enum types only: the value of a new record, one of values; a field may choose another." }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "valueObjectField": {
+      "type": ["object", "string"],
+      "pattern": "^(string|int|decimal|bool|date|datetime|([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*)\\??$",
+      "description": "A part of a value object: a scalar field, or the short form <Name> or <Name>? with a built-in type or a named type. No ref, value, computed, stored or unique.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "anyOf": [
+            { "enum": ["string", "int", "decimal", "bool", "date", "datetime", "enum"] },
+            { "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$" }
+          ],
+          "description": "Data type: a built-in type, or a named type from types:."
         },
         "required": { "type": "boolean", "description": "Required when the value field is required." },
         "min": { "type": "number", "description": "Minimum length (string) or value (number)." },
@@ -753,6 +864,16 @@
           "type": "string",
           "pattern": "^([A-Z][A-Za-z0-9]*\\.)?[A-Z][A-Za-z0-9]*$",
           "description": "Row filters only: the entity whose reads the contract narrows."
+        },
+        "data": {
+          "type": "object",
+          "description": "Command-handler service capabilities, executed in the root transaction. These bypass caller roles and row filters; authorize the root command and validate ownership in the handler.",
+          "properties": {
+            "queries": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+            "creates": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+            "commands": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+          },
+          "additionalProperties": false
         },
         "uses": {
           "type": "array",
@@ -977,6 +1098,23 @@
         "scale": { "type": "integer", "minimum": 0, "maximum": 10 }
       },
       "required": ["type"],
+      "additionalProperties": false
+    },
+    "rowFilterMap": {
+      "type": "object",
+      "description": "A row filter written in YAML: { where, staff }. Callers without a staff role see only the records where the condition holds.",
+      "properties": {
+        "where": {
+          "$ref": "#/definitions/condition",
+          "description": "The condition a record must meet to be visible; it takes no parameters."
+        },
+        "staff": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/role" },
+          "description": "Roles that see every record, not only those meeting the condition. The platform job caller System always does."
+        }
+      },
+      "required": ["where"],
       "additionalProperties": false
     }
   }

@@ -15,10 +15,11 @@ public sealed class HandlerContext
     /// <param name="requestId">The request id of the root write; null when there is none (tests).</param>
     /// <param name="port">Finds the client of a port by the name as the handler wrote it. It throws for a name the
     /// handler may not use; the platform's resolver names the declared ports.</param>
-    public HandlerContext(string? requestId, Func<string, IPortClient> port)
+    public HandlerContext(string? requestId, Func<string, IPortClient> port, HandlerServices? services = null)
     {
         ArgumentNullException.ThrowIfNull(port);
         RequestId = requestId;
+        Services = services;
         _resolver = port;
     }
 
@@ -30,6 +31,10 @@ public sealed class HandlerContext
 
     /// <summary>The request id shared by every handler run of one root write; null in <see cref="None"/>.</summary>
     public string? RequestId { get; }
+    public HandlerServices? Services { get; }
+    public IHandlerData Data => Services?.Data ?? throw new InvalidOperationException("No transaction data capabilities were supplied.");
+    public string? User => Services?.User;
+    public DateTime UtcNow => Services?.UtcNow ?? throw new InvalidOperationException("No transaction clock was supplied.");
 
     /// <summary>The client of a port the handler's contract declares in <c>uses</c>, by the name written there or by
     /// its qualified name (<c>Customers.TaxRegistry</c>).</summary>

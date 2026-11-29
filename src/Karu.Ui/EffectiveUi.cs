@@ -203,7 +203,7 @@ public static class EffectiveUi
         }
     }
 
-    /// <summary>A detail page: state fields and computed fields are marked read-only, and the page carries the caller's record actions
+    /// <summary>A detail page: state fields, computed fields, the owner field and snapshots are marked read-only, and the page carries the caller's record actions
     /// and the first state machine's field as <see cref="UiPage.StateField"/>.</summary>
     private static UiPage DetailPage(AppModel model, UiOverrides ui, EntityDef entity, string name, string route, UiLabel title,
         bool isDefault, IReadOnlyList<UiField> fields, IReadOnlyList<UiSection> sections, Caller caller) => new()
@@ -215,15 +215,30 @@ public static class EffectiveUi
         IsDefault = isDefault,
         Entity = $"{entity.Feature}/{entity.Name}",
         DataEndpoint = $"/api/data/{entity.Feature}/{entity.Name}",
-        Fields = fields.Select(f => entity.StateMachine(f.Field) != null || entity.Field(f.Field) is { IsComputed: true }
-            ? f with { ReadOnly = true } : f).ToList(),
+        Fields = fields.Select(f => PlatformSet(entity, f.Field) ? f with { ReadOnly = true } : f).ToList(),
         Sections = sections,
         ListPage = $"{entity.Name}List",
         RecordActions = RecordActions(model, ui, entity, caller),
         StateField = StateField(entity),
         Approvals = ApprovalsUi.ForEntity(model, entity, caller),
         Children = Children(model, entity),
+        Related = Related(model, ui.For(entity.Feature).FindPage(name), caller),
     };
+
+    private static IReadOnlyList<UiRelatedGrid>? Related(AppModel model, PageDef? page, Caller caller)
+    {
+        if (page is null || page.Related.Count == 0) return null;
+        var grids = new List<UiRelatedGrid>();
+        foreach (var (block, index) in page.Related.Select((block, index) => (block, index)))
+        {
+            var query = model.Queries.Single(q => q.QualifiedName == block.Query);
+            var source = model.FindEntity(query.From)!;
+            if (!Access.Allows(model, source, StandardAction.Read, caller)) continue;
+            grids.Add(new UiRelatedGrid(new UiLabel($"{page.Feature}.pages.{page.Name}.related.{index + 1}", block.Title),
+                $"/api/query/{query.Feature}/{query.Name}", block.Parameter, block.Columns.Select(path => PathColumn(model, source, path)).ToList()));
+        }
+        return grids.Count == 0 ? null : grids;
+    }
 
     private static List<UiChildCollection>? Children(AppModel model, EntityDef entity)
     {
@@ -233,7 +248,8 @@ public static class EffectiveUi
             var child = model.FindEntity(collection.Entity)
                 ?? throw new ArgumentException($"Child collection {collection.Name} names entity {collection.Entity}, which is not in the model");
             var fields = child.Fields.Where(f => !f.IsPlatform).Select(f => Map(model, f, column: false)).ToList();
-            fields = fields.Select(f => child.Field(f.Field) is { IsComputed: true } ? f with { ReadOnly = true } : f).ToList();
+            // Computed and snapshot fields are filled by the platform (add-reference-snapshot D8).
+            fields = fields.Select(f => child.Field(f.Field) is { IsComputed: true } or { IsSnapshot: true } ? f with { ReadOnly = true } : f).ToList();
             return new UiChildCollection(collection.Name, ToUi(collection.Label), $"{child.Feature}/{child.Name}", fields);
         }).ToList();
     }
@@ -408,19 +424,25 @@ public static class EffectiveUi
                     throw new ArgumentException($"Page {pageName} section '{section.Title}' names field {name}, which {entity.Name} does not show");
                 used.Add(name);
             }
-            result.Add(new UiSection(new UiLabel($"{entity.Feature}.pages.{pageName}.sections.{i + 1}", section.Title), section.Fields));
+            result.Add(new UiSection(new UiLabel($"{entity.Feature}.pages.{pageName}.sections.{i + 1}", section.Title), section.Fields, section.Layout));
         }
         var rest = shown.Where(n => !used.Contains(n)).ToList();
         if (rest.Count > 0) result.Add(new UiSection(null, rest));
         return result;
     }
 
-    /// <summary>The create page's sections: the detail sections without state fields and computed fields, dropping
-    /// sections left empty.</summary>
+    /// <summary>True for a field the user never edits: a state field, a computed field, the owner field of an
+    /// ownership (add-record-ownership D6), or a snapshot (add-reference-snapshot D8).</summary>
+    private static bool PlatformSet(EntityDef entity, string name) =>
+        entity.StateMachine(name) != null || entity.Field(name) is { IsComputed: true } or { IsSnapshot: true }
+        || (entity.Field(name) is { } f && entity.IsOwnerField(f));
+
+    /// <summary>The create page's sections: the detail sections without state fields, computed fields, the owner field
+    /// and snapshots, dropping sections left empty.</summary>
     private static List<UiSection> CreateSections(EntityDef entity, IReadOnlyList<UiSection> sections) =>
         sections.Select(s => s with
             {
-                Fields = s.Fields.Where(n => entity.StateMachine(n) == null && entity.Field(n) is not { IsComputed: true }).ToList(),
+                Fields = s.Fields.Where(n => !PlatformSet(entity, n)).ToList(),
             })
             .Where(s => s.Fields.Count > 0)
             .ToList();

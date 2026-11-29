@@ -527,3 +527,11 @@ A declared group's icon SHALL pass unchanged through the separate UI overrides, 
 - **GIVEN** a model with an icon-bearing group and a dev user
 - **WHEN** `karu ui <folder> --user <name>` is compared with that user's metadata
 - **THEN** the icon is identical and the documents remain equal apart from modelCommit
+
+### Requirement: Section layout in metadata
+Every section in the metadata SHALL carry `layout`: the declared value, or `grid` when the section declares none or is the final untitled section. A create page MUST keep the layout of each section it copies from the detail page.
+
+#### Scenario: Amounts section
+- **GIVEN** `OrderDetail` with a stacked section `Amounts` and an untitled section of the remaining fields
+- **WHEN** the metadata is read
+- **THEN** `Amounts` has `layout` `stacked` and the untitled section has `layout` `grid`

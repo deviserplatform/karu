@@ -13,6 +13,8 @@ export type FieldsForm = FormGroup<Record<string, AbstractControl>>;
 export interface FormSection {
   title: Label | null;
   fields: FieldMeta[];
+  /** One field per line in a narrow column; otherwise two columns from the medium breakpoint. */
+  stacked?: boolean;
 }
 
 /** Decimal rules on strings: format by scale, min, max. Never converts to number. */
@@ -167,6 +169,7 @@ export function sectionsOf(page: PageMeta): FormSection[] {
   const used = new Set<string>();
   const out: FormSection[] = page.sections.map((s) => ({
     title: s.title ?? null,
+    stacked: s.layout === 'stacked',
     fields: s.fields.flatMap((n) => {
       const f = byName.get(n);
       if (!f || used.has(n)) return [];
@@ -357,13 +360,13 @@ const INPUT_CLASS = 'input';
         @if (s.title) {
           <h2 data-testid="section-title" class="section-heading mb-3">{{ s.title.text }}</h2>
         }
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div [attr.data-layout]="s.stacked ? 'stacked' : 'grid'" [class]="s.stacked ? 'grid max-w-sm grid-cols-1 gap-3' : 'grid grid-cols-1 gap-4 md:grid-cols-2'">
           @for (f of s.fields; track f.field) {
             @if (f.type === 'value') {
               @let vg = $any(fg.controls[f.field]);
-              <fieldset [attr.data-testid]="'value-' + f.field" class="card p-3 md:col-span-2">
+              <fieldset [attr.data-testid]="'value-' + f.field" [class]="s.stacked ? 'card p-3' : 'card p-3 md:col-span-2'">
                 <legend class="text-small text-strong px-1">{{ f.label.text }}</legend>
-                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div [class]="s.stacked ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 md:grid-cols-2'">
                   @for (part of f.fields ?? []; track part.field) {
                     <ng-container *ngTemplateOutlet="control; context: { $implicit: part, c: vg.controls[part.field], key: f.field + '.' + part.field }" />
                   }

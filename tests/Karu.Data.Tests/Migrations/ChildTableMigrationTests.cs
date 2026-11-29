@@ -83,7 +83,18 @@ public class ChildTableMigrationTests
     public void Existing_entity_becomes_a_child_is_refused()
     {
         var r = SnapshotDiff.Compare(Committed(Customer(), PlainAddress()), ModelSnapshot.From(Aggregate()));
-        Assert.Equal(["Customers.CustomerAddress: an existing entity cannot become a child"], r.Unsupported);
+        Assert.Equal(["Customers.CustomerAddress: an existing entity cannot become a child unless it has a required reference 'customer' to its root"], r.Unsupported);
+        Assert.Empty(r.Operations);
+    }
+
+    [Fact]
+    public void Entity_with_a_required_reference_to_the_root_becomes_a_child_without_touching_that_column()
+    {
+        var customer = new FieldDef("customer", FieldType.Ref, Naming.ReferenceColumn("customer"), Label.ForField("customers", "CustomerAddress", "customer"),
+            required: true, target: new ReferenceTarget("Customers.Customer", "customers_customer"));
+        var standalone = new EntityDef("customers", "CustomerAddress", PlainAddress().DeclaredFields.Prepend(customer));
+        var r = SnapshotDiff.Compare(Committed(Customer(), standalone), ModelSnapshot.From(Aggregate()));
+        Assert.Empty(r.Unsupported);
         Assert.Empty(r.Operations);
     }
 
@@ -109,7 +120,7 @@ public class ChildTableMigrationTests
             new FieldDef("ean", FieldType.String, "ean", Label.ForField("customers", "Customer", "ean"))));
         var r = SnapshotDiff.Compare(Committed(Customer(), PlainAddress()),
             ModelSnapshot.From([withNote, CustomerAddress()]));
-        Assert.Equal(["Customers.CustomerAddress: an existing entity cannot become a child"], r.Unsupported);
+        Assert.Equal(["Customers.CustomerAddress: an existing entity cannot become a child unless it has a required reference 'customer' to its root"], r.Unsupported);
         Assert.Empty(r.Operations);
         Assert.Empty(r.AlteredEntities);
     }

@@ -51,7 +51,13 @@ public sealed class InProcessInvoker : IExtensionInvoker
         return Task.FromResult(Invoke(contract, input));
     }
 
-    InvocationResult Invoke(string contract, JsonElement input)
+    public Task<InvocationResult> InvokeHandlerAsync(string contract, JsonElement input, HandlerServices services, CancellationToken ct = default)
+    {
+        if (ct.IsCancellationRequested) return Task.FromCanceled<InvocationResult>(ct);
+        return Task.FromResult(Invoke(contract, input, services));
+    }
+
+    InvocationResult Invoke(string contract, JsonElement input, HandlerServices? services = null)
     {
         if (!_contracts.TryGetValue(contract, out var bound))
             return InvocationResult.ForFailure(contract, null, UnknownContract(contract));
@@ -63,13 +69,17 @@ public sealed class InProcessInvoker : IExtensionInvoker
                 ContractKind.Calculation => Calculate(schema, (ICalculation)bound.Implementation,
                     EntityRecord.FromJson(schema.Input, input, forCalculation: true)),
                 ContractKind.Rule => Check(schema, (IRule)bound.Implementation, EntityRecord.FromJson(schema.Input, input)),
-                ContractKind.CommandHandler => Handle(schema, (ICommandHandler)bound.Implementation, input, _ports),
+                ContractKind.CommandHandler => Handle(schema, (ICommandHandler)bound.Implementation, input, _ports, services),
                 ContractKind.EventHandler => Dispatch(schema, (IEventSubscriber)bound.Implementation, input),
                 ContractKind.ApproverResolver => InvocationResult.ForApprovers(contract,
                     ((IApproverResolver)bound.Implementation).Resolve(EntityRecord.FromJson(schema.Input, input))),
                 ContractKind.RowFilter => Filter(schema, (IRowFilter)bound.Implementation, input),
                 _ => throw new ArgumentOutOfRangeException(nameof(contract), schema.Kind, null),
             };
+        }
+        catch (HandlerDataException e) when (schema.Kind == ContractKind.CommandHandler)
+        {
+            return InvocationResult.ForHandler(contract, [new RuleError(null, e.Message)], []);
         }
         catch (PortException e)
         {
@@ -106,14 +116,14 @@ public sealed class InProcessInvoker : IExtensionInvoker
         return InvocationResult.ForOutcome(schema.QualifiedName, result.Errors);
     }
 
-    static InvocationResult Handle(ContractSchema schema, ICommandHandler handler, JsonElement input, PortGateway? ports)
+    static InvocationResult Handle(ContractSchema schema, ICommandHandler handler, JsonElement input, PortGateway? ports, HandlerServices? services)
     {
         var command = HandlerInput.ReadCommand(input);
         if (!schema.Commands.TryGetValue(command, out var inputSchema))
             return InvocationResult.ForFailure(schema.QualifiedName, schema.Kind,
                 $"Contract '{schema.QualifiedName}' was called for command '{command}', which does not name it as its handler.");
         var call = HandlerInput.FromJson(input, schema.Input, inputSchema);
-        var result = handler.Handle(call.Record, call.Input, Context(schema, call, ports));
+        var result = handler.Handle(call.Record, call.Input, Context(schema, call, ports, services));
         if (result is null) return Failure(schema, "the handler returned no result.");
         var entity = schema.Input;
         foreach (var error in result.Errors)
@@ -132,13 +142,23 @@ public sealed class InProcessInvoker : IExtensionInvoker
                 return Failure(schema, $"the handler set '{name}' to {A(value!.GetType().Name)}, but '{name}' is {Is(field)}.");
             changes.Add(new(name, json));
         }
+        foreach (var (name, items) in result.CollectionChanges)
+        {
+            if (entity.FindCollection(name) is not { } child)
+                return Failure(schema, entity.HasField(name)
+                    ? $"the handler replaced '{name}' with SetChildren, but '{name}' is a field; use Set."
+                    : $"the handler replaced the collection '{name}', which '{entity.QualifiedName}' does not have.");
+            if (!ChildEffects.TryWrite(child, items, out var json, out var problem))
+                return Failure(schema, $"the handler replaced '{name}': {problem}");
+            changes.Add(new(name, json));
+        }
         return InvocationResult.ForHandler(schema.QualifiedName, [], changes);
     }
 
     /// <summary>The context of one handler run: the request id and one client per port of <c>uses</c>. The port call
     /// counter is shared by the run's clients (idempotency key <c>&lt;requestId&gt;-&lt;invocation&gt;-&lt;call&gt;</c>).
     /// Without a request id (tests) the run gets a generated one and invocation 1.</summary>
-    static HandlerContext Context(ContractSchema schema, HandlerInput call, PortGateway? ports)
+    static HandlerContext Context(ContractSchema schema, HandlerInput call, PortGateway? ports, HandlerServices? services)
     {
         var requestId = call.RequestId ?? Guid.CreateVersion7().ToString("N");
         var invocation = call.Invocation ?? 1;
@@ -153,7 +173,7 @@ public sealed class InProcessInvoker : IExtensionInvoker
             if (feature.Length > 0 && clients.TryGetValue($"{feature}.{name}", out client)) return client;
             throw new PortUsageException(
                 $"Port '{name}' is not in the uses of {schema.QualifiedName}. Declared ports: {(schema.Uses.Count == 0 ? "none" : string.Join(", ", schema.Uses))}.");
-        });
+        }, services);
     }
 
     sealed class Client(string port, string? subscriber, PortGateway? gateway, string requestId, int invocation, Func<int> next) : IPortClient

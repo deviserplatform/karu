@@ -1,0 +1,14 @@
+entities:
+  Product:
+    fields:
+      name: { type: string, required: true, max: 200 }
+      status: { type: enum, values: [Draft, Active, Discontinued], default: Draft }
+      brand: Brand?
+    rowFilter:
+      where:
+        status: Active
+      staff: [Manager]
+  Brand:
+    fields:
+      name: { type: string, required: true, max: 200 }
+      country: string?

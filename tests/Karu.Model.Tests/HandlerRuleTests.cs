@@ -77,7 +77,7 @@ public class HandlerRuleTests
     [Fact]
     public void Command_that_does_nothing() =>
         ExtFixture.Single("hnd-emits-only", App, 23, 3, Codes.CommandShape,
-            "command 'Touch' does nothing: a command declares 'transition', 'sets', 'handler' or 'kind'");
+            "command 'Touch' does nothing: a command declares 'transition', 'sets', 'handler', 'collection' or 'kind'");
 
     [Fact]
     public void Receive_stock_handler_only_command_loads()

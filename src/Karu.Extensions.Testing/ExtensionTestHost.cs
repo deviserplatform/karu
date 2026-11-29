@@ -48,6 +48,14 @@ public sealed class ExtensionTestHost
         _bound = bound.ToDictionary(b => b.Schema.QualifiedName, b => b.Schema, StringComparer.Ordinal);
     }
 
+    /// <summary>Canned data operations limited to the named command-handler contract's data grants.</summary>
+    public FakeHandlerData Data(string contract)
+    {
+        var definition = _model.FindContract(contract) ?? throw new ExtensionTestException($"Unknown contract '{contract}'.");
+        if (definition.Kind != Karu.Metamodel.ContractKind.CommandHandler) throw new ExtensionTestException("Only command handlers have transaction data.");
+        return new FakeHandlerData(definition);
+    }
+
     /// <summary>The absolute model folder.</summary>
     public string ModelRoot { get; }
 
@@ -124,7 +132,8 @@ public sealed class ExtensionTestHost
     /// <see cref="EntityRecord.Create"/>: unset fields are null, an unknown field throws the SDK's
     /// <see cref="UnknownFieldException"/> (did-you-mean), a value of the wrong type its <see cref="FieldTypeException"/>.
     /// A value field takes a nested dictionary of its parts (an unknown part throws the same exception naming the value
-    /// object); a child entity's record has no owner field. Computed fields may be set (rules see them); calculations reject them, as at runtime. An unknown entity throws
+    /// object); a child entity's record has no owner field. An aggregate root's collection takes a sequence of dictionaries of
+    /// child field values (or of child records); a command handler reads it with <see cref="EntityRecord.Children"/>. Computed fields may be set (rules see them); calculations reject them, as at runtime. An unknown entity throws
     /// <see cref="ExtensionTestException"/>.</summary>
     public EntityRecord Record(string entity, Dictionary<string, object?> values)
     {
@@ -132,7 +141,7 @@ public sealed class ExtensionTestHost
         ArgumentNullException.ThrowIfNull(values);
         var def = _model.FindEntity(entity) ?? throw new ExtensionTestException(
             $"The model has no entity '{entity}'.{Hint(entity, _model.Entities.Select(e => e.QualifiedName))}");
-        return EntityRecord.Create(SchemaMap.Entity(def), values);
+        return EntityRecord.Create(SchemaMap.Entity(def, _model), values);
     }
 
     /// <summary>Runs calculation <paramref name="contract"/> on <paramref name="record"/> and reads its value as
@@ -219,7 +228,11 @@ public sealed class ExtensionTestHost
         return Run(command, record, input, ports);
     }
 
-    HandlerOutcome Run(string command, EntityRecord record, EntityRecord input, IReadOnlyDictionary<string, IPortClient>? ports)
+    /// <summary>Runs a handler with transaction-local data, identity and clock fakes.</summary>
+    public HandlerOutcome Handle(string command, EntityRecord record, EntityRecord input, HandlerServices services,
+        IReadOnlyDictionary<string, IPortClient>? ports = null) => Run(command, record, input, ports, services);
+
+    HandlerOutcome Run(string command, EntityRecord record, EntityRecord input, IReadOnlyDictionary<string, IPortClient>? ports, HandlerServices? services = null)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(input);
@@ -239,11 +252,17 @@ public sealed class ExtensionTestHost
             if (_model.FindPort(key) is null)
                 throw new ExtensionTestException($"The model declares no port '{key}'; key the ports by qualified name.{Hint(key, _model.Ports.Select(p => p.QualifiedName))}");
         var invoker = ports is null ? _invoker : WithPorts(handler, schema, ports);
-        var result = Invoke(invoker, handler, new HandlerInput(def.QualifiedName, record, input).ToJson());
-        var changes = result.Changes
+        var call = new HandlerInput(def.QualifiedName, record, input).ToJson();
+        var result = services is null ? Invoke(invoker, handler, call)
+            : invoker.InvokeHandlerAsync(handler, call, services).GetAwaiter().GetResult();
+        if (result.Failure is { } failure) throw new ExtensionTestException(failure);
+        var changes = result.Changes.Where(c => schema.Input.FindCollection(c.Key) is null)
             .Select(c => new KeyValuePair<string, object?>(c.Key, WireFormat.ReadEffect(schema.Input.Find(c.Key)!, c.Value)))
             .ToArray();
-        return new HandlerOutcome(result.Valid!.Value, changes, result.Errors);
+        var collections = result.Changes.Where(c => schema.Input.FindCollection(c.Key) is not null)
+            .Select(c => new KeyValuePair<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>(c.Key, ChildEffects.Read(schema.Input.FindCollection(c.Key)!, c.Value)))
+            .ToArray();
+        return new HandlerOutcome(result.Valid!.Value, changes, result.Errors) { CollectionChanges = collections };
     }
 
     /// <summary>Builds event <paramref name="event"/> (qualified, e.g. <c>Catalogue.ProductRepriced</c>) from record
@@ -349,7 +368,7 @@ public sealed class ExtensionTestHost
                 throw new PortUsageException($"Port '{name}' is not in the uses of {schema.QualifiedName}. Declared ports: {(schema.Uses.Count == 0 ? "none" : string.Join(", ", schema.Uses))}.");
             return ports.TryGetValue(qualified, out var client) ? client
                 : throw new ExtensionTestException($"No fake or adapter was given for port {qualified}; pass one in the ports of Handle. Given: {(ports.Count == 0 ? "none" : string.Join(", ", ports.Keys))}.");
-        });
+        }, platform.Services);
         var wrapped = new BoundContract(schema, new ContextHandler(inner, Context));
         return new InProcessInvoker([wrapped]);
     }

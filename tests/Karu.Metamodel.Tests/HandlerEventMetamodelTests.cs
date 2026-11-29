@@ -101,7 +101,7 @@ public class HandlerEventMetamodelTests
     public void A_custom_command_with_only_emits_throws()
     {
         var e = Assert.Throws<ArgumentException>(() => Command("Touch", emits: ["Catalogue.ProductTouched"]));
-        Assert.Contains("neither a transition, sets nor a handler", e.Message);
+        Assert.Contains("neither a transition, sets, a handler nor a collection action", e.Message);
     }
 
     [Fact]

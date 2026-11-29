@@ -26,6 +26,8 @@ static class FieldRules
     /// <param name="limits">The limits of every declared dialect, strictest first; the first one exceeded is reported.</param>
     public static void Check(YScalar nameKey, YMap field, IReadOnlyList<DialectLimits> limits, List<Diagnostic> diags)
     {
+        // A snapshot is checked by the snapshot rules, and its type and constraints at its source.
+        if (SnapshotRules.IsSnapshot(field)) return;
         var typeKey = field.KeyOf("type");
         var refKey = field.KeyOf("ref");
         var valueKey = field.KeyOf("value");

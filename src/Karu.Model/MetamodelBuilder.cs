@@ -91,7 +91,8 @@ public static partial class MetamodelBuilder
             {
                 var sections = ((fm["sections"] as YSeq)?.Items ?? [])
                     .Select(s => (YMap)s)
-                    .Select(s => new SectionDef(Text(s["title"]), ((YSeq)s["fields"]!).Items.Select(Text).ToArray()))
+                    .Select(s => new SectionDef(Text(s["title"]), ((YSeq)s["fields"]!).Items.Select(Text).ToArray(),
+                        OptionalText(s["layout"]) ?? SectionLayout.Grid))
                     .ToArray();
                 form = new FormDef(Qualify(feature, Text(fm["entity"])), sections);
             }
@@ -99,7 +100,13 @@ public static partial class MetamodelBuilder
             var views = template == PageTemplate.List && grid != null && p["views"] is YMap vs && FindSqlQuery(model, grid.Query) == null
                 ? Views(key.Value, vs, grid.Query, model)
                 : [];
-            pages.Add(new PageDef(key.Value, feature, template, grid, form) { Views = views });
+            var related = ((p["related"] as YSeq)?.Items ?? []).Cast<YMap>().Select(block =>
+            {
+                var query = Qualify(feature, Text(block["query"]));
+                var columns = (block["columns"] as YSeq)?.Items.Select(Text).ToArray() ?? FindQuery(model, query)?.Select.ToArray() ?? [];
+                return new RelatedGridDef(Text(block["title"]), query, Text(block["parameter"]), columns);
+            }).ToArray();
+            pages.Add(new PageDef(key.Value, feature, template, grid, form) { Views = views, Related = related });
         }
 
         List<NavGroupDef>? navigation = null;
@@ -203,6 +210,8 @@ public static partial class MetamodelBuilder
 
         // readonlyWhen paths may run through references into other features, so they resolve once every entity exists.
         var byName = built.SelectMany(b => b.Entities).ToDictionary(e => e.QualifiedName);
+        // So do snapshot paths (add-reference-snapshot design D2).
+        ResolveSnapshots(built, byName);
         for (var i = 0; i < built.Count; i++)
         {
             var (f, entities) = built[i];
@@ -218,6 +227,17 @@ public static partial class MetamodelBuilder
                 if ((map[entities[j].Name] as YMap)?["readonlyWhen"] is { } w)
                 {
                     var entity = entities[j] with { ReadonlyWhen = Condition(entities[j], w, $"entity '{entities[j].Name}' readonlyWhen", byName) };
+                    entities[j] = entity;
+                    byName[entity.QualifiedName] = entity;
+                }
+                // A YAML row filter (add-yaml-row-filters) is a condition on the entity's own paths; the rules have checked it.
+                if ((map[entities[j].Name] as YMap)?["rowFilter"] is YMap { } filter && filter["where"] is { } where)
+                {
+                    var entity = entities[j] with
+                    {
+                        RowFilterWhere = new RowFilterDef(
+                            Condition(entities[j], where, $"entity '{entities[j].Name}' rowFilter", byName), Roles(filter["staff"])),
+                    };
                     entities[j] = entity;
                     byName[entity.QualifiedName] = entity;
                 }
@@ -331,6 +351,8 @@ public static partial class MetamodelBuilder
     {
         var fields = (YMap)node["fields"]!;
         var stateFields = machines.Select(m => m.Field).ToHashSet();
+        var ownership = node["ownership"] as YMap;
+        if (OptionalText(ownership?["field"]) is { } ownedBy) stateFields.Add(ownedBy); // platform-set: read-only like a state field
         var defs = new List<FieldDef>();
         foreach (var (key, f) in fields.Entries)
             defs.Add(f is YMap fm && fm["value"] is YScalar v
@@ -338,7 +360,7 @@ public static partial class MetamodelBuilder
                 : BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value)));
         var children = ((node["children"] as YMap)?.Entries ?? [])
             .Select(c => new ChildCollectionDef(c.Key.Value, Qualify(feature, ChildLocal(ChildEntityName(c.Value))),
-                Label.ForField(feature, entity, c.Key.Value)))
+                Label.ForField(feature, entity, c.Key.Value), Key: OptionalText((c.Value as YMap)?["key"])))
             .ToArray();
         FieldDef? ownerField = null;
         if (owner is { } o)
@@ -350,7 +372,9 @@ public static partial class MetamodelBuilder
         {
             RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
-            RowFilter = OptionalText(node["rowFilter"]) is { } rowFilter ? Qualify(feature, rowFilter) : null,
+            RowFilter = node["rowFilter"] is YScalar && OptionalText(node["rowFilter"]) is { } rowFilter ? Qualify(feature, rowFilter) : null,
+            Ownership = ownership == null ? null
+                : new OwnershipDef(OptionalText(ownership["field"]), OptionalText(ownership["via"]), Roles(ownership["staff"])),
             Rules = RuleNames(feature, node["rules"]),
             Permissions = permissions == null ? EntityPermissions.None : new EntityPermissions(
                 Roles(permissions["read"]), Roles(permissions["create"]), Roles(permissions["update"]), Roles(permissions["delete"])),
@@ -383,7 +407,7 @@ public static partial class MetamodelBuilder
             throw new InvalidOperationException($"Unvalidated stored without computed on field '{name}' of '{entity}'");
         if (computed != null && (f["required"] != null || f["ref"] != null || OptionalText(f["type"]) == "enum"))
             throw new InvalidOperationException($"Unvalidated computed field '{name}' of '{entity}': required, ref or enum");
-        readOnly |= computed != null;
+        readOnly |= computed != null || Rules.SnapshotRules.IsSnapshot(f);
         if (f["ref"] is YScalar r)
         {
             var qualified = Qualify(feature, r.Value);
@@ -451,8 +475,14 @@ public static partial class MetamodelBuilder
             transition = new TransitionDef(field, from, Text(t["to"]));
         }
         var availableWhen = c["availableWhen"] is { } w ? Condition(entity, w, $"command '{name}' availableWhen", entities) : null;
+        var collection = c["collection"] is YMap block ? CollectionAction(entity, block, c["input"] as YMap) : null;
+        // A collection command's input is derived from the child (CollectionCommandRules): it carries the child fields'
+        // labels, and the new-key input a label of the command's own (add-collection-commands D4).
+        var child = collection is null ? null : ChildLocal(entity.Children.First(x => x.Name == collection.Collection).Entity);
         var input = ((c["input"] as YMap)?.Entries ?? [])
-            .Select(e => BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders, commandInput: true))
+            .Select(e => child != null && e.Key.Value != collection!.NewKeyInput
+                ? BuildField(entity.Feature, child, e.Key.Value, (YMap)e.Value, folders, commandInput: true)
+                : BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders, commandInput: true))
             .ToArray();
         var sets = ((c["sets"] as YMap)?.Entries ?? [])
             .Select(e => new SetDef(e.Key.Value, SetToken.TryParse(Text(e.Value))
@@ -472,11 +502,32 @@ public static partial class MetamodelBuilder
             null => [],
             _ => throw new InvalidOperationException($"Unvalidated emits of command '{name}'"),
         };
-        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles, handler, emits)
+        return new CommandDef(name, feature, entity.QualifiedName, kind, transition, availableWhen, input, sets, roles, handler, emits, collection)
         {
             Rules = rules,
             SystemOnly = systemOnly,
+            Idempotent = OptionalText(c["idempotent"]),
         };
+    }
+
+    /// <summary>The <c>collection</c> block of a command on <paramref name="root"/>. The fields it takes are the derived
+    /// input between the key and the new-key input (CollectionCommandRules has checked the block and written that input).</summary>
+    static CollectionActionDef CollectionAction(EntityDef root, YMap block, YMap? input)
+    {
+        var name = Text(block["name"]);
+        var key = root.Children.First(x => x.Name == name).Key
+            ?? throw new InvalidOperationException($"Unvalidated collection '{name}' without a key on '{root.Name}'");
+        var action = Text(block["action"]) switch
+        {
+            "add" => Karu.Metamodel.CollectionAction.Add,
+            "change" => Karu.Metamodel.CollectionAction.Change,
+            "remove" => Karu.Metamodel.CollectionAction.Remove,
+            var a => throw new InvalidOperationException($"Unvalidated collection action '{a}'"),
+        };
+        var newKey = action == Karu.Metamodel.CollectionAction.Change ? CollectionActionDef.NewKeyName(key) : null;
+        var fields = (input?.Entries ?? []).Select(e => e.Key.Value).Where(n => n != key && n != newKey).ToArray();
+        var merge = ((block["merge"] as YMap)?.Entries ?? []).Select(e => e.Key.Value).ToArray();
+        return new CollectionActionDef(name, action, key, fields, merge);
     }
 
     // Approval references are semantically checked by ApprovalRules (group 3). Guards here reject
@@ -584,7 +635,8 @@ public static partial class MetamodelBuilder
         };
         if (input == null) return null;
         return new ContractDef(name, feature, kind, input, output, RuleNames(feature, c["reads"]), @event,
-            kind == ContractKind.CommandHandler ? PortUses(feature, c["uses"]) : null);
+            kind == ContractKind.CommandHandler ? PortUses(feature, c["uses"]) : null,
+            c["data"] is YMap data ? new HandlerDataDef(RuleNames(feature, data["queries"]), RuleNames(feature, data["creates"]), RuleNames(feature, data["commands"])) : null);
     }
 
     // ---- events and subscribers (validated by EventRules) ----
@@ -634,12 +686,12 @@ public static partial class MetamodelBuilder
             EnsureRules(cmd.Rules, cmd.Entity, $"command '{cmd.QualifiedName}'");
     }
 
-    /// <summary>The entity with its fields' <c>requiredWhen</c> and <c>readonlyWhen</c> resolved, or null when no field
-    /// declares one. A condition that does not resolve (unknown path, bad value) is left out instead of throwing; the
-    /// field-condition rules report it.</summary>
+    /// <summary>The entity with its fields' <c>requiredWhen</c>, <c>readonlyWhen</c> and <c>refWhen</c> resolved, or null
+    /// when no field declares one. A condition that does not resolve (unknown path, bad value) is left out instead of
+    /// throwing; the field-condition and snapshot rules report it. A <c>refWhen</c> is read on the reference's target.</summary>
     static EntityDef? WithFieldConditions(EntityDef entity, YMap? fields, IReadOnlyDictionary<string, EntityDef> entities)
     {
-        if (fields == null || !fields.Entries.Any(e => e.Value is YMap m && (m["requiredWhen"] != null || m["readonlyWhen"] != null)))
+        if (fields == null || !fields.Entries.Any(e => e.Value is YMap m && (m["requiredWhen"] != null || m["readonlyWhen"] != null || m["refWhen"] != null)))
             return null;
         var declared = entity.DeclaredFields.Select(f =>
         {
@@ -648,9 +700,17 @@ public static partial class MetamodelBuilder
                 ? TryCondition(entity, rw, $"field '{f.Name}' requiredWhen", entities) : null;
             var readOnly = fm["readonlyWhen"] is { } ro
                 ? TryCondition(entity, ro, $"field '{f.Name}' readonlyWhen", entities) : null;
-            return required == null && readOnly == null ? f : f with { RequiredWhen = required, ReadonlyWhen = readOnly };
+            var refWhen = fm["refWhen"] is { } rf && f.Target is { } target && entities.GetValueOrDefault(target.QualifiedName) is { } targetEntity
+                ? TryCondition(targetEntity, rf, $"field '{f.Name}' refWhen", entities) : null;
+            return required == null && readOnly == null && refWhen == null ? f
+                : f with { RequiredWhen = required, ReadonlyWhen = readOnly, RefWhen = refWhen };
         }).ToArray();
-        return new EntityDef(entity.Feature, entity.Name, declared, entity.IsAggregate, entity.Children, entity.Owner, entity.OwnerField)
+        return WithDeclaredFields(entity, declared);
+    }
+
+    /// <summary><paramref name="entity"/> with other declared fields (same names and order), keeping everything else.</summary>
+    static EntityDef WithDeclaredFields(EntityDef entity, IEnumerable<FieldDef> declared) =>
+        new(entity.Feature, entity.Name, declared, entity.IsAggregate, entity.Children, entity.Owner, entity.OwnerField)
         {
             RenamedFrom = entity.RenamedFrom,
             StateMachines = entity.StateMachines,
@@ -658,7 +718,55 @@ public static partial class MetamodelBuilder
             Permissions = entity.Permissions,
             ReadonlyWhen = entity.ReadonlyWhen,
             RowFilter = entity.RowFilter,
+            RowFilterWhere = entity.RowFilterWhere,
+            Ownership = entity.Ownership,
         };
+
+    /// <summary>Replaces every snapshot field (built as a typed, read-only field from its expanded YAML) with the field its
+    /// source gives (add-reference-snapshot design D2): the source's type, constraints and enum labels, required when every
+    /// step of the path is, and <see cref="FieldDef.Snapshot"/>. A snapshot of a snapshot is resolved after its source.
+    /// The snapshot rules have checked every path and refused cycles.</summary>
+    static void ResolveSnapshots(List<(LoadedFeature Feature, List<EntityDef> Entities)> built, Dictionary<string, EntityDef> byName)
+    {
+        var paths = new Dictionary<(string Entity, string Field), string>();
+        foreach (var (f, entities) in built)
+            foreach (var e in entities)
+                foreach (var (key, node) in (((f.App!.Root as YMap)?["entities"] as YMap)?[e.Name] as YMap)?["fields"] is YMap fields ? fields.Entries : [])
+                    if (node is YMap m && m["snapshot"] is YScalar path) paths[(e.QualifiedName, key.Value)] = path.Value;
+        if (paths.Count == 0) return;
+        var done = new Dictionary<(string, string), FieldDef>();
+        FieldDef Resolve(string entityName, string fieldName)
+        {
+            if (done.TryGetValue((entityName, fieldName), out var ready)) return ready;
+            var entity = byName[entityName];
+            var path = paths[(entityName, fieldName)];
+            var steps = FieldPaths.Steps(byName.GetValueOrDefault, entity, path);
+            if (steps is not { Count: >= 2 } || steps[0].Type != FieldType.Ref)
+                throw new InvalidOperationException($"Unvalidated snapshot '{path}' of field '{fieldName}' of '{entityName}'");
+            var source = steps[^1];
+            if (steps[^2] is { Type: FieldType.Ref, Target: { } owner } && paths.ContainsKey((owner.QualifiedName, source.Name)))
+                source = Resolve(owner.QualifiedName, source.Name);
+            var old = entity.Field(fieldName)!;
+            var field = new FieldDef(fieldName, source.Type, old.Column, old.Label,
+                required: steps.Take(steps.Count - 1).All(s => s.Required) && source.Required,
+                min: source.Min, max: source.Max, enumValues: source.EnumValues, enumLabels: source.EnumLabels,
+                precision: source.Precision, scale: source.Scale, readOnly: true, renamedFrom: old.RenamedFrom)
+            { Snapshot = new SnapshotDef(path, steps[0].Name, source) };
+            done[(entityName, fieldName)] = field;
+            return field;
+        }
+        foreach (var key in paths.Keys) Resolve(key.Entity, key.Field);
+        for (var i = 0; i < built.Count; i++)
+        {
+            var entities = built[i].Entities;
+            for (var j = 0; j < entities.Count; j++)
+            {
+                var e = entities[j];
+                if (!e.DeclaredFields.Any(f => done.ContainsKey((e.QualifiedName, f.Name)))) continue;
+                entities[j] = WithDeclaredFields(e, e.DeclaredFields.Select(f => done.GetValueOrDefault((e.QualifiedName, f.Name)) ?? f));
+                byName[e.QualifiedName] = entities[j];
+            }
+        }
     }
 
     /// <summary><see cref="Condition"/> for input the rules have not checked: null instead of an exception.</summary>
