@@ -13,6 +13,10 @@ namespace Karu.Runtime.Tests;
 /// <summary>Runtime over a temp copy of fixtures/row-filters (SQLite, Development, captured logs).</summary>
 public sealed class RowFilterRuntimeFactory() : LoggingRuntimeFactory("row-filters", ExtensionFixture.SourcesBeforeBuild);
 
+/// <summary>Runtime over a temp copy of fixtures/row-filters-yaml (add-yaml-row-filters: a row filter in YAML, no extension
+/// project; SQLite, Development, captured logs).</summary>
+public sealed class RowFilterYamlRuntimeFactory() : LoggingRuntimeFactory("row-filters-yaml");
+
 /// <summary>Runtime over a temp copy of fixtures/row-filters whose <c>postgres</c> data source reads a per-test connection
 /// variable, migrated into a fresh schema and started in Development with <c>--datasource postgres</c>.</summary>
 public sealed class PgRowFilterRuntimeFactory : WebApplicationFactory<Program>
@@ -22,16 +26,16 @@ public sealed class PgRowFilterRuntimeFactory : WebApplicationFactory<Program>
     public string ModelFolder { get; }
     public string ConnectionString => _schema.ConnectionString;
 
-    public PgRowFilterRuntimeFactory()
+    public PgRowFilterRuntimeFactory(string fixture = "row-filters")
     {
         var variable = TestSupport.NewConnectionVariable();
-        ModelFolder = TestSupport.CopyFixture("row-filters", m =>
+        ModelFolder = TestSupport.CopyFixture(fixture, m =>
         {
             var file = Path.Combine(m, "infra", "datasources.yaml");
             var text = File.ReadAllText(file);
             Assert.Contains("KARU_POSTGRES_CONNECTION", text);
             File.WriteAllText(file, text.Replace("KARU_POSTGRES_CONNECTION", variable));
-            ExtensionFixture.SourcesBeforeBuild(m);
+            if (fixture == "row-filters") ExtensionFixture.SourcesBeforeBuild(m);
         });
         _schema = new PgSchema();
         try
@@ -82,13 +86,18 @@ internal sealed class RfHarness : IDisposable
     public CommandsApi Api { get; }
     public List<string> Transcript { get; } = [];
 
-    public static RfHarness Start(bool postgres)
+    public static RfHarness Start(bool postgres, bool yaml = false)
     {
         if (postgres)
         {
-            var pg = new PgRowFilterRuntimeFactory();
+            var pg = yaml ? new PgRowFilterRuntimeFactory("row-filters-yaml") : new PgRowFilterRuntimeFactory();
             var provider = new PostgreSqlProvider(pg.ConnectionString); // one pool, closed with the harness
             return new(pg, CommandsApi.For(pg), () => provider.Connections.Open(), provider);
+        }
+        if (yaml)
+        {
+            var yamlFactory = new RowFilterYamlRuntimeFactory();
+            return new(yamlFactory, CommandsApi.For(yamlFactory), () => new SqliteProvider(TestSupport.DatabaseOf(yamlFactory.ModelFolder)).Connections.Open());
         }
         var sqlite = new RowFilterRuntimeFactory();
         return new(sqlite, CommandsApi.For(sqlite), () => new SqliteProvider(TestSupport.DatabaseOf(sqlite.ModelFolder)).Connections.Open());

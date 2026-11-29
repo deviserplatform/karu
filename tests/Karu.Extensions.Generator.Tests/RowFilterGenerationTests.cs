@@ -128,4 +128,24 @@ public sealed class RowFilterGenerationTests
         var (_, broken) = GeneratorTest.Run(Yaml.Replace("status:", "state: ").Replace("values:", "values:"), Implementation);
         Assert.Contains(broken.GetDiagnostics(), d => d.Id == "CS0117" && d.GetMessage().Contains("Status", StringComparison.Ordinal));
     }
+
+    // add-yaml-row-filters design D3: a YAML row filter declares no contract, so the generator reads nothing from it.
+    [Fact]
+    public void A_YAML_row_filter_makes_the_generator_emit_nothing_extra_and_fail_on_nothing()
+    {
+        const string yaml = """
+            entities:
+              Product:
+                fields:
+                  name:   { type: string, required: true }
+                  status: { type: enum, values: [Draft, Active] }
+                rowFilter: { where: { status: Active }, staff: [Manager, Admin] }
+            """;
+        var plain = GeneratorTest.Sources(GeneratorTest.Run(yaml.Replace("    rowFilter: { where: { status: Active }, staff: [Manager, Admin] }\n", "")).Driver);
+        var (driver, compilation) = GeneratorTest.Run(yaml);
+        GeneratorTest.Success(driver, compilation);
+        var sources = GeneratorTest.Sources(driver);
+        Assert.Equal(["Catalogue.Product.g.cs"], sources.Keys);
+        Assert.Equal(plain["Catalogue.Product.g.cs"], sources["Catalogue.Product.g.cs"]);
+    }
 }

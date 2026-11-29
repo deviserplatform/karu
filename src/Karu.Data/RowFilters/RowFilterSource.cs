@@ -1,3 +1,4 @@
+using Karu.Data.Jobs;
 using Karu.Data.Records;
 using Karu.Extensions.Sdk;
 using Karu.Metamodel;
@@ -25,7 +26,9 @@ public sealed class RowFilterSource
 
     /// <summary>
     /// The condition that narrows <paramref name="entity"/> for <paramref name="caller"/>, or null for no restriction: the
-    /// entity's ownership condition (<see cref="Ownership.For"/>, add-record-ownership D3) ANDed with its row filter's.
+    /// entity's ownership condition (<see cref="Ownership.For"/>, add-record-ownership D3) ANDed with its row filter's (the
+    /// contract's result, or the condition of its YAML <see cref="EntityDef.RowFilterWhere"/> unless the caller has one of its staff
+    /// roles or is the platform job caller; no contract is invoked then, so no invoker is needed).
     /// The ownership alone, without invoking anything, when the entity declares no <see cref="EntityDef.RowFilter"/>. The contract receives
     /// the caller's name (null for none) and roles (none for <see cref="Caller.Unrestricted"/>, which is still filtered).
     /// </summary>
@@ -37,6 +40,13 @@ public sealed class RowFilterSource
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(caller);
         var owned = Ownership.For(_model, entity, caller);
+        if (entity.RowFilterWhere is { } yaml)
+        {
+            // A YAML filter (add-yaml-row-filters D2): checked at load, so nothing is invoked and nothing can fail here. The
+            // platform job caller is not filtered; a role claim named System is not the platform (as in Ownership.For).
+            if (ReferenceEquals(caller, PlatformJobContext.JobCaller) || caller.HasAnyRole(yaml.Staff)) return owned;
+            return owned is null ? yaml.Condition : new CondAll([owned, yaml.Condition]);
+        }
         if (entity.RowFilter is not { } contract) return owned;
 
         var invoker = _invoker ?? throw new ExtensionFailedException(contract,

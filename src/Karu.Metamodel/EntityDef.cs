@@ -137,6 +137,10 @@ public sealed record EntityDef
     }
     readonly string? _rowFilter;
 
+    /// <summary>The row filter written in YAML (<c>rowFilter: { where, staff }</c>, add-yaml-row-filters); null when the
+    /// entity has none. Exclusive with <see cref="RowFilter"/>, the contract name: an entity has one or the other.</summary>
+    public RowFilterDef? RowFilterWhere { get; init; }
+
     /// <summary>Who owns a record (add-record-ownership): the owner field and staff roles, or the reference through
     /// which the record belongs to the owner of another record; null when the entity is not owned.</summary>
     /// <exception cref="ArgumentException">On a child entity; or the field is not a declared, read-only string field;
@@ -207,5 +211,21 @@ public sealed record OwnershipDef
 
     public string? Field { get; }
     public string? Via { get; }
+    public IReadOnlyList<string> Staff { get; }
+}
+
+/// <summary>A row filter written in YAML (add-yaml-row-filters design D2): <paramref name="Condition"/> narrows every read and
+/// write check of the entity for callers without one of the <paramref name="Staff"/> roles; it takes no parameters and
+/// is checked when the model loads. Staff may be empty (every caller except the platform job caller is filtered).</summary>
+public sealed record RowFilterDef
+{
+    public RowFilterDef(ConditionDef condition, IReadOnlyList<string>? staff = null)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        Condition = condition;
+        Staff = Array.AsReadOnly((staff ?? []).ToArray());
+    }
+
+    public ConditionDef Condition { get; }
     public IReadOnlyList<string> Staff { get; }
 }

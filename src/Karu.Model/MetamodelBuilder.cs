@@ -230,6 +230,17 @@ public static partial class MetamodelBuilder
                     entities[j] = entity;
                     byName[entity.QualifiedName] = entity;
                 }
+                // A YAML row filter (add-yaml-row-filters) is a condition on the entity's own paths; the rules have checked it.
+                if ((map[entities[j].Name] as YMap)?["rowFilter"] is YMap { } filter && filter["where"] is { } where)
+                {
+                    var entity = entities[j] with
+                    {
+                        RowFilterWhere = new RowFilterDef(
+                            Condition(entities[j], where, $"entity '{entities[j].Name}' rowFilter", byName), Roles(filter["staff"])),
+                    };
+                    entities[j] = entity;
+                    byName[entity.QualifiedName] = entity;
+                }
                 // A collection's readonlyWhen is a condition on its root.
                 if (((map[entities[j].Name] as YMap)?["children"] as YMap) is { } kids
                     && entities[j].Children.Any(c => (kids[c.Name] as YMap)?["readonlyWhen"] != null))
@@ -361,7 +372,7 @@ public static partial class MetamodelBuilder
         {
             RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
-            RowFilter = OptionalText(node["rowFilter"]) is { } rowFilter ? Qualify(feature, rowFilter) : null,
+            RowFilter = node["rowFilter"] is YScalar && OptionalText(node["rowFilter"]) is { } rowFilter ? Qualify(feature, rowFilter) : null,
             Ownership = ownership == null ? null
                 : new OwnershipDef(OptionalText(ownership["field"]), OptionalText(ownership["via"]), Roles(ownership["staff"])),
             Rules = RuleNames(feature, node["rules"]),
@@ -707,6 +718,7 @@ public static partial class MetamodelBuilder
             Permissions = entity.Permissions,
             ReadonlyWhen = entity.ReadonlyWhen,
             RowFilter = entity.RowFilter,
+            RowFilterWhere = entity.RowFilterWhere,
             Ownership = entity.Ownership,
         };
 

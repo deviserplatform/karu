@@ -1,0 +1,40 @@
+# Runtime test fixture (add-yaml-row-filters group 1): a row filter written in YAML, with no extension project at all.
+# Product: CatalogueManager and Admin see every product, everyone else (Customer, Clerk) only the Active ones.
+# Clerk may update, delete and run PublishProduct, Customer may only read. Brand has no row filter.
+entities:
+  Product:
+    fields:
+      sku: { type: string, required: true, unique: true, max: 32 }
+      name: { type: string, required: true, max: 200 }
+      status: { type: enum, required: true, values: [Draft, Active, Discontinued], default: Draft }
+    rowFilter:
+      where:
+        status: Active
+      staff: [CatalogueManager, Admin]
+
+  Brand:
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+
+stateMachines:
+  Product.status: { Draft: [Active] }
+
+commands:
+  PublishProduct:
+    on: Product
+    transition: { from: Draft, to: Active }
+
+queries:
+  AllProducts:
+    from: Product
+    select: [sku, name, status]
+    orderBy: [sku]
+
+permissions:
+  Product:
+    read: [Customer, Clerk, CatalogueManager, Admin]
+    create: [Clerk, CatalogueManager, Admin]
+    update: [Clerk, CatalogueManager, Admin]
+    delete: [Clerk, CatalogueManager, Admin]
+  Brand: { read: [Customer, Clerk, CatalogueManager, Admin], create: [CatalogueManager] }
+  PublishProduct: [Clerk, CatalogueManager, Admin]

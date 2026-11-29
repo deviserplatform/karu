@@ -99,6 +99,7 @@ static partial class SqlQueryRules
         {
             if (entity.Body is not { } body) continue;
             var by = body["rowFilter"] is YScalar filter ? $"{filter.Value}, the row filter of {entity.QualifiedName}"
+                : body["rowFilter"] is YMap ? $"the row filter of {entity.QualifiedName}"
                 : body["ownership"] is YMap ? $"the ownership of {entity.QualifiedName}"
                 : null;
             if (by == null) continue;

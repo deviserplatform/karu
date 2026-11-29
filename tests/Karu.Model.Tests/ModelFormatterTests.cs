@@ -451,4 +451,27 @@ public sealed class ModelFormatterTests
             n = step is int i ? n.Items[i] : n.Entries.Single(e => e.Key.Value == (string)step).Value;
         return n.Value;
     }
+
+    // add-yaml-row-filters: the map form of rowFilter is accepted and formatted in the model style (where is a structural map).
+    [Fact]
+    public void A_YAML_row_filter_is_block_style_with_a_flow_staff_list_and_formats_stably()
+    {
+        var text = Lines(
+            "entities:",
+            "  Product:",
+            "    fields:",
+            "      status: { type: enum, values: [Draft, Active] }",
+            "    rowFilter: { where: { status: Active }, staff: [CatalogueManager, Warehouse, Support, Admin] }");
+        var formatted = Lines(
+            "entities:",
+            "  Product:",
+            "    fields:",
+            "      status: { type: enum, values: [Draft, Active] }",
+            "    rowFilter:",
+            "      where:",
+            "        status: Active",
+            "      staff: [CatalogueManager, Warehouse, Support, Admin]");
+        Assert.Equal(formatted, App(text));
+        Assert.Equal(formatted, App(formatted));
+    }
 }

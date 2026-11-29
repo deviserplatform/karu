@@ -408,8 +408,72 @@ be declared in `app.yaml` (KARU811).
 
 ## Row filters
 
-Permissions decide whether a role may read an entity at all. A row filter decides which records a user sees. It is a
-C# contract of kind `rowFilter` that returns a condition for the current user, and the entity names it:
+Permissions decide whether a role may read an entity at all. A row filter decides which records a user sees. Most
+row filters are plain conditions, and you write them in YAML. Only a filter that needs code is a C# contract.
+
+### A row filter in YAML
+
+`rowFilter` takes a `where` condition and an optional `staff` list. This hides every product that is not active from
+everyone except the catalogue, warehouse and support staff and admins:
+
+```yaml
+entities:
+  Product:
+    fields:
+      status: { type: enum, values: [Draft, Active, Discontinued] }
+      # ...
+    rowFilter:
+      where:
+        status: Active
+      staff: [CatalogueManager, Warehouse, Support, Admin]
+```
+
+- **`where`** is a condition on the entity's fields and reference paths (such as `brand.country`), written as in
+  `availableWhen` (see [ADR 0002](../../adr/0002-structured-conditions.md)). A caller sees a record only while it
+  holds.
+- **`staff`** lists the roles that see every record. Leave it out when nobody is exempt.
+
+`karu fmt` writes the filter in this block style, also when you write it on one line.
+
+A filter takes no parameters. A condition cannot compare one field with another, and it cannot use the user's name.
+Use a [contract](#a-row-filter-in-c) for those.
+
+#### With ownership
+
+An entity may have `rowFilter` and [`ownership`](#owned-records). A caller who is not exempt must pass both: the
+filters are ANDed. Each has its own `staff` list, so a role that is staff for one is still filtered by the other.
+
+The platform's own work (scheduled jobs, approval completions, subscribers and handler data) is never filtered by
+either. This is the platform caller `System`. A user whose role claim is named `System` is not that caller and is
+filtered like anyone else. Do not list `System` in `staff` (KARU909).
+
+#### What it applies to
+
+The platform adds the condition to every read of the entity: lists, list pages, named and report queries, lookups,
+totals and reads by id. A view or a user filter cannot widen it. A hidden record answers 404 to a read, and also to
+an update, a delete and a command, as if it did not exist; nothing is written. A role without permission for the
+operation still gets 403 first.
+
+Checks such as uniqueness and references see every record. A `sql` query is never filtered and must say
+`unfiltered: true` when it reads an entity with a row filter or an ownership.
+
+#### Checked at load
+
+The model fails to load (KARU909) when:
+
+- a `staff` role is not declared in `app.yaml`, or is `System`;
+- the condition uses `{ param: ... }`;
+- the condition names a field the entity does not have, or compares a field with a value it does not allow;
+- the entity is a child entity. Its rows are reached through the parent.
+
+A YAML filter needs no extension and no contract. An entity has either `rowFilter` in YAML or a contract name, not
+both. For the reasons behind this, see [ADR 0037](../../adr/0037-row-filters-in-yaml.md).
+
+### A row filter in C#
+
+Write a contract when the filter needs code: it depends on the user's name beyond what `ownership` covers, or on data
+the condition grammar cannot express, such as comparing two fields. The contract is of kind `rowFilter`, returns a
+condition for the current user, and the entity names it:
 
 ```yaml
 entities:
@@ -422,18 +486,14 @@ contracts:
   ProductsForRole: { kind: rowFilter, entity: Product }
 ```
 
-In the sample, `ProductsForRole` hides draft products from Sales and returns no condition for Managers. The platform
-adds the condition to every read of the entity: lists, list pages, named queries, lookups, totals and reads by id. A
-view or a user filter cannot widen it. A hidden record answers 404 to reads, updates, deletes and commands, as if it
-did not exist.
-
-Platform work is not filtered: approval completions, subscriber writes and checks such as uniqueness and references
-see every record. SQL queries are never filtered and must say `unfiltered: true` when they read an entity with a row
-filter or an ownership. For records that belong to one user, use [`ownership`](#owned-records) instead of a row
-filter.
+In the backoffice sample, `ProductsForRole` hides draft products from Sales and returns no condition for Managers.
+The platform adds the condition in the same places as above, and a hidden record answers 404 in the same way. The
+contract receives the user's name and roles, and decides for itself who is exempt.
 
 A row filter contract declares `entity` only (KARU901). The entity's `rowFilter` must name a row filter for that
 entity (KARU909), and a row filter that no entity uses is KARU908.
+
+For records that belong to one user, use [`ownership`](#owned-records) instead of either form.
 
 ## Test your commands
 
