@@ -37,6 +37,30 @@ Not in this change (ADR-0037): conditions that compare two fields, and rules wri
 - ADR-0031: `staff:` roles and the `System` bypass, reused.
 - ADR-0011: the editor schemas are the validator's schemas. `rowFilter` becomes `oneOf` string or map.
 
+## Result (recorded during apply, task 3.2)
+
+Counted in the ecommerce sample, before and after group 3 (the YAML column counts the entity's `rowFilter` lines plus the contract's):
+
+| | C# lines (`VisibleProducts` + `Commerce.Staff`) | YAML lines (`rowFilter` + contract) |
+| --- | --- | --- |
+| Before | 6 (5 + 1) | 4 (1 + 3) |
+| After | 0 | 4 (the `rowFilter` block, no contract) |
+
+The YAML stays at 4 lines, because `karu fmt` writes the map in block style. The 6 C# lines and the contract are gone.
+
+Final counts, after rerunning `karu fmt .` on the sample at `e056ff5` (no files changed; `fmt --check` passes):
+
+| | Before (`948792c`) | After (`e056ff5`) |
+| --- | --- | --- |
+| Product `rowFilter` block (YAML) | 1 | 4 |
+| `VisibleProducts` contract (YAML) | 3 | 0 |
+| `VisibleProducts` + `Commerce.Staff` (C#) | 6 | 0 |
+| All sample YAML files | 1252 | 1252 |
+| All sample C# files | 846 | 839 |
+| `Commerce.cs` | 450 | 443 |
+
+`Commerce.cs` drops 7 lines: the 6 counted above plus one blank separator.
+
 ## Models touched
 
 - Application model: the map form of entity `rowFilter`.
