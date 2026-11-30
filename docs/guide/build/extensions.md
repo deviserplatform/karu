@@ -14,7 +14,7 @@ Some logic does not belong in YAML: a price threshold, a check against an outsid
   | `Karu.Extensions.Testing` | `ExtensionTestHost`, to unit-test extensions without a database | the test project |
   | `Karu.Model`, `Karu.Extensions`, `Karu.Metamodel` | Libraries the testing package depends on | nothing; they come in on their own |
 
-The packages are not on nuget.org. You restore them from a folder.
+Releases after v0.1.0 also publish the packages to nuget.org. With such a release, skip steps 1 and 2 below: the `PackageReference` lines restore from nuget.org like any other package. v0.1.0 is only on its release page, so you restore it from a folder, as shown below.
 
 ## Set up the repository
 

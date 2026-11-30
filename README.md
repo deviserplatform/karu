@@ -83,7 +83,17 @@ Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.1` for a prerelease) on `main` to publish a G
 - the six `Karu.Extensions.*` NuGet packages;
 - `SHA256SUMS.txt`.
 
-Each bundle and the packages are smoke-tested by `tools/release-smoke.cs` first (see [tools/README.md](tools/README.md)). Run the workflow by hand (Actions > Release > Run workflow) for a dry run that only uploads workflow artifacts. Both executables print their version with `--version`; local builds report `0.0.0-dev`.
+After the GitHub Release, the `nuget` job pushes the same six packages to nuget.org (ADR-0039). Each bundle and the packages are smoke-tested by `tools/release-smoke.cs` first (see [tools/README.md](tools/README.md)). Run the workflow by hand (Actions > Release > Run workflow) for a dry run that only uploads workflow artifacts. Both executables print their version with `--version`; local builds report `0.0.0-dev`.
+
+### Publishing to nuget.org
+
+The `nuget` job uses [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): it trades the job's GitHub OIDC token for a nuget.org API key that lasts one hour, so no API key is stored. Set it up once, by hand:
+
+1. On nuget.org, sign in, open your user name > **Trusted Publishing** and add a policy: repository owner `karthicksundararajan`, repository `karu`, workflow file `release.yml` (the file name only), environment `nuget`. Pick the owner (you or an organisation) that will own the `Karu.*` packages.
+2. On GitHub, open Settings > Environments and create the environment `nuget`. Add the environment secret `NUGET_USER` with the nuget.org profile name (not the email address) of the user who created the policy. Optionally, limit deployments to tags matching `v*` and add required reviewers to approve each publish.
+3. Tag a release within 7 days. A new policy is only temporarily active until its first successful publish. If the window passes, restart it on nuget.org.
+
+If the job fails, fix the cause and rerun it (Re-run failed jobs). `--skip-duplicate` skips the packages that were already pushed. A version on nuget.org cannot be deleted, only unlisted.
 
 ## Branch protection
 

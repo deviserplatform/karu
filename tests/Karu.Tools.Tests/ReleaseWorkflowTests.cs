@@ -3,7 +3,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Karu.Tools.Tests;
 
-/// <summary>Pins .github/workflows/release.yml (ADR-0029, release-packaging spec).</summary>
+/// <summary>Pins .github/workflows/release.yml (ADR-0029, ADR-0039, release-packaging spec).</summary>
 public sealed class ReleaseWorkflowTests
 {
     const string Checkout = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
@@ -11,8 +11,9 @@ public sealed class ReleaseWorkflowTests
     const string SetupNode = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0";
     const string Upload = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2";
     const string Download = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2";
+    const string NuGetLogin = "NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0";
 
-    static readonly string[] JobIds = ["version", "web", "binaries", "packages", "release"];
+    static readonly string[] JobIds = ["version", "web", "binaries", "packages", "release", "nuget"];
 
     static readonly string[] SdkPackages =
         ["Karu.Metamodel", "Karu.Extensions.Sdk", "Karu.Extensions", "Karu.Model", "Karu.Extensions.Testing", "Karu.Extensions.Generator"];
@@ -49,7 +50,7 @@ public sealed class ReleaseWorkflowTests
     static string Runs(string job) => string.Join("\n", Steps(job).Select(s => Str(s, "run")).OfType<string>());
 
     [Fact]
-    public void Workflow_has_its_five_jobs_and_runs_on_tags_and_by_hand_only()
+    public void Workflow_has_its_six_jobs_and_runs_on_tags_and_by_hand_only()
     {
         var root = Root();
         Assert.Equal("Release", Str(root, "name"));
@@ -67,7 +68,7 @@ public sealed class ReleaseWorkflowTests
         var root = Root();
         Assert.Equal(new[] { "contents" }, Keys(Get(root, "permissions")!).ToArray());
         Assert.Equal("read", Str(Get(root, "permissions")!, "contents"));
-        foreach (var id in JobIds.Where(id => id != "release")) Assert.Null(Get(Job(id), "permissions"));
+        foreach (var id in JobIds.Where(id => id is not ("release" or "nuget"))) Assert.Null(Get(Job(id), "permissions"));
 
         var release = Job("release");
         Assert.Equal(new[] { "contents" }, Keys(Get(release, "permissions")!).ToArray());
@@ -76,8 +77,9 @@ public sealed class ReleaseWorkflowTests
         Assert.Equal(new[] { "version", "binaries", "packages" },
             ((YamlSequenceNode)Get(release, "needs")!).Children.Select(n => ((YamlScalarNode)n).Value).ToArray());
 
-        // No repository secret: the only token is the job's own, given to gh through env.
-        Assert.DoesNotContain("secrets.", Text);
+        // No repository secret: the only token is the job's own, given to gh through env. The one secret, the nuget.org
+        // user name, belongs to the nuget environment (see the nuget job test).
+        Assert.Equal(new[] { "secrets.NUGET_USER" }, Regex.Matches(Text, @"secrets\.\w+").Select(m => m.Value).ToArray());
         Assert.DoesNotContain("pull_request", Text);
         Assert.Single(Regex.Matches(Text, @"github\.token"));
         Assert.Contains("gh release create \"$TAG\" dist/* --repo \"$REPOSITORY\" --verify-tag", Runs("release"));
@@ -90,7 +92,7 @@ public sealed class ReleaseWorkflowTests
             .Select(l => l[(l.IndexOf("uses:", StringComparison.Ordinal) + 5)..].Trim()).ToList();
         Assert.Equal(Text.Split('\n').Count(l => l.Contains("uses:")), uses.Count);
         foreach (var u in uses) Assert.Matches(@"^[\w-]+/[\w-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$", u);
-        Assert.Equal(new[] { Checkout, Download, SetupDotnet, SetupNode, Upload }.Order(StringComparer.Ordinal),
+        Assert.Equal(new[] { Checkout, Download, NuGetLogin, SetupDotnet, SetupNode, Upload }.Order(StringComparer.Ordinal),
             uses.Distinct().Order(StringComparer.Ordinal));
 
         var ci = File.ReadAllText(Path.Combine(Repo, ".github", "workflows", "ci.yml"));
@@ -163,6 +165,39 @@ public sealed class ReleaseWorkflowTests
             var csproj = File.ReadAllText(Path.Combine(Repo, "src", package, package + ".csproj"));
             Assert.Contains("<IsPackable>true</IsPackable>", csproj);
         }
+    }
+
+    [Fact]
+    public void Nuget_job_pushes_the_smoke_tested_packages_with_trusted_publishing_after_the_release()
+    {
+        var job = Job("nuget");
+        Assert.Equal("github.event_name == 'push' && github.ref_type == 'tag'", Str(job, "if"));
+        Assert.Equal(new[] { "version", "release" },
+            ((YamlSequenceNode)Get(job, "needs")!).Children.Select(n => ((YamlScalarNode)n).Value).ToArray());
+
+        // nuget.org's policy names release.yml and the nuget environment; the job can mint an OIDC token and nothing more.
+        Assert.Equal("nuget", Str(Get(job, "environment")!, "name"));
+        var permissions = Get(job, "permissions")!;
+        Assert.Equal(new[] { "contents", "id-token" }, Keys(permissions).ToArray());
+        Assert.Equal("read", Str(permissions, "contents"));
+        Assert.Equal("write", Str(permissions, "id-token"));
+        Assert.Single(Regex.Matches(Text, "id-token"));
+
+        // It pushes the packages job's artifact, the files the smoke test checked, and never builds or checks out code.
+        var steps = Steps("nuget");
+        Assert.Equal(new[] { Download.Split(' ')[0], SetupDotnet.Split(' ')[0], NuGetLogin.Split(' ')[0], null },
+            steps.Select(s => Str(s, "uses")).ToArray());
+        Assert.Equal("packages", Str(Get(steps[0], "with")!, "name"));
+        Assert.Equal("dist", Str(Get(steps[0], "with")!, "path"));
+
+        // The short-lived key is requested right before the push and reaches it through env, never inline.
+        Assert.Equal("login", Str(steps[2], "id"));
+        Assert.Equal("${{ secrets.NUGET_USER }}", Str(Get(steps[2], "with")!, "user"));
+        Assert.Equal("${{ steps.login.outputs.NUGET_API_KEY }}", Str(Get(steps[3], "env")!, "NUGET_API_KEY"));
+        Assert.Equal(
+            "dotnet nuget push \"dist/*.nupkg\" --api-key \"$NUGET_API_KEY\" --source https://api.nuget.org/v3/index.json --skip-duplicate",
+            Str(steps[3], "run"));
+        Assert.Single(Regex.Matches(Text, "NUGET_API_KEY }}"));
     }
 
     [Fact]

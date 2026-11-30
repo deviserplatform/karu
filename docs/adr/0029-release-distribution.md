@@ -102,4 +102,4 @@ Built in change add-release-packaging (`.github/workflows/release.yml`, `tools/r
 * ADR-0005: in-process extensions loaded from DLLs
 * ADR-0010: production applies migrations and restarts the runtime
 * ADR-0014: .NET 10 LTS
-* Follow-ups, not decided here: a NuGet registry, code signing, container images, and a `karu new` starter
+* Follow-ups, not decided here: a NuGet registry (since decided in ADR-0039: nuget.org with trusted publishing), code signing, container images, and a `karu new` starter
