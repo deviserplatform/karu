@@ -3,7 +3,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Karu.Tools.Tests;
 
-/// <summary>Pins .github/workflows/release.yml (ADR-0029, ADR-0039, release-packaging spec).</summary>
+/// <summary>Pins .github/workflows/release.yml (ADR-0029, ADR-0039, ADR-0040, release-packaging spec).</summary>
 public sealed class ReleaseWorkflowTests
 {
     const string Checkout = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
@@ -165,6 +165,37 @@ public sealed class ReleaseWorkflowTests
             var csproj = File.ReadAllText(Path.Combine(Repo, "src", package, package + ".csproj"));
             Assert.Contains("<IsPackable>true</IsPackable>", csproj);
         }
+    }
+
+    [Fact]
+    public void Packages_job_packs_the_cli_tool_after_the_sdk_and_smoke_tests_it_from_the_feed()
+    {
+        var steps = Steps("packages");
+        var names = steps.Select(s => Str(s, "name") ?? Str(s, "uses")!.Split('@')[0]).ToList();
+        var sdk = names.IndexOf("Smoke test the packages");
+        Assert.Equal(new[] { "Pack the CLI tool", "Build sample extensions", "Smoke test the CLI tool" }, names.Skip(sdk + 1).Take(3).ToArray());
+        Assert.Equal("actions/upload-artifact", names[sdk + 4]);
+
+        string Run(string name) => Str(steps[names.IndexOf(name)], "run")!;
+        Assert.Equal("dotnet pack src/Karu.Cli -c Release -o out/nupkg -p:Version=\"$VERSION\" -p:UseSharedCompilation=false", Run("Pack the CLI tool"));
+        Assert.Equal(Str(Steps("binaries").Single(s => Str(s, "name") == "Build sample extensions"), "run"), Run("Build sample extensions"));
+        Assert.Equal("dotnet run tools/release-smoke.cs -- tool out/nupkg samples/backoffice --version \"$VERSION\"", Run("Smoke test the CLI tool"));
+
+        var csproj = File.ReadAllText(Path.Combine(Repo, "src", "Karu.Cli", "Karu.Cli.csproj"));
+        foreach (var property in new[] { "<IsPackable>true</IsPackable>", "<PackAsTool>true</PackAsTool>", "<ToolCommandName>karu</ToolCommandName>",
+                     "<PackageId>Karu.Cli</PackageId>", "<AssemblyName>karu</AssemblyName>", "<PackageReadmeFile>README.md</PackageReadmeFile>" })
+            Assert.Contains(property, csproj);
+        Assert.DoesNotContain("RuntimeIdentifier", csproj);
+        Assert.True(File.Exists(Path.Combine(Repo, "src", "Karu.Cli", "README.md")));
+    }
+
+    [Fact]
+    public void Only_the_six_sdk_projects_and_the_cli_tool_are_packable()
+    {
+        var packable = Directory.GetFiles(Path.Combine(Repo, "src"), "*.csproj", SearchOption.AllDirectories)
+            .Where(p => File.ReadAllText(p).Contains("<IsPackable>true</IsPackable>"))
+            .Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(SdkPackages.Append("Karu.Cli").Order(StringComparer.Ordinal).ToArray(), packable);
     }
 
     [Fact]

@@ -27,7 +27,7 @@ Files:
 - `tests/Karu.Tools.Tests/ReleaseSmokeTests.cs`
 
 - [x] 1.1 Make `Karu.Cli` a tool package. `dotnet pack src/Karu.Cli` builds with `TreatWarningsAsErrors`, and the package holds `tools/net10.0/any/karu.dll`, the SQLite native libraries and `README.md`.
-- [x] 1.2 Add the `tool` mode with the shared `CliChecks`. The `bundle` mode's output and exit codes are unchanged.
+- [x] 1.2 Add the `tool` mode with the shared CLI checks (`VersionCheck`, `CliCommands`). The `bundle` mode's output and exit codes are unchanged.
 - [x] 1.3 Tests:
   - the usage lists `tool`;
   - `tool` without `--version` exits 2;
@@ -44,8 +44,8 @@ Files:
 - `.github/workflows/release.yml` (`packages` job: three steps; design D4)
 - `tests/Karu.Tools.Tests/ReleaseWorkflowTests.cs`
 
-- [ ] 2.1 Add "Pack the CLI tool", "Build sample extensions" and "Smoke test the CLI tool" after "Smoke test the packages". Update the header comment.
-- [ ] 2.2 Tests:
+- [x] 2.1 Add "Pack the CLI tool", "Build sample extensions" and "Smoke test the CLI tool" after "Smoke test the packages". Update the header comment.
+- [x] 2.2 Tests:
   - the three steps, their commands and their order;
   - the `Karu.Cli.csproj` tool properties;
   - exactly seven packable projects under `src/`;

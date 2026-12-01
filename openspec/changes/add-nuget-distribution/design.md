@@ -51,7 +51,9 @@ The package gets `PackageReadmeFile` (`src/Karu.Cli/README.md`) and a `Descripti
 3. runs `dotnet tool install Karu.Cli --version <v> --tool-path <scratch>/tool --configfile <that file>`, with `NUGET_PACKAGES` set to a private folder, as `packages` mode does;
 4. runs the CLI checks on `<scratch>/tool/karu[.exe]`.
 
-The checks of `Bundle()` lines 61–77 move into a helper, `CliChecks(string karu, string database)`, which `bundle` and `tool` both call. The bundle mode keeps its `karu-runtime --version` check and its runtime checks.
+The checks of `Bundle()` lines 61–77 move into two helpers that `bundle` and `tool` both call: `VersionCheck(file, name, env)` and `CliCommands(karu, database, env)`. The bundle mode also runs `VersionCheck` on `karu-runtime`, and keeps its runtime checks.
+
+A framework-dependent tool finds the runtime through `DOTNET_ROOT`. When that is not set, the tool mode points it at the dotnet that installed the tool. In CI, `setup-dotnet` sets it.
 
 ### D4. Workflow: three steps in `packages`, no new job
 
