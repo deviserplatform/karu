@@ -69,9 +69,9 @@ Files:
 - `docs/guide/build/extensions.md`: the SDK is on nuget.org from v0.1.2.
 - `docs/adr/README.md`: the ADR-0040 row, if the decision-maker changed its status.
 
-- [ ] 3.1 Install guide (design D5): the bundle first, then the CLI tool, globally or with a tool manifest, and what the tool lacks. Use the version of the next tag for "first on nuget.org".
-- [ ] 3.2 README Releases section and the nuget.org setup note.
-- [ ] 3.3 Fix the version in the extensions guide.
+- [x] 3.1 Install guide (design D5): the bundle first, then the CLI tool, globally or with a tool manifest, and what the tool lacks. Use the version of the next tag for "first on nuget.org".
+- [x] 3.2 README Releases section and the nuget.org setup note.
+- [x] 3.3 Fix the version in the extensions guide.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Tools.Tests` (the README branch-protection test reads `README.md`). Check the links with `grep -n "](.*\.md" docs/guide/install.md`.
 

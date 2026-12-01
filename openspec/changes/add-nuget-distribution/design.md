@@ -15,7 +15,7 @@
 
 **Goals:**
 - a developer with the .NET 10 SDK installs `karu` from nuget.org;
-- an application repository pins the CLI version in `.config/dotnet-tools.json`;
+- an application repository pins the CLI version in its tool manifest (`dotnet-tools.json`);
 - the tool is smoke-tested before it is published;
 - the spec describes the release workflow as it is.
 

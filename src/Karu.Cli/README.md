@@ -16,7 +16,7 @@ karu --version
 Pinned per application repository, so that every developer and the CI use the version your server runs:
 
 ```bash
-dotnet new tool-manifest            # once: writes .config/dotnet-tools.json
+dotnet new tool-manifest            # once: writes dotnet-tools.json
 dotnet tool install Karu.Cli --version 0.1.3
 dotnet karu validate .
 ```

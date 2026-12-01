@@ -32,7 +32,7 @@ Chosen option: "a framework-dependent .NET tool `Karu.Cli` on nuget.org, next to
 
 * **Who it is for.** Developers. Servers keep using the bundle: it holds `karu-runtime`, the web app and the CLI for `karu migrate`. There is no runtime tool.
 * **Package.** Package ID `Karu.Cli`, command `karu`, any RID, target `net10.0`. It is released with the same version as the bundles and the SDK packages.
-* **Install.** `dotnet tool install --global Karu.Cli`, or per repository with a tool manifest (`.config/dotnet-tools.json`) and `dotnet tool restore`.
+* **Install.** `dotnet tool install --global Karu.Cli`, or per repository with a tool manifest (`dotnet-tools.json`) and `dotnet tool restore`.
 * **Smoke test.** `tools/release-smoke.cs tool` installs the package from the release feed. It then runs the CLI checks of the bundle smoke test on the sample before anything is published.
 * **Publishing.** It is part of the `packages` artifact, so the GitHub Release attaches it and the `nuget` job pushes it with trusted publishing (ADR-0039).
 
