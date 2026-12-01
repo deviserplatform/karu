@@ -26,13 +26,13 @@ Files:
   - the `nuget` job's `if` (D5).
 - `tests/Karu.Tools.Tests/ReleaseWorkflowTests.cs`
 
-- [ ] 1.1 Trigger, inputs and concurrency of design D1. Remove the `push: tags` trigger.
-- [ ] 1.2 The `version` job checks of design D2:
+- [x] 1.1 Trigger, inputs and concurrency of design D1. Remove the `push: tags` trigger.
+- [x] 1.2 The `version` job checks of design D2:
   - SemVer;
   - `main` only and no existing tag, unless `dry_run` is set.
   - The input goes through `env`, and no pipe is used.
-- [ ] 1.3 The `release` job re-checks the tag, then creates the tag and release with `--target "$SHA"`. The `release` and `nuget` jobs run only when `dry_run` is false.
-- [ ] 1.4 Tests:
+- [x] 1.3 The `release` job re-checks the tag, then creates the tag and release with `--target "$SHA"`. The `release` and `nuget` jobs run only when `dry_run` is false.
+- [x] 1.4 Tests:
   - the trigger and its inputs;
   - concurrency;
   - the version script's checks and that it reads the input through `env`;

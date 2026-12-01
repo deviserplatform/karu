@@ -3,7 +3,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Karu.Tools.Tests;
 
-/// <summary>Pins .github/workflows/release.yml (ADR-0029, ADR-0039, ADR-0040, release-packaging spec).</summary>
+/// <summary>Pins .github/workflows/release.yml (ADR-0029, ADR-0039, ADR-0040, ADR-0041, release-packaging spec).</summary>
 public sealed class ReleaseWorkflowTests
 {
     const string Checkout = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
@@ -50,20 +50,31 @@ public sealed class ReleaseWorkflowTests
     static string Runs(string job) => string.Join("\n", Steps(job).Select(s => Str(s, "run")).OfType<string>());
 
     [Fact]
-    public void Workflow_has_its_six_jobs_and_runs_on_tags_and_by_hand_only()
+    public void Workflow_has_its_six_jobs_and_starts_by_hand_only_with_a_version()
     {
         var root = Root();
         Assert.Equal("Release", Str(root, "name"));
         Assert.Equal(JobIds, Keys(Get(root, "jobs")!).ToArray());
-        Assert.Equal(new[] { "push", "workflow_dispatch" }, Keys(Get(root, "on")!).ToArray());
-        var push = Get(Get(root, "on")!, "push")!;
-        Assert.Equal(new[] { "tags" }, Keys(push).ToArray());
-        Assert.Equal(new[] { "v*" }, ((YamlSequenceNode)Get(push, "tags")!).Children.Select(n => ((YamlScalarNode)n).Value).ToArray());
+
+        // ADR-0041: no tag trigger; a pushed tag starts nothing.
+        Assert.Equal(new[] { "workflow_dispatch" }, Keys(Get(root, "on")!).ToArray());
+        var inputs = Get(Get(Get(root, "on")!, "workflow_dispatch")!, "inputs")!;
+        Assert.Equal(new[] { "version", "dry_run" }, Keys(inputs).ToArray());
+        Assert.Equal("true", Str(Get(inputs, "version")!, "required"));
+        Assert.Equal("string", Str(Get(inputs, "version")!, "type"));
+        Assert.Equal("boolean", Str(Get(inputs, "dry_run")!, "type"));
+        Assert.Equal("false", Str(Get(inputs, "dry_run")!, "default"));
+        Assert.DoesNotContain("tags:", Text);
+
+        // One release at a time, never cancelled.
+        var concurrency = Get(root, "concurrency")!;
+        Assert.Equal("release", Str(concurrency, "group"));
+        Assert.Equal("false", Str(concurrency, "cancel-in-progress"));
         Assert.Equal("bash", Str(Get(Get(root, "defaults")!, "run")!, "shell"));
     }
 
     [Fact]
-    public void Only_the_release_job_can_write_and_it_runs_only_for_a_pushed_tag()
+    public void Only_the_release_job_can_write_and_it_runs_only_when_not_a_dry_run()
     {
         var root = Root();
         Assert.Equal(new[] { "contents" }, Keys(Get(root, "permissions")!).ToArray());
@@ -73,16 +84,37 @@ public sealed class ReleaseWorkflowTests
         var release = Job("release");
         Assert.Equal(new[] { "contents" }, Keys(Get(release, "permissions")!).ToArray());
         Assert.Equal("write", Str(Get(release, "permissions")!, "contents"));
-        Assert.Equal("github.event_name == 'push' && github.ref_type == 'tag'", Str(release, "if"));
+        Assert.Equal("${{ !inputs.dry_run }}", Str(release, "if"));
         Assert.Equal(new[] { "version", "binaries", "packages" },
             ((YamlSequenceNode)Get(release, "needs")!).Children.Select(n => ((YamlScalarNode)n).Value).ToArray());
 
-        // No repository secret: the only token is the job's own, given to gh through env. The one secret, the nuget.org
-        // user name, belongs to the nuget environment (see the nuget job test).
+        // No repository secret: the only token is the job's own, given to gh through env in the version check and the
+        // release. The one secret, the nuget.org user name, is read by the nuget job (see its test).
         Assert.Equal(new[] { "secrets.NUGET_USER" }, Regex.Matches(Text, @"secrets\.\w+").Select(m => m.Value).ToArray());
         Assert.DoesNotContain("pull_request", Text);
-        Assert.Single(Regex.Matches(Text, @"github\.token"));
-        Assert.Contains("gh release create \"$TAG\" dist/* --repo \"$REPOSITORY\" --verify-tag", Runs("release"));
+        Assert.Equal(2, Regex.Matches(Text, @"github\.token").Count);
+        Assert.Contains("github.token", Text[Text.IndexOf("\n  version:", StringComparison.Ordinal)..Text.IndexOf("\n  web:", StringComparison.Ordinal)]);
+        Assert.Contains("github.token", Text[Text.IndexOf("\n  release:", StringComparison.Ordinal)..Text.IndexOf("\n  nuget:", StringComparison.Ordinal)]);
+    }
+
+    [Fact]
+    public void Release_job_rechecks_the_tag_then_creates_it_on_the_built_commit_with_the_release()
+    {
+        var step = Steps("release").Single(s => Str(s, "name") == "Create the tag and the GitHub Release");
+        var env = Get(step, "env")!;
+        Assert.Equal("${{ github.sha }}", Str(env, "SHA"));
+        Assert.Equal("${{ needs.version.outputs.version }}", Str(env, "VERSION"));
+        Assert.Equal("${{ needs.version.outputs.prerelease }}", Str(env, "PRERELEASE"));
+
+        var run = Str(step, "run")!;
+        Assert.DoesNotContain("${{", run);
+        Assert.DoesNotContain("--verify-tag", Text);
+        var recheck = run.IndexOf("gh api \"repos/$REPOSITORY/git/matching-refs/tags/v$VERSION\" --jq '.[].ref'", StringComparison.Ordinal);
+        var create = run.IndexOf(
+            "gh release create \"v$VERSION\" dist/* --repo \"$REPOSITORY\" --target \"$SHA\" --title \"Karu v$VERSION\" --generate-notes \"${flags[@]}\"",
+            StringComparison.Ordinal);
+        Assert.True(recheck >= 0 && create > recheck, run);
+        Assert.Contains("== *$'\\n'\"refs/tags/v$VERSION\"$'\\n'* ]]", run);
     }
 
     [Fact]
@@ -202,7 +234,7 @@ public sealed class ReleaseWorkflowTests
     public void Nuget_job_pushes_the_smoke_tested_packages_with_trusted_publishing_after_the_release()
     {
         var job = Job("nuget");
-        Assert.Equal("github.event_name == 'push' && github.ref_type == 'tag'", Str(job, "if"));
+        Assert.Equal("${{ !inputs.dry_run }}", Str(job, "if"));
         Assert.Equal(new[] { "version", "release" },
             ((YamlSequenceNode)Get(job, "needs")!).Children.Select(n => ((YamlScalarNode)n).Value).ToArray());
 
@@ -232,11 +264,25 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void Version_comes_from_the_tag_or_the_run_number()
+    public void Version_comes_from_the_input_and_a_release_needs_main_and_a_new_tag()
     {
-        var run = Runs("version");
-        Assert.Contains("if [ \"$REF_TYPE\" = tag ]; then version=\"${REF_NAME#v}\"; else version=\"0.0.0-ci.$RUN_NUMBER\"; fi", run);
+        var step = Steps("version").Single(s => Str(s, "id") == "version");
+        var env = Get(step, "env")!;
+        Assert.Equal("${{ inputs.version }}", Str(env, "VERSION_INPUT"));
+        Assert.Equal("${{ inputs.dry_run }}", Str(env, "DRY_RUN"));
+        Assert.Equal("${{ github.ref }}", Str(env, "REF"));
+        Assert.Equal("${{ github.token }}", Str(env, "GH_TOKEN"));
+
+        // The input reaches the script through env only, so it cannot inject shell.
+        var run = Str(step, "run")!;
+        Assert.DoesNotContain("${{", run);
+        Assert.StartsWith("version=\"${VERSION_INPUT#v}\"\n", run);
         Assert.Contains(@"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$", run);
+        Assert.Contains("if [ \"$DRY_RUN\" != true ]; then", run);
+        Assert.Contains("if [ \"$REF\" != refs/heads/main ]; then", run);
+        Assert.Contains("refs=\"$(gh api \"repos/$REPOSITORY/git/matching-refs/tags/v$version\" --jq '.[].ref')\"", run);
+        Assert.Contains("== *$'\\n'\"refs/tags/v$version\"$'\\n'* ]]", run);
         Assert.Contains("if [[ \"$version\" == *-* ]]; then prerelease=true; else prerelease=false; fi", run);
+        Assert.DoesNotContain("0.0.0-ci", Text);
     }
 }
