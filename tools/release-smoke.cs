@@ -1,6 +1,7 @@
 #:property PublishAot=false
 
-// Release smoke test (ADR-0029). Two modes, both run by .github/workflows/release.yml before anything is published:
+// Release smoke test (ADR-0029, ADR-0040). Three modes, all run by .github/workflows/release.yml before anything is
+// published:
 //   bundle <bundle-dir> <model-dir> [--version <v>]
 //     Checks the bundle layout, runs bin/karu --version, validate, migrations check and migrate (into a temporary
 //     SQLite file) on the model, then starts bin/karu-runtime without --web-root and fetches /, /theme.css and
@@ -9,6 +10,9 @@
 //     Checks that the feed holds the six extension SDK packages at <v>, copies the model to a temporary folder,
 //     rewrites its extension projects from source references to package references and runs dotnet build and
 //     dotnet test on them against the feed only (other packages come from nuget.org).
+//   tool <feed-dir> <model-dir> --version <v>
+//     Checks that the feed holds the CLI tool package Karu.Cli at <v>, installs it from the feed only into a temporary
+//     tool path and runs the same CLI checks as the bundle mode. The model's extension projects must already be built.
 // Exit codes: 0 pass, 1 any failure, 2 usage. See tools/README.md.
 
 using System.Diagnostics;
@@ -18,11 +22,12 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 const string Usage = "usage: release-smoke bundle <bundle-dir> <model-dir> [--version <v>]\n" +
-                     "       release-smoke packages <feed-dir> <model-dir> --version <v>";
+                     "       release-smoke packages <feed-dir> <model-dir> --version <v>\n" +
+                     "       release-smoke tool <feed-dir> <model-dir> --version <v>";
 string[] Packages = ["Karu.Extensions.Sdk", "Karu.Extensions.Generator", "Karu.Extensions.Testing", "Karu.Model", "Karu.Extensions", "Karu.Metamodel"];
 
 if (args is ["--help" or "-h" or "-?"]) { Console.WriteLine(Usage); return 0; }
-if (args.Length < 3 || args[0] is not ("bundle" or "packages")) return UsageError(null);
+if (args.Length < 3 || args[0] is not ("bundle" or "packages" or "tool")) return UsageError(null);
 string mode = args[0], target = Path.GetFullPath(args[1]), model = Path.GetFullPath(args[2]);
 string? version = null;
 for (var i = 3; i < args.Length; i++)
@@ -30,14 +35,14 @@ for (var i = 3; i < args.Length; i++)
     if (args[i] == "--version" && i + 1 < args.Length) version = args[++i];
     else return UsageError($"unexpected argument '{args[i]}'");
 }
-if (mode == "packages" && version is null) return UsageError("packages needs --version <v>");
+if (mode is "packages" or "tool" && version is null) return UsageError($"{mode} needs --version <v>");
 if (!File.Exists(Path.Combine(model, "app.yaml"))) return Fail($"model folder '{model}' has no app.yaml");
 
 var scratch = Path.Combine(Path.GetTempPath(), "karu-release-smoke-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(scratch);
 try
 {
-    return mode == "bundle" ? Bundle() : PackagesMode();
+    return mode switch { "bundle" => Bundle(), "packages" => PackagesMode(), _ => ToolMode() };
 }
 finally
 {
@@ -58,23 +63,9 @@ int Bundle()
         return Fail($"bundle '{target}' is incomplete");
     }
 
-    foreach (var (file, name) in new[] { (karu, "karu"), (runtime, "karu-runtime") })
-    {
-        var v = Exec(file, ["--version"], null);
-        if (v.Code != 0) return Fail($"{name} --version exited {v.Code}\n{v.Output}");
-        var printed = v.Stdout.Trim();
-        if (version is not null && !printed.StartsWith(version, StringComparison.Ordinal) || !Regex.IsMatch(printed, @"^\d+\.\d+\.\d+"))
-            return Fail($"{name} --version printed '{printed}', expected {version ?? "a version"}");
-        Console.WriteLine($"ok {name} --version: {printed}");
-    }
-
     var database = Path.Combine(scratch, "smoke.db");
-    foreach (var command in new[] { new[] { "validate", model }, ["migrations", "check", model], ["migrate", model, "--database", database] })
-    {
-        var r = Exec(karu, command, null);
-        if (r.Code != 0) return Fail($"karu {string.Join(' ', command)} exited {r.Code}\n{r.Output}");
-        Console.WriteLine($"ok karu {command[0]}{(command[0] == "migrations" ? " check" : "")}");
-    }
+    if ((VersionCheck(karu, "karu", null) ?? VersionCheck(runtime, "karu-runtime", null) ?? CliCommands(karu, database, null)) is { } failed)
+        return failed;
 
     var port = FreePort();
     var start = Start(runtime, ["--model", model, "--database", database, "--urls", $"http://127.0.0.1:{port}"], new()
@@ -118,6 +109,66 @@ int Bundle()
         process.WaitForExit();
     }
     Console.WriteLine("release smoke passed: bundle");
+    return 0;
+}
+
+// The CLI checks the bundle and tool modes share. Each returns null when it passed, or the exit code of its failure.
+int? VersionCheck(string file, string name, Dictionary<string, string>? env)
+{
+    var v = Exec(file, ["--version"], env);
+    if (v.Code != 0) return Fail($"{name} --version exited {v.Code}\n{v.Output}");
+    var printed = v.Stdout.Trim();
+    if (version is not null && !printed.StartsWith(version, StringComparison.Ordinal) || !Regex.IsMatch(printed, @"^\d+\.\d+\.\d+"))
+        return Fail($"{name} --version printed '{printed}', expected {version ?? "a version"}");
+    Console.WriteLine($"ok {name} --version: {printed}");
+    return null;
+}
+
+int? CliCommands(string karu, string database, Dictionary<string, string>? env)
+{
+    foreach (var command in new[] { new[] { "validate", model }, ["migrations", "check", model], ["migrate", model, "--database", database] })
+    {
+        var r = Exec(karu, command, env);
+        if (r.Code != 0) return Fail($"karu {string.Join(' ', command)} exited {r.Code}\n{r.Output}");
+        Console.WriteLine($"ok karu {command[0]}{(command[0] == "migrations" ? " check" : "")}");
+    }
+    return null;
+}
+
+int ToolMode()
+{
+    var package = $"Karu.Cli.{version}.nupkg";
+    if (!File.Exists(Path.Combine(target, package)))
+    {
+        Console.WriteLine($"missing {package}");
+        return Fail($"feed '{target}' is incomplete");
+    }
+
+    // The feed is the only source, so the tool installed is the package just built, never a copy from nuget.org.
+    var config = Path.Combine(scratch, "NuGet.Config");
+    new XDocument(new XElement("configuration",
+        new XElement("packageSources", new XElement("clear"),
+            new XElement("add", new XAttribute("key", "karu"), new XAttribute("value", target)))))
+        .Save(config);
+    var toolPath = Path.Combine(scratch, "tool");
+    var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+    var install = Exec(dotnet, ["tool", "install", "Karu.Cli", "--version", version!, "--tool-path", toolPath, "--configfile", config], new()
+    {
+        ["NUGET_PACKAGES"] = Path.Combine(scratch, "packages"),
+        ["NUGET_HTTP_CACHE_PATH"] = Path.Combine(scratch, "http-cache"),
+    }, TimeSpan.FromMinutes(5));
+    if (install.Code != 0) return Fail($"dotnet tool install Karu.Cli {version} exited {install.Code}\n{install.Output}");
+    Console.WriteLine($"ok dotnet tool install Karu.Cli {version}");
+
+    // A framework-dependent tool finds the runtime through DOTNET_ROOT. dotnet tool install leaves it to the user's
+    // setup, so point it at the dotnet that installed the tool when nothing else does.
+    var env = new Dictionary<string, string>();
+    if (Environment.GetEnvironmentVariable("DOTNET_ROOT") is null && Path.IsPathRooted(dotnet))
+        env["DOTNET_ROOT"] = Path.GetDirectoryName(dotnet)!;
+    var karu = Path.Combine(toolPath, "karu" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+    if ((VersionCheck(karu, "karu", env) ?? CliCommands(karu, Path.Combine(scratch, "smoke.db"), env)) is { } failed)
+        return failed;
+    Console.WriteLine($"release smoke passed: tool {version}");
     return 0;
 }
 

@@ -2,6 +2,8 @@
 
 Karu is released as one self-contained bundle per platform. A bundle needs no .NET runtime and no Node.js. Download it, unpack it, and put its `bin/` folder on your `PATH`. The same bundle serves for building applications on your own machine and for hosting them on a server.
 
+Developers who have the .NET 10 SDK can instead install only the `karu` CLI from nuget.org, as a .NET tool ([Install the CLI from nuget.org](#install-the-cli-from-nugetorg)). A server always needs the bundle: only the bundle has the runtime and the web app.
+
 ## What a release contains
 
 Every release on the [GitHub Releases page](https://github.com/karthicksundararajan/karu/releases) has these files:
@@ -12,7 +14,10 @@ Every release on the [GitHub Releases page](https://github.com/karthicksundarara
 | `karu-<version>-osx-arm64.tar.gz`, `karu-<version>-osx-x64.tar.gz` | macOS bundles (Apple silicon, Intel) |
 | `karu-<version>-win-x64.zip`, `karu-<version>-win-arm64.zip` | Windows bundles |
 | `Karu.Extensions.*.nupkg`, `Karu.Model.*.nupkg`, `Karu.Metamodel.*.nupkg` | NuGet packages for writing C# extensions ([Extensions](build/extensions.md)) |
+| `Karu.Cli.<version>.nupkg` | The `karu` CLI as a .NET tool ([Install the CLI from nuget.org](#install-the-cli-from-nugetorg)) |
 | `SHA256SUMS.txt` | Checksums of every file above |
+
+The NuGet packages are also on [nuget.org](https://www.nuget.org/packages?q=Karu): the extension SDK from v0.1.2, and the CLI tool from v0.1.3.
 
 A bundle unpacks to one folder:
 
@@ -63,12 +68,37 @@ karu --version
 
 The binaries are not signed. `Unblock-File` stops SmartScreen from warning about each one. Without it, choose **More info**, then **Run anyway**, the first time.
 
+## Install the CLI from nuget.org
+
+If you have the .NET 10 SDK, for example because you write C# extensions, you can install the `karu` CLI as a .NET tool. This works the same on Linux, macOS and Windows, and needs no download from the release page. The tool is the same CLI as the bundle's `bin/karu`, but it holds nothing else: no `karu-runtime`, no `web/` and no `schemas/`. To run your application, or to host it, use a bundle.
+
+For every project on your machine:
+
+```bash
+dotnet tool install --global Karu.Cli --version 0.1.3
+karu --version
+```
+
+Global tools go to `~/.dotnet/tools` (`%USERPROFILE%\.dotnet\tools` on Windows). If `karu` is not found, add that folder to your `PATH` and open a new terminal.
+
+Or pinned in your application repository. Every developer and every CI run then uses the same version, which should be the one your server's bundle runs:
+
+```bash
+dotnet new tool-manifest                       # once: writes dotnet-tools.json; commit it
+dotnet tool install Karu.Cli --version 0.1.3
+dotnet karu validate .
+```
+
+After a clone, and in CI, `dotnet tool restore` installs the pinned version. Run it as `dotnet karu` anywhere inside the repository. A repository tool is not on your `PATH`, so plain `karu` still means a global tool or a bundle.
+
+Use your release's version instead of `0.1.3`. A prerelease needs `--prerelease` or its exact `--version`.
+
 ## What else you need
 
 | Tool | Needed for |
 |---|---|
 | Git | Versioning your application. The runtime stamps every response with the model's commit, and without Git it reports the commit as unknown. |
-| .NET 10 SDK | Only for building C# extensions ([Extensions](build/extensions.md)). Models without extensions need no SDK. |
+| .NET 10 SDK | For building C# extensions ([Extensions](build/extensions.md)), and for the CLI from nuget.org. Models without extensions, run from a bundle, need no SDK. |
 | A database server | Only for PostgreSQL ([Databases](host/databases.md)). SQLite is built in. |
 
 ## Editor support
@@ -76,7 +106,7 @@ The binaries are not signed. `Unblock-File` stops SmartScreen from warning about
 Karu model files are YAML with JSON Schemas, so any editor with YAML schema support gives completion, hover help and validation as you type. In VS Code:
 
 1. Install the **YAML** extension by Red Hat (`redhat.vscode-yaml`).
-2. Copy the bundle's `schemas/` folder into your application repository, for example as `.karu/schemas/`. Everyone on the team then uses the same schema version, and you update the copy when you upgrade Karu.
+2. Copy the bundle's `schemas/` folder into your application repository, for example as `.karu/schemas/`. Everyone on the team then uses the same schema version, and you update the copy when you upgrade Karu. The CLI tool from nuget.org has no schemas, so take them from a bundle of the same version.
 3. Add `.vscode/settings.json` to the repository:
 
 ```jsonc
@@ -103,3 +133,5 @@ The schemas check keywords and shapes. Errors that need the whole model, such as
 ## Upgrading
 
 Unpack the new version next to the old one and change your `PATH`, or a symlink, to point at it. Copy the new `schemas/` into your repositories. Rebuild extensions against the packages of the same version. On a server, follow [Upgrading](host/upgrading.md).
+
+For the CLI from nuget.org, run `dotnet tool update --global Karu.Cli --version <new version>`. In a repository with a tool manifest, run `dotnet tool update Karu.Cli --version <new version>` and commit `dotnet-tools.json`.
