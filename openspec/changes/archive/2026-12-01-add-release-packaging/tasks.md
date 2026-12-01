@@ -80,6 +80,6 @@ Files:
 - [x] 4.1 The `version`, `web`, `binaries` (six RIDs), `packages` and `release` jobs.
 - [x] 4.2 Workflow tests pinning triggers, permissions, actions, timeouts, the matrix, publish flags, smoke order and package list.
 - [x] 4.3 A README section on cutting a release.
-- [ ] 4.4 After the merge, run the workflow through `workflow_dispatch`. GitHub offers manual runs only for workflows on the default branch. All six `binaries` legs and `packages` must pass. Then download one bundle and run it. Only then push the first tag.
+- [x] 4.4 After the merge, run the workflow through `workflow_dispatch`. GitHub offers manual runs only for workflows on the default branch. All six `binaries` legs and `packages` must pass. Then download one bundle and run it. Only then push the first tag. Done: v0.1.0, v0.1.1 and v0.1.2 were tagged and published from this workflow.
 
 Test: gate B. Then the dispatch run in 4.4.
