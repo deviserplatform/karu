@@ -103,4 +103,5 @@ Built in change add-release-packaging (`.github/workflows/release.yml`, `tools/r
 * ADR-0010: production applies migrations and restarts the runtime
 * ADR-0014: .NET 10 LTS
 * Follow-ups, not decided here: a NuGet registry (since decided in ADR-0039: nuget.org with trusted publishing), code signing, container images, and a `karu new` starter
+* ADR-0041 amends the "Versioning" bullet: releases are started by a workflow run on `main` with a version input, and the workflow creates the tag
 * ADR-0040 amends the rejected "dotnet tool" option: the CLI also ships as a .NET tool for developers, while servers keep the bundles

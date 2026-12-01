@@ -52,8 +52,8 @@ Files:
 - `docs/adr/0039-nuget-trusted-publishing.md` (Job: a pointer to ADR-0041)
 - `openspec/changes/add-nuget-distribution/tasks.md`: task 4.2 releases with whichever flow is on `main`
 
-- [ ] 2.1 README Releases section: how to release, how to dry-run, and what to do when a run fails.
-- [ ] 2.2 ADR pointers. The release check of add-nuget-distribution works with either flow.
+- [x] 2.1 README Releases section: how to release, how to dry-run, and what to do when a run fails.
+- [x] 2.2 ADR pointers. The release check of add-nuget-distribution works with either flow.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Tools.Tests`.
 

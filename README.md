@@ -78,20 +78,31 @@ Dependencies must have open-source licences: `dotnet run tools/licence-check.cs`
 
 ## Releases
 
-Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.1` for a prerelease) on `main` to publish a GitHub Release with `.github/workflows/release.yml` (ADR-0029). It holds:
+Releases are made on GitHub by `.github/workflows/release.yml` (ADR-0029, ADR-0041), never by pushing a tag. Open **Actions > Release > Run workflow**, keep the branch `main`, type the version (`0.1.3`, or `0.2.0-rc.1` for a prerelease) and run it. The workflow:
+1. refuses a version that is not SemVer, a run on another branch, and a version whose tag `v<version>` already exists;
+2. builds and smoke-tests everything from the commit `main` was at when the run started;
+3. only if every smoke test passed, creates the tag `v<version>` on that commit together with the GitHub Release;
+4. pushes the packages to nuget.org.
+
+The GitHub Release holds:
 - one self-contained bundle per platform (`karu-<version>-<rid>.zip` or `.tar.gz`, with `bin/karu`, `bin/karu-runtime`, `web/` and `schemas/`);
 - seven NuGet packages: the six extension SDK packages (`Karu.Extensions.*`, `Karu.Model`, `Karu.Metamodel`) and the CLI as a .NET tool, `Karu.Cli` (ADR-0040);
 - `SHA256SUMS.txt`.
 
-After the GitHub Release, the `nuget` job pushes the same seven packages to nuget.org (ADR-0039). Each bundle and the packages are smoke-tested by `tools/release-smoke.cs` first (see [tools/README.md](tools/README.md)). Run the workflow by hand (Actions > Release > Run workflow) for a dry run that only uploads workflow artifacts. Both executables print their version with `--version`; local builds report `0.0.0-dev`.
+After the GitHub Release, the `nuget` job pushes the same seven packages to nuget.org (ADR-0039). Each bundle and the packages are smoke-tested by `tools/release-smoke.cs` first (see [tools/README.md](tools/README.md)). Both executables print their version with `--version`; local builds report `0.0.0-dev`.
+
+- **Dry run.** Check **dry_run** to build and smoke-test without publishing: no tag, no GitHub Release, no nuget.org. It works on any branch, so you can try a branch before merging it. The files are uploaded as workflow artifacts.
+- **A run fails before the release.** Nothing was published and no tag exists. Fix `main` and run the same version again.
+- **The `nuget` job fails.** Rerun it (Re-run failed jobs) once the cause is fixed. The GitHub Release and the tag stay as they are.
+- **Don't create releases or `v*` tags by hand.** A pushed tag starts nothing, and an existing tag blocks that version: the run refuses it.
 
 ### Publishing to nuget.org
 
 The `nuget` job uses [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): it trades the job's GitHub OIDC token for a nuget.org API key that lasts one hour, so no API key is stored. Set it up once, by hand:
 
 1. On nuget.org, sign in, open your user name > **Trusted Publishing** and add a policy: repository owner `karthicksundararajan`, repository `karu`, workflow file `release.yml` (the file name only), environment `nuget`. Pick the owner (you or an organisation) that will own the `Karu.*` packages. If you narrow the policy to package names, the pattern must cover all seven, `Karu.Cli` included.
-2. On GitHub, open the repository's Settings > Environments and create the environment `nuget`. Add the environment secret `NUGET_USER` with the nuget.org profile name (not the email address) of the user who created the policy. Optionally, limit deployments to tags matching `v*` and add required reviewers to approve each publish. A private repository on the GitHub Free plan has no environments: add `NUGET_USER` as a repository secret instead (Settings > Secrets and variables > Actions), and leave the policy's environment empty.
-3. Tag a release within 7 days. A new policy is only temporarily active until its first successful publish. If the window passes, restart it on nuget.org.
+2. On GitHub, open the repository's Settings > Environments and create the environment `nuget`. Add the environment secret `NUGET_USER` with the nuget.org profile name (not the email address) of the user who created the policy. Optionally, limit deployments to the branch `main` and add required reviewers to approve each publish. A private repository on the GitHub Free plan has no environments: add `NUGET_USER` as a repository secret instead (Settings > Secrets and variables > Actions), and leave the policy's environment empty.
+3. Run a release within 7 days. A new policy is only temporarily active until its first successful publish. If the window passes, restart it on nuget.org.
 
 If the job fails, fix the cause and rerun it (Re-run failed jobs). `--skip-duplicate` skips the packages that were already pushed. A version on nuget.org cannot be deleted, only unlisted.
 

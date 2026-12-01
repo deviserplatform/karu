@@ -29,10 +29,10 @@ ADR-0029 ships the six extension SDK packages as `.nupkg` files on each GitHub R
 
 Chosen option: "nuget.org with trusted publishing", following [Trusted Publishing on nuget.org](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing).
 
-* **Job.** `.github/workflows/release.yml` gets a sixth job, `nuget`. It runs only for a pushed tag, after the `release` job has created the GitHub Release, and pushes the `packages` artifact of the same run. It does not check out or build anything.
+* **Job.** `.github/workflows/release.yml` gets a sixth job, `nuget`. It runs only for a release (a pushed tag; since ADR-0041, a run that is not a dry run), after the `release` job has created the GitHub Release, and pushes the `packages` artifact of the same run. It does not check out or build anything.
 * **Authentication.** The job has `id-token: write` (and `contents: read`), nothing more. `NuGet/login` (pinned by commit, v1.2.0) exchanges the job's GitHub OIDC token for a nuget.org API key that is valid for one hour. The key is requested right before the push, masked in the log, and handed to `dotnet nuget push` through `env`.
 * **Policy.** On nuget.org, a trusted publishing policy names repository owner `karthicksundararajan`, repository `karu`, workflow file `release.yml` and environment `nuget`. Only that workflow file, running in that environment, can publish.
-* **Environment.** The GitHub environment `nuget` holds the one secret, `NUGET_USER`: the nuget.org profile name (not the email address) of the user who created the policy. A deployment rule can limit the environment to `v*` tags, and required reviewers can gate each publish.
+* **Environment.** The GitHub environment `nuget` holds the one secret, `NUGET_USER`: the nuget.org profile name (not the email address) of the user who created the policy. A deployment rule can limit the environment to `v*` tags (to the branch `main` since ADR-0041), and required reviewers can gate each publish.
 * **Idempotent.** The push uses `--skip-duplicate`, so rerunning the job after a partial failure publishes the rest and skips what is already there.
 * **Order.** The GitHub Release comes first. A nuget.org version cannot be deleted, only unlisted, so it is pushed last, once everything else succeeded.
 * **Prereleases.** A `-suffix` tag publishes prerelease packages. NuGet hides them unless a consumer asks for prereleases.
