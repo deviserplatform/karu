@@ -67,10 +67,11 @@ Git decides what a trailer is: `Requested-by: <value>` in the last paragraph of 
 
 ## Release smoke test
 
-Checks a release bundle or the extension SDK packages before `.github/workflows/release.yml` publishes them (ADR-0029). Run it from the repository root after building the model's extension projects.
+Checks a release bundle, the extension SDK packages or the CLI tool package before `.github/workflows/release.yml` publishes them (ADR-0029, ADR-0040). Run it from the repository root after building the model's extension projects.
 
     dotnet run tools/release-smoke.cs -- bundle <bundle-dir> <model-dir> [--version <v>]
     dotnet run tools/release-smoke.cs -- packages <feed-dir> <model-dir> --version <v>
+    dotnet run tools/release-smoke.cs -- tool <feed-dir> <model-dir> --version <v>
 
 `bundle`:
 1. Checks the layout: `bin/karu`, `bin/karu-runtime` (`.exe` on Windows), `web/index.html`, `schemas/manifest.schema.json`, `LICENSE` and `README.txt`.
@@ -88,8 +89,13 @@ Checks a release bundle or the extension SDK packages before `.github/workflows/
 4. Replaces each extension project's `ProjectReference` into `src/Karu.*` with a `PackageReference` at `<v>`.
 5. Runs `dotnet build` on the extension projects and `dotnet test` on the `*.Tests` projects. NuGet caches are private to the run, and packages other than Karu's come from nuget.org.
 
+`tool`:
+1. Checks that the feed folder holds `Karu.Cli.<v>.nupkg`.
+2. Installs it with `dotnet tool install --tool-path` into a temporary folder, from the feed only (a `NuGet.Config` that clears every other source) and with private NuGet caches. When `DOTNET_ROOT` is not set, the tool runs on the dotnet that installed it.
+3. Runs the installed `karu` with `--version`, then `validate`, `migrations check` and `migrate --database <temporary file>` on the model, as `bundle` does.
+
 Exit codes:
-- Exit 0: prints one `ok ...` line per step, then `release smoke passed: bundle` or `release smoke passed: packages <v>`.
+- Exit 0: prints one `ok ...` line per step, then `release smoke passed: bundle`, `release smoke passed: packages <v>` or `release smoke passed: tool <v>`.
 - Exit 1: one `missing <file>` line per missing file, or the failing step with its process output, then `release smoke failed: <reason>`.
 - Exit 2: usage error.
 

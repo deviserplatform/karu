@@ -26,13 +26,13 @@ Files:
 - `tools/README.md` (the `tool` mode)
 - `tests/Karu.Tools.Tests/ReleaseSmokeTests.cs`
 
-- [ ] 1.1 Make `Karu.Cli` a tool package. `dotnet pack src/Karu.Cli` builds with `TreatWarningsAsErrors`, and the package holds `tools/net10.0/any/karu.dll`, the SQLite native libraries and `README.md`.
-- [ ] 1.2 Add the `tool` mode with the shared `CliChecks`. The `bundle` mode's output and exit codes are unchanged.
-- [ ] 1.3 Tests:
+- [x] 1.1 Make `Karu.Cli` a tool package. `dotnet pack src/Karu.Cli` builds with `TreatWarningsAsErrors`, and the package holds `tools/net10.0/any/karu.dll`, the SQLite native libraries and `README.md`.
+- [x] 1.2 Add the `tool` mode with the shared `CliChecks`. The `bundle` mode's output and exit codes are unchanged.
+- [x] 1.3 Tests:
   - the usage lists `tool`;
   - `tool` without `--version` exits 2;
   - a feed without `Karu.Cli.<v>.nupkg` names it and exits 1.
-- [ ] 1.4 Local end-to-end run: build the two sample extension projects, pack with `-p:Version=9.9.9` into a temporary folder, and run `dotnet run tools/release-smoke.cs -- tool <folder> samples/backoffice --version 9.9.9`. It passes.
+- [x] 1.4 Local end-to-end run: build the two sample extension projects, pack with `-p:Version=9.9.9` into a temporary folder, and run `dotnet run tools/release-smoke.cs -- tool <folder> samples/backoffice --version 9.9.9`. It passes.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Tools.Tests --filter "FullyQualifiedName~ReleaseSmoke"`, then 1.4.
 

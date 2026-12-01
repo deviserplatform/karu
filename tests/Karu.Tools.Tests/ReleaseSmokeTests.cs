@@ -11,7 +11,7 @@ public sealed class BundleFactAttribute : FactAttribute
     }
 }
 
-/// <summary>tools/release-smoke.cs (ADR-0029, release-packaging spec).</summary>
+/// <summary>tools/release-smoke.cs (ADR-0029, ADR-0040, release-packaging spec).</summary>
 [Collection("tools")]
 public sealed class ReleaseSmokeTests : IDisposable
 {
@@ -25,7 +25,7 @@ public sealed class ReleaseSmokeTests : IDisposable
     [Fact]
     public void Usage_errors_exit_2()
     {
-        foreach (var args in new[] { Array.Empty<string>(), ["bundle", _temp], ["publish", _temp, Sample], ["bundle", _temp, Sample, "--extra"], ["packages", _temp, Sample] })
+        foreach (var args in new[] { Array.Empty<string>(), ["bundle", _temp], ["publish", _temp, Sample], ["bundle", _temp, Sample, "--extra"], ["packages", _temp, Sample], ["tool", _temp, Sample] })
         {
             var r = ToolRunner.Run("release-smoke", args);
             Assert.True(r.ExitCode == 2, $"{string.Join(' ', args)}: {r.Output}");
@@ -34,6 +34,10 @@ public sealed class ReleaseSmokeTests : IDisposable
         var help = ToolRunner.Run("release-smoke", "--help");
         Assert.Equal(0, help.ExitCode);
         Assert.Contains("release-smoke packages <feed-dir> <model-dir> --version <v>", help.Stdout);
+        Assert.Contains("release-smoke tool <feed-dir> <model-dir> --version <v>", help.Stdout);
+
+        var tool = ToolRunner.Run("release-smoke", "tool", _temp, Sample);
+        Assert.Contains("(tool needs --version <v>)", tool.Stderr);
     }
 
     [Fact]
@@ -62,6 +66,18 @@ public sealed class ReleaseSmokeTests : IDisposable
         foreach (var package in new[] { "Karu.Extensions.Generator", "Karu.Extensions.Testing", "Karu.Model", "Karu.Extensions", "Karu.Metamodel" })
             Assert.Contains($"missing {package}.1.2.3.nupkg", r.Stdout);
         Assert.DoesNotContain("missing Karu.Extensions.Sdk.", r.Stdout);
+    }
+
+    [Fact]
+    public void A_feed_without_the_cli_tool_at_the_version_names_it_and_installs_nothing()
+    {
+        File.WriteAllText(Path.Combine(_temp, "Karu.Cli.1.2.2.nupkg"), "");
+        File.WriteAllText(Path.Combine(_temp, "Karu.Extensions.Sdk.1.2.3.nupkg"), "");
+        var r = ToolRunner.Run("release-smoke", "tool", _temp, Sample, "--version", "1.2.3");
+        Assert.Equal(1, r.ExitCode);
+        Assert.Contains("missing Karu.Cli.1.2.3.nupkg", r.Stdout);
+        Assert.DoesNotContain("ok dotnet tool install", r.Stdout);
+        Assert.Contains("release smoke failed: feed", r.Stdout);
     }
 
     [Fact]

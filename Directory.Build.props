@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <!-- Release metadata (ADR-0029). The release workflow passes -p:Version from the vX.Y.Z tag; local builds report
-       0.0.0-dev. Only the six extension SDK packages set IsPackable=true. -->
+       0.0.0-dev. Only the six extension SDK packages and the CLI tool Karu.Cli (ADR-0040) set IsPackable=true. -->
   <PropertyGroup>
     <Version>0.0.0-dev</Version>
     <Authors>Karu contributors</Authors>
