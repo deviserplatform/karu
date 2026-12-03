@@ -79,8 +79,8 @@ Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Tools.Tests` (t
 
 Dependencies: after the merge to `main`.
 
-- [ ] 4.1 Run Release through `workflow_dispatch` on `main`. `packages` passes, including the CLI tool smoke test.
-- [ ] 4.2 Release the next version: push the `v*` tag, or, once add-dispatch-release is merged, run Release with the version. `nuget` pushes seven packages. On a clean machine, `dotnet tool install --global Karu.Cli --version <v>` then `karu --version` prints `<v>`.
-- [ ] 4.3 Set ADR-0039 and ADR-0040 to accepted, then archive this change.
+- [x] 4.1 Run Release through `workflow_dispatch` on `main`. `packages` passes, including the CLI tool smoke test.
+- [x] 4.2 Release the next version: push the `v*` tag, or, once add-dispatch-release is merged, run Release with the version. `nuget` pushes seven packages. On a clean machine, `dotnet tool install --global Karu.Cli --version <v>` then `karu --version` prints `<v>`.
+- [x] 4.3 Set ADR-0039 and ADR-0040 to accepted, then archive this change.
 
 Test: the workflow run in 4.1, then 4.2 by hand.
