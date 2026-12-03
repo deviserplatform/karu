@@ -52,3 +52,4 @@ Chosen option: "A. One file per layer, per feature", because per-layer files let
 * Source: design plan decision D1, [../design/karu-design-plan.md](../design/karu-design-plan.md). Needed by: Phase 0.
 * Related: ADR-0007 (default UI), ADR-0009 (domain concepts inside the application model).
 * Amended 2026-10-29 with the Phase 0 spike findings: [spikes/yaml-validator/FINDINGS.md](../../spikes/yaml-validator/FINDINGS.md).
+* Amended 2026-12-03 with change add-storage-mapping (proposed, ADR-0042): `infra/storage/<feature>.yaml` is the first per-feature infrastructure file. It is named after a feature listed in `app.yaml` and maps that feature's entities to existing tables; the application file never refers to it.
