@@ -7,12 +7,18 @@ platform compiles sees only live records, and unique values are unique among liv
 ## Requirements
 
 ### Requirement: Platform deletedAt field
-Every entity SHALL have a platform field `deletedAt` of type datetime (UTC), nullable and read-only, placed
-directly after `id` and stored in column `deleted_at`. A record is live while `deletedAt` is null.
+Every managed entity SHALL have a platform field `deletedAt` of type datetime (UTC), nullable and read-only, placed
+directly after `id` and stored in column `deleted_at`. A record is live while `deletedAt` is null. A mapped entity has
+no `deletedAt` field; its storage file's soft-delete strategy decides which rows are live.
 
 #### Scenario: Product fields
 - **WHEN** the metamodel is built for the pilot model
 - **THEN** `Catalogue.Product` has `id` first and `deletedAt` second, typed datetime, not required and read-only, mapped to column `deleted_at`
+
+#### Scenario: Mapped entity fields
+- **GIVEN** `Sales.Order` mapped with `softDelete: { column: CancelledAt, kind: timestamp }`
+- **WHEN** the metamodel is built
+- **THEN** `Sales.Order` has `id` first, followed by its declared fields, and no field `deletedAt`
 
 ### Requirement: deletedAt is reserved
 A field MUST NOT be declared with the name `deletedAt`; doing so MUST be an error at the field name saying the
@@ -37,17 +43,23 @@ it. A create request that contains `deletedAt` MUST be rejected with code `readO
 
 ### Requirement: Reads see live records only
 Every list, count, named query, lookup, reference check and uniqueness check the platform compiles MUST exclude
-records whose `deletedAt` is set. The condition MUST apply to the root entity before any other condition, and no
-request parameter can remove it.
+records that are not live: a set `deletedAt` for managed entities, and the soft-delete strategy for mapped ones. The
+condition MUST apply to the root entity before any other condition, and no request parameter can remove it.
 
 #### Scenario: Deleted product not listed
 - **GIVEN** three products, one of which has `deletedAt` set by SQL
 - **WHEN** a client lists products and runs `AllProducts`
 - **THEN** both return two items and `total` 2
 
+#### Scenario: Flagged mapped product not listed
+- **GIVEN** mapped `Sales.Product` with a flag soft delete on `is_deleted` and three products, one with `is_deleted` true
+- **WHEN** a client lists products and looks up products by name
+- **THEN** both return two items
+
 ### Requirement: Unique among live records
-A unique field SHALL be unique among live records only. Its index MUST be a partial unique index covering rows
-whose `deleted_at` is null, so a deleted record does not block its value.
+A unique field SHALL be unique among live records only. For a managed entity its index MUST be a partial unique index
+covering rows whose `deleted_at` is null, so a deleted record does not block its value. Mapped entities are checked by
+the platform, as storage-mapping describes.
 
 #### Scenario: Reuse a deleted SKU
 - **GIVEN** a product with SKU `TV-55-OLED` whose `deletedAt` is set
@@ -60,8 +72,9 @@ whose `deleted_at` is null, so a deleted record does not block its value.
 - **THEN** the response is 422 with code `unique` on `sku`
 
 ### Requirement: Delete keeps the row
-Deleting a record SHALL set its `deletedAt` to the current UTC time and change nothing else. The row MUST stay in its
-table, and from then on every compiled read treats it as deleted.
+Deleting a record of a managed entity SHALL set its `deletedAt` to the current UTC time and change nothing else. The
+row MUST stay in its table, and from then on every compiled read treats it as deleted. A mapped entity deletes as its
+storage file's delete strategy says.
 
 #### Scenario: Row kept after delete
 - **GIVEN** product 7 with SKU `TV-55-OLED`

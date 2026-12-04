@@ -1,0 +1,177 @@
+# mapped-schema-check Specification
+
+## Purpose
+Checks every mapped entity against the live database before Karu serves it, so a mapping that does not fit the
+existing tables fails at startup, in scenario runs or in CI, never on a user's request.
+
+## Requirements
+
+### Requirement: Mapped entities checked against the database
+The mapped schema check SHALL compare each mapped entity with the schema read from the selected data source and report
+errors and warnings that name the entity, the table and the column. A model without mapped entities MUST NOT read the
+schema and reports nothing.
+
+#### Scenario: Fixture matches the sample
+- **GIVEN** `samples/legacy-orders` and a database built by its fixture script, on SQLite or PostgreSQL
+- **WHEN** the check runs
+- **THEN** it reports no errors
+
+#### Scenario: Pilot model has nothing to check
+- **GIVEN** the pilot model, which has no mapped entities
+- **WHEN** the runtime starts
+- **THEN** the database schema is not read and startup behaves as before
+
+### Requirement: Tables, columns and types
+The check MUST report an error when a mapped table or view is missing, a mapped column (key, field, owner or soft
+delete) is missing, a column's type family does not fit the field type, or a declared physical `type` of the active
+dialect differs from the column's native type. A column narrower than the model (length, precision) is a warning.
+
+#### Scenario: Missing column
+- **GIVEN** the legacy-orders fixture with column `ShipCity` dropped from `Orders`
+- **WHEN** the check runs
+- **THEN** it reports an error naming `Sales.Order`, `Orders` and `ShipCity`
+
+#### Scenario: Incompatible type
+- **GIVEN** a mapped decimal field on a column of family text
+- **WHEN** the check runs
+- **THEN** it reports an error saying the column is text and the field is decimal
+
+#### Scenario: Declared type differs
+- **GIVEN** a storage file with `dialect: postgresql` and `orderDate: { column: OrderDate, type: timestamptz }`, and `OrderDate` of type `timestamp`
+- **WHEN** the check runs on PostgreSQL
+- **THEN** it reports an error saying the declared type is timestamptz and the column is timestamp without time zone
+
+#### Scenario: Declared type ignored on another dialect
+- **GIVEN** the same storage file
+- **WHEN** the check runs on SQLite
+- **THEN** the declared type is not compared
+
+#### Scenario: Shorter text column
+- **GIVEN** a field `companyName` with `max: 60` mapped to a `varchar(40)` column
+- **WHEN** the check runs
+- **THEN** it reports a warning saying values longer than 40 characters cannot be stored
+
+### Requirement: PostgreSQL timestamps without time zone
+On PostgreSQL, a datetime field or timestamp soft-delete column on a `timestamp without time zone` column MUST declare
+`type: timestamp` in a storage file with `dialect: postgresql` (error otherwise). Such a column SHALL hold UTC wall-clock
+time: values are written as UTC without an offset and read back as UTC.
+
+#### Scenario: Undeclared timestamp column
+- **GIVEN** `orderDate: OrderDate` without a `type`, and `OrderDate` of type `timestamp` on PostgreSQL
+- **WHEN** the check runs on PostgreSQL
+- **THEN** it reports an error saying `OrderDate` has no time zone and the mapping must declare `type: timestamp`
+
+#### Scenario: UTC round trip
+- **GIVEN** `orderDate: { column: OrderDate, type: timestamp }`
+- **WHEN** a client creates an order with `orderDate` `2026-10-28T09:05:00+01:00` on PostgreSQL
+- **THEN** the column holds `2026-10-28 08:05:00` and the order reads back with `orderDate` `2026-10-28T08:05:00Z`
+
+### Requirement: Nullability
+For a writable entity the check MUST report an error when an optional field is on a `NOT NULL` column without a
+default, because a create without the field would fail. A required field on a nullable column is a warning.
+
+#### Scenario: Optional field on a not-null column
+- **GIVEN** an optional field `contactName` mapped to a `NOT NULL` column without a default on a writable entity
+- **WHEN** the check runs
+- **THEN** it reports an error naming the field and the column
+
+### Requirement: Keys and generation
+The key column MUST be the table's primary key or be covered by a unique index (error otherwise); a unique index but no
+primary key is a warning. For a writable entity `identity` MUST find an identity, serial or rowid column, `sequence` an
+existing sequence, and `default` a column default or identity. A view's key is not checked.
+
+#### Scenario: Key is not unique
+- **GIVEN** a mapped entity whose id column is neither the primary key nor covered by a unique index
+- **WHEN** the check runs
+- **THEN** it reports an error saying the key column does not identify one row
+
+#### Scenario: Identity expected
+- **GIVEN** `generate: identity` on a writable entity whose key column has no identity and no default
+- **WHEN** the check runs
+- **THEN** it reports an error saying the database does not generate the key
+
+#### Scenario: Missing sequence
+- **GIVEN** `generate: { sequence: employee_seq }` and no such sequence on PostgreSQL
+- **WHEN** the check runs
+- **THEN** it reports an error naming `employee_seq`
+
+### Requirement: Foreign keys of references
+For a reference between mapped entities, a database foreign key on its column that points at another table MUST be an
+error, and a missing foreign key is a warning.
+
+#### Scenario: Foreign key to another table
+- **GIVEN** `Sales.Order.customer` mapped to `CustomerID`, and a foreign key from `Orders.CustomerID` to table `employees`
+- **WHEN** the check runs
+- **THEN** it reports an error saying the reference targets `Customers` but the foreign key points at `employees`
+
+### Requirement: Unmapped columns, views and soft-delete columns
+An unmapped `NOT NULL` column without a default on a writable entity MUST be an error; other unmapped columns not in
+`ignore` are notes. A writable entity on a view is a warning. A soft-delete column MUST be datetime for `timestamp`
+and boolean (SQLite integer) for `flag`.
+
+#### Scenario: Required unmapped column
+- **GIVEN** a writable `Customer` and a `NOT NULL` column `Region` without a default that the mapping neither lists nor ignores
+- **WHEN** the check runs
+- **THEN** it reports an error saying creates would fail because `Region` is required
+
+#### Scenario: Ignored column
+- **GIVEN** `Customer` with `ignore: [RowVersion]` and column `RowVersion NOT NULL DEFAULT 1`
+- **WHEN** the check runs
+- **THEN** it reports nothing about `RowVersion`
+
+#### Scenario: Writable entity on a view
+- **GIVEN** an entity mapped to view `product_sales` without `readOnly: true`
+- **WHEN** the check runs
+- **THEN** it reports a warning saying the entity is writable but `product_sales` is a view
+
+#### Scenario: Flag column of the wrong type
+- **GIVEN** `softDelete: { column: is_deleted, kind: flag }` and `is_deleted` of family text
+- **WHEN** the check runs
+- **THEN** it reports an error saying a flag column must be boolean
+
+### Requirement: Startup check of mapped entities
+At startup the runtime SHALL run the check on the selected data source after the migration status check. Any error
+MUST stop startup with exit code 3 and print every error; warnings and notes MUST be logged, and startup continues.
+
+#### Scenario: Startup on a broken mapping
+- **GIVEN** `samples/legacy-orders` on a SQLite database where table `order_items` is missing
+- **WHEN** the runtime starts
+- **THEN** it exits with code 3 and prints an error naming `Sales.OrderItem` and `order_items`
+
+#### Scenario: Startup with warnings
+- **GIVEN** a mapping whose only finding is a missing foreign key
+- **WHEN** the runtime starts
+- **THEN** it serves the API and its log holds a warning naming the reference
+
+### Requirement: Verify command
+`karu db verify <folder> [--datasource <name>]` SHALL validate the model, select the data source as `karu migrate`
+does, run the check, print one line per finding with its severity, and exit 1 on any error, 0 otherwise with
+`mapped tables match the model`. It MUST NOT write to the database.
+
+#### Scenario: Verify the sample
+- **GIVEN** `samples/legacy-orders` with its SQLite database built from `fixtures/sqlite.sql`
+- **WHEN** `karu db verify samples/legacy-orders` runs
+- **THEN** it exits 0 and prints `mapped tables match the model`
+
+#### Scenario: Verify a PostgreSQL data source
+- **GIVEN** the legacy-orders fixture loaded into the PostgreSQL database that `KARU_TEST_POSTGRES` names
+- **WHEN** `karu db verify samples/legacy-orders --datasource postgres` runs with the data source's variable set
+- **THEN** it exits 0
+
+#### Scenario: Verify finds an error
+- **GIVEN** the SQLite database with `Orders.ShipCity` dropped
+- **WHEN** `karu db verify samples/legacy-orders` runs
+- **THEN** it exits 1 with an `error` line naming `Orders` and `ShipCity`
+
+#### Scenario: Usage error
+- **WHEN** `karu db verify` runs without a folder, or `karu db` runs with an unknown subcommand
+- **THEN** it exits 2 with the usage text
+
+### Requirement: Connection secrets never printed
+The check, the verify command and the startup messages MUST NOT print a connection string or any part of it, including
+when the server cannot be reached.
+
+#### Scenario: Unreachable server
+- **GIVEN** data source `postgres` whose connection string contains a password and points at a port where no server listens
+- **WHEN** `karu db verify <folder> --datasource postgres` runs
+- **THEN** it exits 1 saying data source `postgres` cannot be reached, and the output contains no part of the connection string
