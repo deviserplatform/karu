@@ -80,6 +80,19 @@ jobs:
         run: dotnet run --no-build --project src/Karu.Cli -- migrations check samples/backoffice
       - name: Run sample scenarios
         run: dotnet run --no-build --project src/Karu.Cli -- test samples/backoffice
+      - name: Validate legacy-orders sample model
+        run: dotnet run --no-build --project src/Karu.Cli -- validate samples/legacy-orders
+      - name: Check legacy-orders model style
+        run: dotnet run --no-build --project src/Karu.Cli -- fmt --check samples/legacy-orders
+      - name: Run legacy-orders scenarios
+        run: dotnet run --no-build --project src/Karu.Cli -- test samples/legacy-orders
+      - name: Build legacy-orders fixture database
+        run: |
+          rm -f samples/legacy-orders/data/legacy-orders.db
+          mkdir -p samples/legacy-orders/data
+          python3 -c "import sqlite3; c = sqlite3.connect('samples/legacy-orders/data/legacy-orders.db'); c.executescript(open('samples/legacy-orders/fixtures/sqlite.sql').read()); c.commit(); c.close()"
+      - name: Verify legacy-orders mapping against the fixture database
+        run: dotnet run --no-build --project src/Karu.Cli -- db verify samples/legacy-orders
 
   web:
     name: web

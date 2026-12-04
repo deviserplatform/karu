@@ -48,4 +48,41 @@ public class NamingTests
         Assert.Contains("reserved", ex.Message);
         Assert.Throws<ArgumentException>(() => Naming.Column("karuFlag"));
     }
+
+    [Theory]
+    [InlineData("Orders")]
+    [InlineData("OrderID")]
+    [InlineData("_x")]
+    [InlineData("a$b")]
+    [InlineData("order_items")]
+    public void MappedNamesKeepTheirCase(string name)
+    {
+        Naming.EnsureMappedName(name, "table");
+        Assert.True(Naming.IsMappedName(name));
+    }
+
+    [Theory]
+    [InlineData("karu_x", "reserved")]
+    [InlineData("KARU_Orders", "reserved")]
+    [InlineData("Karu_Orders", "reserved")]
+    [InlineData("sales.Orders", "dot")]
+    [InlineData("1abc", "Unsafe")]
+    [InlineData("a b", "Unsafe")]
+    [InlineData("", "Unsafe")]
+    [InlineData("a-b", "Unsafe")]
+    public void MappedNamesRejected(string name, string reason)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => Naming.EnsureMappedName(name, "table"));
+        Assert.Contains(reason, ex.Message);
+        Assert.False(Naming.IsMappedName(name));
+    }
+
+    [Fact]
+    public void MappedNameLimitIs63Bytes()
+    {
+        Naming.EnsureMappedName(new string('a', 63), "column");
+        Assert.Throws<ArgumentException>(() => Naming.EnsureMappedName(new string('a', 64), "column"));
+        // Letters are ASCII only, so the byte limit and the character limit agree.
+        Assert.Contains("63", Naming.MappedNameProblem(new string('b', 64)));
+    }
 }

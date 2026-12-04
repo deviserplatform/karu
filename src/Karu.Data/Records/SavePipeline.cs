@@ -109,6 +109,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         // Step 1: reference checks join the other field errors (design D4); so do the items of the collections. Then the
         // snapshots are copied from the references (add-reference-snapshot D3).
         CheckReferences(scope, entity, validation, errors);
+        CheckUnique(scope, entity, validation.Values, null, errors);
         var plan = Aggregates.Validate(scope, entity, submission, null, errors);
         if (errors.Count > 0) return Invalid(InFieldOrder(entity.Fields, errors, entity.Children));
         validation = WithSnapshots(scope, entity, validation, null, trusted, errors);
@@ -191,6 +192,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         // A reference is checked against its refWhen only when the update changes it (add-reference-snapshot D6).
         var before = NeedsBefore(entity) ? Reader.Read(connection, tx, entity, id) : null;
         CheckReferences(scope, entity, validation, errors, before);
+        CheckUnique(scope, entity, validation.Values, id, errors);
         // The submitted collections against the stored live children (ids, references, field rules). A collection whose
         // readonlyWhen holds on the stored root refuses a changed array (409), before the child rules run; the entity-level
         // readonlyWhen above has already refused the whole update.
@@ -267,6 +269,11 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (command?.Handler is not null || subscribers.Count > 0) Calculations.Require(entity, null, command?.Handler, subscribers);
         var (connection, tx) = (scope.Connection, scope.Transaction);
 
+        // A mapped entity may be read-only or have deletes disabled (the API answers 405 first; this guards other callers).
+        if (!entity.DeleteAllowed)
+            return WriteOutcome.Failed(WriteStatus.Disabled, [entity.Storage.ReadOnly
+                ? new FieldError(null, "readOnlyEntity", $"{entity.Label.Text} is read-only.")
+                : new FieldError(null, "deleteDisabled", $"{entity.Label.Text} cannot be deleted.")]);
         if (!Exists(connection, tx, entity, id)) return NotFound();
         if (ActionConditions.Delete(model, entity) is { } condition && !Matches(connection, tx, entity, id, condition))
             return WriteOutcome.Failed(WriteStatus.NotAvailable, [StandardNotAvailable("Delete", entity, id)]);
@@ -308,10 +315,29 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var now = DateTime.UtcNow;
         var deletedAt = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
         var approvalBefore = ApprovalHooks?.Before(scope, entity, id);
-        var delete = dialect.Writes.SoftDelete(entity, id, dialect.Values.ToDb(entity.DeletedAt, deletedAt)!);
-        if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
-        // The live children follow with the same deleted_at, in the same transaction (add-children-and-value-objects D5).
-        var cascaded = Aggregates.Cascade(scope, entity, id, deletedAt);
+        // Soft (any kind): the root first, then the live children with the same time (add-children-and-value-objects D5).
+        // Hard (add-storage-mapping D8, D10): the children first, then the row; a foreign key that still references a row
+        // refuses the delete, and the owner rolls everything back.
+        List<(EntityDef Entity, long Id)> cascaded;
+        try
+        {
+            if (entity.HasDeletedAt || entity.SoftDelete.IsSoft)
+            {
+                var delete = dialect.Writes.SoftDelete(entity, id, SoftDeleteValue(entity, deletedAt));
+                if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
+                cascaded = Aggregates.Cascade(scope, entity, id, deletedAt);
+            }
+            else
+            {
+                cascaded = Aggregates.Cascade(scope, entity, id, deletedAt);
+                var delete = dialect.Writes.HardDelete(entity, id);
+                if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
+            }
+        }
+        catch (DbException ex) when (dialect.Errors.TryMapForeignKey(ex))
+        {
+            return WriteOutcome.Failed(WriteStatus.Referenced, [new FieldError(null, "referenced", ReferencedOutside)]);
+        }
 
         // Step 6 (group 8): the audit entries (D11: the root's, then each cascaded child's), then the explicit delete
         // command's events, from the record before the delete.
@@ -322,6 +348,33 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var eventErrors = FireEvents(scope.WithCause(entryId), command, entity, id, NoInput, before);
         if (eventErrors.Count > 0) return Invalid(eventErrors);
         return WriteOutcome.Ok(id);
+    }
+
+    /// <summary>The 409 <c>referenced</c> message of a hard delete a database foreign key refuses (add-storage-mapping D1 item 14).</summary>
+    internal const string ReferencedOutside = "This record is referenced by other rows in the database.";
+
+    /// <summary>The deletion value of <paramref name="entity"/>'s soft delete in storage form: the platform
+    /// <c>deletedAt</c> of a managed entity, else the mapped strategy's value (add-storage-mapping D8).</summary>
+    internal object SoftDeleteValue(EntityDef entity, DateTime utcNow) =>
+        entity.HasDeletedAt ? dialect.Values.ToDb(entity.DeletedAt, utcNow)! : dialect.Values.ToSoftDeleteDb(entity, utcNow);
+
+    /// <summary>
+    /// The uniqueness pre-check of a mapped entity (add-storage-mapping D1 item 3): for each unique field with a value in
+    /// <paramref name="values"/>, a live row with the same value other than <paramref name="id"/> adds a <c>unique</c> error.
+    /// Managed entities have a partial unique index instead.
+    /// </summary>
+    internal void CheckUnique(SaveScope scope, EntityDef entity, IReadOnlyDictionary<string, object?> values, long? id, List<FieldError> errors)
+    {
+        if (!entity.IsMapped) return;
+        foreach (var field in entity.Fields.Where(f => f.Unique && f.Name != entity.Id.Name && f.Type != FieldType.Value))
+        {
+            if (!values.TryGetValue(field.Name, out var value) || value is null) continue;
+            if (errors.Any(e => e.Field == field.Name)) continue;
+            if (dialect.Values.ToDb(field, value) is not { } stored) continue;
+            var count = dialect.QueryCompiler.Compile(QueryResolver.UniqueCount(entity, field, stored, id)).Count;
+            if (Convert.ToInt64(scope.Connection.ExecuteScalar(count.Sql, Params(count), scope.Transaction), Inv) > 0)
+                errors.Add(new FieldError(field.Name, "unique", $"{field.Label.Text} is already used."));
+        }
     }
 
     /// <summary>The stored runs of idempotent commands (add-idempotent-commands D4); null disables replay handling
@@ -587,7 +640,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             }
             if (name == entity.Id.Name) throw HandlerFailed(handler, $"the handler changed '{name}', the record id.");
             var field = entity.Field(name);
-            if (field is null || field.Name == entity.DeletedAt.Name)
+            if (field is null || (entity.HasDeletedAt && field.Name == entity.DeletedAt.Name))
                 throw HandlerFailed(handler, $"the handler changed '{name}', which '{entity.QualifiedName}' does not have.");
             if (field.IsComputed) throw HandlerFailed(handler, $"the handler changed '{name}', which is computed.");
             if (write is null) throw HandlerFailed(handler, $"a delete handler cannot change the record; it changed '{name}'.");

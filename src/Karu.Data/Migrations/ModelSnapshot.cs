@@ -37,8 +37,9 @@ public sealed record ModelSnapshot(IReadOnlyList<SnapshotTable> Tables)
 
     public static ModelSnapshot Empty { get; } = new([]);
 
+    /// <summary>Managed entities only: a mapped entity's table is not Karu's to create (add-storage-mapping D14).</summary>
     public static ModelSnapshot From(IEnumerable<EntityDef> entities) =>
-        new([.. entities.Select(e => new SnapshotTable(
+        new([.. entities.Where(e => !e.IsMapped).Select(e => new SnapshotTable(
             e.QualifiedName, e.Table,
             [.. e.Fields.SelectMany(f => f.ValueObject is not null
                 ? f.Parts.Select(part => (Field: part, Name: f.StorageName(part), Owner: false))

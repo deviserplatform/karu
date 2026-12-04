@@ -163,7 +163,8 @@ folder you open in VS Code. With a copy in `schemas/`:
     "schemas/datasources.schema.json": ["infra/datasources.yaml"],
     "schemas/identity.schema.json": ["infra/identity.yaml"],
     "schemas/jobs.schema.json": ["infra/jobs.yaml"],
-    "schemas/notifications.schema.json": ["infra/notifications.yaml"]
+    "schemas/notifications.schema.json": ["infra/notifications.yaml"],
+    "schemas/storage.schema.json": ["infra/storage/*.yaml"]
   },
   "yaml.yamlVersion": "1.2",
   "yaml.validate": true,

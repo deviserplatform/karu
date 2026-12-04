@@ -1,8 +1,10 @@
 namespace Karu.Metamodel;
 
 /// <summary>The resolved target of a reference field: the target entity's qualified name (e.g. Catalogue.Brand) and
-/// table. Strings instead of an <see cref="EntityDef"/>, so self references do not create object cycles.</summary>
-public sealed record ReferenceTarget(string QualifiedName, string Table);
+/// table. Strings instead of an <see cref="EntityDef"/>, so self references do not create object cycles. A mapped target
+/// also carries its <paramref name="Schema"/> (null: the current schema) and <paramref name="KeyColumn"/>, so DDL and joins
+/// never assume <c>id</c>; <paramref name="Mapped"/> says the names come from a storage file (their letter case is kept).</summary>
+public sealed record ReferenceTarget(string QualifiedName, string Table, string? Schema = null, string KeyColumn = "id", bool Mapped = false);
 
 /// <summary>Where a snapshot field copies its value from (ADR-0034).</summary>
 /// <param name="Path">The declared path, e.g. <c>product.category.taxClass</c>.</param>
@@ -28,6 +30,10 @@ public sealed record FieldDef
     /// <param name="parts">Value fields only: the expanded part fields, columns prefixed with <paramref name="column"/>
     /// (build them with <see cref="ForValue"/>).</param>
     /// <param name="platform">True for a child entity's owner field (see <see cref="ForOwner"/>).</param>
+    /// <param name="physicalType">The declared storage type of the column from a storage file (for example <c>smallint</c>),
+    /// or null; it sets <see cref="IntegerWidth"/>.</param>
+    /// <param name="mapped">True for a field of a mapped entity: names follow <see cref="Naming.EnsureMappedName"/> and the
+    /// columns of value-object parts need no common prefix.</param>
     public FieldDef(
         string name, FieldType type, string column, Label label,
         bool required = false, bool unique = false, decimal? min = null, decimal? max = null,
@@ -35,14 +41,21 @@ public sealed record FieldDef
         int precision = DefaultPrecision, int scale = DefaultScale, bool readOnly = false,
         ReferenceTarget? target = null, string? defaultValue = null, string? renamedFrom = null,
         string? computed = null, bool stored = false, string? valueObject = null,
-        IReadOnlyList<FieldDef>? parts = null, bool platform = false)
+        IReadOnlyList<FieldDef>? parts = null, bool platform = false, string? physicalType = null, bool mapped = false)
     {
-        Naming.EnsureStorageName(column, "column");
+        if (mapped) Naming.EnsureMappedName(column, "column");
+        else Naming.EnsureStorageName(column, "column");
         if (type == FieldType.Ref && target == null)
             throw new ArgumentException($"Reference field '{name}' needs a target");
         if (type != FieldType.Ref && target != null)
             throw new ArgumentException($"Field '{name}' of type {type} cannot have a reference target");
-        if (target != null) Naming.EnsureStorageName(target.Table, "table");
+        if (target != null)
+        {
+            if (mapped || target.Mapped) Naming.EnsureMappedName(target.Table, "table");
+            else Naming.EnsureStorageName(target.Table, "table");
+            if (target.Mapped) Naming.EnsureMappedName(target.KeyColumn, "column");
+            if (target.Schema != null) Naming.EnsureMappedName(target.Schema, "schema");
+        }
         if (defaultValue != null && (type != FieldType.Enum || !(enumValues ?? []).Contains(defaultValue)))
             throw new ArgumentException($"Field '{name}': a default must be one of the values of an enum field");
         if (stored && computed == null)
@@ -58,7 +71,7 @@ public sealed record FieldDef
             if (unique || computed != null || target != null)
                 throw new ArgumentException($"Value field '{name}' cannot be unique, computed or a reference");
             foreach (var p in parts)
-                if (p.Type is FieldType.Ref or FieldType.Value or FieldType.Id || p.IsComputed || !p.Column.StartsWith(column + "_", StringComparison.Ordinal))
+                if (p.Type is FieldType.Ref or FieldType.Value or FieldType.Id || p.IsComputed || (!mapped && !p.Column.StartsWith(column + "_", StringComparison.Ordinal)))
                     throw new ArgumentException($"Value field '{name}': part '{p.Name}' must be a scalar field with a column '{column}_...'");
         }
         else if (valueObject != null || parts != null)
@@ -86,6 +99,7 @@ public sealed record FieldDef
         ValueObject = valueObject;
         Parts = Array.AsReadOnly((parts ?? []).ToArray());
         _platform = platform;
+        PhysicalType = physicalType;
     }
 
     public string Name { get; }
@@ -122,6 +136,17 @@ public sealed record FieldDef
     /// part required. Empty for other fields.</summary>
     public IReadOnlyList<FieldDef> Parts { get; }
     readonly bool _platform;
+    /// <summary>The declared storage type of the column (<c>type</c> in the storage file), as written; null when none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PhysicalType { get; }
+    /// <summary>The width in bits of an integer column, from <see cref="PhysicalType"/>: 16 for <c>smallint</c>/<c>int2</c>,
+    /// 32 for <c>integer</c>/<c>int</c>/<c>int4</c>, else 64 (also without a declared type).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int IntegerWidth => PhysicalType?.Trim().ToLowerInvariant() switch
+    {
+        "smallint" or "int2" => 16,
+        "integer" or "int" or "int4" => 32,
+        _ => 64,
+    };
     /// <summary>True when <see cref="Computed"/> is set.</summary>
     public bool IsComputed => Computed != null;
     /// <summary>True when the field has a database column: every field except a computed field that is not stored and a
@@ -154,26 +179,43 @@ public sealed record FieldDef
 
     /// <summary>A value field holding <paramref name="valueObject"/>: column <c>snake(name)</c> (no column of its own)
     /// and one part per value-object field, column-prefixed, required only when both are required.</summary>
+    /// <param name="partColumns">For a field of a mapped entity: the column and declared physical type of each part by part
+    /// name (a part without an entry keeps the derived name); null for a managed entity.</param>
     public static FieldDef ForValue(string name, Label label, ValueObjectDef valueObject, bool required = false,
-        bool readOnly = false, string? renamedFrom = null)
+        bool readOnly = false, string? renamedFrom = null, IReadOnlyDictionary<string, (string Column, string? Type)>? partColumns = null)
     {
         var column = Naming.Column(name);
-        var parts = valueObject.Fields.Select(p => new FieldDef(p.Name, p.Type, $"{column}_{p.Column}", p.Label,
-            required: required && p.Required, min: p.Min, max: p.Max, enumValues: p.EnumValues, enumLabels: p.EnumLabels,
-            precision: p.Precision, scale: p.Scale, readOnly: readOnly || p.ReadOnly, defaultValue: p.Default,
-            renamedFrom: p.RenamedFrom)).ToArray();
+        var mapped = partColumns != null;
+        var parts = valueObject.Fields.Select(p =>
+        {
+            var (partColumn, partType) = partColumns != null && partColumns.TryGetValue(p.Name, out var c) ? c : ($"{column}_{p.Column}", null);
+            return new FieldDef(p.Name, p.Type, partColumn, p.Label,
+                required: required && p.Required, min: p.Min, max: p.Max, enumValues: p.EnumValues, enumLabels: p.EnumLabels,
+                precision: p.Precision, scale: p.Scale, readOnly: readOnly || p.ReadOnly, defaultValue: p.Default,
+                renamedFrom: p.RenamedFrom, physicalType: partType, mapped: mapped);
+        }).ToArray();
         return new FieldDef(name, FieldType.Value, column, label, required: required, readOnly: readOnly,
-            renamedFrom: renamedFrom, valueObject: valueObject.QualifiedName, parts: parts);
+            renamedFrom: renamedFrom, valueObject: valueObject.QualifiedName, parts: parts, mapped: mapped);
     }
 
     /// <summary>A child entity's owner field: a required, read-only platform reference named after the root in camel
     /// case (Customer → customer, column customer_id).</summary>
-    public static FieldDef ForOwner(string feature, string child, string rootName, ReferenceTarget root)
+    /// <param name="column">For a child of a mapped entity: the owner column from the storage file (the derived name
+    /// otherwise).</param>
+    /// <param name="physicalType">The declared type of the owner column, or null.</param>
+    public static FieldDef ForOwner(string feature, string child, string rootName, ReferenceTarget root,
+        string? column = null, string? physicalType = null)
     {
         var name = char.ToLowerInvariant(rootName[0]) + rootName[1..];
-        return new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), Label.ForField(feature, child, name),
-            required: true, readOnly: true, target: root, platform: true);
+        return new FieldDef(name, FieldType.Ref, column ?? Naming.ReferenceColumn(name), Label.ForField(feature, child, name),
+            required: true, readOnly: true, target: root, platform: true, physicalType: physicalType, mapped: column != null);
     }
+
+    /// <summary>The key of a mapped entity: a required, read-only field named <c>id</c> on the mapped key
+    /// <paramref name="column"/> (a per-entity field, unlike the managed <see cref="PlatformId"/>).</summary>
+    public static FieldDef ForMappedId(string column, string? physicalType = null) =>
+        new("id", FieldType.Id, column, new Label("id", "Id"), required: true, unique: true, readOnly: true,
+            physicalType: physicalType, mapped: true);
 
     /// <summary>Platform-provided id: 64-bit integer generated by the database, read-only.</summary>
     public static FieldDef PlatformId { get; } =

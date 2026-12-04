@@ -23,8 +23,28 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
 
     private string RenderCreateTable(string table, EntityDef entity)
     {
+        if (entity.IsMapped) return RenderMappedCreateTable(entity);
         var columns = entity.Columns.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}");
         return $"CREATE TABLE {Q(table)} (\n{string.Join(",\n", columns)}\n);";
+    }
+
+    /// <summary>A mapped table for scenario fixtures (add-storage-mapping D9, D14): the key is <c>INTEGER PRIMARY KEY</c>
+    /// whatever its declared type, the soft-delete column is <c>INTEGER NOT NULL DEFAULT 0</c> (flag) or a nullable
+    /// <c>TEXT</c> (timestamp), and there is no <c>deleted_at</c> and no index. SQLite has one schema, so none is written.</summary>
+    private string RenderMappedCreateTable(EntityDef entity)
+    {
+        var columns = entity.Columns.Select(f => f.Type == FieldType.Id
+            ? $"  {Q(f.Column)} INTEGER PRIMARY KEY"
+            : $"  {Q(f.Column)} {types.ColumnType(f)}").ToList();
+        var soft = entity.SoftDelete;
+        if (soft.Column is { } column && entity.Columns.All(f => f.Column != column))
+            columns.Add(soft.Kind switch
+            {
+                SoftDeleteKind.Flag => $"  {Q(column)} INTEGER NOT NULL DEFAULT 0",
+                SoftDeleteKind.Timestamp => $"  {Q(column)} TEXT",
+                _ => throw new NotSupportedException($"soft delete {soft.Kind} has no mapped column"),
+            });
+        return $"CREATE TABLE {Q(entity.Table)} (\n{string.Join(",\n", columns)}\n);";
     }
 
     /// <summary>add-alter-migrations D7: <c>-- &lt;Summary&gt;</c> on its own line, then a rebuild when a column definition

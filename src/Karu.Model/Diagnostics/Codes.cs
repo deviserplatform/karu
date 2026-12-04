@@ -259,6 +259,41 @@ public static class Codes
     /// the query's <c>columns</c> (names compared as a set).</summary>
     public const string SqlColumns = "KARU713";
 
+    // 7xx storage mapping (infra/storage/<feature>.yaml)
+
+    /// <summary>A storage file (infra/storage/&lt;name&gt;.yaml) whose name is not a feature listed in app.yaml.</summary>
+    public const string StorageFile = "KARU714";
+    /// <summary>A storage entry that binds to nothing in the application model: an entity the feature does not declare, a
+    /// field the entity does not have, or a computed field that has no column.</summary>
+    public const string StorageBinding = "KARU715";
+    /// <summary>A mapped entity that does not list everything it stores: <c>table</c>, <c>id</c>, a field, a value-object
+    /// part or the owner column of a child entity. Nothing falls back to a derived name.</summary>
+    public const string StorageIncomplete = "KARU716";
+    /// <summary>A mapped schema, table or column name that is not a valid name: wrong characters, a dot, more than 63 bytes,
+    /// or the <c>karu_</c> prefix (reserved for the platform, in any letter case).</summary>
+    public const string MappedName = "KARU717";
+    /// <summary>A column mapped twice within one mapped entity across id, columns, owner, softDelete and ignore.</summary>
+    public const string ColumnTwice = "KARU718";
+    /// <summary>A table mapped by two entities, or a mapped table that is the derived table of a managed entity.</summary>
+    public const string TableTwice = "KARU719";
+    /// <summary>A storage key the declared dialects cannot honour: a schema or sequence with a SQLite data source, a physical
+    /// type without the file's <c>dialect</c>, or a <c>dialect</c> that infra/datasources.yaml does not declare.</summary>
+    public const string StorageDialect = "KARU720";
+    /// <summary>A key generation the application model does not allow: <c>generate: none</c> on an entity whose id the
+    /// application model generates, outside read-only entities.</summary>
+    public const string KeyGeneration = "KARU721";
+    /// <summary>A managed entity that carries a storage override (<c>table</c>, <c>columns</c>, <c>id</c> and the like): a
+    /// managed entity keeps its derived names, so the override needs <c>mode: mapped</c>.</summary>
+    public const string ManagedOverride = "KARU722";
+    /// <summary>A write of an entity that its storage file makes read-only or delete-disabled: a command, a handler
+    /// <c>data.creates</c> entry, a create, update or delete permission, or a form page on a read-only entity; a delete command
+    /// or delete permission on a delete-disabled one.</summary>
+    public const string ReadOnlyWrite = "KARU723";
+    /// <summary>An inconsistent delete strategy: <c>delete: hard</c> together with a soft-delete column, members of one
+    /// aggregate with different delete behaviour, an aggregate that mixes managed and mapped entities, or <c>readOnly</c> on
+    /// a child entity.</summary>
+    public const string DeleteStrategy = "KARU724";
+
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>
     public const string StateMachineTarget = "KARU801";

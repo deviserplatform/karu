@@ -63,6 +63,9 @@ public static class ModelRules
         DatasourceRules.Check(model.Datasources, diags);
         UiRules.Check(model, diags);
         ScenarioRules.Check(model, diags);
+        StorageRules.CheckFileNames(model, diags);
+        StorageRules.Check(model, limits, diags);
+        StorageWriteRules.Check(model, diags);
     }
 
     static void CheckFeature(string feature, YMap entities, SymbolTable symbols, FeatureSymbols symbol, IReadOnlyList<DialectLimits> limits,

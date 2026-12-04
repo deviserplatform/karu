@@ -65,6 +65,33 @@ Migration 0005_add_tax_number.sql has not been applied; run `karu migrate`.
 
 A brand-new SQLite setup reports `Database file '/var/lib/karu/backoffice.db' does not exist; run `karu migrate`.` instead. Other refusals with exit code 3 are a script that was edited after it was applied, a model that differs from `migrations/model-snapshot.json`, and a database that cannot be reached. [Troubleshooting](troubleshooting.md#database-and-migrations) lists their messages.
 
+## Mapped tables
+
+An entity with `mode: mapped` (see [Model files](../reference/model-files.md)) uses a table or view that already exists. Karu never creates or changes it, so `karu migrate` does nothing for it and the snapshot in `migrations/` does not list it. A model whose entities are all mapped needs no `migrations/` folder: `karu migrate` applies nothing, records nothing and creates no folder, and the runtime starts without one. A model with even one managed entity still needs its migrations, and the runtime says to run `karu migrations add` when they are missing.
+
+A managed table may reference a mapped table; its foreign key points at the mapped table's schema, name and key column. A table Karu created cannot later become mapped: `karu migrations add` and `karu migrations check` refuse with exit 1 and name the entity.
+
+**Startup check.** After the migration check the runtime compares every mapped entity with the data source's schema: the table or view, each mapped column and its type family, the key, the soft-delete column, references and unmapped `NOT NULL` columns. Any error stops the start with exit code 3 and prints every error, one line each:
+
+```text
+error Sales.OrderItem order_items: Sales.OrderItem: the table or view "order_items" does not exist in the database
+```
+
+Warnings (for example a reference without a foreign key) and notes are written to the log and the runtime serves. A model without mapped entities is not checked and the schema is not read. No message holds the connection string.
+
+**`karu db verify`.** The same check without starting the runtime, for a deploy script or a CI job. It reads the schema only and writes nothing:
+
+```bash
+karu db verify samples/legacy-orders
+KARU_POSTGRES_CONNECTION="Host=...;Database=legacy;..." karu db verify samples/legacy-orders --datasource postgres
+```
+
+It prints one line per finding (`error`, `warning` or `note`), exits 1 on any error, and otherwise prints `mapped tables match the model` and exits 0. When the server cannot be reached it says only `Data source 'postgres' cannot be reached.` ([CLI reference](../reference/cli.md#db-verify)).
+
+**Timestamps without time zone.** A mapped `datetime` field on a PostgreSQL column of type `timestamp` (without time zone) is read and written as UTC. Declare `type: timestamp` on the field in `infra/storage/<feature>.yaml` so the check accepts it; a `timestamptz` column needs no declaration. Karu does not convert local times: if the legacy application stores local time, the values show as UTC.
+
+**Collation.** Text of a mapped table sorts by the column's own collation: SQLite compares bytes (`BINARY`) and a PostgreSQL column follows its database or column collation (`COLLATE "C"` gives byte order). The same list can therefore be ordered differently on two data sources; declare the collation on the columns when the order matters.
+
 ## Platform tables
 
 Besides the tables of your entities, Karu keeps its own tables. All their names start with `karu_`, a prefix your model cannot use:

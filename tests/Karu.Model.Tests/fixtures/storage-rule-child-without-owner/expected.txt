@@ -1,0 +1,1 @@
+error infra/storage/sales.yaml:26:3 KARU716

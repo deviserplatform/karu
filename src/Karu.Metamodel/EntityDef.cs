@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Karu.Metamodel;
 
 public sealed record EntityDef
@@ -9,11 +11,31 @@ public sealed record EntityDef
     /// <param name="owner">For a child entity: its root and collection; needs <paramref name="ownerField"/>.</param>
     /// <param name="ownerField">For a child entity: the owner field from <see cref="FieldDef.ForOwner"/>, placed after
     /// deletedAt.</param>
+    /// <param name="storage">The storage properties; null or <see cref="EntityStorage.Managed"/> for a managed entity. A
+    /// mapped entity needs <paramref name="table"/> and <paramref name="id"/>, has no platform <c>deletedAt</c> field, and
+    /// its <see cref="Fields"/> are <c>[id, (owner), ..declared]</c>.</param>
+    /// <param name="table">A mapped entity's table name (<see cref="Naming.EnsureMappedName"/> rules).</param>
+    /// <param name="id">A mapped entity's key field, from <see cref="FieldDef.ForMappedId"/>.</param>
     public EntityDef(string feature, string name, IEnumerable<FieldDef> declaredFields, bool isAggregate = false,
-        IEnumerable<ChildCollectionDef>? children = null, OwnerDef? owner = null, FieldDef? ownerField = null)
+        IEnumerable<ChildCollectionDef>? children = null, OwnerDef? owner = null, FieldDef? ownerField = null,
+        EntityStorage? storage = null, string? table = null, FieldDef? id = null)
     {
-        // Defence in depth: identifiers that reach SQL come only from here, and must be boring.
-        Table = Naming.Table(feature, name);
+        Storage = storage ?? EntityStorage.Managed;
+        if (Storage.IsMapped)
+        {
+            if (table == null || id == null) throw new ArgumentException($"Mapped entity {name} needs its table and its id field");
+            if (id is not { Type: FieldType.Id, Name: "id" })
+                throw new ArgumentException($"Entity {name}: the mapped id must be a field named 'id' of type id");
+            Naming.EnsureMappedName(table, "table");
+            if (Storage.Schema != null) Naming.EnsureMappedName(Storage.Schema, "schema");
+            Table = table;
+        }
+        else
+        {
+            if (table != null || id != null) throw new ArgumentException($"Entity {name} is managed and keeps its derived table and id");
+            // Defence in depth: identifiers that reach SQL come only from here, and must be boring.
+            Table = Naming.Table(feature, name);
+        }
         var declared = declaredFields.ToArray();
         if (declared.Any(f => f.Name == "id")) throw new ArgumentException($"Entity {name} declares the reserved field 'id'");
         if (declared.Any(f => f.Name == FieldDef.PlatformDeletedAt.Name))
@@ -30,7 +52,9 @@ public sealed record EntityDef
         QualifiedName = $"{Naming.PascalCase(feature)}.{name}";
         Label = Label.ForEntity(feature, name);
         DeclaredFields = declared;
-        Fields = ownerField == null ? [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, .. declared]
+        Fields = Storage.IsMapped
+            ? (ownerField == null ? [id!, .. declared] : [id!, ownerField, .. declared])
+            : ownerField == null ? [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, .. declared]
             : [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, ownerField, .. declared];
         IsAggregate = isAggregate;
         Owner = owner;
@@ -38,7 +62,6 @@ public sealed record EntityDef
         if (owner != null && isAggregate) throw new ArgumentException($"Child entity {name} cannot be an aggregate root");
         Children = (children ?? []).ToArray();
         Id = Fields[0];
-        DeletedAt = Fields[1];
         Columns = Fields.SelectMany(f => f.Type == FieldType.Value ? f.Parts : f.HasColumn ? [f] : Array.Empty<FieldDef>()).ToArray();
         DisplayField = declared.FirstOrDefault(f => f is { Name: "name", Type: FieldType.String, HasColumn: true })
             ?? declared.FirstOrDefault(f => f is { Type: FieldType.String, HasColumn: true })
@@ -48,16 +71,44 @@ public sealed record EntityDef
     public string Feature { get; }
     public string Name { get; }
     public string QualifiedName { get; }
+    /// <summary>The table name: derived for a managed entity, the storage file's for a mapped one.</summary>
     public string Table { get; }
     public Label Label { get; }
+    /// <summary>The storage properties; <see cref="EntityStorage.Managed"/> for a managed entity.</summary>
+    public EntityStorage Storage { get; }
+    /// <summary>True for a mapped entity: Karu reads and writes an existing table and never creates it.</summary>
+    [JsonIgnore] public bool IsMapped => Storage.IsMapped;
+    /// <summary>The PostgreSQL schema of a mapped table; null for the connection's current schema and for managed entities.</summary>
+    [JsonIgnore] public string? Schema => Storage.Schema;
+    /// <summary>How records stop being live: the platform <c>deleted_at</c> for a managed entity, else the storage file's.</summary>
+    [JsonIgnore] public SoftDeleteDef SoftDelete => Storage.SoftDelete;
+    /// <summary>True when the entity cannot be created, updated or deleted through Karu (<c>readOnly</c> in the storage file).</summary>
+    [JsonIgnore] public bool ReadOnly => Storage.ReadOnly;
+    /// <summary>True when records can be deleted at all (soft or hard); false when deletes are disabled or the entity is read-only.</summary>
+    [JsonIgnore] public bool DeleteAllowed => !Storage.ReadOnly && Storage.DeleteMode != DeleteMode.Disabled;
+    /// <summary>True when the entity has the platform <c>deletedAt</c> field, so <see cref="DeletedAt"/> may be read: managed entities only.</summary>
+    [JsonIgnore] public bool HasDeletedAt => !IsMapped;
+    /// <summary>True when <paramref name="action"/> is possible on the entity at all, whoever the caller is: reads always;
+    /// create and update unless read-only; delete unless read-only or deletes are disabled. Permissions are a separate check.</summary>
+    public bool Allows(StandardAction action) => action switch
+    {
+        StandardAction.Read => true,
+        StandardAction.Create or StandardAction.Update => !ReadOnly,
+        StandardAction.Delete => DeleteAllowed,
+        _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
+    };
     /// <summary>Platform fields first: <c>[id, deletedAt, ...declared]</c> (design D1); a child entity has its owner field
     /// after deletedAt: <c>[id, deletedAt, customer, ...declared]</c>.</summary>
     public IReadOnlyList<FieldDef> Fields { get; }
     /// <summary>The declared fields in declaration order, without the platform fields.</summary>
     public IReadOnlyList<FieldDef> DeclaredFields { get; }
     public FieldDef Id { get; }
-    /// <summary>The platform soft-delete field (column <c>deleted_at</c>).</summary>
-    public FieldDef DeletedAt { get; }
+    /// <summary>The platform soft-delete field (column <c>deleted_at</c>) of a managed entity. Not serialized: it is
+    /// <c>Fields[1]</c>, and a mapped entity has none.</summary>
+    /// <exception cref="InvalidOperationException">For a mapped entity, which has no such field (see <see cref="HasDeletedAt"/>
+    /// and <see cref="SoftDelete"/>).</exception>
+    [JsonIgnore] public FieldDef DeletedAt => HasDeletedAt ? Fields[1]
+        : throw new InvalidOperationException($"Mapped entity {QualifiedName} has no deletedAt field; use SoftDelete");
     /// <summary>True for an aggregate root (<c>aggregate: true</c>).</summary>
     public bool IsAggregate { get; }
     /// <summary>The root's child collections in declaration order; empty for other entities. Settable with <c>with</c>
@@ -183,6 +234,9 @@ public sealed record EntityDef
         rules.Any(r => !r.Contains('.'))
             ? throw new ArgumentException($"{owner}: rules must be qualified contract names, e.g. Catalogue.PremiumNeedsWarranty")
             : rules.ToArray();
+
+    /// <summary>The record's name only: the synthesized text would read <see cref="DeletedAt"/>, which a mapped entity lacks.</summary>
+    public override string ToString() => $"EntityDef {QualifiedName}";
 
     /// <summary>True when <paramref name="field"/> is the field of one of the entity's state machines.</summary>
     public bool IsStateField(FieldDef field) => StateMachines.Any(m => m.Field == field.Name);

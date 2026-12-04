@@ -1,0 +1,64 @@
+dialect: postgresql
+entities:
+  Category:
+    mode: mapped
+    table: categories
+    id: { column: category_id, generate: identity, type: smallint }
+    columns:
+      name: name
+      description: description
+  Customer:
+    mode: mapped
+    table: Customers
+    id: { column: CustomerID, generate: identity }
+    columns:
+      companyName: CompanyName
+      contactName: ContactName
+      place: { city: City, country: Country }
+    ignore: [RowVersion]
+  Employee:
+    mode: mapped
+    table: employees
+    id: { column: employee_id }
+    columns:
+      firstName: first_name
+      lastName: last_name
+      hiredOn: hired_on
+    readOnly: true
+  Product:
+    mode: mapped
+    table: products
+    id: { column: product_id, generate: identity }
+    columns:
+      name: product_name
+      category: { column: category_id, type: smallint }
+      unitPrice: unit_price
+      discontinued: discontinued
+    softDelete: { column: is_deleted, kind: flag }
+  Order:
+    mode: mapped
+    table: Orders
+    id: { column: OrderID, generate: identity }
+    columns:
+      customer: CustomerID
+      employee: EmployeeID
+      orderDate: { column: OrderDate, type: timestamp }
+      shipCity: ShipCity
+    softDelete: { column: CancelledAt, kind: timestamp, type: timestamp }
+  OrderItem:
+    mode: mapped
+    table: order_items
+    id: { column: order_item_id, generate: identity }
+    columns:
+      order: order_id
+      product: product_id
+      quantity: quantity
+    delete: hard
+  ProductSales:
+    mode: mapped
+    table: product_sales
+    id: { column: product_id }
+    columns:
+      name: product_name
+      unitsSold: units_sold
+    readOnly: true

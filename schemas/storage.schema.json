@@ -1,0 +1,178 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Karu storage mapping (infra/storage/<feature>.yaml)",
+  "description": "Where the entities of one feature live in the database. A managed entity (the default) keeps the names Karu derives. A mapped entity reads and writes an existing table or view under the names listed here; Karu never creates or changes its table.",
+  "type": "object",
+  "properties": {
+    "dialect": {
+      "type": "string",
+      "description": "The dialect the physical 'type' values describe. Needed only when a 'type' is given; physical types are compared only on a data source of this dialect. It must be a dialect that infra/datasources.yaml declares.",
+      "minLength": 1
+    },
+    "entities": {
+      "type": "object",
+      "description": "Storage entries by entity name (PascalCase, written without the feature). The name must be an entity of the feature this file is named after.",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*$": {
+          "$ref": "#/definitions/entityStorage"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$",
+      "description": "A database name: letters, digits, underscore and $, not starting with a digit, at most 63 bytes, never starting with karu_ in any letter case. The letter case is kept in every statement."
+    },
+    "entityStorage": {
+      "type": "object",
+      "description": "How one entity is stored.",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "managed",
+            "mapped"
+          ],
+          "description": "managed (default): Karu derives the names and creates the table. mapped: the entity uses the existing table below and Karu never changes it. A managed entry holds no other key."
+        },
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$",
+          "description": "The database schema of the table. PostgreSQL only; absent means the connection's current schema."
+        },
+        "table": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$",
+          "description": "The table or view of a mapped entity."
+        },
+        "id": {
+          "type": "object",
+          "description": "The single key column of a mapped entity.",
+          "properties": {
+            "column": {
+              "$ref": "#/definitions/name"
+            },
+            "generate": {
+              "description": "Who fills the key on insert: identity (default; an identity, serial or rowid column), default (any database default), none (the application assigns it; read-only entities only for now), or { sequence: <name> } (PostgreSQL only).",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "identity",
+                    "default",
+                    "none"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "sequence": {
+                      "$ref": "#/definitions/name"
+                    }
+                  },
+                  "required": [
+                    "sequence"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional physical type of the key column, such as smallint, integer or bigint. A declared smallint or integer sets a range check on writes; the type is compared with the live column at startup."
+            }
+          },
+          "required": [
+            "column"
+          ],
+          "additionalProperties": false
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$",
+          "description": "The column that holds the owner's key. Child entities of an aggregate only."
+        },
+        "columns": {
+          "type": "object",
+          "description": "The column of every stored field, by field name. A value-object field lists a column for each of its parts.",
+          "additionalProperties": {
+            "$ref": "#/definitions/columnEntry"
+          }
+        },
+        "softDelete": {
+          "type": "object",
+          "description": "The column that marks a row as deleted. Absent means none: rows are not hidden and, with 'delete: hard', are removed.",
+          "properties": {
+            "column": {
+              "$ref": "#/definitions/name"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "flag"
+              ],
+              "description": "timestamp: null means live, a time means deleted. flag: not true means live (a null flag is live), true means deleted."
+            },
+            "type": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional physical type of the column, such as timestamp or boolean."
+            }
+          },
+          "required": [
+            "column",
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        "delete": {
+          "type": "string",
+          "enum": [
+            "disabled",
+            "hard"
+          ],
+          "description": "disabled (default): deletes are refused. hard: DELETE removes the row. Only without softDelete."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "True: the entity is never written (reference data, views). Creating, updating and deleting are refused."
+        },
+        "ignore": {
+          "type": "array",
+          "description": "Columns of the table that Karu knows and does not map. Silences the note of the startup check.",
+          "items": {
+            "$ref": "#/definitions/name"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "columnEntry": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "A column name, or { column: <name>, type: <physical type> }, or for a value-object field a map of its parts to column names.",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$",
+      "properties": {
+        "column": {
+          "$ref": "#/definitions/name"
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional physical type of the column, such as integer, timestamp or numeric(10,2). Needs 'dialect' in this file."
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/name"
+      }
+    }
+  }
+}

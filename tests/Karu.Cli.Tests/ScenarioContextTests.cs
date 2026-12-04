@@ -168,6 +168,78 @@ public class ScenarioContextTests
             .ToDictionary(p => p, p => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p)))).OrderBy(p => p.Key));
     }
 
+    // ---- mapped entities (add-storage-mapping 12.1) ----
+
+    static string LegacyOrders()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Karu.slnx"))) dir = dir.Parent;
+        return Path.Combine(dir!.FullName, "samples", "legacy-orders");
+    }
+
+    static string CopyLegacyOrders()
+    {
+        var copy = Path.Combine(Path.GetTempPath(), "karu-legacy-" + Guid.NewGuid().ToString("N"));
+        foreach (var file in Directory.GetFiles(LegacyOrders(), "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(LegacyOrders(), file);
+            if (relative.StartsWith("data" + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(copy, relative))!);
+            File.Copy(file, Path.Combine(copy, relative));
+        }
+        return copy;
+    }
+
+    [Fact]
+    public void Mapped_tables_are_created_in_reference_order_before_any_migration()
+    {
+        var model = Karu.Model.MetamodelBuilder.Build(LegacyOrders());
+        Assert.Empty(model.Diagnostics);
+        var order = Karu.Data.Migrations.MappedFixture.InReferenceOrder(model.Model!).Select(e => e.Table).ToList();
+        Assert.Equal(7, order.Count);
+        void Before(string first, string second) => Assert.True(order.IndexOf(first) < order.IndexOf(second), $"{first} before {second}: {string.Join(',', order)}");
+        Before("categories", "products");
+        Before("Customers", "Orders");
+        Before("employees", "Orders");
+        Before("Orders", "order_items");
+        Before("products", "order_items");
+        var provider = new SqliteProvider(Path.Combine(Path.GetTempPath(), "karu-fixture-" + Guid.NewGuid().ToString("N") + ".db"));
+        var statements = Karu.Data.Migrations.MappedFixture.Statements(model.Model!, provider);
+        int At(string fragment) => statements.ToList().FindIndex(x => x.StartsWith("CREATE TABLE", StringComparison.Ordinal) && x.Contains(fragment));
+        Assert.True(At("\"Orders\"") >= 0 && At("\"Orders\"") < At("order_items"));
+    }
+
+    [Fact]
+    public void A_model_with_only_mapped_entities_needs_no_migrations_and_gets_its_tables_checked_and_cleaned_up()
+    {
+        var root = CopyLegacyOrders();
+        try
+        {
+            Assert.False(Directory.Exists(Path.Combine(root, "migrations")));
+            Directory.CreateDirectory(Path.Combine(root, "data"));
+            var deployment = Path.Combine(root, "data", "legacy-orders.db");
+            File.WriteAllText(deployment, "deployment sentinel");
+            var result = ScenarioPreparation.Prepare(root);
+            Assert.True(result.Succeeded, string.Join('\n', result.Diagnostics.Select(d => d.ToString())));
+            using var suite = result.Suite!;
+            string temporary;
+            using (var context = suite.OpenCase(suite.Cases[0]))
+            {
+                temporary = context.Directory;
+                using var connection = context.Provider.Connections.Open();
+                var tables = context.Provider.Introspector.Read(connection, new Karu.Data.Schema.SchemaFilter()).Tables.Select(t => t.Name).ToList();
+                foreach (var table in new[] { "categories", "Customers", "employees", "products", "Orders", "order_items", "product_sales" })
+                    Assert.Contains(table, tables);
+                Assert.DoesNotContain(Karu.Data.Migrations.MappedSchemaCheck.Check(context.Model, context.Provider, connection, "sqlite"),
+                    f => f.Severity == Karu.Data.Migrations.MappedSchemaSeverity.Error);
+            }
+            Assert.False(Directory.Exists(temporary));
+            Assert.False(Directory.Exists(Path.Combine(root, "migrations")));
+            Assert.Equal("deployment sentinel", File.ReadAllText(deployment));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     static KeyValuePair<string, string>[] Fingerprints(string directory) => Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
         .Select(path => new KeyValuePair<string, string>(Path.GetRelativePath(directory, path), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))))
         .OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();

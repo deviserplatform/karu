@@ -120,7 +120,8 @@ Karu model files are YAML with JSON Schemas, so any editor with YAML schema supp
     ".karu/schemas/datasources.schema.json": ["infra/datasources.yaml"],
     ".karu/schemas/identity.schema.json": ["infra/identity.yaml"],
     ".karu/schemas/jobs.schema.json": ["infra/jobs.yaml"],
-    ".karu/schemas/notifications.schema.json": ["infra/notifications.yaml"]
+    ".karu/schemas/notifications.schema.json": ["infra/notifications.yaml"],
+    ".karu/schemas/storage.schema.json": ["infra/storage/*.yaml"]
   },
   "yaml.yamlVersion": "1.2",
   "yaml.schemaStore.enable": false,

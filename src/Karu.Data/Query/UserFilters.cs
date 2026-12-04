@@ -142,7 +142,7 @@ public static partial class UserFilters
         var segments = path.Split('.');
         for (var i = 0; ; i++)
         {
-            var field = segments[i] == entity.DeletedAt.Name ? null : entity.Field(segments[i])
+            var field = entity.HasDeletedAt && segments[i] == entity.DeletedAt.Name ? null : entity.Field(segments[i])
                 ?? throw new InvalidOperationException($"{entity.Name} has no field '{segments[i]}' (filter path '{path}').");
             if (field is null)
                 throw new InvalidOperationException($"'{segments[i]}' cannot be filtered (filter path '{path}').");

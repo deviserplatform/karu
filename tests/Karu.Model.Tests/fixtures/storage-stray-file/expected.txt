@@ -1,0 +1,1 @@
+warning infra/storage/notes.txt:1:1 KARU604

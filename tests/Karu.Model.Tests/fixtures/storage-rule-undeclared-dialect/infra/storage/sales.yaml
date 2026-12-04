@@ -1,0 +1,41 @@
+dialect: oracle
+entities:
+  Customer:
+    mode: mapped
+    table: Customers
+    id: { column: CustomerID, generate: identity }
+    columns:
+      companyName: CompanyName
+      city: City
+      billing: { line1: BillLine1, city: BillCity }
+  Employee:
+    mode: mapped
+    table: employees
+    id: { column: employee_id, generate: none }
+    columns:
+      lastName: last_name
+    readOnly: true
+  Order:
+    mode: mapped
+    table: Orders
+    id: { column: OrderID, generate: identity }
+    columns:
+      customer: CustomerID
+      shipCity: ShipCity
+    softDelete: { column: CancelledAt, kind: timestamp, type: timestamp }
+  OrderNote:
+    mode: mapped
+    table: order_notes
+    id: { column: note_id, generate: identity }
+    owner: order_id
+    columns:
+      text: note_text
+    softDelete: { column: removed, kind: flag }
+  OrderItem:
+    mode: mapped
+    table: order_items
+    id: { column: order_item_id, generate: identity }
+    columns:
+      price: price
+      quantity: quantity
+    delete: hard

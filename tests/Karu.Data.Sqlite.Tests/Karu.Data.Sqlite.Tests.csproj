@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Karu.Data.Sqlite\Karu.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Scenarios\Karu.Scenarios.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Model\Karu.Model.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,6 +29,7 @@
     <Compile Include="..\shared\CollectionCommandScenarios.cs" Link="shared\CollectionCommandScenarios.cs" />
     <Compile Include="..\shared\ReferenceConditionScenarios.cs" Link="shared\ReferenceConditionScenarios.cs" />
     <Compile Include="..\shared\ReferenceSnapshotScenarios.cs" Link="shared\ReferenceSnapshotScenarios.cs" />
+    <Compile Include="..\shared\MappedBehaviourScenarios.cs" Link="shared\MappedBehaviourScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

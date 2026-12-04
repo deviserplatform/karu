@@ -23,8 +23,7 @@ public sealed class ScenarioRecordResolver(IDialectProvider provider, AppModel m
             ? f.Parts.Select(p => (Path: f.StorageName(p), Field: p))
             : f.HasColumn ? [(Path: f.Name, Field: f)] : Array.Empty<(string Path, FieldDef Field)>()).ToArray();
         var select = fields.Select((f, i) => new ResolvedField(f.Path, "t0", f.Field.Column, f.Field, "c" + i)).ToArray();
-        var deleted = new ResolvedField("deletedAt", "t0", entity.DeletedAt.Column, entity.DeletedAt, "");
-        var query = new ResolvedQuery(entity.Table, "t0", select, [], new RCompare(deleted, Op.IsNull, true), [new(select[0], false)], null, null);
+        var query = new ResolvedQuery(entity.Table, "t0", select, [], LiveCondition.For(entity, "t0"), [new(select[0], false)], null, null, entity.Schema);
         var sql = provider.QueryCompiler.Compile(query).Data;
         return connection.Query(sql.Sql, new DynamicParameters(sql.Parameters), transaction).Cast<IDictionary<string, object>>()
             .Select(row => select.ToDictionary(f => f.Path, f => row[f.OutputName] is DBNull ? null : (object?)row[f.OutputName], StringComparer.Ordinal)).ToArray();
@@ -33,7 +32,12 @@ public sealed class ScenarioRecordResolver(IDialectProvider provider, AppModel m
     public IReadOnlyList<long> Find(EntityDef entity, ScenarioScalar selector, DbConnection connection, DbTransaction? transaction = null)
     {
         var fields = UniqueFields(entity);
-        if (fields.Count == 0 || selector.Kind == ScenarioScalarKind.Null) return [];
+        if (selector.Kind == ScenarioScalarKind.Null) return [];
+        // A mapped entity with no unique field is picked by its key: a fresh scenario database numbers keys from 1.
+        if (fields.Count == 0)
+            return entity.IsMapped && long.TryParse(selector.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var key)
+                ? Rows(entity, connection, transaction).Select(row => Convert.ToInt64(row[entity.Id.Name], CultureInfo.InvariantCulture)).Where(id => id == key).Distinct().ToArray()
+                : [];
         return Rows(entity, connection, transaction).Where(row => fields.Any(f => ScenarioValues.Matches(provider.Values, f, selector, row[f.Name])))
             .Select(row => Convert.ToInt64(row[entity.Id.Name], CultureInfo.InvariantCulture)).Distinct().ToArray();
     }

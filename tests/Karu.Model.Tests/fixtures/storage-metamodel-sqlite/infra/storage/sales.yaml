@@ -1,0 +1,61 @@
+dialect: sqlite
+entities:
+  Category:
+    mode: mapped
+    table: categories
+    id: { column: category_id, generate: identity, type: smallint }
+    columns:
+      name: name
+    delete: hard
+  Customer:
+    mode: mapped
+    table: Customers
+    id: { column: CustomerID, generate: identity, type: integer }
+    columns:
+      companyName: CompanyName
+      place:
+        city: City
+        country: Country
+    ignore: [RowVersion]
+  Employee:
+    mode: mapped
+    table: employees
+    id: { column: employee_id, generate: none }
+    columns:
+      lastName: last_name
+    readOnly: true
+  Product:
+    mode: mapped
+    table: products
+    id: { column: product_id, generate: default, type: bigint }
+    columns:
+      name: product_name
+      category: { column: category_id, type: smallint }
+      unitPrice: unit_price
+    softDelete: { column: is_deleted, kind: flag }
+  Order:
+    mode: mapped
+    table: Orders
+    id: { column: OrderID, generate: identity }
+    columns:
+      customer: CustomerID
+      employee: EmployeeID
+      orderDate: { column: OrderDate, type: TIMESTAMP }
+    delete: hard
+  OrderItem:
+    mode: mapped
+    table: order_items
+    id: { column: order_item_id, generate: identity }
+    owner: order_id
+    columns:
+      product: product_id
+      quantity: quantity
+    delete: hard
+  Invoice:
+    mode: mapped
+    table: Invoices
+    id: { column: InvoiceID, generate: default }
+    columns:
+      note: NoteID
+      total: Total
+    softDelete: { column: CancelledAt, kind: timestamp, type: TIMESTAMP }

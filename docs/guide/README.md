@@ -25,6 +25,7 @@ Karu turns a YAML model, kept in Git, into a database, an HTTP API and a web app
 | [Connectors and jobs](build/connectors-and-jobs.md) | developers | Calling external systems through ports, settings and secrets, scheduled jobs |
 | [Scenario tests](build/scenario-tests.md) | everyone | Testing behaviour in YAML with `karu test` |
 | [Migrations](build/migrations.md) | developers | Generating, reviewing, checking and applying schema changes |
+| [Existing databases](build/existing-databases.md) | developers | Mapping entities to existing tables and views: the storage file, keys, delete strategies, read-only entities, `karu db verify` |
 
 ## Host an application
 
@@ -53,4 +54,4 @@ Karu turns a YAML model, kept in Git, into a database, an HTTP API and a web app
 - views, a SQL report and a theme;
 - scenario tests and migrations for SQLite and PostgreSQL.
 
-Most examples in this guide come from it.
+Most examples in this guide come from it. `samples/legacy-orders` shows the other case, entities mapped onto an existing database (see [Existing databases](build/existing-databases.md)).

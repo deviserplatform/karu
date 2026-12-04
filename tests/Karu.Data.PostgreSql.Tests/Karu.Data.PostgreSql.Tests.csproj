@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Karu.Data.PostgreSql\Karu.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Scenarios\Karu.Scenarios.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Model\Karu.Model.csproj" />
     <!-- Task 4.4: SqliteProvider.RegisterTypeHandlers() must not affect PostgreSQL parameters in the same process. -->
     <ProjectReference Include="..\..\src\Karu.Data.Sqlite\Karu.Data.Sqlite.csproj" />
   </ItemGroup>
@@ -29,6 +31,7 @@
     <Compile Include="..\shared\CollectionCommandScenarios.cs" Link="shared\CollectionCommandScenarios.cs" />
     <Compile Include="..\shared\ReferenceConditionScenarios.cs" Link="shared\ReferenceConditionScenarios.cs" />
     <Compile Include="..\shared\ReferenceSnapshotScenarios.cs" Link="shared\ReferenceSnapshotScenarios.cs" />
+    <Compile Include="..\shared\MappedBehaviourScenarios.cs" Link="shared\MappedBehaviourScenarios.cs" />
   </ItemGroup>
 
   <ItemGroup>

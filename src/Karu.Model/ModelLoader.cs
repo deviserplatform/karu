@@ -41,6 +41,9 @@ public sealed class LoadedModel
     public YamlFile? Connectors { get; set; }
     /// <summary>The parsed <c>infra/jobs.yaml</c>, or null when the model has no job file (not an error).</summary>
     public YamlFile? Jobs { get; set; }
+    /// <summary>The parsed <c>infra/storage/*.yaml</c> files in ordinal path order (one per feature at most; empty for a model
+    /// without a storage folder, which is not an error). The binding to features and entities is checked by the storage rules.</summary>
+    public List<YamlFile> Storage { get; } = new();
     /// <summary>The theme the manifest selects (<c>theme:</c>), read safely and validated, or null when none is selected or it was
     /// refused (KARU607/KARU608 in <see cref="Diagnostics"/>, never a partial theme). Presentation only: not part of the application
     /// metamodel, the effective UI or migration snapshots. The runtime re-reads it per request with
@@ -184,6 +187,22 @@ public static class ModelLoader
             model.Jobs = YamlTreeLoader.Load(jobsPath, "infra/jobs.yaml", diags);
             ValidateFile(model.Jobs, SchemaCheck.Jobs, diags);
         }
+
+        // 3a. Storage mapping: infra/storage/<feature>.yaml (add-storage-mapping design D3). Subfolders are ignored.
+        var storageDir = Path.Combine(folder, "infra", "storage");
+        if (Directory.Exists(storageDir))
+            foreach (var file in Directory.GetFiles(storageDir).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                if (!file.EndsWith(".yaml", StringComparison.Ordinal))
+                {
+                    diags.Add(Diagnostic.FileWarning(Show(file), Codes.StrayFile,
+                        $"'{Path.GetFileName(file)}' is ignored: infra/storage holds one <feature>.yaml file per feature"));
+                    continue;
+                }
+                var storage = YamlTreeLoader.Load(file, Show(file), diags);
+                ValidateFile(storage, SchemaCheck.Storage, diags);
+                model.Storage.Add(storage);
+            }
 
         // 3b. The selected theme: only after the version and schema checks, and only for a well-formed manifest value.
         LoadTheme(model, root);

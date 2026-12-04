@@ -107,7 +107,7 @@ public sealed class AppRepositoryKitTests : IDisposable
     public void Every_mapped_schema_path_exists_from_the_sample_folder_and_has_a_glob()
     {
         var map = SchemaMap();
-        Assert.Equal(9, map.Count);
+        Assert.Equal(10, map.Count);
         foreach (var (path, globs) in map)
         {
             Assert.NotEmpty(globs);

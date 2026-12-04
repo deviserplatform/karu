@@ -1,0 +1,65 @@
+# Each case gets a private SQLite database whose mapped tables are built from infra/storage/sales.yaml.
+# Keys of a fresh database start at 1, so a record without a unique field is picked by its key (`customer: 1`, `delete: 1`).
+scenarios:
+  - name: A flagged product is not listed
+    given:
+      Product:
+        - { name: Chai, unitPrice: '18.00', discontinued: false }
+        - { name: Old Stock Tea, unitPrice: '5.00', discontinued: false }
+    when:
+      delete: 2
+      entity: Product
+      as: { user: clerk.dev }
+    expect:
+      count: { Product: 1 }
+      Product:
+        - { name: Chai, unitPrice: '18.00', discontinued: false }
+
+  - name: A cancelled order is not found
+    given:
+      Customer:
+        - { companyName: Alfreds Futterkiste }
+    when:
+      - create:
+          entity: Order
+          set: { customer: 1, orderDate: 2024-03-15T16:45:00Z, shipCity: Berlin }
+        as: { user: clerk.dev }
+      - delete: 1
+        entity: Order
+        as: { user: clerk.dev }
+    expect:
+      count: { Order: 0 }
+
+  - name: Deleting an order item removes it
+    given:
+      Customer:
+        - { companyName: Alfreds Futterkiste }
+      Product:
+        - { name: Chai, unitPrice: '18.00', discontinued: false }
+    when:
+      - create:
+          entity: Order
+          set: { customer: 1, orderDate: 2024-03-01T09:30:00Z, shipCity: Berlin }
+        as: { user: clerk.dev }
+      - create:
+          entity: OrderItem
+          set: { order: 1, product: 1, quantity: 2 }
+        as: { user: clerk.dev }
+      - delete: 1
+        entity: OrderItem
+        as: { user: clerk.dev }
+    expect:
+      count: { OrderItem: 0, Order: 1 }
+
+  - name: Creating an order with a customer
+    given:
+      Customer:
+        - { companyName: Around the Horn }
+    when:
+      create:
+        entity: Order
+        set: { customer: 1, orderDate: 2024-03-12T11:15:00Z, shipCity: London }
+      as: { user: clerk.dev }
+    expect:
+      Order:
+        - { customer: 1, shipCity: London }

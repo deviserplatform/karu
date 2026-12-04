@@ -2,10 +2,11 @@ using System.Data.Common;
 using System.Net.Sockets;
 using Dapper;
 using Karu.Data.Dialect;
+using Karu.Metamodel;
 
 namespace Karu.Data.Migrations;
 
-public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch, UnknownScript, SnapshotFormat, Unreachable }
+public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch, UnknownScript, SnapshotFormat, Unreachable, MappedSchema }
 
 public sealed record MigrationProblem(MigrationProblemKind Kind, string Message);
 
@@ -17,13 +18,17 @@ public static class MigrationStatus
     /// <param name="snapshotPath">migrations/model-snapshot.json; a missing file counts as an empty snapshot.</param>
     /// <param name="current">The snapshot computed from the metamodel.</param>
     /// <param name="dataSourceName">Named in the <see cref="MigrationProblemKind.Unreachable"/> message; null says default.</param>
+    /// <param name="model">When given and it has mapped entities, the connected data source is checked against them
+    /// (<see cref="MappedSchemaCheck"/>); every error becomes a <see cref="MigrationProblemKind.MappedSchema"/> problem.</param>
+    /// <param name="findings">Receives the warnings and notes of that check (the runtime logs them).</param>
     /// <remarks>
+    /// A missing migrations folder is no scripts and, for a model without managed entities, an empty snapshot (D14).
     /// Design D7: the connection is opened first; when it cannot be opened the single problem is
     /// <see cref="MigrationProblemKind.Unreachable"/> and the journal checks are skipped (the snapshot check still runs).
     /// </remarks>
     public static IReadOnlyList<MigrationProblem> Check(
         IDialectProvider provider, string? databaseFile, string dialectDir, string snapshotPath, ModelSnapshot current,
-        string? dataSourceName = null)
+        string? dataSourceName = null, AppModel? model = null, ICollection<MappedSchemaFinding>? findings = null)
     {
         var problems = new List<MigrationProblem>();
         var scripts = ScriptFiles.List(dialectDir);
@@ -39,7 +44,11 @@ public static class MigrationStatus
         else
         {
             Dictionary<string, string> journal;
-            using (connection) journal = ReadJournal(provider, connection!);
+            using (connection)
+            {
+                journal = ReadJournal(provider, connection!);
+                if (model is not null) CheckMapped(provider, connection!, model, dataSourceName, problems, findings);
+            }
             foreach (var name in UnknownScripts(journal.Keys, scripts))
                 problems.Add(new(MigrationProblemKind.UnknownScript, UnknownScriptMessage(name, databaseFile, provider.Name)));
             foreach (var s in scripts)
@@ -58,6 +67,29 @@ public static class MigrationStatus
             problems.Add(new(MigrationProblemKind.SnapshotMismatch, "The model differs from migrations/model-snapshot.json; run `karu migrations add`."));
 
         return problems;
+    }
+
+    private static void CheckMapped(IDialectProvider provider, DbConnection connection, AppModel model, string? dataSourceName,
+        List<MigrationProblem> problems, ICollection<MappedSchemaFinding>? findings)
+    {
+        if (!model.Entities.Any(e => e.IsMapped)) return;
+        IReadOnlyList<MappedSchemaFinding> found;
+        try
+        {
+            found = MappedSchemaCheck.Check(model, provider, connection, provider.Name);
+        }
+        catch (DbException)
+        {
+            // Driver messages may hold connection details: say only which data source.
+            problems.Add(new(MigrationProblemKind.MappedSchema,
+                $"The mapped tables could not be read from data source '{dataSourceName ?? "default"}'."));
+            return;
+        }
+        foreach (var f in found)
+        {
+            if (f.Severity == MappedSchemaSeverity.Error) problems.Add(new(MigrationProblemKind.MappedSchema, f.ToString()));
+            else findings?.Add(f);
+        }
     }
 
     /// <summary>Journalled names with no script file in the dialect folder, in ordinal order.</summary>
@@ -86,7 +118,7 @@ public static class MigrationStatus
         $"Data source '{dataSourceName ?? "default"}' cannot be reached: {error.Message}";
 
     /// <summary>Opens a connection; a failure to open (server down, refused login, no connection string) is reported, not thrown.</summary>
-    internal static bool TryOpen(IDialectProvider provider, string? dataSourceName, out DbConnection? connection, out string? unreachable)
+    public static bool TryOpen(IDialectProvider provider, string? dataSourceName, out DbConnection? connection, out string? unreachable)
     {
         try
         {

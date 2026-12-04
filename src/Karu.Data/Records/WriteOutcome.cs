@@ -14,6 +14,8 @@ internal enum WriteStatus
     NotAvailable,
     /// <summary>A delete refused because live records reference the record (409 <c>referenced</c>).</summary>
     Referenced,
+    /// <summary>A delete of a read-only entity or one whose deletes are disabled; nothing written.</summary>
+    Disabled,
 }
 
 /// <summary>

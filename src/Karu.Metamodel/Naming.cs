@@ -10,6 +10,12 @@ public static partial class Naming
     [GeneratedRegex("^[a-z][a-z0-9_]*$")]
     private static partial Regex StorageNameRegex();
 
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_$]*$")]
+    private static partial Regex MappedNameRegex();
+
+    /// <summary>The longest mapped name: PostgreSQL's identifier limit in UTF-8 bytes.</summary>
+    public const int MappedNameMaxBytes = 63;
+
     [GeneratedRegex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[-_ ]+")]
     private static partial Regex WordBoundary();
 
@@ -58,6 +64,29 @@ public static partial class Naming
             throw new ArgumentException($"The '{ReservedPrefix}' {kind} prefix is reserved for the platform: '{name}'");
         if (!StorageNameRegex().IsMatch(name))
             throw new ArgumentException($"Unsafe {kind} name '{name}'");
+    }
+
+    /// <summary>Why <paramref name="name"/> is not a valid mapped schema, table or column name, or null when it is: it must
+    /// match <c>^[A-Za-z_][A-Za-z0-9_$]*$</c> (so it has no dot), have at most 63 UTF-8 bytes, and not start with
+    /// <c>karu_</c> in any letter case.</summary>
+    public static string? MappedNameProblem(string name)
+    {
+        if (name.StartsWith(ReservedPrefix, StringComparison.OrdinalIgnoreCase))
+            return $"The '{ReservedPrefix}' name prefix is reserved for the platform: '{name}'";
+        if (name.Contains('.')) return $"A dot is not allowed in the mapped name '{name}'";
+        if (!MappedNameRegex().IsMatch(name)) return $"Unsafe mapped name '{name}'";
+        if (System.Text.Encoding.UTF8.GetByteCount(name) > MappedNameMaxBytes) return $"The mapped name '{name}' has more than {MappedNameMaxBytes} bytes";
+        return null;
+    }
+
+    /// <summary>True when <see cref="MappedNameProblem"/> finds nothing wrong.</summary>
+    public static bool IsMappedName(string name) => MappedNameProblem(name) == null;
+
+    /// <summary>Valid mapped names keep their letter case (see <see cref="MappedNameProblem"/>).</summary>
+    /// <exception cref="ArgumentException">When the name is not valid.</exception>
+    public static void EnsureMappedName(string name, string kind)
+    {
+        if (MappedNameProblem(name) is { } problem) throw new ArgumentException($"{kind}: {problem}");
     }
 
     /// <summary>warrantyMonths → "Warranty months"; first word capitalised, acronyms kept.</summary>

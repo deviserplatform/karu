@@ -1,0 +1,1 @@
+error infra/storage/sales.yaml:5:13 KARU720

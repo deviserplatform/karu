@@ -102,8 +102,10 @@ The brownfield plan leaves these to this change. Each is decided here; the rejec
     reading `deleted_at`; groups 5, 6 and 10 move their call sites to `EntityDef.SoftDelete`.
 12. **The e2e fixture database is built with `python3`'s `sqlite3` module** in `web/e2e/serve.sh` and CI, because no
     `sqlite3` CLI is installed and no new package is allowed. Rejected: a hidden `karu` command that runs SQL files.
-13. **The sample declares no roles**, so callers are unrestricted, the runtime needs no identity file, and the sample
-    stays about storage. Role interplay (403 vs 405, KARU723 on permissions) is tested on fixture models.
+13. **The sample declares one role, `Clerk`, and the dev user `clerk.dev`** (amended during apply, approved by the
+    decision-maker): scenario steps need an `as:` identity, so the sample has `infra/identity.yaml` and a `permissions`
+    block that grants no write the storage file forbids. Scenarios select a mapped record that has no unique field by
+    its key. Role interplay (403 vs 405, KARU723 on permissions) is still tested on fixture models.
 14. **Error messages** (pinned): 405 `readOnlyEntity` "`<Entity label>` is read-only.", 405 `deleteDisabled`
     "`<Entity label>` cannot be deleted.", 409 `referenced` from a hard-delete foreign key "This record is referenced by
     other rows in the database.", 422 `outOfRange` "`<Field label>` must be between `<min>` and `<max>`.", 422

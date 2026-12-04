@@ -202,6 +202,12 @@ public sealed class WorkflowTests
                 "dotnet run --no-build --project src/Karu.Cli -- validate samples/backoffice",
                 "dotnet run --no-build --project src/Karu.Cli -- migrations check samples/backoffice",
                 "dotnet run --no-build --project src/Karu.Cli -- test samples/backoffice",
+                // add-storage-mapping 13.3: the mapped sample, then its fixture database and the mapping check.
+                "dotnet run --no-build --project src/Karu.Cli -- validate samples/legacy-orders",
+                "dotnet run --no-build --project src/Karu.Cli -- fmt --check samples/legacy-orders",
+                "dotnet run --no-build --project src/Karu.Cli -- test samples/legacy-orders",
+                "rm -f samples/legacy-orders/data/legacy-orders.db\nmkdir -p samples/legacy-orders/data\npython3 -c \"import sqlite3; c = sqlite3.connect('samples/legacy-orders/data/legacy-orders.db'); c.executescript(open('samples/legacy-orders/fixtures/sqlite.sql').read()); c.commit(); c.close()\"\n",
+                "dotnet run --no-build --project src/Karu.Cli -- db verify samples/legacy-orders",
             },
             steps.Select(Action).ToArray());
     }

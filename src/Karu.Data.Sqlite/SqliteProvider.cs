@@ -72,6 +72,7 @@ public sealed class SqliteProvider : IDialectProvider
     public IMigrationSessionSql MigrationSession { get; } = new SqliteMigrationSessionSql();
     public IPlatformMigrationProvider PlatformMigrations { get; }
     public IPlatformSql PlatformSql { get; } = new SqlitePlatformSql();
+    public Karu.Data.Schema.ISchemaIntrospector Introspector { get; } = new SqliteSchemaIntrospector();
 
     public IQueryCompiler QueryCompiler { get; } = new SqlKataQueryCompiler();
     public IWriteBuilder Writes { get; } = new SqliteWriteBuilder();

@@ -123,6 +123,7 @@ Each line names the file and line of the case, or of the expectation that failed
 ## How a case runs
 
 - **Its own database.** Each case gets a new, temporary SQLite database, with your committed SQLite migrations applied. Your `data/` database is never touched. The model therefore needs a `sqlite` data source and its reviewed scripts (see [Migrations](migrations.md)).
+- **Mapped tables.** Entities mapped (`mode: mapped`) onto existing tables get those tables built first, from their mapping, in reference order and empty, before your migrations run. Your real tables, views and data are never read. A model with only mapped entities needs no `migrations/` folder. The mapped schema check runs on the case database, so a mapping the scenario database cannot hold fails setup. A mapped entity without a unique field is picked by its key (`delete: 1`): keys of a fresh database start at 1. A view is built as a plain table, and a mapped entity with soft delete or `delete: hard` follows its own delete rules.
 - **A fixed clock.** The clock stays at `now` for the whole case, so `$now` and timestamps are predictable.
 - **Dev users.** Every user of `infra/identity.yaml` exists. No sign-in provider is used.
 - **Built extensions.** `karu test` loads your extensions like the runtime, and never builds them. Run `dotnet build` first, or the run fails with KARU912.

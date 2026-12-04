@@ -35,12 +35,15 @@ public sealed class MigrationRunner(IDialectProvider provider)
 {
     /// <param name="databaseFile">Named in the message when the journal lists an unknown script; null says "the database file".</param>
     /// <param name="dataSourceName">Named in the message when the connection cannot be opened; null says default.</param>
-    public MigrationResult Migrate(string dialectDir, string? databaseFile = null, string? dataSourceName = null)
+    /// <param name="mappedOnly">The model has only mapped entities (<see cref="MappedEntities.OnlyMapped"/>): with no scripts
+    /// nothing is applied and no journal is created (design D14).</param>
+    public MigrationResult Migrate(string dialectDir, string? databaseFile = null, string? dataSourceName = null, bool mappedOnly = false)
     {
         var applied = new List<string>();
         if (!MigrationStatus.TryOpen(provider, dataSourceName, out var opened, out var unreachable))
             return new(applied, new MigrationFailure("", unreachable!, MigrationFailureKind.Unreachable));
         using var connection = opened!;
+        if (mappedOnly && ScriptFiles.List(dialectDir).Count == 0) return new(applied, null);
         connection.Execute(provider.Journal.Create);
         var done = connection.Query<AppliedMigration>(provider.Journal.SelectApplied).Select(a => a.Name).ToHashSet();
         var scripts = ScriptFiles.List(dialectDir);

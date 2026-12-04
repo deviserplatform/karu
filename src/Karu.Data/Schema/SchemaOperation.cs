@@ -17,6 +17,7 @@ public abstract record SchemaOperation
     /// (not the platform id), then one <see cref="CreateIndex"/> per reference column, each in field order. Also used
     /// to recreate every index after a SQLite table rebuild (add-alter-migrations D3, D7).</summary>
     public static IReadOnlyList<SchemaOperation> Indexes(EntityDef entity) =>
+        entity.IsMapped ? [] : // a mapped table has no deleted_at; its indexes belong to the existing database (D9)
     [
         .. entity.Columns.Where(f => f.Unique && f.Name != entity.Id.Name)
             .Select(f => new CreateUniqueIndex(entity.Table, f.Column)),

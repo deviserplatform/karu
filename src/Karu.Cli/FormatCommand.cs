@@ -75,7 +75,7 @@ static class FormatCommand
     static IEnumerable<(string Path, ModelFileKind Kind)> Files(LoadedModel model)
     {
         IEnumerable<YamlFile?> all = [model.Manifest, .. model.Features.SelectMany(f => new[] { f.App, f.Ui, f.Scenarios }),
-            model.Datasources, model.Identity, model.Notifications, model.Connectors, model.Jobs];
+            model.Datasources, model.Identity, model.Notifications, model.Connectors, model.Jobs, .. model.Storage];
         foreach (var file in all.OfType<YamlFile>().OrderBy(f => f.Path, StringComparer.Ordinal))
             if (ModelFormatter.KindOf(file.Path) is { } kind) yield return (file.Path, kind);
     }
@@ -132,7 +132,7 @@ static class FormatCommand
     static Dictionary<string, string> Trees(LoadedModel model)
     {
         IEnumerable<YamlFile?> all = [model.Manifest, .. model.Features.SelectMany(f => new[] { f.App, f.Ui, f.Scenarios }),
-            model.Datasources, model.Identity, model.Notifications, model.Connectors, model.Jobs];
+            model.Datasources, model.Identity, model.Notifications, model.Connectors, model.Jobs, .. model.Storage];
         return all.OfType<YamlFile>().ToDictionary(f => f.Path, f => ModelFormatter.Canonical(f.Root, ModelFormatter.KindOf(f.Path) == ModelFileKind.Application));
     }
 

@@ -47,7 +47,7 @@ public static class AlterDiff
         }
         if (oldOwner is not null && (newOwner is null || oldOwner.References != newOwner.Target?.Table))
             return new(null, [], [], [$"{entity.QualifiedName}: a child entity cannot leave or change its collection"]);
-        var oldFields = old.Columns.Where(c => !IsPlatform(c.Name, c.Owner) && !ReferenceEquals(c, oldOwner)).Select(c => OldField(c, oldSnapshot)).ToList();
+        var oldFields = old.Columns.Where(c => !IsPlatform(c.Name, c.Owner) && !ReferenceEquals(c, oldOwner)).Select(c => OldField(c, oldSnapshot, entity.Fields.Select(f => f.Target).OfType<ReferenceTarget>())).ToList();
         var oldByName = oldFields.ToDictionary(f => f.Name);
         var hints = new Dictionary<FieldDef, List<string>>(ReferenceEqualityComparer.Instance);
         var newFields = new List<FieldDef>();
@@ -230,15 +230,18 @@ public static class AlterDiff
 
     /// <summary>Rebuilds the old field of a snapshot column (D3): name, type, column from <see cref="Naming"/>,
     /// required, unique, precision, scale, the reference target (qualified name of the snapshot table with the
-    /// referenced table name, else the table name), and the label <c>new Label(name, name)</c>.</summary>
-    public static FieldDef OldField(SnapshotColumn column, ModelSnapshot snapshot)
+    /// referenced table name, else the current model's target for that table, else the table name), and the label <c>new Label(name, name)</c>.</summary>
+    public static FieldDef OldField(SnapshotColumn column, ModelSnapshot snapshot, IEnumerable<ReferenceTarget>? currentTargets = null)
     {
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(snapshot);
         var type = ParseType(column.FieldType);
         var isRef = type == FieldType.Ref;
         var target = isRef && column.References is { } refTable
-            ? new ReferenceTarget(snapshot.Tables.FirstOrDefault(t => t.Table == refTable)?.Entity ?? refTable, refTable)
+            ? (snapshot.Tables.FirstOrDefault(t => t.Table == refTable) is { } inSnapshot
+                ? new ReferenceTarget(inSnapshot.Entity, refTable)
+                // A target that is not in the snapshot is a mapped table: take it from the current model (D14).
+                : currentTargets?.FirstOrDefault(t => t.Table == refTable) ?? new ReferenceTarget(refTable, refTable))
             : null;
         var storage = isRef ? Naming.ReferenceColumn(column.Name)
             : string.Join("_", column.Name.Split('.').Select(Naming.Column));

@@ -16,8 +16,9 @@ namespace Karu.Data.Query;
 public sealed record ResolvedField(
     string Path, string TableAlias, string Column, FieldDef Field, string OutputName, string? DisplayOf = null);
 
-/// <summary><c>LEFT JOIN Table AS Alias ON ParentAlias.ForeignKeyColumn = Alias.TargetIdColumn</c>.</summary>
-public sealed record ResolvedJoin(string Alias, string Table, string ParentAlias, string ForeignKeyColumn, string TargetIdColumn);
+/// <summary><c>LEFT JOIN [Schema.]Table AS Alias ON ParentAlias.ForeignKeyColumn = Alias.TargetIdColumn</c>.</summary>
+public sealed record ResolvedJoin(string Alias, string Table, string ParentAlias, string ForeignKeyColumn, string TargetIdColumn,
+    string? Schema = null);
 
 public enum Op { Eq, Ne, Lt, Le, Gt, Ge, In, Contains, StartsWith, IsNull }
 
@@ -31,6 +32,10 @@ public sealed record RAll(IReadOnlyList<RCondition> Items) : RCondition;
 public sealed record RAny(IReadOnlyList<RCondition> Items) : RCondition;
 public sealed record RNot(RCondition Inner) : RCondition;
 
+/// <summary>The field is not true: false or null (PostgreSQL <c>IS NOT TRUE</c>, SQLite <c>IS NOT 1</c>); the live condition
+/// of a flag soft-delete column.</summary>
+public sealed record RNotTrue(ResolvedField Field) : RCondition;
+
 public sealed record ResolvedSort(ResolvedField Field, bool Descending);
 
 /// <summary>
@@ -40,6 +45,7 @@ public sealed record ResolvedSort(ResolvedField Field, bool Descending);
 /// </summary>
 /// <param name="Limit">Null for no LIMIT (e.g. an existence count).</param>
 /// <param name="Offset">Null for no OFFSET.</param>
+/// <param name="Schema">The schema of <see cref="Table"/> for a mapped table; null for an unqualified table.</param>
 public sealed record ResolvedQuery(
     string Table,
     string RootAlias,
@@ -48,4 +54,5 @@ public sealed record ResolvedQuery(
     RCondition? Where,
     IReadOnlyList<ResolvedSort> OrderBy,
     int? Limit,
-    int? Offset);
+    int? Offset,
+    string? Schema = null);
