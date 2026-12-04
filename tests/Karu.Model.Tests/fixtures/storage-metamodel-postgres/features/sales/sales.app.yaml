@@ -1,0 +1,15 @@
+entities:
+  Customer:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      active: bool
+  Order:
+    fields:
+      number: { type: string, required: true, max: 20 }
+      customer: Customer
+      shipDate: datetime?
+      total: { type: decimal, required: true }
+      lines: { type: int, required: true }
+  Region:
+    fields:
+      name: { type: string, required: true, max: 40 }

@@ -12,6 +12,7 @@ my-app/
     <Query>.sqlite.sql  <Query>.postgresql.sql
   infra/
     datasources.yaml  identity.yaml  connectors.yaml  jobs.yaml  notifications.yaml
+    storage/<feature>.yaml
   themes/<theme>/theme.css
   migrations/
     model-snapshot.json
@@ -32,10 +33,51 @@ my-app/
 | `infra/connectors.yaml` | infrastructure | `connectors.schema.json` | Adapters bound to the application's ports, with their settings and secrets | [Connectors and jobs](../build/connectors-and-jobs.md) |
 | `infra/jobs.yaml` | infrastructure | `jobs.schema.json` | Scheduled jobs | [Connectors and jobs](../build/connectors-and-jobs.md) |
 | `infra/notifications.yaml` | infrastructure | `notifications.schema.json` | Notification channels | [Events and notifications](../build/events-and-notifications.md) |
+| `infra/storage/<f>.yaml` | infrastructure | `storage.schema.json` | Where the entities of feature `<f>` live in an existing database | [The storage file](#the-storage-file) |
 
-Only the exact names above are loaded. For example, a scenarios file must be named after its own feature folder. `infra/datasources.yaml` is required and must declare a `default` data source; without it, validation fails with KARU701. The other `infra/` files are optional.
+Only the exact names above are loaded. For example, a scenarios file must be named after its own feature folder. `infra/datasources.yaml` is required and must declare a `default` data source; without it, validation fails with KARU701. The other `infra/` files are optional. `infra/storage/` holds one `<feature>.yaml` per feature; `<feature>` must be listed in `app.yaml` (KARU714), and any other file in that folder is ignored with a KARU604 warning.
 
 Model files are YAML 1.2. `on`, `yes` and `no` are plain text, not booleans. Quote decimals (`'19.90'`) and timestamps so they keep their exact text.
+
+## The storage file
+
+`infra/storage/<feature>.yaml` says where the entities of one feature are stored. An entity without an entry, or with `mode: managed`, is managed: Karu derives its table and column names, creates its table and keeps its `id` and `deletedAt` columns. An entity with `mode: mapped` uses an existing table or view; Karu reads and writes its rows and never creates or changes the table. The file is checked against `storage.schema.json`, and `karu fmt` formats it like the other infrastructure files (one `columns` entry per line; `id`, `softDelete` and `{ column, type }` entries on one line).
+
+```yaml
+# infra/storage/sales.yaml
+dialect: postgresql
+entities:
+  Order:
+    mode: mapped
+    schema: sales
+    table: Orders
+    id: { column: OrderID, generate: identity, type: integer }
+    owner: OrderID
+    columns:
+      customer: CustomerID
+      orderDate: { column: OrderDate, type: timestamp }
+      shipTo: { line1: ShipAddress, city: ShipCity }
+    softDelete: { column: CancelledAt, kind: timestamp, type: timestamp }
+    readOnly: true
+    ignore: [RowVersion]
+```
+
+| Key | Values | Meaning | Added by |
+|---|---|---|---|
+| `dialect` | a dialect that `infra/datasources.yaml` declares | The dialect the physical `type` values describe. Needed only when a `type` is given. | `add-storage-mapping` |
+| `entities` | entity name (PascalCase, without the feature) to entry | The entities of this feature whose storage is described. A name the feature does not declare is KARU715. | `add-storage-mapping` |
+| `mode` | `managed` (default), `mapped` | Managed entries hold no other key (KARU722). | `add-storage-mapping` |
+| `schema` | database name | The schema of the table. PostgreSQL only; absent means the connection's current schema. | `add-storage-mapping` |
+| `table` | database name | The table or view of a mapped entity. | `add-storage-mapping` |
+| `id` | `{ column, generate, type }` | The single key column. `generate` is `identity` (default), `default`, `none` or `{ sequence: <name> }` (PostgreSQL only). `type` is an optional physical type such as `smallint`. | `add-storage-mapping` (`uuidv7`, typed, assigned and composite keys come with later changes) |
+| `owner` | column name | The column that holds the owner's key. Child entities only. | `add-storage-mapping` |
+| `columns` | field name to a column name, `{ column, type }`, or for a value-object field a map of its parts to column names | One entry for every stored field and every value-object part. Nothing falls back to a derived name (KARU716). | `add-storage-mapping` |
+| `softDelete` | `{ column, kind, type }`; `kind` is `timestamp` or `flag` | The column that marks a deleted row. A timestamp is null for a live row. A flag is live unless it is true, so a null flag is live. Absent means none. | `add-storage-mapping` |
+| `delete` | `disabled` (default), `hard` | What deleting does without a `softDelete` column: refuse, or remove the row. | `add-storage-mapping` |
+| `readOnly` | `true`, `false` | The entity is never written. Use it for reference data and views. | `add-storage-mapping` |
+| `ignore` | list of column names | Columns of the table that Karu knows and does not map. | `add-storage-mapping` |
+
+Mapped names match `^[A-Za-z_][A-Za-z0-9_$]*$`, have at most 63 bytes and never start with `karu_` in any letter case (KARU717). A dot is not allowed; the schema goes in `schema`. Mapped names keep their letter case in every statement.
 
 ## Other files
 

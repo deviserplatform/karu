@@ -17,4 +17,7 @@ public sealed class PostgreSqlErrorMapper : IDbErrorMapper
         var column = index[prefix.Length..];
         return entity.Fields.FirstOrDefault(f => f.Column == column)?.Name;
     }
+
+    public bool TryMapForeignKey(DbException exception) =>
+        exception is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 }

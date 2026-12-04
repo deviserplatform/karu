@@ -16,6 +16,9 @@ public enum DeleteStatus
     /// <summary>The explicit <c>kind: delete</c> command's handler refused (422, code <c>handler</c>, in the handler's
     /// order; add-handlers-and-events D7); nothing written.</summary>
     Invalid,
+    /// <summary>The entity is read-only or its deletes are disabled (a mapped entity; the API answers 405 before it
+    /// gets here, this guards other callers); nothing written.</summary>
+    Disabled,
 }
 
 /// <summary>

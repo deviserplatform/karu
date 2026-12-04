@@ -180,7 +180,7 @@ public static class EffectiveUi
         };
         var detail = DetailPage(model, ui, entity, detailName, $"{route}/:id",
             new UiLabel($"{feature}.pages.{detailName}", entity.Label.Text), isDefault: true, fields, sections, caller);
-        return [list, create, detail];
+        return entity.Allows(StandardAction.Create) ? [list, create, detail] : [list, detail];
     }
 
     /// <summary>A page declared in a UI file, with the route and title it gets (kept from the replaced page, or
@@ -275,9 +275,9 @@ public static class EffectiveUi
     private static List<UiRecordAction>? RecordActions(AppModel model, UiOverrides ui, EntityDef entity, Caller caller)
     {
         var result = new List<UiRecordAction>();
-        if (Access.Allows(model, entity, StandardAction.Update, caller))
+        if (entity.Allows(StandardAction.Update) && Access.Allows(model, entity, StandardAction.Update, caller))
             result.Add(Standard(ui, "update", UpdateLabel, Access.ExplicitCommand(model, entity, CommandKind.Update), null, false));
-        if (Access.Allows(model, entity, StandardAction.Delete, caller))
+        if (entity.Allows(StandardAction.Delete) && Access.Allows(model, entity, StandardAction.Delete, caller))
             result.Add(Standard(ui, "delete", DeleteLabel, Access.ExplicitCommand(model, entity, CommandKind.Delete), "danger", true));
         foreach (var command in model.Commands.Where(c => c.Kind == CommandKind.Custom && c.Entity == entity.QualifiedName))
         {
@@ -400,7 +400,7 @@ public static class EffectiveUi
 
     /// <summary>The create action of a list page, or null when the caller may not create.</summary>
     private static List<UiAction>? CreateActions(AppModel model, EntityDef entity, Caller caller) =>
-        Access.Allows(model, entity, StandardAction.Create, caller) ? [CreateAction(entity)] : null;
+        entity.Allows(StandardAction.Create) && Access.Allows(model, entity, StandardAction.Create, caller) ? [CreateAction(entity)] : null;
 
     private static UiAction CreateAction(EntityDef entity) =>
         new("create", new UiLabel($"{entity.Feature}.actions.create", CreateText(entity)), $"{entity.Name}Create");

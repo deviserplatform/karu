@@ -87,9 +87,9 @@ as a string or a JSON number.
 - **THEN** the response is 422 with an error on `sku` saying the value is already used
 
 ### Requirement: Error body shape
-Every 400, 401, 403, 404, 409 and 422 response SHALL have the body `{ errors: [{ field, code, message }] }`, where
+Every 400, 401, 403, 404, 405, 409 and 422 response SHALL have the body `{ errors: [{ field, code, message }] }`, where
 `field` is null for errors that do not belong to one field and `code` is a stable identifier such as `required`,
-`maxLength`, `unique`, `unauthenticated`, `forbidden`, `notAvailable` or `referenced`.
+`maxLength`, `unique`, `unauthenticated`, `forbidden`, `notAvailable`, `referenced`, `readOnlyEntity` or `deleteDisabled`.
 
 #### Scenario: Missing required field
 - **WHEN** a client posts a product without `name`
@@ -247,9 +247,10 @@ query conditions. Filter values MUST be passed as parameters, never as SQL text.
 - **THEN** the response is 200 with no items, and the SQL text holds no part of the value
 
 ### Requirement: Delete a record
-`DELETE /api/data/{feature}/{Entity}/{id}` SHALL soft-delete that live record and return 204 with no body. An id with
-no live record MUST return 404. When the entity has a `kind: delete` command whose `availableWhen` is false for the
-record, the response MUST be 409 `notAvailable` and nothing is written.
+`DELETE /api/data/{feature}/{Entity}/{id}` SHALL delete that live record by the entity's delete strategy (a soft delete
+for managed entities) and return 204 with no body. An id with no live record MUST return 404. When the entity has a
+`kind: delete` command whose `availableWhen` is false for the record, the response MUST be 409 `notAvailable` and
+nothing is written.
 
 #### Scenario: Delete a product
 - **GIVEN** product 7 that no record references, and a caller allowed to delete products
@@ -361,3 +362,26 @@ over a null field is not true. View values MUST be passed as parameters, never a
 - **GIVEN** a view `Quoted: { where: { field: name, op: eq, value: "'; DROP TABLE x; --" } }`
 - **WHEN** its list query is compiled for SQLite and for PostgreSQL
 - **THEN** the SQL text holds no part of the value, which is bound as a parameter
+
+### Requirement: Read-only entities refuse writes
+A create, update or delete of a read-only entity MUST return 405 with code `readOnlyEntity`, field null, and a message
+naming the entity, before permissions are checked and before the body is read. Reads are unchanged.
+
+#### Scenario: Create a read-only employee
+- **GIVEN** `Sales.Employee` with `readOnly: true`
+- **WHEN** any caller sends `POST /api/data/sales/Employee`
+- **THEN** the response is 405 with code `readOnlyEntity` and nothing is written
+
+#### Scenario: Read a read-only employee
+- **GIVEN** `Sales.Employee` with `readOnly: true` and employee 2
+- **WHEN** a permitted caller sends `GET /api/data/sales/Employee/2`
+- **THEN** the response is 200 with the employee
+
+### Requirement: Disabled deletes refused
+A delete of an entity whose deletes are disabled MUST return 405 with code `deleteDisabled`, field null, and a message
+naming the entity, before permissions are checked. Create and update are unchanged.
+
+#### Scenario: Delete a customer
+- **GIVEN** `Sales.Customer` with no soft delete and no `delete` key, and customer 4
+- **WHEN** a caller sends `DELETE /api/data/sales/Customer/4`
+- **THEN** the response is 405 with code `deleteDisabled`, and customer 4 is unchanged

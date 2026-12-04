@@ -69,16 +69,31 @@ public sealed class ScenarioContext : IDisposable
         Provider.RegisterTypeHandlers();
         var scripts = Path.Combine(_suite.Loaded.Root, "migrations", "sqlite");
         var snapshot = Path.Combine(_suite.Loaded.Root, "migrations", ModelSnapshot.FileName);
-        if (!System.IO.Directory.Exists(scripts) || ScriptFiles.List(scripts).Count == 0)
-            Fail("Committed SQLite migrations are required; the runner never generates application schema.", "migrations/sqlite");
-        if (!File.Exists(snapshot)) Fail("The committed model snapshot is missing.", "migrations/" + ModelSnapshot.FileName);
-        var migrated = new MigrationRunner(Provider).Migrate(scripts, DatabaseFile, "scenario");
+        // A model with only mapped entities needs no migrations folder (design D14); a managed entity still does.
+        var mappedOnly = MappedEntities.OnlyMapped(Model);
+        if (!mappedOnly)
+        {
+            if (!System.IO.Directory.Exists(scripts) || ScriptFiles.List(scripts).Count == 0)
+                Fail("Committed SQLite migrations are required; the runner never generates application schema.", "migrations/sqlite");
+            if (!File.Exists(snapshot)) Fail("The committed model snapshot is missing.", "migrations/" + ModelSnapshot.FileName);
+        }
+        // Mapped tables come from their mapping, in reference order, before any migration (design D14).
+        try
+        {
+            using var connection = Provider.Connections.Open();
+            MappedFixture.Create(Model, Provider, connection);
+        }
+        catch (System.Data.Common.DbException)
+        {
+            Fail("The mapped tables could not be created in the scenario database.", "infra/storage");
+        }
+        var migrated = new MigrationRunner(Provider).Migrate(scripts, DatabaseFile, "scenario", mappedOnly);
         if (migrated.Failure is { } failure)
             Fail(failure.Kind == MigrationFailureKind.Unreviewed ? failure.Message : $"SQLite migration '{failure.Script}' failed.",
                 string.IsNullOrEmpty(failure.Script) ? "migrations/sqlite" : "migrations/sqlite/" + failure.Script);
-        var problems = MigrationStatus.Check(Provider, DatabaseFile, scripts, snapshot, ModelSnapshot.From(Model.Entities), "scenario");
+        var problems = MigrationStatus.Check(Provider, DatabaseFile, scripts, snapshot, ModelSnapshot.From(Model.Entities), "scenario", Model);
         if (problems.Count > 0) Fail(string.Join(" ", problems.Select(p => p.Message)).Replace(Directory, "<private SQLite>", StringComparison.Ordinal),
-            "migrations/" + ModelSnapshot.FileName);
+            problems.Any(p => p.Kind == MigrationProblemKind.MappedSchema) ? "infra/storage" : "migrations/" + ModelSnapshot.FileName);
         var columns = SqlColumnCheck.Check(Provider, Model);
         if (columns.FirstOrDefault() is { } column)
             Fail($"SQL query '{column.Query.QualifiedName}' could not be prepared with its declared columns.", column.File, column.Line ?? 1);

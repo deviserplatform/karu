@@ -1,0 +1,30 @@
+dialect: postgresql
+entities:
+  Customer:
+    mode: mapped
+    schema: sales
+    table: Customers
+    id: { column: CustomerID, generate: { sequence: customers_seq }, type: integer }
+    columns:
+      companyName: CompanyName
+      active: IsActive
+    softDelete: { column: IsDeleted, kind: flag, type: boolean }
+  Order:
+    mode: mapped
+    schema: sales
+    table: Orders
+    id: { column: OrderID, generate: identity, type: bigint }
+    columns:
+      number: OrderNumber
+      customer: { column: CustomerID, type: integer }
+      shipDate: { column: ShipDate, type: timestamp }
+      total: { column: Total, type: numeric }
+      lines: { column: Lines, type: smallint }
+    softDelete: { column: CancelledAt, kind: timestamp, type: timestamp }
+  Region:
+    mode: mapped
+    table: regions
+    id: { column: region_id, generate: none }
+    columns:
+      name: region_name
+    readOnly: true

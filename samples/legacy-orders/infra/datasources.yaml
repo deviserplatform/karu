@@ -1,0 +1,2 @@
+default: { dialect: sqlite, file: data/legacy-orders.db }
+postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }

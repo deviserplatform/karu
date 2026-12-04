@@ -15,7 +15,7 @@ public static class RecordJson
     {
         var result = new Dictionary<string, object?>();
         // A child's owner field is platform: it is never part of the record JSON (aggregates D3).
-        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name && f != entity.OwnerField))
+        foreach (var f in entity.Fields.Where(f => (!entity.HasDeletedAt || f.Name != entity.DeletedAt.Name) && f != entity.OwnerField))
             result[f.Name] = record.TryGetValue(f.Name, out var v) ? Format(f, v) : null;
         // A root read one by one carries each collection as an array of child records, ordered by id (D5).
         foreach (var collection in entity.Children)

@@ -187,6 +187,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 fieldErrors.AddRange(trustedErrors);
                 var before = itemId is { } storedId ? storedItems?.GetValueOrDefault(storedId) : null;
                 var refused = unavailable is null ? null : new List<FieldError>();
+                pipeline.CheckUnique(scope, child, validation.Values, itemId, fieldErrors);
                 pipeline.CheckReferences(scope, child, validation.Values, fieldErrors,
                     itemId is null ? null : before ?? (IReadOnlyDictionary<string, object?>)EmptyRecord, refused);
                 unavailable?.AddRange(refused!.Select(e => e with { Field = $"{path}.{e.Field}" }));
@@ -212,6 +213,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 index++;
             }
             cp.Removed.AddRange(cp.ExistingIds.Where(i => !seen.Contains(i)));
+            // Deletes are disabled on a mapped aggregate (add-storage-mapping D8): a child cannot leave through an update.
+            if (cp.Removed.Count > 0 && !child.DeleteAllowed)
+                errors.Add(new(collection.Name, "deleteDisabled", $"{child.Label.Text} rows cannot be removed."));
             CopySnapshots(scope, cp);
         }
         return plan;
@@ -327,8 +331,11 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             var child = cp.Child;
             foreach (var removed in cp.Removed)
             {
-                var delete = Dialect.Writes.SoftDelete(child, removed, Dialect.Values.ToDb(child.DeletedAt, deletedAt)!);
-                connection.Execute(delete.Sql, RecordReader.Params(delete), tx);
+                try { DeleteRow(scope, child, removed, deletedAt); }
+                catch (DbException ex) when (Dialect.Errors.TryMapForeignKey(ex))
+                {
+                    return [new FieldError(cp.Collection.Name, "referenced", SavePipeline.ReferencedOutside)];
+                }
                 audit?.Add(new ChildAudit(child, removed, AuditActions.Deleted, []));
             }
             foreach (var item in cp.Items.Where(i => i.Id is not null))
@@ -403,8 +410,19 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
         return false;
     }
 
+    /// <summary>Removes one child row by its own delete strategy (add-storage-mapping D10): soft (the platform column, or the
+    /// mapped timestamp or flag column) with <paramref name="deletedAt"/>, or a hard DELETE.</summary>
+    private void DeleteRow(SaveScope scope, EntityDef child, long id, DateTime deletedAt)
+    {
+        var sql = child.HasDeletedAt || child.SoftDelete.IsSoft
+            ? Dialect.Writes.SoftDelete(child, id, pipeline.SoftDeleteValue(child, deletedAt))
+            : Dialect.Writes.HardDelete(child, id);
+        scope.Connection.Execute(sql.Sql, RecordReader.Params(sql), scope.Transaction);
+    }
+
     /// <summary>The cascade of a root delete (D5): every live child of every collection of <paramref name="root"/> gets
-    /// <paramref name="deletedAt"/>, the root's own value, after the root row; children already deleted are untouched.</summary>
+    /// <paramref name="deletedAt"/>, the root's own value, after the root row (a hard delete runs it before the root row);
+    /// children already deleted are untouched. Each child uses its own strategy and column.</summary>
     public List<(EntityDef Entity, long Id)> Cascade(SaveScope scope, EntityDef root, long rootId, DateTime deletedAt)
     {
         var deleted = new List<(EntityDef, long)>();
@@ -413,8 +431,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             var child = ChildOf(collection);
             foreach (var id in LiveIds(scope, child, rootId))
             {
-                var delete = Dialect.Writes.SoftDelete(child, id, Dialect.Values.ToDb(child.DeletedAt, deletedAt)!);
-                scope.Connection.Execute(delete.Sql, RecordReader.Params(delete), scope.Transaction);
+                DeleteRow(scope, child, id, deletedAt);
                 deleted.Add((child, id));
             }
         }

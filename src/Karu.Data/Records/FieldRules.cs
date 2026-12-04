@@ -114,6 +114,7 @@ public static class FieldRules
             case FieldType.Int:
             {
                 if (j.ValueKind != JsonValueKind.Number || !j.TryGetInt32(out var i)) return Type(f, "a whole number", errors);
+                if (!WithinWidth(f, i, errors)) return i;
                 CheckRange(f, i, errors);
                 return i;
             }
@@ -162,9 +163,10 @@ public static class FieldRules
             }
             case FieldType.Ref:
                 // The target id; that it names a live record is checked by RecordService inside the insert transaction.
-                return j.ValueKind == JsonValueKind.Number && j.TryGetInt64(out var id)
-                    ? id
-                    : Type(f, "the id of a record (a whole number)", errors);
+                if (j.ValueKind != JsonValueKind.Number || !j.TryGetInt64(out var id))
+                    return Type(f, "the id of a record (a whole number)", errors);
+                WithinWidth(f, id, errors);
+                return id;
             case FieldType.Value:
                 return CheckValue(f, j, errors);
             default:
@@ -203,6 +205,19 @@ public static class FieldRules
                     if (errors[i].Field == part.Name) errors[i] = errors[i] with { Field = $"{field.Name}.{part.Name}" };
         }
         return values.All(v => v.Value is null) ? null : new ValueRecord(values);
+    }
+
+    /// <summary>add-storage-mapping D1 item 4: a field whose declared physical type is <c>smallint</c> or <c>integer</c>
+    /// refuses a value outside that range with <c>outOfRange</c>, on every dialect, before SQL runs. Fields without a
+    /// declared type (always, for managed entities) are 64 bits wide and never refused here.</summary>
+    private static bool WithinWidth(FieldDef f, long value, List<FieldError> errors)
+    {
+        if (f.IntegerWidth >= 64) return true;
+        var max = (1L << (f.IntegerWidth - 1)) - 1;
+        var min = -max - 1;
+        if (value >= min && value <= max) return true;
+        errors.Add(new(f.Name, "outOfRange", $"{f.Label.Text} must be between {min.ToString(Inv)} and {max.ToString(Inv)}."));
+        return false;
     }
 
     private static void CheckRange(FieldDef f, decimal v, List<FieldError> errors)

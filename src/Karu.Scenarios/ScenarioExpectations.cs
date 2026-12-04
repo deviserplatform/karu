@@ -143,7 +143,7 @@ public sealed class ScenarioExpectations(ScenarioContext context)
         try
         {
             var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var input in entity.Fields.Where(f => !f.IsComputed && f != entity.DeletedAt && f != entity.OwnerField))
+            foreach (var input in entity.Fields.Where(f => !f.IsComputed && f != (entity.HasDeletedAt ? entity.DeletedAt : null) && f != entity.OwnerField))
             {
                 if (input.Type == FieldType.Value)
                 {

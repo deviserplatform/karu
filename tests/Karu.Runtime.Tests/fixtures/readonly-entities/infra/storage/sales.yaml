@@ -1,0 +1,15 @@
+dialect: sqlite
+entities:
+  Customer:
+    mode: mapped
+    table: Customers
+    id: { column: CustomerID, generate: identity }
+    columns:
+      companyName: CompanyName
+  Employee:
+    mode: mapped
+    table: employees
+    id: { column: employee_id, generate: none }
+    columns:
+      lastName: last_name
+    readOnly: true

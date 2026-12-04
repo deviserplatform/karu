@@ -11,6 +11,7 @@ karu <command>
   migrations add <folder> [name]
   migrations check <folder>
   migrate <folder> [--datasource <name>] [--database <file>]
+  db verify <folder> [--datasource <name>]
   fmt [--check] <folder>
   --version
 ```
@@ -107,6 +108,23 @@ karu migrate <folder> [--datasource <name>] [--database <file>]
 Applies the pending scripts of the active data source's dialect, in order, each in its own transaction. It prints `applied NNNN_<name>.sql` per script, or `database is up to date`. A failing script is rolled back and stops the run.
 
 The data source is the one named by `--datasource`, else by the environment variable `KARU_DATASOURCE`, else `default` (see `infra/datasources.yaml`). A SQLite data source writes to its configured file, or to `--database <file>` when given. A PostgreSQL data source reads its connection string from the environment variable its `connectionEnv` names. See [Databases](../host/databases.md).
+
+## db verify
+
+```text
+karu db verify <folder> [--datasource <name>]
+```
+
+Validates the model, selects the data source as `karu migrate` does (`--datasource`, else `KARU_DATASOURCE`, else `default`) and compares every mapped entity with the database schema. It prints one line per finding, `error`, `warning` or `note` followed by the entity, table and column, then exits 1 when there is an error. Without errors it prints `mapped tables match the model` and exits 0. It only reads the schema: it never writes to the database and never creates a missing SQLite file (it exits 1 saying the file does not exist). A model without mapped entities prints `the model has no mapped entities; nothing to verify`.
+
+```console
+$ karu db verify samples/legacy-orders
+mapped tables match the model
+$ karu db verify samples/legacy-orders --datasource postgres
+Data source 'postgres' cannot be reached.
+```
+
+An unreachable server prints only the data source's name, never the connection string or part of it. `karu db` without `verify`, or `karu db verify` without a folder, is a usage error (exit 2). The runtime runs the same check at startup (see [Databases](../host/databases.md#mapped-tables)).
 
 ## fmt
 

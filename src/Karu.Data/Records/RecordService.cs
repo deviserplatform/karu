@@ -215,6 +215,7 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
                 WriteStatus.NotAvailable => new DeleteResult(DeleteStatus.NotAvailable, outcome.Errors),
                 WriteStatus.Referenced => new DeleteResult(DeleteStatus.Referenced, outcome.Errors),
                 WriteStatus.Invalid => new DeleteResult(DeleteStatus.Invalid, outcome.Errors),
+                WriteStatus.Disabled => new DeleteResult(DeleteStatus.Disabled, outcome.Errors),
                 _ => throw new InvalidOperationException($"A delete ended as {outcome.Status}."),
             }, BeforeGate, AfterGate);
 

@@ -84,12 +84,13 @@ public static class RuntimeHost
                 ? IdentityStartup.ResolveProvider(builder, loaded, model.Name, build.Identity!.Provider!, env)
                 : null;
 
+            var mappedFindings = new List<MappedSchemaFinding>();
             var problems = MigrationStatus.Check(
                 provider, active.DatabaseFile,
                 active.DialectDir(root),
                 Path.Combine(root, "migrations", ModelSnapshot.FileName),
                 ModelSnapshot.From(model.Entities),
-                active.Name);
+                active.Name, model, mappedFindings);
             if (problems.Count > 0)
                 throw new RuntimeStartupException(3, problems.Select(p => p.Message).ToList());
 
@@ -180,6 +181,9 @@ public static class RuntimeHost
             if (commit.Warning is not null) logger.LogWarning("{Warning}", commit.Warning);
             foreach (var w in diagnostics) logger.LogWarning("{Diagnostic}", w.ToString());
             if (!model.AccessChecks) logger.LogWarning("{Warning}", NoRolesWarning);
+            // Design D14: warnings and notes of the mapped schema check; its errors stopped the start above.
+            foreach (var finding in mappedFindings)
+                logger.Log(finding.Severity == MappedSchemaSeverity.Warning ? LogLevel.Warning : LogLevel.Information, "{Finding}", finding.ToString());
             logger.LogInformation(
                 "Karu runtime starting: model {Model} at {ModelFolder}, commit {ModelCommit}, data source {DataSource}, dialect {Dialect}",
                 model.Name, root, commit.Commit, active.Name, active.Dialect);

@@ -68,8 +68,7 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
         {
             foreach (var entity in query.ReadableEntities)
                 targets.OrWhere(target => target.Where("e.qualified_name", entity.QualifiedName)
-                    .WhereExists(new global::SqlKata.Query(entity.Table + " as b").Select("b.id")
-                        .WhereColumns("b.id", "=", "r.record_id").WhereNull("b.deleted_at")));
+                    .WhereExists(Exists(entity)));
             return targets;
         });
         if (query.Count) return CompileQuery(q.AsCount());
@@ -81,6 +80,23 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
         if (offset > int.MaxValue) q.WhereIn("a.id", Array.Empty<long>());
         else q.Offset((int)offset);
         return CompileQuery(q.Limit(query.Size));
+    }
+
+    /// <summary>The live target record of an approval request: the key column equals <c>r.record_id</c> and the target's live
+    /// condition holds (managed: <c>deleted_at IS NULL</c>; mapped: its timestamp or flag column, or none).</summary>
+    private global::SqlKata.Query Exists(Karu.Metamodel.EntityDef entity)
+    {
+        var exists = new global::SqlKata.Query(SqlKataQueryCompiler.Qualified(entity.Schema, entity.Table) + " as b")
+            .Select("b." + entity.Id.Column).WhereColumns("b." + entity.Id.Column, "=", "r.record_id");
+        if (entity.HasDeletedAt) return exists.WhereNull("b.deleted_at");
+        var soft = entity.SoftDelete;
+        switch (soft.Kind)
+        {
+            case Karu.Metamodel.SoftDeleteKind.None: return exists;
+            case Karu.Metamodel.SoftDeleteKind.Timestamp: return exists.WhereNull("b." + soft.Column);
+            case Karu.Metamodel.SoftDeleteKind.Flag: return exists.WhereRaw(SqlKataQueryCompiler.NotTrueSql(dialect, "b", soft.Column!));
+            default: throw new NotSupportedException(soft.Kind.ToString());
+        }
     }
 
     private static void Filter(global::SqlKata.Query query, PlatformTable table, IReadOnlyList<(PlatformColumn Column, object? Value)> conditions)

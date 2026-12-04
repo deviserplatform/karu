@@ -34,7 +34,7 @@ public sealed class PostgreSqlValueConverter : IValueConverter
                 FieldType.String => value as string ?? throw new InvalidCastException("expected a string"),
                 FieldType.Enum => ToEnum(field, value),
                 FieldType.Date => ToDate(value),
-                FieldType.DateTime => new DateTimeOffset(ToDateTimeUtc(value), TimeSpan.Zero),
+                FieldType.DateTime => ToStoredDateTime(field.PhysicalType, ToDateTimeUtc(value)),
                 // Only parts reach storage (add-children-and-value-objects design D3).
                 FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
                 _ => throw new NotSupportedException(field.Type.ToString()),
@@ -53,8 +53,8 @@ public sealed class PostgreSqlValueConverter : IValueConverter
         {
             return field.Type switch
             {
-                FieldType.Id or FieldType.Ref => stored switch { long l => l, int i => (long)i, _ => throw Unexpected(stored) },
-                FieldType.Int => stored switch { int i => i, long l => checked((int)l), _ => throw Unexpected(stored) },
+                FieldType.Id or FieldType.Ref => stored switch { long l => l, int i => (long)i, short sh => (long)sh, _ => throw Unexpected(stored) },
+                FieldType.Int => stored switch { int i => i, short sh => (int)sh, long l => checked((int)l), _ => throw Unexpected(stored) },
                 FieldType.Decimal => stored is decimal d ? AtScale(d, field.Scale) : throw Unexpected(stored),
                 FieldType.Bool => stored is bool b ? b : throw Unexpected(stored),
                 FieldType.String => stored as string ?? throw Unexpected(stored),
@@ -68,6 +68,8 @@ public sealed class PostgreSqlValueConverter : IValueConverter
                 FieldType.DateTime => stored switch
                 {
                     DateTime { Kind: DateTimeKind.Utc } dt => dt,
+                    // A declared `timestamp` column holds UTC wall time (design D1 item 9); Npgsql reads it as Unspecified.
+                    DateTime { Kind: DateTimeKind.Unspecified } dt when IsTimestamp(field.PhysicalType) => DateTime.SpecifyKind(dt, DateTimeKind.Utc),
                     DateTimeOffset dto => dto.UtcDateTime,
                     _ => throw Unexpected(stored),
                 },
@@ -81,6 +83,23 @@ public sealed class PostgreSqlValueConverter : IValueConverter
             throw new ValueConversionException($"Cannot convert '{stored}' ({stored.GetType().Name}) of '{field.Name}' to {field.Type}", ex);
         }
     }
+
+    public object ToSoftDeleteDb(EntityDef entity, DateTime utcNow) => entity.SoftDelete.Kind switch
+    {
+        SoftDeleteKind.Platform => ToDb(entity.DeletedAt, utcNow)!,
+        SoftDeleteKind.Timestamp => ToStoredDateTime(entity.SoftDelete.PhysicalType, utcNow.Kind == DateTimeKind.Utc ? utcNow : utcNow.ToUniversalTime()),
+        SoftDeleteKind.Flag => true,
+        SoftDeleteKind.None => throw new InvalidOperationException($"{entity.Name} has no soft delete."),
+        _ => throw new NotSupportedException(entity.SoftDelete.Kind.ToString()),
+    };
+
+    private static bool IsTimestamp(string? physicalType) =>
+        physicalType is not null && physicalType.Trim().Equals("timestamp", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary><c>timestamp without time zone</c>: UTC wall time with Kind Unspecified, so Npgsql binds it as such; else a
+    /// <see cref="DateTimeOffset"/> at offset 0 for <c>timestamptz</c>.</summary>
+    private static object ToStoredDateTime(string? physicalType, DateTime utc) =>
+        IsTimestamp(physicalType) ? DateTime.SpecifyKind(utc, DateTimeKind.Unspecified) : (object)new DateTimeOffset(utc, TimeSpan.Zero);
 
     /// <summary>String to String, Int/Ref/Id to Int64, Decimal to Decimal, Bool to Boolean, Date to Date, DateTime to
     /// DateTimeOffset.</summary>

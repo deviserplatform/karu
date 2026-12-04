@@ -1,0 +1,2 @@
+error infra/storage/sales.yaml:5:12 KARU205
+error infra/storage/sales.yaml:5:12 KARU717

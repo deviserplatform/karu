@@ -94,6 +94,7 @@ public static class ApiEndpoints
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
             if (ChildRoute(model, def) is { } child) return child;
+            if (Unwritable(def, StandardAction.Create) is { } unwritable) return unwritable;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Create, caller) is { } forbidden) return forbidden;
             var (body, malformed) = await ReadBody(context.Request);
@@ -120,6 +121,7 @@ public static class ApiEndpoints
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
             if (ChildRoute(model, def) is { } child) return child;
+            if (Unwritable(def, StandardAction.Update) is { } unwritable) return unwritable;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Update, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key) return RecordNotFound(feature, entity, id);
@@ -139,6 +141,7 @@ public static class ApiEndpoints
         {
             if (Find(model, feature, entity) is not { } def) return NotFound(feature, entity);
             if (ChildRoute(model, def) is { } child) return child;
+            if (Unwritable(def, StandardAction.Delete) is { } unwritable) return unwritable;
             var caller = context.GetCaller(model);
             if (Refused(model, def, StandardAction.Delete, caller) is { } forbidden) return forbidden;
             if (ParseId(id) is not { } key) return RecordNotFound(feature, entity, id);
@@ -148,6 +151,7 @@ public static class ApiEndpoints
                 DeleteStatus.Deleted => Results.NoContent(),
                 DeleteStatus.Missing => RecordNotFound(feature, entity, id),
                 DeleteStatus.Invalid => Errors(StatusCodes.Status422UnprocessableEntity, result.Errors),
+                DeleteStatus.Disabled => Errors(StatusCodes.Status405MethodNotAllowed, result.Errors),
                 _ => Errors(StatusCodes.Status409Conflict, result.Errors), // NotAvailable, Referenced
             };
         });
@@ -259,6 +263,18 @@ public static class ApiEndpoints
     /// <summary>The 403 <c>forbidden</c> message of design D10; <paramref name="action"/> is read, create, update, delete
     /// or a command label.</summary>
     public static string ForbiddenMessage(string action, EntityDef entity) => $"Your roles do not allow {action} on {entity.Label.Text}.";
+
+    /// <summary>The 405 of design D1 item 6, answered before permissions and before the body is read: <c>readOnlyEntity</c>
+    /// for a create, update or delete of a read-only entity, <c>deleteDisabled</c> for a delete when deletes are disabled.
+    /// Null when the action is possible.</summary>
+    internal static IResult? Unwritable(EntityDef entity, StandardAction action)
+    {
+        if (entity.Allows(action)) return null;
+        var (code, message) = entity.ReadOnly
+            ? ("readOnlyEntity", $"{entity.Label.Text} is read-only.")
+            : ("deleteDisabled", $"{entity.Label.Text} cannot be deleted.");
+        return Errors(StatusCodes.Status405MethodNotAllowed, [new FieldError(null, code, message)]);
+    }
 
     internal static IResult? Refused(AppModel model, EntityDef entity, StandardAction action, Caller caller) =>
         Access.Allows(model, entity, action, caller) ? null : Forbidden(action.ToString().ToLowerInvariant(), entity);

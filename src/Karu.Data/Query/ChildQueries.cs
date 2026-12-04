@@ -16,7 +16,7 @@ public static class ChildQueries
     public static ResolvedQuery LiveIds(EntityDef child, long ownerId)
     {
         var id = Column(child, child.Id);
-        return Build(child, [id], new RAll([Live(child), Owned(child, ownerId)]), [new ResolvedSort(id, false)]);
+        return Build(child, [id], All(child, Owned(child, ownerId)), [new ResolvedSort(id, false)]);
     }
 
     /// <summary>How many live children of <paramref name="ownerId"/> have <paramref name="childId"/> (0 or 1): the owner
@@ -24,17 +24,19 @@ public static class ChildQueries
     public static ResolvedQuery OwnedBy(EntityDef child, long ownerId, long childId)
     {
         var id = Column(child, child.Id);
-        return Build(child, [id], new RAll([Live(child), Owned(child, ownerId), new RCompare(id, Op.Eq, childId)]), []);
+        return Build(child, [id], All(child, Owned(child, ownerId), new RCompare(id, Op.Eq, childId)), []);
     }
 
     /// <summary>How many live children <paramref name="ownerId"/> has; run the compiled <c>Count</c> statement.</summary>
     public static ResolvedQuery CountOf(EntityDef child, long ownerId)
     {
         var id = Column(child, child.Id);
-        return Build(child, [id], new RAll([Live(child), Owned(child, ownerId)]), []);
+        return Build(child, [id], All(child, Owned(child, ownerId)), []);
     }
 
-    private static RCompare Live(EntityDef child) => new(Column(child, child.DeletedAt, ""), Op.IsNull, true);
+    /// <summary>The live condition of the child (when it has one), then <paramref name="rest"/>.</summary>
+    private static RAll All(EntityDef child, params RCondition[] rest) =>
+        new(LiveCondition.For(child, RootAlias) is { } live ? [live, .. rest] : rest);
 
     private static RCompare Owned(EntityDef child, long ownerId)
     {
@@ -48,6 +50,6 @@ public static class ChildQueries
     private static ResolvedQuery Build(EntityDef child, List<ResolvedField> select, RCondition where, IReadOnlyList<ResolvedSort> sort)
     {
         var named = select.Select((f, i) => f with { OutputName = "c" + i.ToString(CultureInfo.InvariantCulture) }).ToList();
-        return new ResolvedQuery(child.Table, RootAlias, named, [], where, sort, null, null);
+        return new ResolvedQuery(child.Table, RootAlias, named, [], where, sort, null, null, child.Schema);
     }
 }

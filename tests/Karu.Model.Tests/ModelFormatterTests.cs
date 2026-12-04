@@ -368,10 +368,50 @@ public sealed class ModelFormatterTests
     [InlineData("features/sales/sales.ui.yaml", ModelFileKind.Ui)]
     [InlineData("features/sales/sales.scenarios.yaml", ModelFileKind.Scenarios)]
     [InlineData("infra/datasources.yaml", ModelFileKind.Infrastructure)]
+    [InlineData("infra/storage/sales.yaml", ModelFileKind.Storage)]
+    [InlineData("infra/storage/notes.txt", null)]
+    [InlineData("infra/storage/sub/sales.yaml", null)]
     [InlineData("features/sales/other.app.yaml", null)]
     [InlineData("migrations/sqlite/0001.sql", null)]
     [InlineData("themes/x/theme.yaml", null)]
     public void The_files_of_karu_fmt(string path, ModelFileKind? kind) => Assert.Equal(kind, ModelFormatter.KindOf(path));
+
+    // add-storage-mapping "Unformatted storage file": columns over flow lines go to one entry per line; id, softDelete and
+    // { column, type } stay on one line; comments are kept.
+    [Fact]
+    public void Storage_files_have_one_column_per_line_and_flow_leaf_maps_and_keep_comments()
+    {
+        var text = Lines(
+            "# Orders of the legacy database.",
+            "entities:",
+            "  Order:",
+            "    mode: mapped",
+            "    table: Orders",
+            "    id:",
+            "      column: OrderID",
+            "      generate: identity",
+            "    columns: { number: OrderNumber, orderDate: { column: OrderDate, type: timestamp }, shipTo: { line1: ShipAddress, city: ShipCity } }   # all columns",
+            "    softDelete:",
+            "      column: CancelledAt",
+            "      kind: timestamp",
+            "    ignore:",
+            "      - RowVersion");
+        var formatted = Lines(
+            "# Orders of the legacy database.",
+            "entities:",
+            "  Order:",
+            "    mode: mapped",
+            "    table: Orders",
+            "    id: { column: OrderID, generate: identity }",
+            "    columns: # all columns",
+            "      number: OrderNumber",
+            "      orderDate: { column: OrderDate, type: timestamp }",
+            "      shipTo: { line1: ShipAddress, city: ShipCity }",
+            "    softDelete: { column: CancelledAt, kind: timestamp }",
+            "    ignore: [RowVersion]");
+        Assert.Equal(formatted, ModelFormatter.Format(text, ModelFileKind.Storage));
+        Assert.Equal(formatted, ModelFormatter.Format(formatted, ModelFileKind.Storage));
+    }
 
     [Fact]
     public void Anchors_are_refused()
@@ -402,6 +442,7 @@ public sealed class ModelFormatterTests
 
     static ModelFileKind KindOf(string path) =>
         Path.GetFileName(path) == "app.yaml" || path.EndsWith(".app.yaml", StringComparison.Ordinal) ? ModelFileKind.Application
+        : path.Contains("/infra/storage/") ? ModelFileKind.Storage
         : path.Contains("/infra/") ? ModelFileKind.Infrastructure : ModelFileKind.Ui;
 
     [Theory]

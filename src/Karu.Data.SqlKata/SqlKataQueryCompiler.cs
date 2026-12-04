@@ -42,9 +42,9 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
 
     public CompiledQuery Compile(ResolvedQuery rq)
     {
-        var baseQuery = new KataQuery($"{rq.Table} as {rq.RootAlias}");
+        var baseQuery = new KataQuery($"{Qualified(rq.Schema, rq.Table)} as {rq.RootAlias}");
         foreach (var j in rq.Joins)
-            baseQuery.LeftJoin($"{j.Table} as {j.Alias}", $"{j.ParentAlias}.{j.ForeignKeyColumn}", $"{j.Alias}.{j.TargetIdColumn}");
+            baseQuery.LeftJoin($"{Qualified(j.Schema, j.Table)} as {j.Alias}", $"{j.ParentAlias}.{j.ForeignKeyColumn}", $"{j.Alias}.{j.TargetIdColumn}");
         // A top-level AND is applied item by item, so the live-row filter stays a plain first condition.
         if (rq.Where is RAll top) foreach (var item in top.Items) Apply(baseQuery, item, or: false);
         else if (rq.Where is not null) Apply(baseQuery, rq.Where, or: false);
@@ -65,6 +65,19 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
         var count = baseQuery.Clone().AsCount();
         return new CompiledQuery(ToCompiled(_compiler.Compile(data)), ToCompiled(_compiler.Compile(count)), rq.Select);
     }
+
+    /// <summary>SqlKata quotes each dotted part, so a mapped table renders as <c>"schema"."table"</c> (mixed case kept).</summary>
+    internal static string Qualified(string? schema, string table) => schema is null ? table : $"{schema}.{table}";
+
+    /// <summary>The raw SQL of "<paramref name="alias"/>.<paramref name="column"/> is not true" (a null flag is live):
+    /// <c>IS NOT TRUE</c> on PostgreSQL, <c>IS NOT 1</c> on SQLite, and the equivalent for SQL Server's golden tests.</summary>
+    internal static string NotTrueSql(KataDialect dialect, string alias, string column) => dialect switch
+    {
+        KataDialect.PostgreSql => $"[{alias}].[{column}] IS NOT TRUE",
+        KataDialect.Sqlite => $"[{alias}].[{column}] IS NOT 1",
+        KataDialect.SqlServer => $"([{alias}].[{column}] IS NULL OR [{alias}].[{column}] <> 1)",
+        _ => throw new NotSupportedException(dialect.ToString()),
+    };
 
     private static string Col(ResolvedField f) => $"{f.TableAlias}.{f.Column}";
 
@@ -91,6 +104,9 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
                 break;
             case RCompare cmp:
                 ApplyCompare(target, cmp);
+                break;
+            case RNotTrue notTrue:
+                target.WhereRaw(NotTrueSql(_dialect, notTrue.Field.TableAlias, notTrue.Field.Column));
                 break;
             default:
                 throw new NotSupportedException(c.GetType().Name);

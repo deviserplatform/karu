@@ -1,0 +1,11 @@
+entities:
+  Customer:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+  Employee:
+    fields:
+      lastName: { type: string, required: true, max: 40 }
+
+permissions:
+  Customer: { read: [Clerk], create: [Clerk], update: [Clerk] }
+  Employee: { read: [Clerk] }

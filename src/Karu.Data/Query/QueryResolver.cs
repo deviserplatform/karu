@@ -156,6 +156,18 @@ public static class QueryResolver
         return Build(scope, [idField], Live(target, new RCompare(idField, Op.Eq, id)), [], null, null);
     }
 
+    /// <summary>Live rows of <paramref name="entity"/> whose <paramref name="field"/> holds <paramref name="stored"/> (storage
+    /// form), other than the record <paramref name="excludeId"/> when given (add-storage-mapping D1 item 3: the uniqueness
+    /// pre-check of a mapped entity); run the compiled <c>Count</c> statement.</summary>
+    public static ResolvedQuery UniqueCount(EntityDef entity, FieldDef field, object stored, long? excludeId)
+    {
+        var scope = new Scope(NoFinder, entity);
+        var idField = scope.Field(entity.Id.Name);
+        RCondition rest = new RCompare(scope.Field(field.Name), Op.Eq, stored);
+        if (excludeId is { } self) rest = new RAll([rest, new RCompare(idField, Op.Ne, self)]);
+        return Build(scope, [idField], Live(entity, rest), [], null, null);
+    }
+
     /// <summary>
     /// The ids among <paramref name="ids"/> of live <paramref name="entity"/> rows for which
     /// <paramref name="condition"/> holds (design D9): selects only the root <c>id</c>, with
@@ -218,7 +230,7 @@ public static class QueryResolver
         var (page, size) = Paging(request, errors);
 
         var sortName = request.Sort ?? entity.Id.Name;
-        var sortField = sortName == entity.DeletedAt.Name ? null : entity.Field(sortName);
+        var sortField = entity.HasDeletedAt && sortName == entity.DeletedAt.Name ? null : entity.Field(sortName);
         if (sortField is { HasColumn: false }) sortField = null; // calculated on read: no column to sort by (D9)
         if (sortField is null)
             errors.Add(new("sort", "unknownField", $"{entity.Name} has no field '{sortName}' to sort by."));
@@ -244,7 +256,7 @@ public static class QueryResolver
     private static List<ResolvedField> EntityColumns(Scope scope, EntityDef entity)
     {
         var select = new List<ResolvedField>();
-        foreach (var f in entity.Fields.Where(f => f.Name != entity.DeletedAt.Name))
+        foreach (var f in entity.Fields.Where(f => !entity.HasDeletedAt || f.Name != entity.DeletedAt.Name))
         {
             if (f.Type == FieldType.Value)
             {
@@ -282,15 +294,15 @@ public static class QueryResolver
             sort.Add(new ResolvedSort(scope.Field(scope.Root.Id.Name), false));
     }
 
-    /// <summary>ADR-0022: the root's <c>deleted_at IS NULL</c> comes before any other condition.</summary>
-    private static RCondition Live(EntityDef entity, RCondition? rest, RCondition? rowFilter = null)
+    /// <summary>ADR-0022: the root's live condition (<see cref="LiveCondition"/>) comes before any other condition; a
+    /// mapped table without soft delete has none.</summary>
+    private static RCondition? Live(EntityDef entity, RCondition? rest, RCondition? rowFilter = null)
     {
-        var deletedAt = entity.DeletedAt;
-        var live = new RCompare(new ResolvedField(deletedAt.Name, RootAlias, deletedAt.Column, deletedAt, ""), Op.IsNull, true);
-        var parts = new List<RCondition> { live };
+        var parts = new List<RCondition>();
+        if (LiveCondition.For(entity, RootAlias) is { } live) parts.Add(live);
         if (rest is not null) parts.Add(rest);
         if (rowFilter is not null) parts.Add(rowFilter);
-        return new RAll(parts);
+        return parts.Count == 0 ? null : new RAll(parts);
     }
 
     /// <summary>The row filter as a resolved condition (its reference paths add their joins to the scope), or null for
@@ -302,11 +314,11 @@ public static class QueryResolver
         return Condition(rowFilter, scope, values);
     }
 
-    private static ResolvedQuery Build(Scope scope, List<ResolvedField> select, RCondition where,
+    private static ResolvedQuery Build(Scope scope, List<ResolvedField> select, RCondition? where,
         IReadOnlyList<ResolvedSort> sort, int? limit, int? offset)
     {
         var named = select.Select((f, i) => f with { OutputName = "c" + i.ToString(CultureInfo.InvariantCulture) }).ToList();
-        return new ResolvedQuery(scope.Root.Table, RootAlias, named, scope.Joins.ToList(), where, sort, limit, offset);
+        return new ResolvedQuery(scope.Root.Table, RootAlias, named, scope.Joins.ToList(), where, sort, limit, offset, scope.Root.Schema);
     }
 
     private static RCondition Condition(ConditionDef c, Scope scope, IValueConverter values, ParamBinder? binder = null) => c switch
@@ -420,7 +432,7 @@ public static class QueryResolver
             var prefix = "";
             for (var i = 0; ; i++)
             {
-                var fd = segments[i] == entity.DeletedAt.Name ? null : entity.Field(segments[i]);
+                var fd = entity.HasDeletedAt && segments[i] == entity.DeletedAt.Name ? null : entity.Field(segments[i]);
                 if (fd is null)
                     throw new InvalidOperationException($"{entity.Name} has no field '{segments[i]}' (path '{path}').");
                 if (fd.Type == FieldType.Value)
@@ -444,7 +456,7 @@ public static class QueryResolver
                 {
                     var targetEntity = find(fd.Target!.QualifiedName);
                     var joinAlias = "j_" + prefix.Replace('.', '_');
-                    _joins.Add(new ResolvedJoin(joinAlias, targetEntity.Table, alias, fd.Column, targetEntity.Id.Column));
+                    _joins.Add(new ResolvedJoin(joinAlias, targetEntity.Table, alias, fd.Column, targetEntity.Id.Column, targetEntity.Schema));
                     target = (joinAlias, targetEntity);
                     _byPrefix[prefix] = target;
                 }

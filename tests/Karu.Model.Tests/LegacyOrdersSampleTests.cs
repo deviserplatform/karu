@@ -1,0 +1,68 @@
+using Karu.Metamodel;
+using Karu.Model.Diagnostics;
+using Karu.Model.Format;
+
+namespace Karu.Model.Tests;
+
+/// <summary>samples/legacy-orders (add-storage-mapping group 4, design D15): the model loads with no diagnostics and every
+/// model file is formatted. The metamodel has seven mapped entities.</summary>
+public class LegacyOrdersSampleTests
+{
+    static readonly string Sample = Path.GetFullPath(Path.Combine(TestPaths.Schemas, "..", "samples", "legacy-orders"));
+
+    [Fact]
+    public void Loads_with_no_errors_and_no_warnings()
+    {
+        var loaded = ModelLoader.Load(Sample);
+        Assert.Empty(loaded.Diagnostics);
+        Assert.Equal(["infra/storage/sales.yaml"], loaded.Storage.Select(f => f.Path));
+    }
+
+    [Fact]
+    public void Builds_seven_mapped_entities_as_design_D15_says()
+    {
+        var build = MetamodelBuilder.Build(Sample);
+        Assert.Empty(build.Diagnostics);
+        var model = build.Model!;
+        Assert.All(model.Entities, e => Assert.True(e.IsMapped, e.QualifiedName));
+        Assert.Equal(
+            [
+                ("Sales.Category", "categories", "category_id", SoftDeleteKind.None, DeleteMode.Disabled, false),
+                ("Sales.Customer", "Customers", "CustomerID", SoftDeleteKind.None, DeleteMode.Disabled, false),
+                ("Sales.Employee", "employees", "employee_id", SoftDeleteKind.None, DeleteMode.Disabled, true),
+                ("Sales.Order", "Orders", "OrderID", SoftDeleteKind.Timestamp, DeleteMode.Soft, false),
+                ("Sales.OrderItem", "order_items", "order_item_id", SoftDeleteKind.None, DeleteMode.Hard, false),
+                ("Sales.Product", "products", "product_id", SoftDeleteKind.Flag, DeleteMode.Soft, false),
+                ("Sales.ProductSales", "product_sales", "product_id", SoftDeleteKind.None, DeleteMode.Disabled, true),
+            ],
+            model.Entities.OrderBy(e => e.QualifiedName, StringComparer.Ordinal)
+                .Select(e => (e.QualifiedName, e.Table, e.Id.Column, e.SoftDelete.Kind, e.Storage.DeleteMode, e.ReadOnly)));
+
+        var product = model.FindEntity("Sales.Product")!;
+        Assert.Equal("is_deleted", product.SoftDelete.Column);
+        Assert.Equal(16, product.Field("category")!.IntegerWidth);
+        Assert.Equal(("categories", "category_id"), (product.Field("category")!.Target!.Table, product.Field("category")!.Target!.KeyColumn));
+
+        var order = model.FindEntity("Sales.Order")!;
+        Assert.Equal(new SoftDeleteDef(SoftDeleteKind.Timestamp, "CancelledAt", "timestamp"), order.SoftDelete);
+        Assert.Equal("timestamp", order.Field("orderDate")!.PhysicalType);
+        Assert.Equal(("Customers", "CustomerID"), (order.Field("customer")!.Target!.Table, order.Field("customer")!.Target!.KeyColumn));
+        Assert.Equal(16, model.FindEntity("Sales.Category")!.Id.IntegerWidth);
+        Assert.Equal(["City", "Country"], model.FindEntity("Sales.Customer")!.Columns.Select(c => c.Column).Where(c => c is "City" or "Country"));
+    }
+
+    [Fact]
+    public void Every_model_file_is_formatted()
+    {
+        var checkedFiles = 0;
+        foreach (var file in Directory.GetFiles(Sample, "*.yaml", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            var relative = Path.GetRelativePath(Sample, file).Replace('\\', '/');
+            if (ModelFormatter.KindOf(relative) is not { } kind) continue;
+            var text = File.ReadAllText(file).Replace("\r\n", "\n");
+            Assert.True(text == ModelFormatter.Format(text, kind), $"{relative} is not formatted; run karu fmt");
+            checkedFiles++;
+        }
+        Assert.Equal(6, checkedFiles);   // app.yaml, sales.app.yaml, sales.scenarios.yaml, datasources.yaml, identity.yaml, storage/sales.yaml
+    }
+}

@@ -191,6 +191,9 @@ public static partial class MetamodelBuilder
             }
         }
 
+        // Storage files (add-storage-mapping): which entities are mapped, and to what.
+        var storage = ReadStorage(loaded);
+
         var built = new List<(LoadedFeature Feature, List<EntityDef> Entities)>();
         foreach (var f in loaded.Features)
         {
@@ -203,7 +206,7 @@ public static partial class MetamodelBuilder
                 foreach (var (key, node) in map.Entries)
                     entities.Add(BuildEntity(f.Folder, key.Value, (YMap)node, folders,
                         machines.GetValueOrDefault(key.Value) ?? [], permissions?[key.Value] as YMap, valueObjects,
-                        owners.TryGetValue(key.Value, out var owner) ? owner : null));
+                        owners.TryGetValue(key.Value, out var owner) ? owner : null, storage));
             }
             built.Add((f, entities));
         }
@@ -282,7 +285,7 @@ public static partial class MetamodelBuilder
                         if (!IsSqlQuery((YMap)node)) queries.Add(BuildQuery(f.Folder, key.Value, (YMap)node, byName));
                 if (root["commands"] is YMap cmds)
                     foreach (var (key, node) in cmds.Entries)
-                        commands.Add(BuildCommand(f.Folder, key.Value, (YMap)node, root["permissions"] as YMap, byName, folders));
+                        commands.Add(BuildCommand(f.Folder, key.Value, (YMap)node, root["permissions"] as YMap, byName, folders, storage));
             }
             features.Add(new FeatureDef(f.Folder, Naming.PascalCase(f.Folder), entities, queries)
             {
@@ -347,8 +350,9 @@ public static partial class MetamodelBuilder
 
     static EntityDef BuildEntity(string feature, string entity, YMap node, IReadOnlyDictionary<string, string> folders,
         IReadOnlyList<StateMachineDef> machines, YMap? permissions, IReadOnlyDictionary<string, ValueObjectDef> valueObjects,
-        (OwnerDef Owner, string RootName)? owner)
+        (OwnerDef Owner, string RootName)? owner, StorageIndex? storage = null)
     {
+        var map = storage?.For(Qualify(feature, entity));
         var fields = (YMap)node["fields"]!;
         var stateFields = machines.Select(m => m.Field).ToHashSet();
         var ownership = node["ownership"] as YMap;
@@ -356,8 +360,8 @@ public static partial class MetamodelBuilder
         var defs = new List<FieldDef>();
         foreach (var (key, f) in fields.Entries)
             defs.Add(f is YMap fm && fm["value"] is YScalar v
-                ? BuildValueField(feature, entity, key.Value, fm, v, valueObjects)
-                : BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value)));
+                ? BuildValueField(feature, entity, key.Value, fm, v, valueObjects, map)
+                : BuildField(feature, entity, key.Value, (YMap)f, folders, readOnly: stateFields.Contains(key.Value), map: map, storage: storage));
         var children = ((node["children"] as YMap)?.Entries ?? [])
             .Select(c => new ChildCollectionDef(c.Key.Value, Qualify(feature, ChildLocal(ChildEntityName(c.Value))),
                 Label.ForField(feature, entity, c.Key.Value), Key: OptionalText((c.Value as YMap)?["key"])))
@@ -366,9 +370,13 @@ public static partial class MetamodelBuilder
         if (owner is { } o)
         {
             var rootName = o.RootName;
-            ownerField = FieldDef.ForOwner(feature, entity, rootName, new ReferenceTarget(o.Owner.Root, Naming.Table(feature, rootName)));
+            var rootTarget = (storage ?? StorageIndex.Empty).Target(o.Owner.Root, Naming.Table(feature, rootName));
+            ownerField = map == null ? FieldDef.ForOwner(feature, entity, rootName, rootTarget)
+                : FieldDef.ForOwner(feature, entity, rootName, rootTarget, map.Owner ?? Naming.ReferenceColumn(char.ToLowerInvariant(rootName[0]) + rootName[1..]));
         }
-        return new EntityDef(feature, entity, defs, Bool(node["aggregate"]), children, owner?.Owner, ownerField)
+        return new EntityDef(feature, entity, defs, Bool(node["aggregate"]), children, owner?.Owner, ownerField,
+            map?.Storage, map == null ? null : map.Table ?? Naming.Table(feature, entity),
+            map == null ? null : FieldDef.ForMappedId(map.IdColumn ?? "id", map.IdType))
         {
             RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
@@ -383,7 +391,7 @@ public static partial class MetamodelBuilder
 
     /// <summary>A value field (<c>billing: { value: Address, required: true }</c>) with its parts.</summary>
     static FieldDef BuildValueField(string feature, string entity, string name, YMap f, YScalar value,
-        IReadOnlyDictionary<string, ValueObjectDef> valueObjects)
+        IReadOnlyDictionary<string, ValueObjectDef> valueObjects, EntityStorageMap? map = null)
     {
         if (f["type"] != null || f["ref"] != null || f["unique"] != null || f["computed"] != null || f["stored"] != null)
             throw new InvalidOperationException($"Unvalidated value field '{name}' of '{entity}': type, ref, unique or computed");
@@ -391,12 +399,17 @@ public static partial class MetamodelBuilder
         var vo = valueObjects.GetValueOrDefault(qualified)
             ?? throw new InvalidOperationException($"Unvalidated value object '{qualified}' of field '{name}' of '{entity}'");
         return FieldDef.ForValue(name, Label.ForField(feature, entity, name), vo, required: Bool(f["required"]),
-            renamedFrom: OptionalText(f["renamedFrom"]));
+            renamedFrom: OptionalText(f["renamedFrom"]),
+            partColumns: map == null ? null : PartColumns(map.Columns.GetValueOrDefault(name)));
     }
 
+    /// <param name="map">The storage map of the entity when it is mapped: the field takes its column and physical type from it.</param>
+    /// <param name="storage">The storage of every entity, so a reference carries its target's schema, table and key column.</param>
     static FieldDef BuildField(string feature, string entity, string name, YMap f, IReadOnlyDictionary<string, string> folders,
-        bool readOnly = false, bool commandInput = false)
+        bool readOnly = false, bool commandInput = false, EntityStorageMap? map = null, StorageIndex? storage = null)
     {
+        var mapped = map?.Columns.GetValueOrDefault(name);
+        var mappedColumn = mapped?.Column;
         var fieldLabel = Label.ForField(feature, entity, name);
         // computed and stored (ContractRules has checked them; the guards below only refuse unvalidated input).
         var computed = OptionalText(f["computed"]) is { } c ? Qualify(feature, c) : null;
@@ -412,16 +425,16 @@ public static partial class MetamodelBuilder
         {
             var qualified = Qualify(feature, r.Value);
             var dot = qualified.IndexOf('.');
-            var target = new ReferenceTarget(qualified, Naming.Table(folders[qualified[..dot]], qualified[(dot + 1)..]));
-            return new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), fieldLabel,
+            var target = (storage ?? StorageIndex.Empty).Target(qualified, Naming.Table(folders[qualified[..dot]], qualified[(dot + 1)..]));
+            return new FieldDef(name, FieldType.Ref, mappedColumn ?? Naming.ReferenceColumn(name), fieldLabel,
                 required: Bool(f["required"]), readOnly: readOnly, target: target, renamedFrom: OptionalText(f["renamedFrom"]),
-                computed: computed, stored: stored);
+                computed: computed, stored: stored, physicalType: mapped?.Type, mapped: map != null);
         }
         var type = Rules.FieldRules.TypeOf(Text(f["type"]))
             ?? throw new InvalidOperationException($"Unvalidated field type '{Text(f["type"])}'");
         var values = (f["values"] as YSeq)?.Items.OfType<YScalar>().Select(v => v.Value).ToArray() ?? [];
         return new FieldDef(
-            name, type, Naming.Column(name), fieldLabel,
+            name, type, mappedColumn ?? Naming.Column(name), fieldLabel,
             required: Bool(f["required"]), unique: Bool(f["unique"]),
             min: Number(f["min"]), max: Number(f["max"]),
             enumValues: values,
@@ -431,7 +444,7 @@ public static partial class MetamodelBuilder
             readOnly: readOnly,
             defaultValue: OptionalText(f["default"]),
             renamedFrom: OptionalText(f["renamedFrom"]),
-            computed: computed, stored: stored);
+            computed: computed, stored: stored, physicalType: mapped?.Type, mapped: map != null);
     }
 
     // ---- state machines, commands and permissions (validated by CommandRules and AccessRules) ----
@@ -454,7 +467,7 @@ public static partial class MetamodelBuilder
     }
 
     static CommandDef BuildCommand(string feature, string name, YMap c, YMap? permissions,
-        IReadOnlyDictionary<string, EntityDef> entities, IReadOnlyDictionary<string, string> folders)
+        IReadOnlyDictionary<string, EntityDef> entities, IReadOnlyDictionary<string, string> folders, StorageIndex? storage = null)
     {
         var entity = entities[Qualify(feature, Text(c["on"]))];
         var kind = OptionalText(c["kind"]) switch
@@ -481,8 +494,8 @@ public static partial class MetamodelBuilder
         var child = collection is null ? null : ChildLocal(entity.Children.First(x => x.Name == collection.Collection).Entity);
         var input = ((c["input"] as YMap)?.Entries ?? [])
             .Select(e => child != null && e.Key.Value != collection!.NewKeyInput
-                ? BuildField(entity.Feature, child, e.Key.Value, (YMap)e.Value, folders, commandInput: true)
-                : BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders, commandInput: true))
+                ? BuildField(entity.Feature, child, e.Key.Value, (YMap)e.Value, folders, commandInput: true, storage: storage)
+                : BuildField(feature, name, e.Key.Value, (YMap)e.Value, folders, commandInput: true, storage: storage))
             .ToArray();
         var sets = ((c["sets"] as YMap)?.Entries ?? [])
             .Select(e => new SetDef(e.Key.Value, SetToken.TryParse(Text(e.Value))

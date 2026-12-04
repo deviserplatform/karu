@@ -1,0 +1,42 @@
+valueObjects:
+  Place:
+    fields:
+      city: { type: string, max: 30 }
+      country: { type: string, max: 15 }
+
+entities:
+  Category:
+    fields:
+      name: { type: string, required: true, unique: true, max: 60 }
+  Customer:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      place: { value: Place }
+  Employee:
+    fields:
+      lastName: { type: string, required: true, max: 40 }
+  Product:
+    fields:
+      name: { type: string, required: true, max: 40 }
+      category: Category?
+      unitPrice: { type: decimal, required: true }
+  Order:
+    aggregate: true
+    fields:
+      customer: Customer
+      employee: Employee?
+      orderDate: datetime
+    children:
+      items: OrderItem
+  OrderItem:
+    fields:
+      product: Product
+      quantity: { type: int, required: true }
+  Note:
+    fields:
+      body: { type: string, required: true, max: 200 }
+      customer: Customer?
+  Invoice:
+    fields:
+      note: Note?
+      total: { type: decimal, required: true }

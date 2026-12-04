@@ -106,6 +106,36 @@ public sealed class FormatCommandTests : IDisposable
         Assert.Equal(Sales.Replace("max: 20", "max: !!int 20"), File.ReadAllText(SalesFile));
     }
 
+    // add-storage-mapping "Unformatted storage file"
+    [Fact]
+    public void An_unformatted_storage_file_is_reported_rewritten_and_then_passes()
+    {
+        Assert.Equal(0, Run("fmt", _root).Code);   // the sales file first, so only the storage file differs
+        var storage = Path.Combine(_root, "infra", "storage", "sales.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(storage)!);
+        const string unformatted = "# Where the orders live.\nentities:\n  Order:\n    mode: mapped\n    table: Orders\n    id: { column: OrderID, generate: identity }\n"
+            + "    columns: { number: OrderNumber, total: Total, note: Note }   # one column per line\n";
+        const string formatted = "# Where the orders live.\nentities:\n  Order:\n    mode: mapped\n    table: Orders\n    id: { column: OrderID, generate: identity }\n"
+            + "    columns: # one column per line\n      number: OrderNumber\n      total: Total\n      note: Note\n";
+        File.WriteAllText(storage, unformatted);
+
+        var (code, output, error) = Run("fmt", "--check", _root);
+        Assert.Equal(1, code);
+        Assert.Equal("infra/storage/sales.yaml\n", output.ReplaceLineEndings("\n"));
+        Assert.Contains("1 of 4 model files are not formatted; run karu fmt", error);
+        Assert.Equal(unformatted, File.ReadAllText(storage));
+
+        var fmt = Run("fmt", _root);
+        Assert.True(fmt.Code == 0, fmt.Err);
+        Assert.Equal("formatted infra/storage/sales.yaml\n", fmt.Out.ReplaceLineEndings("\n"));
+        Assert.Equal(formatted, File.ReadAllText(storage));
+
+        var again = Run("fmt", "--check", _root);
+        Assert.Equal(0, again.Code);
+        Assert.Equal("all 4 model files are formatted\n", again.Out.ReplaceLineEndings("\n"));
+        Assert.Equal(formatted, File.ReadAllText(storage));
+    }
+
     [Fact]
     public void Fmt_needs_a_folder()
     {

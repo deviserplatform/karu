@@ -24,12 +24,14 @@ public static class Program
           migrations add <folder> [name]                              Write the next SQL migration script for every declared dialect
           migrations check <folder>                                   Exit 1 naming each difference between the model, its snapshot and every declared dialect's scripts; writes nothing
           migrate <folder> [--datasource <name>] [--database <file>]  Apply pending migration scripts to the data source
+          db verify <folder> [--datasource <name>]                    Compare the mapped tables with the data source's schema; writes nothing
           fmt [--check] <folder>                                      Rewrite the model files in the model style; --check writes nothing and exits 1 naming each file that would change
           --version                                                   Print the Karu version
 
         ui prints the UI as a user with every role sees it, or with --user as that dev user (infra/identity.yaml) sees it.
         migrate uses the data source named by --datasource, else KARU_DATASOURCE, else default;
         --database overrides the file of a sqlite data source.
+        db verify prints one line per finding (error, warning, note) and exits 1 on any error; it uses the data source as migrate does.
         fmt keeps every comment and the order of keys, and writes nothing when the formatted model would load differently.
         """;
 
@@ -54,6 +56,7 @@ public static class Program
             case "migrations" when args.Length is 3 or 4 && args[1] == "add": return MigrationsAdd(args[2], args.Length == 4 ? args[3] : null, io);
             case "migrations" when args.Length == 3 && args[1] == "check": return MigrationsCheck(args[2], io);
             case "migrate": return MigrateCommand(args, io);
+            case "db": return DbCommand.Run(args[1..], stdout, stderr);
             case "fmt" when args.Length == 2 && !args[1].StartsWith("--"): return FormatCommand.Run(args[1], check: false, stdout, stderr);
             case "fmt" when args.Length == 3 && args[1] == "--check": return FormatCommand.Run(args[2], check: true, stdout, stderr);
             case "fmt" when args.Length == 3 && args[2] == "--check": return FormatCommand.Run(args[1], check: true, stdout, stderr);
@@ -248,6 +251,11 @@ public static class Program
         try
         {
             // Design D7: one script per declared dialect, same number and name; the snapshot is shared.
+            if (MappedEntities.Refusals(snapshotPath, model) is { Count: > 0 } refused)
+            {
+                foreach (var line in refused) io.Err.WriteLine(line);
+                return 1;
+            }
             probes = DataSources.Probes(model);
             var snapshot = ModelSnapshot.From(model.Entities);
             var plan = ScriptWriter.PlanAll(probes, migrationsDir, ModelSnapshot.Load(snapshotPath), snapshot, name);
@@ -309,6 +317,11 @@ public static class Program
         IReadOnlyList<IDialectProvider> probes = [];
         try
         {
+            if (MappedEntities.Refusals(Path.Combine(root, "migrations", ModelSnapshot.FileName), model) is { Count: > 0 } refused)
+            {
+                foreach (var line in refused) io.Err.WriteLine(line);
+                return 1;
+            }
             probes = DataSources.Probes(model);
             var result = MigrationCheck.Check(probes, Path.Combine(root, "migrations"), ModelSnapshot.From(model.Entities));
             if (result.Matches)
@@ -369,7 +382,7 @@ public static class Program
         using var active = selection.Active!;
         if (active.DatabaseFile is { } file) Directory.CreateDirectory(Path.GetDirectoryName(file)!); // sqlite only (D7)
 
-        var result = new MigrationRunner(active.Provider).Migrate(active.DialectDir(root), active.DatabaseFile, active.Name);
+        var result = new MigrationRunner(active.Provider).Migrate(active.DialectDir(root), active.DatabaseFile, active.Name, MappedEntities.OnlyMapped(model));
         foreach (var a in result.Applied) io.Out.WriteLine($"applied {a}");
         if (result.Failure is { Kind: MigrationFailureKind.UnknownScript or MigrationFailureKind.Unreachable
                 or MigrationFailureKind.Unreviewed } refused)

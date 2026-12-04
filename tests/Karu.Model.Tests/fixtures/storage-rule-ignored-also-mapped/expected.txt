@@ -1,0 +1,1 @@
+error infra/storage/sales.yaml:11:14 KARU718

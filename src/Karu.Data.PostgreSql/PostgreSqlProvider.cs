@@ -65,6 +65,7 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
     public IMigrationSessionSql MigrationSession { get; } = new PostgreSqlMigrationSessionSql();
     public IPlatformMigrationProvider PlatformMigrations { get; }
     public IPlatformSql PlatformSql { get; } = new PostgreSqlPlatformSql();
+    public Karu.Data.Schema.ISchemaIntrospector Introspector { get; } = new PostgreSqlSchemaIntrospector();
 
     public IQueryCompiler QueryCompiler { get; } = new SqlKataQueryCompiler(KataDialect.PostgreSql);
     public IWriteBuilder Writes { get; } = new PostgreSqlWriteBuilder();

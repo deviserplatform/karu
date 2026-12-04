@@ -18,13 +18,14 @@ public sealed class SchemaCheck
     public const string Connectors = "connectors";
     public const string Jobs = "jobs";
     public const string Scenarios = "scenarios";
+    public const string Storage = "storage";
 
     readonly Dictionary<string, JsonSchema> _schemas = new();
 
     /// <summary>Loads the schemas embedded in this assembly (the files under schemas/ that editors use).</summary>
     public SchemaCheck()
     {
-        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications, Connectors, Jobs, Scenarios })
+        foreach (var name in new[] { Manifest, App, Datasources, Ui, Identity, Notifications, Connectors, Jobs, Scenarios, Storage })
             _schemas[name] = JsonSchema.FromJsonAsync(ReadEmbedded(name + ".schema.json")).GetAwaiter().GetResult();
     }
 
@@ -170,6 +171,9 @@ public sealed class SchemaCheck
                     return Diag(null, file, e.Token, Codes.WrongType,
                         $"{field} must be a type name (string, Money, Customers.Customer, or Order? for optional) or a block of keys, but is {Show(e.Token)}");
                 }
+                // A text that fails the pattern of a [string, object] schema (a storage column name with a dot) is a pattern error.
+                if (e.Token is { Type: JTokenType.String } && e.Schema?.ActualSchema.Pattern is { } pattern)
+                    return Diag(null, file, token, Codes.BadPattern, $"{Show(token)} does not match the required pattern {pattern}{where}");
                 return TypeError(e, file, "a page or entity name, or { page: <Page>, view: <View> }");
             case ValidationErrorKind.NotInEnumeration:
             {
@@ -293,6 +297,8 @@ public sealed class SchemaCheck
         ["ports"] = "port", ["operations"] = "operation",
         // infra/connectors.yaml
         ["bindings"] = "binding", ["jobs"] = "job", ["settings"] = "setting",
+        // infra/storage/*.yaml (entities is labelled above)
+        ["columns"] = "column",
     };
 
     /// <summary>Human breadcrumb for a token, e.g. " in field 'number' of entity 'Order'" or " in query 'OpenOrders' > where".</summary>

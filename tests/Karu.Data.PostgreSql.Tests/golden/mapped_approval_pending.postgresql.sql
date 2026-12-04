@@ -1,0 +1,13 @@
+-- data
+SELECT "a"."id" AS "assignment_id", "r"."id" AS "request_id", "d"."qualified_name" AS "definition", "e"."qualified_name" AS "entity", "r"."record_id", "s"."step_name", "r"."requested_at", "r"."model_commit" FROM "karu_approval_assignment" AS "a" 
+INNER JOIN "karu_approval_step" AS "s" ON "s"."id" = "a"."step_id"
+INNER JOIN "karu_approval_request" AS "r" ON "r"."id" = "s"."request_id"
+INNER JOIN "karu_approval_definition" AS "d" ON "d"."id" = "r"."definition_id"
+INNER JOIN "karu_entity_type" AS "e" ON "e"."id" = "d"."entity_type_id" WHERE "a"."approver_id" = @p0 AND "a"."status" = @p1 AND "s"."status" = @p2 AND "r"."status" = @p3 AND (("a"."source" = @p4 AND ("s"."approver_kind" = @p5 OR ("s"."approver_kind" = @p6 AND "s"."approver_role" IN (@p7)))) OR ("a"."source" = @p8 AND "s"."escalate_role" IN (@p9))) AND (("e"."qualified_name" = @p10 AND EXISTS (SELECT 1 FROM "products" AS "b" WHERE "b"."product_id" = "r"."record_id" AND "b"."is_deleted" IS NOT TRUE)) OR ("e"."qualified_name" = @p11 AND EXISTS (SELECT 1 FROM "Orders" AS "b" WHERE "b"."OrderID" = "r"."record_id" AND "b"."CancelledAt" IS NULL)) OR ("e"."qualified_name" = @p12 AND EXISTS (SELECT 1 FROM "categories" AS "b" WHERE "b"."category_id" = "r"."record_id")) OR ("e"."qualified_name" = @p13 AND EXISTS (SELECT 1 FROM "stock"."items" AS "b" WHERE "b"."item_id" = "r"."record_id" AND "b"."removed" IS NOT TRUE))) ORDER BY "r"."requested_at", "a"."id" LIMIT @p14
+
+-- count
+SELECT COUNT(*) AS "count" FROM "karu_approval_assignment" AS "a" 
+INNER JOIN "karu_approval_step" AS "s" ON "s"."id" = "a"."step_id"
+INNER JOIN "karu_approval_request" AS "r" ON "r"."id" = "s"."request_id"
+INNER JOIN "karu_approval_definition" AS "d" ON "d"."id" = "r"."definition_id"
+INNER JOIN "karu_entity_type" AS "e" ON "e"."id" = "d"."entity_type_id" WHERE "a"."approver_id" = @p0 AND "a"."status" = @p1 AND "s"."status" = @p2 AND "r"."status" = @p3 AND (("a"."source" = @p4 AND ("s"."approver_kind" = @p5 OR ("s"."approver_kind" = @p6 AND "s"."approver_role" IN (@p7)))) OR ("a"."source" = @p8 AND "s"."escalate_role" IN (@p9))) AND (("e"."qualified_name" = @p10 AND EXISTS (SELECT 1 FROM "products" AS "b" WHERE "b"."product_id" = "r"."record_id" AND "b"."is_deleted" IS NOT TRUE)) OR ("e"."qualified_name" = @p11 AND EXISTS (SELECT 1 FROM "Orders" AS "b" WHERE "b"."OrderID" = "r"."record_id" AND "b"."CancelledAt" IS NULL)) OR ("e"."qualified_name" = @p12 AND EXISTS (SELECT 1 FROM "categories" AS "b" WHERE "b"."category_id" = "r"."record_id")) OR ("e"."qualified_name" = @p13 AND EXISTS (SELECT 1 FROM "stock"."items" AS "b" WHERE "b"."item_id" = "r"."record_id" AND "b"."removed" IS NOT TRUE)))

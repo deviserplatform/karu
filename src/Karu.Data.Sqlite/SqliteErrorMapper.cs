@@ -9,6 +9,7 @@ namespace Karu.Data.Sqlite;
 public sealed class SqliteErrorMapper : IDbErrorMapper
 {
     private const int SqliteConstraint = 19; // primary result code; extended codes are not always reported
+    private const int ForeignKeyExtendedCode = 787; // SQLITE_CONSTRAINT_FOREIGNKEY
     private const string Prefix = "UNIQUE constraint failed:";
 
     public string? TryMapUnique(DbException exception, EntityDef entity)
@@ -27,4 +28,7 @@ public sealed class SqliteErrorMapper : IDbErrorMapper
         }
         return null;
     }
+
+    public bool TryMapForeignKey(DbException exception) =>
+        exception is SqliteException e && e.SqliteErrorCode == SqliteConstraint && e.SqliteExtendedErrorCode == ForeignKeyExtendedCode;
 }

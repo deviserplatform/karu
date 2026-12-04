@@ -1,0 +1,39 @@
+valueObjects:
+  Billing:
+    fields:
+      line1: { type: string, max: 80 }
+      city: { type: string, max: 40 }
+
+entities:
+  Customer:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      city: { type: string, max: 30 }
+      billing: Billing?
+  Employee:
+    fields:
+      lastName: { type: string, required: true, max: 30 }
+  Product:
+    fields:
+      name: { type: string, required: true, max: 40 }
+  Order:
+    aggregate: true
+    fields:
+      customer: Customer
+      shipCity: { type: string, max: 30 }
+    children:
+      notes: OrderNote
+  OrderNote:
+    fields:
+      text: { type: string, required: true, max: 200 }
+  OrderItem:
+    fields:
+      price: { type: decimal, required: true, precision: 10, scale: 2 }
+      quantity: { type: int, required: true }
+      total: { type: decimal, precision: 10, scale: 2, computed: LineTotal }
+
+contracts:
+  LineTotal: { kind: calculation, input: OrderItem, output: decimal }
+
+permissions:
+  Customer: { delete: [Admin] }

@@ -1,0 +1,7 @@
+pages:
+  EmployeeDetail:
+    template: detail
+    form:
+      entity: Employee
+      sections:
+        - { title: Identity, fields: [lastName] }

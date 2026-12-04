@@ -29,9 +29,9 @@ public sealed class RecordActions(IDialectProvider dialect, AppModel model)
         if (distinct.Count == 0) return Freeze(result);
 
         var candidates = new List<(string Name, ConditionDef? Condition)>();
-        if (Access.Allows(model, entity, StandardAction.Update, caller))
+        if (entity.Allows(StandardAction.Update) && Access.Allows(model, entity, StandardAction.Update, caller))
             candidates.Add((Update, ActionConditions.Update(model, entity)));
-        if (Access.Allows(model, entity, StandardAction.Delete, caller))
+        if (entity.Allows(StandardAction.Delete) && Access.Allows(model, entity, StandardAction.Delete, caller))
             candidates.Add((Delete, ActionConditions.Delete(model, entity)));
         foreach (var command in model.Commands.Where(c => c.Kind == CommandKind.Custom && c.Entity == entity.QualifiedName))
             if (Access.Allows(model, command, caller))

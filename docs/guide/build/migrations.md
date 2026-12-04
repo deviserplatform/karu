@@ -131,6 +131,14 @@ migrations differ from the model:
 
 It never writes a file and never opens a database, so it is safe in CI. Run `karu validate .` and `karu migrations check .` after every model change, and commit the model and its migration together.
 
+## Mapped entities are outside migrations
+
+An entity with `mode: mapped` uses a table or view that exists already, so Karu writes no script for it and `migrations/model-snapshot.json` does not list it. A model with only mapped entities has no `migrations/` folder at all, and `karu migrate` on it applies nothing.
+
+A managed entity can reference a mapped one. The generated table gets a foreign key to the mapped table's schema, name and key column, each quoted separately, for example `REFERENCES "Orders" ("OrderID")`; the mapped table is assumed to exist before the migration runs, so it is not part of the table creation order.
+
+The other way round is refused. A table Karu created (an entity in `migrations/model-snapshot.json`) stays managed: if you map that entity, `karu migrations add` and `karu migrations check` exit 1, name the entity (`Catalogue.Brand is in migrations/model-snapshot.json and cannot become mapped; a table Karu created stays managed`) and change no file. To adopt an existing table, map a new entity instead. The mapped tables are checked against the database by `karu db verify` and at startup ([Databases](../host/databases.md#mapped-tables)).
+
 ## Apply migrations
 
 ```console

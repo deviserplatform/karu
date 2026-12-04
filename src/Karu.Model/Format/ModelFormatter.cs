@@ -8,7 +8,7 @@ namespace Karu.Model.Format;
 /// <summary>Which model file is formatted. The short field form (ADR-0030) applies to application files only
 /// (<c>app.yaml</c> and <c>features/*/*.app.yaml</c>). The top-level keys are sections, always block style, except in
 /// infrastructure files (<c>infra/*.yaml</c>), where they name data sources and the like.</summary>
-public enum ModelFileKind { Application, Ui, Scenarios, Infrastructure }
+public enum ModelFileKind { Application, Ui, Scenarios, Infrastructure, Storage }
 
 /// <summary>A file the formatter cannot rewrite: a YAML syntax error, or a construct the model format refuses anyway
 /// (anchors, aliases, tags, complex keys, more than one document). Nothing is written for it.</summary>
@@ -39,6 +39,7 @@ public static class ModelFormatter
         var name = parts[^1];
         if (parts.Length == 1 && name == "app.yaml") return ModelFileKind.Application;
         if (parts.Length == 2 && parts[0] == "infra" && name.EndsWith(".yaml", StringComparison.Ordinal)) return ModelFileKind.Infrastructure;
+        if (parts.Length == 3 && parts[0] == "infra" && parts[1] == "storage" && name.EndsWith(".yaml", StringComparison.Ordinal)) return ModelFileKind.Storage;
         if (parts.Length != 3 || parts[0] != "features" || !name.StartsWith(parts[1] + ".", StringComparison.Ordinal)) return null;
         return name[(parts[1].Length + 1)..] switch
         {
@@ -442,6 +443,8 @@ public static class ModelFormatter
         {
             if (path.Count == 0 || path.Count == 1 && kind != ModelFileKind.Infrastructure) return true;
             if (path.Count >= 2 && SectionEntries.Contains(path[^2])) return true;
+            // A storage entry keeps id, softDelete and { column, type } on one line; its columns map has one entry per line.
+            if (kind == ModelFileKind.Storage && path.Count == 3 && path[2] == "columns") return true;
             if (StructuralMaps.Contains(path[^1]) || path[^1] == "not") return true;
             if (path.Count >= 2 && path[^1] == "[]" && path[^2] is "all" or "any") return true;
             return map.Slots.Any(s => Conditions.Contains(s.Key!.Value));

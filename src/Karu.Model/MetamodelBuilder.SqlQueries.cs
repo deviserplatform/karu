@@ -101,7 +101,7 @@ public static partial class MetamodelBuilder
                 var qualified = Qualify(feature, reference);
                 var target = entities.GetValueOrDefault(qualified)
                     ?? throw new InvalidOperationException($"Unvalidated parameter '{name}' of query '{query}': no entity '{qualified}'");
-                field = new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), label, target: new ReferenceTarget(target.QualifiedName, target.Table));
+                field = new FieldDef(name, FieldType.Ref, Naming.ReferenceColumn(name), label, target: new ReferenceTarget(target.QualifiedName, target.Table, target.Schema, target.Id.Column, target.IsMapped));
             }
             else
             {

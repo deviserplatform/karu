@@ -44,6 +44,17 @@ public sealed class SqliteValueConverter : IValueConverter
         }
     }
 
+    public object ToSoftDeleteDb(EntityDef entity, DateTime utcNow) => entity.SoftDelete.Kind switch
+    {
+        SoftDeleteKind.Platform => ToDb(entity.DeletedAt, utcNow)!,
+        SoftDeleteKind.Timestamp => ToDb(MappedDateTime, utcNow)!,
+        SoftDeleteKind.Flag => 1L,
+        SoftDeleteKind.None => throw new InvalidOperationException($"{entity.Name} has no soft delete."),
+        _ => throw new NotSupportedException(entity.SoftDelete.Kind.ToString()),
+    };
+
+    private static readonly FieldDef MappedDateTime = new("deletedAt", FieldType.DateTime, "deleted_at", new Label("deletedAt", "Deleted at"));
+
     public object? FromDb(FieldDef field, object? stored)
     {
         if (stored is null or DBNull) return null;

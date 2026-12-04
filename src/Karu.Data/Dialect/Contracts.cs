@@ -35,6 +35,13 @@ public interface IValueConverter
     /// stays typed (design D10). The default throws; the providers implement it.</summary>
     /// <exception cref="NotSupportedException">The type is not a parameter type (Enum, Value) or the converter does not implement it.</exception>
     System.Data.DbType ParameterType(FieldType type) => throw new NotSupportedException("This value converter has no parameter types.");
+
+    /// <summary>The deletion time of <paramref name="entity"/>'s soft delete in storage form, for
+    /// <see cref="IWriteBuilder.SoftDelete"/> (add-storage-mapping design D8): the platform <c>deletedAt</c> or a mapped
+    /// timestamp column (a declared <c>timestamp</c> physical type binds UTC wall time); for a flag, the set flag. The
+    /// default throws; the providers implement it.</summary>
+    /// <exception cref="InvalidOperationException">The entity has no soft delete.</exception>
+    object ToSoftDeleteDb(EntityDef entity, DateTime utcNow) => throw new NotSupportedException("This value converter has no soft-delete values.");
 }
 
 public interface ITypeMapper
@@ -69,6 +76,13 @@ public interface IWriteBuilder
     /// the id.
     /// </summary>
     CompiledSql SoftDelete(EntityDef entity, long id, object deletedAtStored);
+
+    /// <summary>
+    /// The hard delete of the record <paramref name="id"/> (add-storage-mapping design D8): <c>DELETE FROM ... WHERE
+    /// "id" = @id</c>, qualified with the entity's schema. It does not look at the live condition; the affected row
+    /// count is 0 when no row has the id. The default throws; the providers implement it.
+    /// </summary>
+    CompiledSql HardDelete(EntityDef entity, long id) => throw new NotSupportedException("This write builder has no hard delete.");
 }
 
 /// <summary>
@@ -82,6 +96,10 @@ public interface IDbErrorMapper
 {
     /// <summary>The field name whose unique index the exception violated, or null if it is not a unique violation.</summary>
     string? TryMapUnique(DbException exception, EntityDef entity);
+
+    /// <summary>True when the exception is a foreign-key violation (SQLite extended code 787, PostgreSQL SQLSTATE 23503):
+    /// a hard delete of a referenced row, or a write of an unknown reference. The default is false.</summary>
+    bool TryMapForeignKey(DbException exception) => false;
 }
 
 /// <summary>SQL for the karu_migrations journal.</summary>
@@ -146,6 +164,10 @@ public interface IDialectProvider
     /// A statement the database cannot prepare throws the driver's <see cref="DbException"/>.
     /// </summary>
     IReadOnlyList<string>? PrepareResultColumns(ReadOnlySession session, string sql) => null;
+
+    /// <summary>Reads the schema of a live database. The default throws; the providers implement it.</summary>
+    /// <exception cref="NotSupportedException">The provider has no schema reader.</exception>
+    ISchemaIntrospector Introspector => throw new NotSupportedException("This provider has no schema reader.");
 
     /// <summary>Idempotent; Dapper type handlers are process-wide, so call once at process start.</summary>
     void RegisterTypeHandlers();
