@@ -10,6 +10,11 @@ notifications ([ADR-0027](../adr/0027-notifications.md)) and the audit trail
 by add-approvals-engine, add-conditions-audit-row-filter, add-notifications, add-jobs-and-escalation, add-oidc-sign-in
 and add-idempotent-commands.
 
+On PostgreSQL, a data source may set `platformSchema` ([ADR-0043](../adr/0043-platform-tables-in-a-postgresql-schema.md)):
+every platform table and both journals (`karu_platform_migrations`, `karu_migrations`) then live in that schema, named
+through `PlatformNames`, and the scripts run under `SET LOCAL search_path` so their text and checksums stay the same.
+Without it, names are unqualified and follow the connection's current schema, as before. SQLite has no schemas.
+
 ## Rules
 
 - **Third normal form.** Every non-key column depends on the key, the whole key and nothing but the key. Each
