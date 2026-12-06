@@ -1,1 +1,2 @@
 error infra/storage/sales.yaml:6:53 KARU720
+warning infra/datasources.yaml:2:1 KARU726

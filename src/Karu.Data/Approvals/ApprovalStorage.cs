@@ -42,7 +42,7 @@ internal static class ApprovalStorage
         return connection.Query(sql.Sql, sql.Parameters, transaction).Cast<IDictionary<string, object?>>().ToArray();
     }
 
-    internal static long Insert(IDialectProvider provider, DbConnection connection, DbTransaction transaction, string table, IReadOnlyDictionary<string, object?> values)
+    internal static long Insert(IDialectProvider provider, DbConnection connection, DbTransaction transaction, PlatformTable table, IReadOnlyDictionary<string, object?> values)
     {
         CheckScope(connection, transaction);
         var sql = provider.PlatformSql.Insert(new(table, values));

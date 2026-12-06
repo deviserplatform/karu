@@ -77,12 +77,16 @@ An `appsettings.json` in the content root is a convenient place for settings tha
 }
 ```
 
+## The platform schema
+
+Which schema holds Karu's platform tables is not an option of the runtime. It is the `platformSchema` key of the data source in `infra/datasources.yaml`, a lower-case schema name on a `postgresql` data source, for example `platformSchema: karu` (see [Databases](databases.md#keeping-them-in-their-own-schema)). Without it the tables go into the connection's current schema. The connection string variable stays as it is; it needs no schema setting.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | `--version`, or the runtime stopped normally (Ctrl+C, a service stop) |
 | 2 | Option, model or configuration problem: a missing or empty option, a model folder or web root that does not exist, model errors (including extensions not built, `KARU912`), an unknown data source, an unset or invalid connection variable, `--database` on PostgreSQL, a development-only feature outside Development, an identity choice the model does not allow, or a missing setting or secret (`KARU709`) |
-| 3 | Database problem: application migrations not applied or changed, the model differing from its migration snapshot, a data source that cannot be reached, or the platform tables failing to initialise |
+| 3 | Database problem: application migrations not applied or changed, the model differing from its migration snapshot, a data source that cannot be reached, the platform tables failing to initialise, platform tables in the current schema when `platformSchema` names another, or a `platformSchema` that the connection's `search_path` resolves to (see [Troubleshooting](troubleshooting.md#database-and-migrations)) |
 
 Problems found after startup, such as a port that is already in use, are not one of these codes; see [Troubleshooting](troubleshooting.md). The full list of messages is there too.

@@ -26,7 +26,7 @@ public sealed class JobRunStore(IDialectProvider provider)
     {
         if (string.IsNullOrEmpty(job)) throw new ArgumentException("A job name is required.", nameof(job));
         ArgumentNullException.ThrowIfNull(modelCommit);
-        return InTransaction((connection, transaction) => Insert(provider, connection, transaction, "karu_job_run", new Dictionary<string, object?>
+        return InTransaction((connection, transaction) => Insert(provider, connection, transaction, T.JobRun, new Dictionary<string, object?>
         {
             ["job_name"] = job, ["started_at"] = Timestamp(provider, at), ["status"] = Running, ["model_commit"] = modelCommit
         }));

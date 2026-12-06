@@ -83,8 +83,14 @@ public sealed class MappedMigrationsTests : IDisposable
         Assert.Contains("CREATE TABLE \"catalogue_brand\"", pg);
         Assert.True(pg.IndexOf("catalogue_brand", StringComparison.Ordinal) >= 0);
 
-        Assert.Equal((0, "migrations match the model\n", ""), Run("migrations", "check", root));
-        Assert.Equal((0, "no schema changes\n", ""), Run("migrations", "add", root));
+        // The model has a mapped entity and a postgresql data source without platformSchema: KARU726 (a warning) goes to stderr.
+        var check = Run("migrations", "check", root);
+        Assert.Equal((0, "migrations match the model\n"), (check.Code, check.Out));
+        Assert.StartsWith("infra/datasources.yaml:", check.Err);
+        Assert.Contains("warning KARU726:", check.Err);
+        var again = Run("migrations", "add", root);
+        Assert.Equal((0, "no schema changes\n"), (again.Code, again.Out));
+        Assert.Contains("warning KARU726:", again.Err);
     }
 
     private static List<string> Files(string root) =>

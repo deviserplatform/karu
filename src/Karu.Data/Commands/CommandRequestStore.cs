@@ -50,7 +50,7 @@ internal sealed class CommandRequestStore(IDialectProvider provider)
     }
 
     public void Record(DbConnection connection, DbTransaction transaction, CommandRequest request, DateTime utcNow) =>
-        Insert(provider, connection, transaction, "karu_command_request", new Dictionary<string, object?>
+        Insert(provider, connection, transaction, T.CommandRequest, new Dictionary<string, object?>
         {
             ["entity_type_id"] = EntityType(connection, transaction, request.Entity), ["record_id"] = request.RecordId,
             ["command_name"] = request.Command, ["request_key"] = request.Key, ["actor_id"] = request.ActorId,

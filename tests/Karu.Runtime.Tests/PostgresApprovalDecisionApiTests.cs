@@ -1,5 +1,7 @@
 namespace Karu.Runtime.Tests;
 
+/// <summary>LockContention holds the database-wide write gate for five seconds, so the class runs alone.</summary>
+[Collection(ApprovalGateHolderCollection.Name)]
 public sealed class PostgresApprovalDecisionApiTests
 {
     [PostgresFact] public Task Success() => ApprovalDecisionApiCases.Success(true);

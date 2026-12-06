@@ -23,10 +23,12 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
 
     private readonly KataDialect _dialect;
     private readonly Compiler _compiler;
+    private readonly PlatformQueryCompiler _platform;
 
-    public SqlKataQueryCompiler(KataDialect dialect = KataDialect.Sqlite)
+    public SqlKataQueryCompiler(KataDialect dialect = KataDialect.Sqlite, PlatformNames? names = null)
     {
         _dialect = dialect;
+        _platform = new PlatformQueryCompiler(dialect, names);
         _compiler = dialect switch
         {
             KataDialect.Sqlite => new SqliteCompiler(),
@@ -36,9 +38,9 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
         };
     }
 
-    public CompiledSql Compile(PlatformQuery query) => new PlatformQueryCompiler(_dialect).Compile(query);
-    public CompiledSql Compile(PlatformUpdate update) => new PlatformQueryCompiler(_dialect).Compile(update);
-    public CompiledSql Compile(ApprovalPendingQuery query) => new PlatformQueryCompiler(_dialect).Compile(query);
+    public CompiledSql Compile(PlatformQuery query) => _platform.Compile(query);
+    public CompiledSql Compile(PlatformUpdate update) => _platform.Compile(update);
+    public CompiledSql Compile(ApprovalPendingQuery query) => _platform.Compile(query);
 
     public CompiledQuery Compile(ResolvedQuery rq)
     {

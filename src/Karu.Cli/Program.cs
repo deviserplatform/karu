@@ -385,7 +385,7 @@ public static class Program
         var result = new MigrationRunner(active.Provider).Migrate(active.DialectDir(root), active.DatabaseFile, active.Name, MappedEntities.OnlyMapped(model));
         foreach (var a in result.Applied) io.Out.WriteLine($"applied {a}");
         if (result.Failure is { Kind: MigrationFailureKind.UnknownScript or MigrationFailureKind.Unreachable
-                or MigrationFailureKind.Unreviewed } refused)
+                or MigrationFailureKind.Unreviewed or MigrationFailureKind.PlatformSchema } refused)
         {
             io.Err.WriteLine(refused.Message);
             return 1;

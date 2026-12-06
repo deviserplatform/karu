@@ -41,7 +41,7 @@ public sealed class ApprovalAuditWriter(IDialectProvider provider)
             if (assignment is null || repository.GetStep(connection, transaction, assignment.StepId)?.RequestId != entry.RequestId)
                 throw new ArgumentException("Audit assignment must belong to the audit request.", nameof(entry));
         }
-        return Insert(provider, connection, transaction, "karu_approval_audit", new Dictionary<string, object?>
+        return Insert(provider, connection, transaction, T.ApprovalAudit, new Dictionary<string, object?>
         {
             ["request_id"] = entry.RequestId, ["assignment_id"] = entry.AssignmentId, ["action"] = entry.Action,
             ["actor_id"] = entry.ActorId, ["actor_kind"] = entry.ActorKind, ["command_name"] = entry.CommandName,

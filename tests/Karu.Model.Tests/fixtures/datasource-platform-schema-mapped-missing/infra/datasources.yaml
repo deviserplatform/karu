@@ -1,0 +1,2 @@
+default: { dialect: postgresql, connectionEnv: KARU_DB, platformSchema: karu }
+postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }

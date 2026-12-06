@@ -293,6 +293,12 @@ public static class Codes
     /// aggregate with different delete behaviour, an aggregate that mixes managed and mapped entities, or <c>readOnly</c> on
     /// a child entity.</summary>
     public const string DeleteStrategy = "KARU724";
+    /// <summary>A <c>platformSchema</c> a data source cannot take: the key on a sqlite data source (SQLite keeps platform tables in
+    /// the database file), or a name starting with <c>pg_</c>, which PostgreSQL reserves.</summary>
+    public const string PlatformSchema = "KARU725";
+    /// <summary>Warning: a postgresql data source without <c>platformSchema</c> in a model with a mapped entity, so the platform
+    /// tables would be created next to the mapped tables.</summary>
+    public const string PlatformSchemaMissing = "KARU726";
 
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>

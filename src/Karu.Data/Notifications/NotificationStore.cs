@@ -40,7 +40,7 @@ public sealed class NotificationStore(IDialectProvider provider)
         ArgumentNullException.ThrowIfNull(notification);
         ArgumentNullException.ThrowIfNull(deliveries);
         ApprovalStorage.CheckScope(connection, transaction);
-        var id = ApprovalStorage.Insert(provider, connection, transaction, "karu_notification", new Dictionary<string, object?>
+        var id = ApprovalStorage.Insert(provider, connection, transaction, PlatformTable.Notification, new Dictionary<string, object?>
         {
             ["definition_id"] = notification.DefinitionId, ["recipient_id"] = notification.RecipientId,
             ["entity_type_id"] = notification.EntityTypeId, ["record_id"] = notification.RecordId,
@@ -48,7 +48,7 @@ public sealed class NotificationStore(IDialectProvider provider)
             ["created_at"] = ApprovalStorage.Timestamp(provider, notification.CreatedAt), ["read_at"] = null
         });
         foreach (var delivery in deliveries)
-            ApprovalStorage.Insert(provider, connection, transaction, "karu_notification_delivery", new Dictionary<string, object?>
+            ApprovalStorage.Insert(provider, connection, transaction, PlatformTable.NotificationDelivery, new Dictionary<string, object?>
             {
                 ["notification_id"] = id, ["channel_id"] = delivery.ChannelId, ["status"] = delivery.Status.ToString(),
                 ["attempts"] = delivery.Attempts, ["last_error"] = null,

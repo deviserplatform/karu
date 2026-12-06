@@ -22,9 +22,9 @@ internal sealed class ApprovalRepositoryFixture : IDisposable
         UserId = users.Upsert("dev:Manager", "Manager", null).Id;
         OtherUserId = users.Upsert("dev:manager", "manager", null).Id;
         using var connection = Open();
-        var entity = Provider.PlatformSql.Insert(new("karu_entity_type", new Dictionary<string, object?> { ["qualified_name"] = "Catalogue.Product" }));
+        var entity = Provider.PlatformSql.Insert(new(PlatformTable.EntityType, new Dictionary<string, object?> { ["qualified_name"] = "Catalogue.Product" }));
         EntityId = connection.QuerySingle<long>(entity.Sql, entity.Parameters);
-        var definition = Provider.PlatformSql.Insert(new("karu_approval_definition", new Dictionary<string, object?> { ["qualified_name"] = "Catalogue.Review", ["entity_type_id"] = EntityId }));
+        var definition = Provider.PlatformSql.Insert(new(PlatformTable.ApprovalDefinition, new Dictionary<string, object?> { ["qualified_name"] = "Catalogue.Review", ["entity_type_id"] = EntityId }));
         DefinitionId = connection.QuerySingle<long>(definition.Sql, definition.Parameters);
     }
     public void Dispose() => _db.Dispose();

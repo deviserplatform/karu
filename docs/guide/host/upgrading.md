@@ -91,6 +91,38 @@ Install the new release next to the old one, so that switching back is a matter 
 
 To go back, stop the runtime, point the link at the old folder, restore the backup from step 5, deploy the commit with the old package version and start.
 
+## Moving the platform tables into a schema
+
+A PostgreSQL install that has run without `platformSchema` keeps its platform tables in the connection's current schema, usually `public`. Setting `platformSchema` afterwards does not move them: the runtime would create a second set in the new schema and the application would lose its users, audit trail and approvals. Instead, the runtime (and `karu migrate`) refuses to start, before it writes anything, and prints the steps to move the tables:
+
+```text
+platform tables exist in schema 'public', but data source 'postgres' sets platformSchema 'karu'.
+Move them before starting (one transaction, with the runtime stopped):
+  CREATE SCHEMA IF NOT EXISTS "karu";
+  ALTER TABLE "public"."karu_approval_assignment" SET SCHEMA "karu";
+  ... (one line per found table, ordered by name)
+or remove platformSchema to keep them where they are.
+```
+
+To opt in:
+
+1. Back up the database (see [Databases](databases.md#backups)).
+2. Add `platformSchema: karu` to the data source and deploy that change (see [Deploying a model change](#deploying-a-model-change)). Do not start the runtime yet.
+3. Stop the runtime. Run `karu migrate`; it prints the message above with one `ALTER TABLE` line for each platform table and journal found, and exits with 1.
+4. Run the printed statements in one transaction, for example in `psql` between `BEGIN;` and `COMMIT;`.
+5. Run `karu migrate` again, then start the runtime.
+
+If the new schema already holds `karu_platform_migrations`, the install has two platform histories and the message says so:
+
+```text
+platform history exists in both schema 'public' and schema 'karu': data source 'postgres' sets platformSchema 'karu', and schema 'karu' already holds karu_platform_migrations.
+Merging the two histories is a manual decision; no steps are given.
+```
+
+Nothing is moved for you in that case. Decide which history is the real one, with a backup at hand.
+
+**Removing the setting is not detected.** If you delete `platformSchema` from an install that uses it, Karu looks for its tables in the current schema, finds none and creates a new set there; the old schema is not inspected. Move the tables back yourself first (`ALTER TABLE ... SET SCHEMA`), or keep the setting.
+
 ## Verifying a download
 
 Each release lists the SHA-256 of every file in `SHA256SUMS.txt`. The binaries are not signed, so this checksum is how you confirm that the archive is the one that was published.

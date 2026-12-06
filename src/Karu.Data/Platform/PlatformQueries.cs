@@ -51,26 +51,6 @@ public static class PlatformSchema
     public static IReadOnlyList<PlatformColumn> ColumnsFor(PlatformTable table) =>
         Columns.TryGetValue(table, out var columns) ? Array.AsReadOnly(columns) : throw new ArgumentException("Unknown platform table.", nameof(table));
 
-    public static string TableName(PlatformTable table) => table switch
-    {
-        PlatformTable.User => "karu_user",
-        PlatformTable.EntityType => "karu_entity_type",
-        PlatformTable.ApprovalDefinition => "karu_approval_definition",
-        PlatformTable.ApprovalRequest => "karu_approval_request",
-        PlatformTable.ApprovalStep => "karu_approval_step",
-        PlatformTable.ApprovalAssignment => "karu_approval_assignment",
-        PlatformTable.ApprovalAudit => "karu_approval_audit",
-        PlatformTable.AuditEntry => "karu_audit_entry",
-        PlatformTable.AuditChange => "karu_audit_change",
-        PlatformTable.NotificationChannel => "karu_notification_channel",
-        PlatformTable.NotificationDefinition => "karu_notification_definition",
-        PlatformTable.Notification => "karu_notification",
-        PlatformTable.NotificationDelivery => "karu_notification_delivery",
-        PlatformTable.JobRun => "karu_job_run",
-        PlatformTable.UserRole => "karu_user_role",
-        PlatformTable.CommandRequest => "karu_command_request",
-        _ => throw new ArgumentException("Unknown platform table.", nameof(table))
-    };
     public static string ColumnName(PlatformColumn column) => column switch
     {
         PlatformColumn.Id => "id",

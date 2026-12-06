@@ -45,6 +45,17 @@ public class DataSourcesTests
     }
 
     [Fact]
+    public void Selection_passes_the_platform_schema_to_the_postgresql_provider()
+    {
+        var env = Env(("KARU_POSTGRES_CONNECTION", Connection));
+        var def = PostgresDef() with { PlatformSchema = "karu" };
+        using (var withSchema = DataSources.Select(AppWith(SqliteDef(), def), ModelRoot, "postgres", null, env).Active)
+            Assert.Equal("karu", ((PostgreSqlProvider)withSchema!.Provider).PlatformNames.Schema);
+        using (var without = DataSources.Select(AppWith(SqliteDef(), PostgresDef()), ModelRoot, "postgres", null, env).Active)
+            Assert.Null(((PostgreSqlProvider)without!.Provider).PlatformNames.Schema);
+    }
+
+    [Fact]
     public void Blank_variable_falls_back_to_default()
     {
         using var active = DataSources.Select(AppWith(SqliteDef()), ModelRoot, "", null, Env(("KARU_DATASOURCE", " "))).Active;

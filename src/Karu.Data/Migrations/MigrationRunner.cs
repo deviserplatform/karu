@@ -11,7 +11,7 @@ public sealed class AppliedMigration
     public string AppliedAt { get; set; } = "";
 }
 
-public enum MigrationFailureKind { ScriptFailed, UnknownScript, Unreachable, Unreviewed }
+public enum MigrationFailureKind { ScriptFailed, UnknownScript, Unreachable, Unreviewed, PlatformSchema }
 
 /// <summary>
 /// <see cref="MigrationFailureKind.ScriptFailed"/>: the script was rolled back and <c>Message</c> is the database error,
@@ -22,6 +22,8 @@ public enum MigrationFailureKind { ScriptFailed, UnknownScript, Unreachable, Unr
 /// <see cref="MigrationFailureKind.Unreviewed"/>: nothing was applied; <c>Script</c> is the first pending script with
 /// review placeholders and <c>Message</c> is the full operator message, one line per such script
 /// (<see cref="MigrationRunner.UnreviewedMessage"/>), joined by <c>\n</c>.
+/// <see cref="MigrationFailureKind.PlatformSchema"/>: nothing was written (design D5); <c>Script</c> is empty and
+/// <c>Message</c> is the full refusal text.
 /// </summary>
 public sealed record MigrationFailure(string Script, string Message, MigrationFailureKind Kind = MigrationFailureKind.ScriptFailed);
 
@@ -43,6 +45,9 @@ public sealed class MigrationRunner(IDialectProvider provider)
         if (!MigrationStatus.TryOpen(provider, dataSourceName, out var opened, out var unreachable))
             return new(applied, new MigrationFailure("", unreachable!, MigrationFailureKind.Unreachable));
         using var connection = opened!;
+        // Design D5 (add-platform-schema): refuse a second platform history before touching the journal.
+        if (provider.CheckPlatformSchema(connection, dataSourceName) is { Count: > 0 } refusal)
+            return new(applied, new MigrationFailure("", string.Join("\n", refusal), MigrationFailureKind.PlatformSchema));
         if (mappedOnly && ScriptFiles.List(dialectDir).Count == 0) return new(applied, null);
         connection.Execute(provider.Journal.Create);
         var done = connection.Query<AppliedMigration>(provider.Journal.SelectApplied).Select(a => a.Name).ToHashSet();

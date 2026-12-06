@@ -17,7 +17,7 @@ public class StorageWriteRuleTests
     [InlineData("storage-rule-form-page-on-read-only", "features/sales/sales.ui.yaml", 5, 15, "'Employee' is read-only in infra/storage/sales.yaml")]
     public void Fixture_reports_KARU723(string fixture, string file, int line, int col, string message)
     {
-        var d = Assert.Single(ModelLoader.Load(Fixture(fixture)).Diagnostics);
+        var d = Assert.Single(ModelLoader.Load(Fixture(fixture)).Diagnostics.WithoutPlatformSchemaWarning());
         Assert.Equal((Codes.ReadOnlyWrite, Severity.Error, file, line, col, message), (d.Code, d.Severity, d.File, d.Line, d.Col, d.Message));
     }
 
@@ -25,6 +25,6 @@ public class StorageWriteRuleTests
     public void Read_permission_on_a_read_only_entity_and_generate_none_are_accepted()
     {
         // The base model's Employee is read-only with generate: none and has no write entries; a read permission is fine.
-        Assert.Empty(ModelLoader.Load(Fixture("storage-rule-valid")).Diagnostics);
+        PlatformSchemaTestSupport.AssertOnlyPlatformSchemaWarning(ModelLoader.Load(Fixture("storage-rule-valid")).Diagnostics);
     }
 }

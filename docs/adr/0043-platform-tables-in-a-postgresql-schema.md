@@ -43,6 +43,8 @@ keeps every statement explicit.
   `0001`–`0006` run unchanged. `karu migrate` creates the schema before its journal.
 * When platform tables already exist in the connection's current schema and `platformSchema` names another, startup
   (exit 3) and `karu migrate` (exit 1) refuse, and print the `ALTER TABLE … SET SCHEMA` steps.
+* Startup and `karu migrate` also refuse a `platformSchema` that the connection's search_path resolves to (for example
+  `"$user"` with a role named like the schema), since application tables would then be created in it.
 
 ### Consequences
 

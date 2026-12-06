@@ -60,7 +60,7 @@ internal sealed class NotificationApiFixture : IDisposable
         var id = c.QuerySingleOrDefault<long?>($"SELECT id FROM {table} WHERE {column} = @name", new { name });
         if (id is { } found) return found;
         Assert.True(create, $"{table} has no '{name}'");
-        var sql = Provider.PlatformSql.Insert(new(table, new Dictionary<string, object?> { [column] = name }));
+        var sql = Provider.PlatformSql.Insert(new(Enum.GetValues<PlatformTable>().Single(t => PlatformNames.Name(t) == table), new Dictionary<string, object?> { [column] = name }));
         return c.QuerySingle<long>(sql.Sql, sql.Parameters);
     }
 
