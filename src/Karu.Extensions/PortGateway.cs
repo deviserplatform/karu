@@ -163,7 +163,6 @@ public sealed class PortGateway : IDisposable
 
         using var cts = new CancellationTokenSource();
         var clock = Stopwatch.StartNew();
-        var delay = Task.Delay(entry.Timeout);
         // When the adapter's task finished, measured from the start of the timeout (ticks of a TimeSpan).
         long finishedTicks = 0;
         // Task.Run so an adapter that blocks before its first await still times out.
@@ -172,7 +171,9 @@ public sealed class PortGateway : IDisposable
             try { return await Invoke(entry.Adapter.Instance, bound.Method, input, context(cts.Token)).ConfigureAwait(false); }
             finally { Interlocked.Exchange(ref finishedTicks, clock.Elapsed.Ticks); }
         }, CancellationToken.None);
-        Task.WaitAny(run, delay);
+        // A timed wait on this thread, not a Task.Delay: the delay completes through a thread-pool timer callback, which
+        // a saturated pool runs late, so the call would overrun its timeout.
+        Task.WaitAny([run], entry.Timeout);
         // On a busy machine this thread can wake long after both tasks completed, so the adapter's own finishing time
         // decides: a result or failure that came after the timeout is ignored and the call timed out.
         if (!run.IsCompleted || TimeSpan.FromTicks(Interlocked.Read(ref finishedTicks)) >= entry.Timeout)
