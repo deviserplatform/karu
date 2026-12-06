@@ -116,4 +116,6 @@ The sample declares the role `Clerk` and a development user, so start its runtim
 
 ## What later changes add
 
-This change maps single integer keys. Text, uuid, assigned and composite keys, `generate: uuidv7`, a platform schema for Karu's own `karu_*` tables, importing legacy data, tolerance for legacy value formats such as integer booleans on PostgreSQL, and adopting an existing table into managed mode are later changes. Until then, use a view to give such a table a single integer key, and map the view `readOnly`.
+Mapped entities have single integer keys. To keep Karu's own `karu_*` tables out of the legacy schema on PostgreSQL, set `platformSchema` on the data source ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)). Planned next: `karu db import`, which writes the mapping from the database; text, uuid and assigned keys; and composite keys on tables that no other table references. Until then, use a view to give such a table a single integer key, and map the view `readOnly`.
+
+Not planned for now: tolerance for legacy value formats, and adopting a mapped table into managed mode. Declare a column with odd values as `string`, clean data with a reviewed SQL script, and keep the table mapped.
