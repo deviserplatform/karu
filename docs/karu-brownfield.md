@@ -11,7 +11,7 @@ To change a decision, edit the design plan first, then the prompt.
 Tick each line when its change is archived and merged.
 
 - [ ] C1 `add-storage-mapping` — mapped entities, name overrides, schema reader, `karu db verify`
-- [ ] C2 `add-platform-schema` — `karu_` tables in their own PostgreSQL schema
+- [x] C2 `add-platform-schema` — `karu_` tables in their own PostgreSQL schema
 - [ ] C3 `add-db-import` — `karu db import`
 - [ ] C4 `add-record-keys` — `RecordKey`, typed single ids, platform `record_key`
 - [ ] C5 `add-composite-keys` — `key: [...]`, multi-column references

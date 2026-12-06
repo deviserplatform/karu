@@ -140,6 +140,22 @@ or remove platformSchema to keep them where they are.
 When `karu` also holds `karu_platform_migrations`, the message says that both schemas hold platform history, names
 them, and gives no steps. Merging the two is a manual decision.
 
+Before that, the guard refuses a platform schema that unqualified `CREATE TABLE` would land in (amended during apply,
+approved by the decision-maker). It reads `current_user` and `current_setting('search_path')`, resolves `"$user"` to the
+role, and takes the first entry that names an existing schema or the platform schema itself (which `CREATE SCHEMA` is
+about to create). If that entry is the platform schema, application tables would share it, so it refuses:
+
+```text
+platformSchema 'karu' of data source 'postgres' would also hold the application's tables: the search_path is "$user", public, and "$user" is the role 'karu'.
+Choose another platformSchema, for example 'karu_platform', or give the role a search_path that does not resolve to 'karu'.
+```
+
+Without `"$user"` the first line ends at the search_path; the example is left out when `<name>_platform` would exceed 63
+bytes. Found by task 7.3: with the default search_path `"$user", public` and a role named `karu`, `platformSchema: karu`
+made `"$user"` resolve to the new schema once it existed, so `karu migrate` created the application tables in `karu` and the
+second-history check passed because `current_schema()` then equalled the platform schema. This rule also refuses a
+platform schema equal to `current_schema()`, which the guard first let through.
+
 It is exposed as `IDialectProvider.CheckPlatformSchema(DbConnection) => []` (a default member), and PostgreSQL overrides
 it. Callers:
 
@@ -147,7 +163,7 @@ it. Callers:
 - `MigrationRunner.Migrate` returns `MigrationFailureKind.PlatformSchema` before touching the journal, so
   `karu migrate` exits 1.
 
-Only the current schema is inspected, never the whole database. Test databases hold many `t_<guid>` schemas with
+Only the search_path and the current schema are inspected, never the whole database. Test databases hold many `t_<guid>` schemas with
 platform tables, and so may shared servers. Removing `platformSchema` from an install that uses one is not detected
 (the old schema's name is no longer known); `upgrading.md` says so.
 
@@ -155,7 +171,8 @@ platform tables, and so may shared servers. Removing `platformSchema` from an in
 
 `tests/Karu.Data.Tests/PlatformNameSourceTests.cs` reads every `src/**/*.cs` (excluding `bin/`, `obj/`) and fails on any
 platform table or journal name (from `Enum.GetValues<PlatformTable>()` and the two constants) inside a string literal
-on a line that is not a `//` or `///` comment. Allow-list: `src/Karu.Data/Platform/PlatformNames.cs` only. The
+on a line that is not a `//` or `///` comment. Allow-list: `src/Karu.Data/Platform/PlatformNames.cs`, plus `src/Karu.DevIdentityServer/SignInPage.cs`, whose
+`"karu_user"` is the dev sign-in form field and not a table (amended during apply, approved by the decision-maker). The
 message names the file, line and name. `karu_review`, `karu_new_` and cookie names are not platform names, so they
 pass.
 
@@ -170,7 +187,8 @@ pass.
   all 18. Because the current schema holds no platform tables, any unqualified platform statement fails the run.
 - **Guard.** Tables in the current schema plus `platformSchema` → runtime exit 3 and `karu migrate` exit 1 with the
   steps. Applying the printed steps, then starting, succeeds and keeps the history. Both schemas holding a journal →
-  refusal without steps.
+  refusal without steps. A platform schema the search_path resolves to (through `"$user"`, named first, or equal to the
+  current schema) → runtime exit 3 and `karu migrate` exit 1, nothing created.
 - **Unchanged.** The existing suite, goldens and `samples/backoffice` pass untouched.
 
 ## Risks / Trade-offs

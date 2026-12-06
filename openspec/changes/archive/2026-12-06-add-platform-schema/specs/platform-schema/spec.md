@@ -34,15 +34,14 @@ warning KARU726.
 - **THEN** it reports warning KARU726 at `postgres` and exits 0
 
 #### Scenario: Mapped sample sets a platform schema
-- **GIVEN** `samples/legacy-orders`, whose postgresql data source sets `platformSchema: karu`
+- **GIVEN** `samples/legacy-orders`, whose postgresql data source sets `platformSchema: karu_platform`
 - **WHEN** `karu validate samples/legacy-orders` runs
 - **THEN** it reports no KARU726
 
 ### Requirement: Platform names qualified by the schema
 Every statement that reads or writes a platform table, the platform journal `karu_platform_migrations` or the
 application journal `karu_migrations` SHALL name it through `PlatformNames`: qualified as `"<schema>"."<table>"` when
-the data source sets `platformSchema`, and unqualified otherwise. No platform table or journal name MUST appear in a
-string literal under `src/` outside `src/Karu.Data/Platform/PlatformNames.cs`; a test MUST fail the build otherwise.
+the data source sets `platformSchema`, and unqualified otherwise.
 
 #### Scenario: Pending approvals query qualified
 - **GIVEN** a PostgreSQL provider with platform schema `karu`
@@ -54,8 +53,13 @@ string literal under `src/` outside `src/Karu.Data/Platform/PlatformNames.cs`; a
 - **WHEN** the golden SQL tests run
 - **THEN** every existing golden file matches byte for byte
 
+### Requirement: Platform names spelled in one file
+No platform table or journal name MUST appear in a string literal under `src/` outside
+`src/Karu.Data/Platform/PlatformNames.cs` and `src/Karu.DevIdentityServer/SignInPage.cs` (whose `karu_user` is an HTML
+form field, not a table; decided during apply). A test MUST fail the build otherwise.
+
 #### Scenario: Stray literal fails the build
-- **GIVEN** a source file under `src/` other than `PlatformNames.cs` containing the string literal `"SELECT * FROM karu_job_run"`
+- **GIVEN** a source file under `src/` other than the two allow-listed files containing the string literal `"SELECT * FROM karu_job_run"`
 - **WHEN** the test suite runs
 - **THEN** the platform name source test fails naming that file, line and `karu_job_run`
 
@@ -114,3 +118,20 @@ schema is inspected.
   the platform schema
 - **WHEN** the runtime starts with `platformSchema` set
 - **THEN** the guard reports nothing
+
+### Requirement: Platform schema never shared with application tables
+When `platformSchema` is set and the connection's search_path resolves to it, startup MUST exit 3 and `karu migrate`
+MUST exit 1 before writing anything. The search_path resolves to it when its first entry that names an existing schema
+or the platform schema is the platform schema, with `"$user"` read as the role name. The message SHALL name the
+platform schema, the data source, the search_path and, for `"$user"`, the role.
+
+#### Scenario: Role named like the platform schema
+- **GIVEN** an empty database, a role `karu` with the default search_path `"$user", public`, and `platformSchema: karu`
+- **WHEN** `karu migrate` runs or the runtime starts
+- **THEN** it refuses with `platformSchema 'karu' of data source 'postgres' would also hold the application's tables:
+  the search_path is "$user", public, and "$user" is the role 'karu'.`, and no schema `karu` is created
+
+#### Scenario: Another schema comes first
+- **GIVEN** a role `karu`, the search_path `public, "$user"`, and `platformSchema: karu`
+- **WHEN** the runtime starts
+- **THEN** the guard reports nothing, and the application's tables stay in `public`

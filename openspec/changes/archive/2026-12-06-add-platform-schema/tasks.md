@@ -46,15 +46,15 @@ Files:
   (`AllowedKeys`, KARU725, KARU726; KARU726 needs to know whether the model has a mapped entity, so pass that in from
   `Rules/ModelRules.cs` and touch nothing else there).
 - `src/Karu.Model/Diagnostics/Codes.cs` (KARU725 `PlatformSchema`, KARU726 `PlatformSchemaMissing`, with doc comments).
-- `samples/legacy-orders/infra/datasources.yaml` (`platformSchema: karu` on `postgres`).
+- `samples/legacy-orders/infra/datasources.yaml` (`platformSchema: karu` on `postgres`; `karu_platform` after the D5 amendment).
 - `docs/guide/reference/model-files.md` (the new key).
 - Tests: the existing datasource tests in `tests/Karu.Model.Tests` (extend), fixtures
   `tests/Karu.Model.Tests/fixtures/datasource-platform-schema-*/` with `expected.txt`.
 
-- [ ] 1.1 Verify the platform-schema scenarios "Schema declared", "Refused on SQLite", "Reserved prefix", "Mapped model
+- [x] 1.1 Verify the platform-schema scenarios "Schema declared", "Refused on SQLite", "Reserved prefix", "Mapped model
       without a platform schema" and "Mapped sample sets a platform schema", plus the model-loading scenarios
       "Platform schema declared" and "Connection string in YAML refused" (the allowed keys now list `platformSchema`).
-- [ ] 1.2 Verify that `samples/backoffice` loads with no new diagnostic and that its metamodel JSON is unchanged.
+- [x] 1.2 Verify that `samples/backoffice` loads with no new diagnostic and that its metamodel JSON is unchanged.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Model.Tests && dotnet run --project src/Karu.Cli -- validate samples/legacy-orders`,
 then the backend gate.
@@ -76,12 +76,12 @@ Files:
 - Tests: new `tests/Karu.Data.Tests/PlatformNamesTests.cs`, new `tests/Karu.Data.Tests/PlatformNameSourceTests.cs`
   (design D6), the existing platform SQL tests that construct `PlatformInsert` with a string (update the argument only).
 
-- [ ] 2.1 `PlatformNames`. Verify `Name`, `Table` and `Quoted` with and without a schema for every `PlatformTable`, and
+- [x] 2.1 `PlatformNames`. Verify `Name`, `Table` and `Quoted` with and without a schema for every `PlatformTable`, and
       `Quoted(PlatformNames.Journal)`.
-- [ ] 2.2 Callers. Verify that every existing golden passes unchanged (`mapped_approval_pending.*.sql` included), that
+- [x] 2.2 Callers. Verify that every existing golden passes unchanged (`mapped_approval_pending.*.sql` included), that
       `PlatformSqlBuilder.Insert` with `new PlatformNames("k")` writes `INSERT INTO "k"."karu_user"`, and that the
       pending-approval query compiled with a schema qualifies all five tables.
-- [ ] 2.3 Source check. Verify that the test passes on the tree, and that it fails naming the file, line and name when
+- [x] 2.3 Source check. Verify that the test passes on the tree, and that it fails naming the file, line and name when
       a temporary file with `"SELECT * FROM karu_job_run"` is added (an in-test sample string, not a file in `src/`).
       Verify "Stray literal fails the build".
 
@@ -101,12 +101,12 @@ Files:
   `tests/Karu.Data.PostgreSql.Tests/golden/approval_pending_platform_schema.postgresql.sql`,
   `tests/Karu.Data.Providers.Tests` (selection passes the schema).
 
-- [ ] 3.1 Verify "Fresh and repeated startup in a platform schema": the platform runner run twice gives 16 tables and
+- [x] 3.1 Verify "Fresh and repeated startup in a platform schema": the platform runner run twice gives 16 tables and
       the journal in `<PgSchema.Name>_karu`, none in `PgSchema.Name`, and the journal checksums equal those of a run
       without a schema.
-- [ ] 3.2 Verify "Search path does not leak": after `Initialize` commits, `SELECT current_schema()` on a new pooled
+- [x] 3.2 Verify "Search path does not leak": after `Initialize` commits, `SELECT current_schema()` on a new pooled
       connection from the same provider returns `PgSchema.Name`.
-- [ ] 3.3 Verify that `MigrationRunner.Migrate` with a schema creates `karu_migrations` in the platform schema, and that
+- [x] 3.3 Verify that `MigrationRunner.Migrate` with a schema creates `karu_migrations` in the platform schema, and that
       `MigrationStatus` before any run reads the missing schema as nothing applied.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~PlatformSchema|FullyQualifiedName~Golden" && dotnet test tests/Karu.Data.Providers.Tests`
@@ -124,10 +124,10 @@ Files:
 - Tests: new `tests/Karu.Data.PostgreSql.Tests/PlatformSchemaGuardTests.cs`, new
   `tests/Karu.Runtime.Tests/PlatformSchemaStartupTests.cs`, new `tests/Karu.Cli.Tests/MigratePlatformSchemaTests.cs`.
 
-- [ ] 4.1 Verify the guard scenarios "Existing install opts in" (exit 3, the steps, nothing created in the platform
+- [x] 4.1 Verify the guard scenarios "Existing install opts in" (exit 3, the steps, nothing created in the platform
       schema), "Steps applied" (run the printed SQL, start, earlier audit rows readable, no script re-applied),
       "Migrate refuses too" (exit 1), "Two histories" and "Other schemas ignored".
-- [ ] 4.2 Verify that a SQLite provider and a PostgreSQL provider without a schema never run the catalog query
+- [x] 4.2 Verify that a SQLite provider and a PostgreSQL provider without a schema never run the catalog query
       (`CheckPlatformSchema` returns empty without opening a command).
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Data.PostgreSql.Tests --filter PlatformSchemaGuard && dotnet test tests/Karu.Runtime.Tests --filter PlatformSchema && dotnet test tests/Karu.Cli.Tests --filter MigratePlatformSchema`
@@ -144,10 +144,10 @@ Files:
   starts the runtime or `karu migrate` on it). In their temporary copy, set `platformSchema` to
   `<PgSchema.Name>_karu`, so that no test shares `karu`.
 
-- [ ] 5.1 Verify "Fresh database" and "Features work end to end": a code-built model with an approval, audit, a
+- [x] 5.1 Verify "Fresh database" and "Features work end to end": a code-built model with an approval, audit, a
       notification, a job and an idempotent command, served on PostgreSQL with a platform schema. Afterwards
       `pg_class` shows no `karu_%` relation in `PgSchema.Name` and all 18 in the platform schema.
-- [ ] 5.2 Verify that no test leaves a schema named `karu` in the test database (query `pg_namespace` at the end of the
+- [x] 5.2 Verify that no test leaves a schema named `karu` in the test database (query `pg_namespace` at the end of the
       run, or check by hand once).
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~PlatformSchema|FullyQualifiedName~Mapped" && dotnet test tests/Karu.Cli.Tests --filter DbVerify`
@@ -162,7 +162,7 @@ Files:
   `docs/guide/host/configuration.md` (the key), `docs/guide/host/upgrading.md` (opting in an existing install with
   the printed steps; removing the setting is not detected), `docs/guide/host/troubleshooting.md` (the guard message).
 
-- [ ] 6.1 Verify that every message of design D5 is quoted where it is explained, and that no page suggests a
+- [x] 6.1 Verify that every message of design D5 is quoted where it is explained, and that no page suggests a
       connection-level `Search Path`.
 
 Test: the backend gate (docs only; confirms nothing else moved).
@@ -171,13 +171,15 @@ Test: the backend gate (docs only; confirms nothing else moved).
 
 Dependencies: after groups 5 and 6.
 
-- [ ] 7.1 Run the full gate with `KARU_TEST_POSTGRES` set and confirm no PostgreSQL test was skipped:
+- [x] 7.1 Run the full gate with `KARU_TEST_POSTGRES` set and confirm no PostgreSQL test was skipped:
       `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && openspec validate add-platform-schema && dotnet build Karu.slnx && dotnet test Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet run --project src/Karu.Cli -- validate samples/legacy-orders && (cd web && npm ci && npm run build && npx playwright test)`.
-- [ ] 7.2 Confirm that greenfield is byte-identical: `git diff --stat origin/main -- samples/backoffice tests/*/golden src/Karu.Data.*/migrations`
+- [x] 7.2 Confirm that greenfield is byte-identical: `git diff --stat origin/main -- samples/backoffice tests/*/golden src/Karu.Data.*/migrations`
       shows no changed file and only the added `approval_pending_platform_schema` golden.
-- [ ] 7.3 By hand: in an empty database, set `platformSchema: karu` on the backoffice `postgres` data source in a
-      scratch copy, run `karu migrate` and the runtime, and check with `\dt karu.*` (all platform tables and both
-      journals) and `\dt public.*` (application tables only).
+- [x] 7.3 By hand: in an empty database, set `platformSchema: karu_platform` on the backoffice `postgres` data source in a
+      scratch copy, run `karu migrate` and the runtime, and check with `\dt karu_platform.*` (all platform tables and
+      both journals) and `\dt public.*` (application tables only). Then, with the dev role `karu` and
+      `platformSchema: karu`, check that `karu migrate` exits 1 with the D5 search_path refusal and creates no schema
+      (amended during apply).
 
 ## Workflow follow-up
 

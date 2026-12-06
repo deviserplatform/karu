@@ -26,10 +26,13 @@ tables, and a database administrator should be able to grant, back up and drop t
   `karu_platform_migrations` are both qualified. No connection-level `Search Path` is set.
 - **Startup guard.** When `platformSchema` names a schema and the connection's current schema already holds Karu
   platform tables or journals, startup refuses (exit 3) and `karu migrate` refuses (exit 1). The message lists the
-  `ALTER TABLE … SET SCHEMA` steps, so two platform histories never exist side by side.
+  `ALTER TABLE … SET SCHEMA` steps, so two platform histories never exist side by side. It also refuses a
+  `platformSchema` that the connection's search_path resolves to (for example a role named like the schema with the
+  default `"$user", public`), because the application's tables would then be created in it (amended during apply).
 - **Source check.** A test fails the build if a platform table or journal name appears in a string literal in
-  `src/` outside `PlatformNames.cs`.
-- **Sample.** `samples/legacy-orders` sets `platformSchema: karu` on its `postgres` data source.
+  `src/` outside `PlatformNames.cs` (and the dev sign-in page's `karu_user` form field).
+- **Sample.** `samples/legacy-orders` sets `platformSchema: karu_platform` on its `postgres` data source (not `karu`,
+  which the dev role's `"$user"` would resolve to).
 - **No BREAKING change.** Without `platformSchema` the database layout and every golden file stay as they are today,
   and SQLite output stays byte-identical. `samples/backoffice` is unchanged.
 
