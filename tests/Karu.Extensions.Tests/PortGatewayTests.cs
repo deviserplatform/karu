@@ -566,7 +566,9 @@ public sealed class PortGatewayStarvationTests
         var stop = false;
         ThreadPool.GetMinThreads(out var workers, out _);
         // Far more blocking items than threads: work queued to the pool now waits behind them.
-        for (var i = 0; i < workers * 4; i++) ThreadPool.UnsafeQueueUserWorkItem(_ => release.Wait(TimeSpan.FromSeconds(10)), null);
+        // More blocking items than the pool has threads, idle ones included, plus a deep backlog.
+        var blockers = ThreadPool.ThreadCount + Math.Max(64, workers * 4);
+        for (var i = 0; i < blockers; i++) ThreadPool.UnsafeQueueUserWorkItem(_ => release.Wait(TimeSpan.FromSeconds(10)), null);
         // Other timers expiring all the time, as in a busy runtime: the timer thread runs one expired timer per pass itself
         // and queues the rest to the (saturated) pool.
         var timers = new Thread(() => { while (!Volatile.Read(ref stop)) { _ = Task.Delay(1); Thread.Sleep(0); } }) { IsBackground = true };
@@ -591,5 +593,40 @@ public sealed class PortGatewayStarvationTests
             if (timers.IsAlive) timers.Join();
             release.Set();
         }
+    }
+
+    [Fact]
+    public async Task An_adapter_that_starts_only_after_the_timeout_still_gets_a_cancelled_token()
+    {
+        var adapter = new FakeTaxRegistry();
+        var timeout = TimeSpan.FromMilliseconds(200);
+        using var gateway = PortTestModel.Gateway(adapter, timeout);
+        // Not disposed: queued items that start after the test has finished still wait on it, and return at once.
+        var release = new ManualResetEventSlim();
+        ThreadPool.GetMinThreads(out var workers, out _);
+        // More blocking items than the pool has threads, idle ones included, plus a deep backlog.
+        var blockers = ThreadPool.ThreadCount + Math.Max(64, workers * 4);
+        for (var i = 0; i < blockers; i++) ThreadPool.UnsafeQueueUserWorkItem(_ => release.Wait(TimeSpan.FromSeconds(10)), null);
+        try
+        {
+            var saturated = System.Diagnostics.Stopwatch.StartNew();
+            while (ThreadPool.PendingWorkItemCount == 0 && saturated.Elapsed < TimeSpan.FromSeconds(2)) Thread.Sleep(10);
+            Assert.True(ThreadPool.PendingWorkItemCount > 0, "the thread pool did not saturate");
+
+            // Called from a thread outside the pool, so the adapter's work item joins the global queue behind the blocking
+            // items, and the call times out before the adapter starts.
+            Exception? e = null;
+            var caller = new Thread(() => e = Record.Exception(() => gateway.Call(PortTestModel.Verify("slow"))));
+            caller.Start();
+            Assert.True(caller.Join(TimeSpan.FromSeconds(5)));
+            Assert.Equal(PortFailureKind.TimedOut, Assert.IsType<PortException>(e).Kind);
+            Assert.Equal(0, Volatile.Read(ref adapter.Calls));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Assert.True(await adapter.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 }
