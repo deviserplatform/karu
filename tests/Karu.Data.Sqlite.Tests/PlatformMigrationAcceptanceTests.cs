@@ -150,7 +150,7 @@ public sealed class PlatformMigrationAcceptanceTests
         using var fixture = Initialized();
         using var db = fixture.Provider.OpenConnection();
         db.Execute("INSERT INTO sqlite_sequence(name,seq) VALUES('karu_user',4294967296)");
-        var insert = PlatformSqlBuilder.Insert(new("karu_user", new Dictionary<string, object?>
+        var insert = PlatformSqlBuilder.Insert(new(PlatformTable.User, new Dictionary<string, object?>
         {
             ["subject"] = "dev:large", ["display_name"] = "Large", ["first_seen_at"] = "2026-01-01 00:00:00.123", ["last_seen_at"] = "2026-01-01 00:00:00.123",
         }));

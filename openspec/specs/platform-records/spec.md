@@ -23,6 +23,14 @@ The runtime MUST apply versioned platform SQL migrations before synchronizing re
 - **WHEN** both initialize the platform schema
 - **THEN** they serialize initialization and observe one applied entry per platform script without duplicate registry rows
 
+### Requirement: Platform migrations in the platform schema
+On a PostgreSQL data source with `platformSchema`, the platform tables and the platform journal SHALL be created in that schema, with the same scripts and checksums as without it.
+
+#### Scenario: Fresh and repeated startup in a platform schema
+- **GIVEN** a PostgreSQL database with all application migrations applied and a data source with `platformSchema: karu`
+- **WHEN** the runtime starts twice
+- **THEN** the platform tables and journal are created once in `karu`, and the journal's checksums equal those of a database without a platform schema
+
 ### Requirement: Normalized approval storage
 Platform storage MUST contain the six shared/approval tables in platform-tables.md, preserving their keys and relationships. Request status SHALL be Pending, Approved, Rejected or Cancelled; step status Waiting, Active, Approved, Skipped or Cancelled; assignment status Pending, Approved, Rejected or Cancelled. Platform records MUST NOT acquire deletedAt, and historical rows MUST NOT be deleted by model synchronization.
 

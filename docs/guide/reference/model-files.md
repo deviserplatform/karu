@@ -28,7 +28,7 @@ my-app/
 | `features/<f>/<f>.app.yaml` | application | `app.schema.json` | Named types, entities, value objects, state machines, commands, rules, approvals, events, queries, contracts, ports, permissions | [Entities and fields](../build/entities-and-fields.md), [Commands and states](../build/commands-and-states.md), [Approvals](../build/approvals.md), [Events and notifications](../build/events-and-notifications.md), [Queries and reports](../build/queries-and-reports.md) |
 | `features/<f>/<f>.ui.yaml` | UI | `ui.schema.json` | Overrides of the computed UI: pages, views, navigation, actions | [UI](../build/ui.md) |
 | `features/<f>/<f>.scenarios.yaml` | tests | `scenarios.schema.json` | Scenario cases: `given`, `when`, `expect` | [Scenario tests](../build/scenario-tests.md) |
-| `infra/datasources.yaml` | infrastructure | `datasources.schema.json` | Named data sources (`default` and others): dialect, SQLite file or connection-string variable | [Databases](../host/databases.md) |
+| `infra/datasources.yaml` | infrastructure | `datasources.schema.json` | Named data sources (`default` and others): dialect, SQLite file or connection-string variable, and for PostgreSQL the optional `platformSchema` (a lower-case schema name for the platform tables; KARU725 on SQLite or a `pg_` name, KARU726 warning when a mapped model leaves it out) | [Databases](../host/databases.md) |
 | `infra/identity.yaml` | infrastructure | `identity.schema.json` | Development users and the OpenID Connect provider | [Identity and sign-in](../host/identity.md) |
 | `infra/connectors.yaml` | infrastructure | `connectors.schema.json` | Adapters bound to the application's ports, with their settings and secrets | [Connectors and jobs](../build/connectors-and-jobs.md) |
 | `infra/jobs.yaml` | infrastructure | `jobs.schema.json` | Scheduled jobs | [Connectors and jobs](../build/connectors-and-jobs.md) |
@@ -69,7 +69,7 @@ entities:
 | `mode` | `managed` (default), `mapped` | Managed entries hold no other key (KARU722). | `add-storage-mapping` |
 | `schema` | database name | The schema of the table. PostgreSQL only; absent means the connection's current schema. | `add-storage-mapping` |
 | `table` | database name | The table or view of a mapped entity. | `add-storage-mapping` |
-| `id` | `{ column, generate, type }` | The single key column. `generate` is `identity` (default), `default`, `none` or `{ sequence: <name> }` (PostgreSQL only). `type` is an optional physical type such as `smallint`. | `add-storage-mapping` (`uuidv7`, typed, assigned and composite keys come with later changes) |
+| `id` | `{ column, generate, type }` | The single key column. `generate` is `identity` (default), `default`, `none` or `{ sequence: <name> }` (PostgreSQL only). `type` is an optional physical type such as `smallint`. | `add-storage-mapping` (typed, assigned and composite keys come with later changes) |
 | `owner` | column name | The column that holds the owner's key. Child entities only. | `add-storage-mapping` |
 | `columns` | field name to a column name, `{ column, type }`, or for a value-object field a map of its parts to column names | One entry for every stored field and every value-object part. Nothing falls back to a derived name (KARU716). | `add-storage-mapping` |
 | `softDelete` | `{ column, kind, type }`; `kind` is `timestamp` or `flag` | The column that marks a deleted row. A timestamp is null for a live row. A flag is live unless it is true, so a null flag is live. Absent means none. | `add-storage-mapping` |

@@ -60,13 +60,18 @@ public static class ModelRules
         NotificationRules.Check(model, diags);
         NotificationBindingRules.Check(model, diags);
         RenameRules.CheckRegistries(model, diags);
-        DatasourceRules.Check(model.Datasources, diags);
+        DatasourceRules.Check(model.Datasources, HasMappedEntity(model), diags);
         UiRules.Check(model, diags);
         ScenarioRules.Check(model, diags);
         StorageRules.CheckFileNames(model, diags);
         StorageRules.Check(model, limits, diags);
         StorageWriteRules.Check(model, diags);
     }
+
+    /// <summary>Whether any entity is mapped (storage mode), for KARU726; problems in the storage files are reported elsewhere.</summary>
+    static bool HasMappedEntity(LoadedModel model) =>
+        model.Storage.Count > 0 &&
+        StorageEntries.Read(model, CommandRules.Symbols(model), []).Any(e => e.Entity != null && e.Mapped);
 
     static void CheckFeature(string feature, YMap entities, SymbolTable symbols, FeatureSymbols symbol, IReadOnlyList<DialectLimits> limits,
         Dictionary<string, string> tables, List<Diagnostic> diags)

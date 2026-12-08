@@ -150,7 +150,7 @@ public sealed class PlatformMigrationAcceptanceTests
         using var fixture = Initialized();
         using var db = fixture.Provider.OpenConnection();
         db.Execute("SELECT setval(pg_get_serial_sequence('karu_user','id'),4294967296)");
-        var insert = PlatformSqlBuilder.Insert(new("karu_user", new Dictionary<string, object?>
+        var insert = PlatformSqlBuilder.Insert(new(PlatformTable.User, new Dictionary<string, object?>
         {
             ["subject"] = "dev:large", ["display_name"] = "Large", ["first_seen_at"] = new DateTime(2026, 1, 1, 0, 0, 0, 123, DateTimeKind.Utc), ["last_seen_at"] = new DateTime(2026, 1, 1, 0, 0, 0, 123, DateTimeKind.Utc),
         }));

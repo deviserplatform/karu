@@ -161,26 +161,31 @@ public sealed class PortGateway : IDisposable
         var context = new Func<CancellationToken, PortCallContext>(token => new PortCallContext(request.Port, request.Operation,
             request.RequestId, $"{request.RequestId}-{request.Invocation}-{request.Call}", entry.Settings, entry.Http, token));
 
-        using var cts = new CancellationTokenSource();
+        // Disposed only once the adapter's task has finished: on a busy machine the adapter can start after the call has
+        // timed out, and it must then get the cancelled token rather than fail reading a disposed source.
+        var cts = new CancellationTokenSource();
+        var cancelToken = cts.Token;
         var clock = Stopwatch.StartNew();
-        var delay = Task.Delay(entry.Timeout);
         // When the adapter's task finished, measured from the start of the timeout (ticks of a TimeSpan).
         long finishedTicks = 0;
         // Task.Run so an adapter that blocks before its first await still times out.
         var run = Task.Run(async () =>
         {
-            try { return await Invoke(entry.Adapter.Instance, bound.Method, input, context(cts.Token)).ConfigureAwait(false); }
+            try { return await Invoke(entry.Adapter.Instance, bound.Method, input, context(cancelToken)).ConfigureAwait(false); }
             finally { Interlocked.Exchange(ref finishedTicks, clock.Elapsed.Ticks); }
         }, CancellationToken.None);
-        Task.WaitAny(run, delay);
+        // A timed wait on this thread, not a Task.Delay: the delay completes through a thread-pool timer callback, which
+        // a saturated pool runs late, so the call would overrun its timeout.
+        Task.WaitAny([run], entry.Timeout);
         // On a busy machine this thread can wake long after both tasks completed, so the adapter's own finishing time
         // decides: a result or failure that came after the timeout is ignored and the call timed out.
         if (!run.IsCompleted || TimeSpan.FromTicks(Interlocked.Read(ref finishedTicks)) >= entry.Timeout)
         {
             cts.Cancel();
-            _ = run.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // observed, never rethrown
+            _ = run.ContinueWith(t => { _ = t.Exception; cts.Dispose(); }, TaskScheduler.Default); // observed, never rethrown
             throw new PortException(request.Port, request.Operation, PortFailureKind.TimedOut, entry.Timeout);
         }
+        cts.Dispose();
         (bool Has, object? Value) answer;
         try { answer = run.GetAwaiter().GetResult(); }
         catch (Exception e)

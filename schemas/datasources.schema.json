@@ -21,6 +21,12 @@
           "type": "string",
           "pattern": "^[A-Z_][A-Z0-9_]*$",
           "description": "postgresql only: name of the environment variable holding the connection string. The connection string itself never goes into YAML."
+        },
+        "platformSchema": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "maxLength": 63,
+          "description": "postgresql only: schema that holds Karu's platform tables and migration journals (created on first use). Without it they go in the connection's current schema."
         }
       },
       "required": ["dialect"],

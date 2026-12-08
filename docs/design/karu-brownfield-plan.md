@@ -1,6 +1,7 @@
 # Karu — Brownfield plan: existing databases
 
-Dec 3, 2026 · @Karthick · follows [karu-design-plan.md](karu-design-plan.md) · prompts in [../karu-brownfield.md](../karu-brownfield.md)
+Dec 3, 2026 · revised Dec 6, 2026 · @Karthick · follows [karu-design-plan.md](karu-design-plan.md) · prompts in
+[../karu-brownfield.md](../karu-brownfield.md)
 
 ## Summary
 
@@ -8,24 +9,41 @@ Karu builds new applications: it creates every table from the model, names each 
 identity `id` and a `deleted_at` column, and refuses to start when the database was not built by its own migrations. This plan
 extends Karu to applications on a database that **already exists**, while greenfield behaviour stays byte-for-byte the same.
 
-It is **seven OpenSpec changes**, each proposed and applied through Hermes (see [../karu-brownfield.md](../karu-brownfield.md)). The
-first three already give a usable product: map existing tables with integer keys, keep Karu's own tables out of the legacy schema,
-and generate the model from the database. The next four widen what can be mapped (typed and composite keys, imperfect legacy
-values) and let a team hand a mapped table over to Karu migrations.
+It is **five OpenSpec changes**, each proposed and applied through Hermes (see [../karu-brownfield.md](../karu-brownfield.md)).
+C1 and C2 are done: existing tables with integer keys are mapped, and Karu's own tables stay out of the legacy schema. C3
+generates the model from the database, C4 adds uuid and string keys, and C5 adds composite keys for tables that no other table
+references. Two more changes from the first plan, tolerating imperfect legacy values and handing a mapped table over to Karu
+migrations, are **deferred until a real database needs them**; their designs are kept under [Deferred](#deferred).
 
 | In scope | Out of scope |
 | --- | --- |
 | Existing PostgreSQL and SQLite databases, with equal support in every change | SQL Server (Karu has golden SQL tests only, no provider) |
 | Per-entity ownership: `managed` (Karu migrations, as today) or `mapped` (existing table, never altered) | Writing to tables Karu cannot verify at startup |
-| Table, schema and column name overrides; integer, uuid, string and composite keys | Composite keys with decimal, bool, enum or datetime parts |
+| Table, schema and column name overrides; integer, uuid and string keys; composite keys on tables no other table references | References to composite keys; composite key parts other than integer, uuid, string or a single-key reference |
 | Soft delete via an existing flag or timestamp column, hard delete, or no delete; read-only entities and views | Stored procedures as the write path; trigger-maintained columns beyond "read-only" |
-| Reading the schema (`karu db import`), checking it (`karu db verify`), adopting it (`karu db adopt`) | Continuous two-way sync with another application's schema changes |
+| Reading the schema (`karu db import`) and checking it (`karu db verify`) | Continuous two-way sync with another application's schema changes |
 | Karu platform tables in their own PostgreSQL schema | Moving existing greenfield installs' platform tables |
-| Tolerating legacy values: unknown enum values, odd date formats, `char(n)`, integer booleans | Cleaning legacy data (that stays a reviewed SQL script) |
+| `char(n)` padding removed on read | Legacy value policies and adopting mapped tables ([Deferred](#deferred)); cleaning legacy data (that stays a reviewed SQL script) |
 
-## Where Karu stands today
+### Revision, 6 December 2026
 
-| Concern | Today | Where |
+Reviewed after C1 and C2. C1 alone was about 12,700 lines; the remaining plan was cut to what real legacy databases need first:
+
+- **C6 `add-legacy-values` and C7 `add-entity-adoption` deferred.** A column with odd values can be declared `string` in the
+  application model today, and an entity can stay mapped indefinitely. Both designs are kept, unsettled, under Deferred.
+- **C4 simplified.** Integer ids stay JSON numbers (D28's int64-as-string is deferred); the application model says `int`, because
+  C1 already handles the integer width physically; `generate: uuidv7` is dropped, since mapped uuid keys come from a database
+  default.
+- **C5 cut to entities nobody references.** That covers line items and link tables without multi-column references, joins or
+  foreign keys, composite roots with children, generated key structs or date parts.
+- **C3 trimmed.** No `--strip-prefix`, one `--schema`. It takes on one small legacy-value rule: `char(n)` padding is trimmed.
+
+## Where Karu stood before C1
+
+C1 and C2 have since changed the Names, Deletes, Schema reading and Platform tables rows. The Key and `long` ids rows are what C4
+and C5 address.
+
+| Concern | Before C1 | Where |
 | --- | --- | --- |
 | Names | Table `snake(feature)_snake(entity)`, column `snake(field)`, reference `<field>_id`; `^[a-z][a-z0-9_]*$`; no override in YAML | `src/Karu.Metamodel/Naming.cs`, `EntityDef` constructor, `MetamodelBuilder.BuildField` |
 | Key | Every entity gets `id`, a 64-bit integer generated by the database; every foreign key points at it | `FieldDef.PlatformId`; the type mappers write `REFERENCES "<table>" ("id")` |
@@ -41,32 +59,35 @@ without new URLs.
 
 ## Decisions settled up front
 
-Decided on 3 December 2026. Every propose prompt in [../karu-brownfield.md](../karu-brownfield.md) repeats the ones it needs, so Opus
-confirms them in `design.md` and does not reopen them.
+Decided on 3 December 2026, revised on 6 December 2026 (B1, B4, B6, B9, B10 changed; B12, B13 added). Every propose prompt in
+[../karu-brownfield.md](../karu-brownfield.md) repeats the ones it needs, so Opus confirms them in `design.md` and does not reopen
+them.
 
 | # | Question | Decision | Change |
 | --- | --- | --- | --- |
-| B1 | Who owns the schema | Per entity. `managed` (default) is today's behaviour. `mapped` is an existing table or view: Karu reads and writes rows but never generates DDL for it, and checks it against the live database at startup. `karu db adopt` later turns mapped into managed | C1, C7 |
+| B1 | Who owns the schema | Per entity. `managed` (default) is today's behaviour. `mapped` is an existing table or view: Karu reads and writes rows but never generates DDL for it, and checks it against the live database at startup. Turning mapped into managed (`karu db adopt`) is deferred | C1 |
 | B2 | Where the physical mapping lives | In the **infrastructure** model, one file per feature: `infra/storage/<feature>.yaml`. The application model keeps only logical identity (key fields and types, assigned or generated). The builder applies the infra file to the app model, the way connector bindings are applied; the app model never refers to infra | C1 |
 | B3 | Engines | PostgreSQL and SQLite equally in every change, including tests and fixtures. SQL Server out of scope | all |
-| B4 | Keys | Single typed ids (int32, int64, uuid, string) and composite keys. Composite parts may be integer, uuid, string or **date** (`YYYY-MM-DD`); this extends D28, which excluded composite keys and date ids | C4, C5 |
+| B4 | Keys | Single typed ids: `int`, `uuid`, `string`. The integer width is physical (C1 maps `smallint`, `integer` and `bigint` with range checks), so the application model has no int32/int64 split. Composite keys only on entities that **no other entity references** and that have no children; parts are `int`, `uuid`, `string` or a reference to a single-key entity. This extends D28, which excluded composite keys | C4, C5 |
 | B5 | Greenfield default id | Unchanged: an entity with no `id:` or `key:` still gets `id`, int64, identity. D28's "default uuid" is deferred, recorded in ADR-0045 | C4 |
-| B6 | int64 ids in JSON | Declared or mapped int64 ids travel as decimal **strings** (D28), so ids above 2^53 survive the browser. The implicit greenfield `id` stays a JSON number | C4 |
+| B6 | Integer ids in JSON | Every integer id, implicit or declared, is a JSON **number**, as today. uuid and string ids are JSON strings. D28's int64-as-string is deferred until an id above 2^53 turns up | C4 |
 | B7 | Karu's platform tables | New `platformSchema` on a PostgreSQL data source. Absent means today's unqualified names, so existing installs never move tables. `karu db import` always writes `platformSchema: karu`; a data source with mapped entities and no `platformSchema` gets a warning. Not allowed on SQLite | C2 |
 | B8 | Mapping a managed table | Refused. Turning an entity that is in the snapshot into `mapped` would make the diff drop its table; `migrations add` and `check` stop with an error | C1 |
-| B9 | Overrides on managed entities | Not allowed until C7, so snapshot v2 stays untouched through C1–C6 | C1, C7 |
-| B10 | Imported names | Entity = PascalCase of the table, field = camelCase of the column, a foreign key column becomes a reference named after the column without `_id`/`ID`; no plural/singular guessing; `--strip-prefix` for table prefixes | C3 |
+| B9 | Overrides on managed entities | Not allowed, so snapshot v2 stays untouched. Lifting this belongs to the deferred adoption design | C1 |
+| B10 | Imported names | Entity = PascalCase of the table, field = camelCase of the column, a foreign key column becomes a reference named after the column without `_id`/`ID`; no plural/singular guessing and no prefix stripping (rename in the generated files) | C3 |
 | B11 | Completeness of a mapped entity | Every stored field, value-object part, reference column, child owner column and the single id of a mapped entity are listed in the storage file; nothing falls back to a derived name, and a missing entry is a validation error. Managed entities keep derived names | C1 |
+| B12 | Deferred | Legacy value policies (was C6); adoption, snapshot v3 and baseline scripts (was C7); `generate: uuidv7`; int64 ids as JSON strings; date key parts; references to composite keys; composite roots with children; generated key structs. Picked up only when a real database needs them | — |
+| B13 | `char(n)` padding | On PostgreSQL, a mapped string field whose physical `type` is `char(n)` is read with trailing spaces removed. No setting; import always writes the `type` for such columns | C3 |
 
 ## Design
 
-### 1. The storage mapping (ADR-0042)
+### 1. The storage mapping (ADR-0042) — done in C1
 
-`infra/storage/<feature>.yaml`, checked by a new `schemas/storage.schema.json`. ADR-0001 already puts cross-cutting infrastructure
-in `infra/`; one file per feature keeps large databases reviewable and gives CODEOWNERS per feature.
+`infra/storage/<feature>.yaml`, checked by `schemas/storage.schema.json`. ADR-0001 already puts cross-cutting infrastructure in
+`infra/`; one file per feature keeps large databases reviewable and gives CODEOWNERS per feature.
 
 The two files of one feature, side by side. The application file says **what** each entity is; the storage file says **where** it
-is stored. Keys marked C4 and C5 need those changes; `Product` works from C1.
+is stored. Keys marked C4 and C5 need those changes; `Product` and `Order` work from C1.
 
 ```yaml
 # features/sales/sales.app.yaml
@@ -86,17 +107,16 @@ entities:
       companyName: { type: string, max: 40, required: true }
       billing: Address?
       country: Country?
-  Product:                                            # default id: int64, generated
+  Product:                                            # default id: int, generated
     fields:
       name:      { type: string, max: 40, required: true }
       unitPrice: { type: decimal, precision: 10, scale: 2, required: true }
-  Order:
-    id: int32                                         # C4: short form, generated
+  Order:                                              # default id; its column is an int4 OrderID
     fields:
       customer: Customer
       orderDate: datetime
   OrderLine:
-    key: [order, product]                             # C5: composite key of its own fields, in key order
+    key: [order, product]                             # C5: composite key of its own fields; nothing may reference OrderLine
     fields:
       order: Order
       product: Product
@@ -111,7 +131,7 @@ entities:
     mode: mapped               # managed (default) | mapped
     schema: sales              # PostgreSQL only; absent = the connection's current schema
     table: Countries           # mapped names: ^[A-Za-z_][A-Za-z0-9_$]*$, <= 63 bytes, never karu_ in any case
-    id: { column: Code, generate: none }            # none = assigned, as the app says
+    id: { column: Code, generate: none, type: "char(2)" }   # none = assigned, as the app says; char(n) is read trimmed (C3)
     columns:
       name: CountryName
     readOnly: true             # reference data maintained elsewhere
@@ -130,7 +150,7 @@ entities:
     mode: mapped
     schema: sales
     table: Products
-    id: { column: ProductID, generate: identity }   # identity | sequence: <name> | uuidv7 | default | none
+    id: { column: ProductID, generate: identity }   # identity | { sequence: <name> } | default | none
     columns:
       name: ProductName
       unitPrice: { column: UnitPrice, type: "numeric(10,2)" }   # optional physical type, checked at startup
@@ -139,7 +159,7 @@ entities:
     mode: mapped
     schema: sales
     table: Orders
-    id: { column: OrderID, generate: identity }
+    id: { column: OrderID, generate: identity, type: integer }
     columns:
       customer: CustomerID
       orderDate: { column: OrderDate, type: timestamp }
@@ -149,14 +169,14 @@ entities:
     schema: sales
     table: OrderDetails        # no id: entry, because the key is [order, product]
     columns:
-      order: OrderID           # one column, because Order's key has one part
+      order: OrderID
       product: ProductID
       quantity: Quantity
     delete: hard               # no soft-delete column; DELETE removes the row
 ```
 
 Whether a key is assigned or generated belongs to the application, because it decides whether a form shows a key input. How it is
-generated (identity, sequence, uuidv7) belongs to infrastructure.
+generated (identity, sequence, a database default) belongs to infrastructure.
 
 #### How the mapping binds to the application model
 
@@ -179,9 +199,8 @@ What each entry sets:
 | `name: CountryName` | a plain, stored computed or `snapshot:` field | `FieldDef.Column` |
 | `{ column, type }` | the same, with a physical type | column name, plus a type the startup check compares |
 | `billing: { line1: Address, city: City }` | a value-object field | one column per part |
-| `country: CountryCode` | a reference to a target with a one-part key | the column holding the target's key |
-| `order: [A, B]` | a reference to a target with a composite key (C5) | one column per part of the target's key, in the target's key order |
-| `owner: OrderID` (entity level) | a child entity named in a root's `children:` | the column holding the root's key (a list for a composite root) |
+| `country: CountryCode` | a reference (every target has a one-part key) | the column holding the target's key |
+| `owner: OrderID` (entity level) | a child entity named in a root's `children:` | the column holding the root's key |
 | `softDelete`, `delete`, `readOnly` | the entity | the live condition and which writes are allowed |
 
 **Mapped entities are complete (B11).** Nothing on a mapped entity falls back to a derived name. Each of these is a validation
@@ -192,19 +211,17 @@ error that names the entity, the field and the storage file's line:
   fields' columns).
 - A stored field is not listed: a plain field, a reference, a value-object field (every part), a stored computed field or a
   `snapshot:` field. A computed field that is not stored has no column and must not be listed.
-- A reference lists a different number of columns than its target's key has parts. A single column may be written without a list.
+- A reference lists more than one column.
 - A child entity of an aggregate has no `owner:`.
 
-**Managed entities** have no entry, or only `mode: managed`, until C7. From C7 they may override names, and a field they leave out
-keeps its derived name (`snake(field)`, or `<field>_id` for a reference), exactly as today.
+**Managed entities** have no entry, or only `mode: managed` (B9).
 
 **The two files must agree.**
 
 | Application model | Storage file must have |
 | --- | --- |
 | `id: { assigned: true }` | `generate: none` |
-| a generated id (the default, or `assigned: false`) | `generate: identity`, `sequence`, `uuidv7` or `default` |
-| `id: uuid` with `generate: uuidv7` | — (`uuidv7` is allowed only for uuid ids) |
+| a generated id (the default, or `assigned: false`) | `generate: identity`, `sequence` or `default` |
 | `key: [...]` | no `id:` entry |
 | a command that writes the entity, or an implicit create, update or delete in the UI | not `readOnly: true` (a command that writes a read-only entity is an error) |
 
@@ -219,10 +236,10 @@ The resolved metamodel for `Sales.Customer`:
 | `country` → `Sales.Country` | `CountryCode`, matched to `"sales"."Countries"."Code"` |
 | *(deletes)* | refused; no live condition in queries |
 
-Other rules (new KARU7xx codes from KARU714; key and id rules in KARU3xx):
+Other rules (KARU7xx codes from KARU714; key and id rules in KARU3xx):
 
 - **Each column once.** A column appears at most once across `id`, `columns`, `owner`, `softDelete` and `ignore`. Two writable
-  fields on one column are refused (common in multi-tenant `(company_id, x)` keys) unless one is read-only.
+  fields on one column are refused unless one is read-only.
 - **Unmapped table columns** are ignored. The startup check notes those not listed in `ignore`, and fails when one is `NOT NULL`
   without a default on a writable entity, because an insert would fail.
 - **Read-only entities** have no create, update or delete, and the UI shows no write actions.
@@ -236,6 +253,11 @@ Other rules (new KARU7xx codes from KARU714; key and id rules in KARU3xx):
 is generated. `EntityDef.Id` stays for the single surrogate case. Every place that uses `id` (resolver, write builders,
 `SavePipeline`, `AggregateWriter`, scenarios) moves to `entity.Key`.
 
+**Application syntax (C4).** `id: uuid`, `id: { type: string, assigned: true, max: 5 }`, `id: { type: int, assigned: true }`. An
+`int` id is `long` in the engine whatever its physical width, exactly as mapped ids are since C1. A string id must be assigned; a
+uuid id is assigned or generated by the database (`generate: default`, for example `DEFAULT gen_random_uuid()`). Absent `id:` is
+today's default.
+
 `RecordKey` lives in the SDK (`src/Karu.Extensions.Sdk/RecordKey.cs`, no dependencies) so the data engine, extensions and tests
 share one form:
 
@@ -243,19 +265,18 @@ share one form:
 | --- | --- |
 | integer | ASCII decimal, no `+`, no leading zeros |
 | uuid | lowercase, hyphenated |
-| string | as stored, not empty |
-| date | `YYYY-MM-DD` |
+| string | as stored (after `char(n)` trimming), not empty |
 
 - A single-part key is its part text, unescaped. Single string keys stay readable, and SQL can compare them with `record_key`
   directly.
 - A composite key joins its parts in key order with `,`, escaping `%` as `%25` and `,` as `%2C`: `(10248, 11)` → `10248,11`,
-  `("A,B", 1)` → `A%2CB,1`. A reference part whose target key is composite is flattened depth-first. Each entity has a fixed
-  number of parts, so parsing is unambiguous.
+  `("A,B", 1)` → `A%2CB,1`. A reference part is its target's single key. Each entity has a fixed number of parts, so parsing is
+  unambiguous.
 - **URLs.** The client sends `encodeURIComponent(key)`. The server reads the raw path segment (`RecordKeyRoute`, from
   `IHttpRequestFeature.RawTarget`) and unescapes it once, because ASP.NET decodes everything except `%2F` and would make `A/B` and
   `A%2FB` collide. Tests cover `/`, `%`, `,`, space, `+` and non-ASCII text.
-- **JSON.** int32 ids are numbers, the implicit greenfield `id` is a number, and everything else is a string (B6). Natural key
-  fields are also ordinary fields, read-only after create. `RefValue` carries a `RecordKey`.
+- **JSON.** Integer ids are numbers, uuid and string ids are strings (B6). Natural key fields are also ordinary fields, read-only
+  after create. `RefValue` carries a `RecordKey`.
 - **Platform tables.** Platform migration `0007_record_keys.sql` replaces `record_id` / `target_record_id` with `record_key` /
   `target_record_key` (`TEXT COLLATE "C"` on PostgreSQL, `TEXT` on SQLite), filled with `CAST(record_id AS TEXT)`, in
   `karu_approval_request`, `karu_approval_audit`, `karu_audit_entry`, `karu_notification` and `karu_command_request`; indexes and
@@ -263,42 +284,35 @@ share one form:
   `docs/guide/host/upgrading.md`). SQLite rebuilds the tables, which needs a foreign-key hook on `IPlatformMigrationProvider` like
   `IMigrationSessionSql`: foreign keys off before the transaction, `foreign_key_check` before commit, back on afterwards even on
   failure.
-- **Composite specifics (C5).** `ResolvedJoin` joins on a list of column pairs; the sort tie-break appends every key column; a
-  reference to a composite target is stored as synthetic part fields like value-object parts; INSERT returns every key column;
-  UPDATE and DELETE match every key column; changing a key part is refused (`readOnly`); children of a composite root carry a
-  multi-column owner reference.
-- **SDK and generator.** `EntityRecord.Key`, `HandlerData.Run(string, RecordKey, …)`, `EventRecord.SourceKey`; composite entities
-  get a generated `readonly record struct <Entity>Key(...)` with `ToRecordKey()` and `Parse`. The `long` overloads stay so existing
-  extensions compile.
+- **Composite specifics (C5).** An entity with `key:` may be a child of a single-key root, but no entity may reference it, it has
+  no children of its own, and approval rules on it are refused (the pending-approval `EXISTS` would need the escaped text built in
+  SQL). Key parts are always given by the caller, never generated. Get-by-key, UPDATE and DELETE match every key column plus the
+  live condition; the sort tie-break appends every key column; changing a key part is refused (`readOnly`). Joins, references and
+  foreign keys stay single-column, because every reference target still has a one-part key.
+- **SDK and generator.** `EntityRecord.Key`, `HandlerData.Run(string, RecordKey, …)`, `EventRecord.SourceKey`; extensions build a
+  composite key with `RecordKey.Of(part, …)`. The `long` overloads stay so existing extensions compile.
 
 ### 3. Reading the schema and `karu db import` (ADR-0044)
 
-`ISchemaIntrospector` joins `IDialectProvider` (`src/Karu.Data/Dialect/Contracts.cs`) and returns neutral records from
-`src/Karu.Data/Schema/DatabaseSchema.cs`: tables and views, columns (native type, family, length, precision, scale, nullability,
-default, identity, collation), the primary key in order, foreign keys with ordered columns, indexes with predicates, checks, and
-whether triggers exist.
-
-- **PostgreSQL** reads `pg_catalog` (`pg_class`, `pg_attribute` with `format_type`, `attidentity`, `pg_index` key order,
-  `pg_constraint`, `pg_trigger`), because `information_schema` hides identity and key order.
-- **SQLite** reads `sqlite_schema` and `pragma_table_xinfo` (its `pk` gives composite order), `pragma_foreign_key_list`,
-  `pragma_index_list` and `pragma_index_info`; an `INTEGER PRIMARY KEY` is the rowid identity.
-- These catalog statements are fixed provider SQL, like the journal SQL; ADR-0042 records that this fits the data-access rule.
+`ISchemaIntrospector` (C1) on `IDialectProvider` returns neutral records from `src/Karu.Data/Schema/DatabaseSchema.cs`: tables and
+views, columns, the ordered primary key, foreign keys with ordered columns, indexes with predicates, checks, and whether triggers
+exist. PostgreSQL reads `pg_catalog`; SQLite reads `sqlite_schema` and the `pragma_*` table functions.
 
 ```text
-karu db import <folder> --datasource <name> [--schema <s>]... [--tables <glob>]... [--feature <name>]
-               [--strip-prefix <p>] [--dry-run] [--force]
-karu db verify <folder> [--datasource <name>]
-karu db adopt  <folder> <Feature.Entity>... [--datasource <name>]
+karu db import <folder> --datasource <name> [--schema <s>] [--tables <glob>]... [--feature <name>] [--dry-run] [--force]
+karu db verify <folder> [--datasource <name>]                                             # C1
 ```
 
 `ModelImporter` (`src/Karu.Data/Import/`) is pure: a `DatabaseSchema` and options in, file texts and diagnostics out, so it is
 golden-tested without a database. It writes `features/<f>/<f>.app.yaml` and `infra/storage/<f>.yaml` through `ModelFormatter`,
 adds the feature to `app.yaml`, and adds `platformSchema: karu` to a PostgreSQL data source. Unsupported column types go to
-`ignore:` with a warning; a table without a primary key becomes `readOnly` with a warning; a view becomes `readOnly`; triggers get a
-note. Before writing, the result must build (`MetamodelBuilder.Build` on a temporary copy). Existing files are refused without
-`--force`. Connection strings are never printed.
+`ignore:` with a warning; a table without a primary key becomes `readOnly` with a warning; a view becomes `readOnly`; triggers get
+a note. A key the model cannot yet express (uuid and string before C4, composite before C5) makes the table `readOnly` with a
+warning naming the change that lifts it. A foreign key to a composite key, or to a table outside the import, becomes plain fields
+with a warning. Every `char(n)` column gets its physical `type`, so B13 applies. Before writing, the result must build
+(`MetamodelBuilder.Build` on a temporary copy). Existing files are refused without `--force`. Connection strings are never printed.
 
-### 4. Checking mapped entities at startup
+### 4. Checking mapped entities at startup — done in C1
 
 `MappedSchemaCheck` (`src/Karu.Data/Migrations/`) runs in `MigrationStatus` at runtime startup (exit 3 on errors), in scenario
 tests, and in `karu db verify` for CI.
@@ -318,145 +332,84 @@ tests, and in `karu db verify` for CI.
 `ModelSnapshot` covers managed entities only, so `migrations add`, `migrations check` and the drift check ignore mapped ones. A
 managed table may reference a mapped one: its `REFERENCES` uses the target's schema, table and key column.
 
-### 5. Platform schema (ADR-0043)
+### 5. Platform schema (ADR-0043) — done in C2
 
 `platformSchema` on a PostgreSQL data source (`schemas/datasources.schema.json`, `DataSourceDef`). Queries use qualified names
-through an injected `PlatformNames`, which replaces the static `PlatformSchema.TableName` and the raw `karu_` literals in the
-stores. While creating platform tables, the provider runs `CREATE SCHEMA IF NOT EXISTS` and `SET LOCAL search_path`, so the
-embedded scripts `0001`–`0006` run unchanged and keep their checksums. Both journals are qualified. A connection-level
-`Search Path` was rejected: PgBouncer may drop it, managed `CREATE TABLE` would follow it, and reviewers would not see real table
-names. If platform tables already exist in another schema than the configured one, startup refuses with the `ALTER TABLE … SET
-SCHEMA` steps, so two platform histories never exist side by side. A source check fails the build if `karu_` appears outside the
-allowed files.
-
-### 6. Adopting a mapped table (ADR-0048)
-
-**Snapshot format 3** adds the table schema, the key (parts and generation), physical column names, the soft-delete strategy, and
-references as `{ table, schema, columns }`. A v2 snapshot is read by filling in physical names with today's naming rule (moved from
-`AlterDiff.OldField` into the parser), compared by structure instead of bytes, and rewritten as v3 by `karu migrations add` without
-writing a script. No database has to be recreated; only format 1 still tells the author to recreate.
-
-`karu db adopt <folder> Sales.Customer`:
-
-1. Runs `MappedSchemaCheck` for those entities; any error stops.
-2. On SQLite, refuses tables with triggers, partial indexes or checks the model cannot express, because Karu's SQLite alter
-   rebuilds the table and would drop them. The message says to keep the entity mapped.
-3. Changes `mode: mapped` to `mode: managed` in the storage file, keeping comments.
-4. Writes `migrations/<dialect>/NNNN_adopt_<entity>.sql` for every declared dialect, starting with `-- karu:baseline
-   Sales.Customer`, holding the full `CREATE TABLE` and indexes from the mapping, and writes snapshot v3.
-5. Journals the script as applied in the selected data source without running it.
-
-`MigrationRunner` learns baseline scripts: if every listed table exists and passes the check, it journals the script without
-running it; if none exists (a fresh dev, CI or scenario database), it runs it; if only some exist, it fails and names them. From
-then on the entity is managed: `migrations add` diffs physical names, and moving it to the default `deletedAt` is a normal reviewed
-alter. Greenfield entities may then also choose `id: uuid` or `key: [...]`.
-
-### 7. Legacy values (ADR-0047)
-
-Per field, in the storage file:
-
-```yaml
-entities:
-  Order:                       # an Order with these fields
-    values:
-      status: { unknown: keep }                         # read unknown enum values as they are; accept them back unchanged
-      shippedOn: { formats: ["yyyy-MM-dd", "dd/MM/yyyy"] }   # read any listed format; write the first
-      createdAt: { epoch: seconds }                     # SQLite Unix time
-      code: { trim: true }                              # PostgreSQL char(n) padding
-```
-
-Integer booleans and inexact `real` columns read as decimal (with a warning) are recognised from the physical type. The UI shows an
-unknown enum value as `Unknown (X)`. Every tolerated value is counted and logged, so lenient reads do not hide real damage.
+through an injected `PlatformNames`. While creating platform tables, the provider runs `CREATE SCHEMA IF NOT EXISTS` and `SET LOCAL
+search_path`, so the embedded scripts `0001`–`0006` run unchanged and keep their checksums. Both journals are qualified. If platform
+tables already exist in another schema than the configured one, startup refuses with the `ALTER TABLE … SET SCHEMA` steps. A
+source check fails the build if `karu_` appears outside the allowed files.
 
 ## Changes
 
 ```text
-wave 1:  C1 add-storage-mapping          C2 add-platform-schema
-wave 2:  C3 add-db-import (after C1, C2)  C4 add-record-keys (after C1)  C6 add-legacy-values (after C1)
-wave 3:  C5 add-composite-keys (after C4)
-wave 4:  C7 add-entity-adoption (after C4, C5)
+done:  C1 add-storage-mapping   C2 add-platform-schema
+next:  C3 add-db-import  →  C4 add-record-keys  →  C5 add-composite-keys
 ```
 
-Hermes runs one change at a time on the Pro plan, so in practice the order is **C1, C2, C3, C4, C5, C6, C7**. C2 is independent and
-may come first. C6 may move anywhere after C1.
+C3 needs C1 and C2, C4 needs C1, C5 needs C4. C3 goes first because it makes mapping a real database practical; C4 may come
+before it if a uuid- or string-keyed database is waiting.
 
-| # | OpenSpec change | Delivers | ADR | Needs |
-| --- | --- | --- | --- | --- |
-| C1 | `add-storage-mapping` | Mapped entities with integer keys under any column name or integer width; name and schema overrides; soft-delete strategies, hard or disabled delete; read-only entities and views; `ISchemaIntrospector`; `MappedSchemaCheck` at startup and in `karu db verify`; mapped tables in scenario databases; sample `samples/legacy-orders` | 0042 (new); amends 0001, 0006, 0021, 0022 | — |
-| C2 | `add-platform-schema` | `platformSchema`; `PlatformNames` in every platform store and journal; startup guard; source check for stray `karu_` literals | 0043 | — |
-| C3 | `add-db-import` | `karu db import` with `ModelImporter`, golden import of the fixture | 0044; amends the Phase 5 "no scaffold" line | C1 (C2 recommended) |
-| C4 | `add-record-keys` | `RecordKey`, `KeyDef`, `id:` syntax; int32, int64, uuid and string ids; uuidv7; platform `0007_record_keys.sql`; API, SDK, generator and web | 0045 (partial D28; keeps the int64 default; needs your signature) | C1 |
-| C5 | `add-composite-keys` | `key: [...]`; multi-column references, joins and foreign keys; children of composite roots; generated key structs; date parts | 0046 (extends D28) | C4 |
-| C6 | `add-legacy-values` | `unknown: keep`, `formats`, `epoch`, `trim`, integer booleans, inexact reals | 0047 | C1 |
-| C7 | `add-entity-adoption` | Snapshot v3 with v2 upgrade; DDL for physical names and typed or composite keys; baseline scripts; `karu db adopt` | 0048; amends 0006, 0010 | C4, C5 |
+| # | OpenSpec change | Delivers | ADR | Needs | Status |
+| --- | --- | --- | --- | --- | --- |
+| C1 | `add-storage-mapping` | Mapped entities with integer keys under any column name or integer width; name and schema overrides; soft-delete strategies, hard or disabled delete; read-only entities and views; `ISchemaIntrospector`; `MappedSchemaCheck` at startup and in `karu db verify`; mapped tables in scenario databases; sample `samples/legacy-orders` | 0042 | — | done |
+| C2 | `add-platform-schema` | `platformSchema`; `PlatformNames` in every platform store and journal; startup guard; source check for stray `karu_` literals | 0043 | — | done |
+| C3 | `add-db-import` | `karu db import` with `ModelImporter`, golden import of both fixtures; `char(n)` trimming | 0044; amends the Phase 5 "no scaffold" line | C1, C2 | next |
+| C4 | `add-record-keys` | `RecordKey`, `KeyDef`, `id:` syntax; int, uuid and string ids; platform `0007_record_keys.sql`; API, SDK, generator and web | 0045 (partial D28; keeps the int64 default and integer ids as numbers; needs your signature) | C1 | |
+| C5 | `add-composite-keys` | `key: [...]` on entities nothing references; key match in reads, writes and aggregates; composite URLs and platform keys | 0046 (extends D28) | C4 | |
 
 ### Suggested task groups
 
 Starting points for each `tasks.md`; `/openspec-propose` refines them into waves with files and test commands.
 
-- **C1.** G0 fixture SQL for both dialects and a hand-written `samples/legacy-orders` model · G1 loading, `storage.schema.json`,
-  `StorageRules` (binding, completeness and agreement rules of Design §1), formatter kind, KARU714+ · G2 metamodel (`StorageDef`, `EntityDef`, `FieldDef`, `ReferenceTarget`,
-  `MetamodelBuilder`) · G3a reads (`QueryResolver`, `SqlKataQueryCompiler`, `PlatformQueryCompiler`) · G3b writes and values (both
-  write builders, integer widening in both converters, `RecordService`, `SavePipeline`, `AggregateWriter`) · G4 API and UI
-  (read-only, disabled delete) · G5 both introspectors · G6 `MappedSchemaCheck`, snapshot filter, managed-to-mapped refusal,
-  `karu db verify` · G7 `MappedFixture` in `ScenarioContext` · G8 docs (`docs/guide/build/existing-databases.md`, `host/databases.md`).
-- **C2.** G1 setting, schema and rules · G2 `PlatformNames` through every store, journal and `PostgreSqlProvider` · G3 startup guard,
-  `karu migrate` journal location · G4 docs.
 - **C3.** G1 `ModelImporter` and naming, golden over hand-built schemas · G2 `src/Karu.Cli/DbCommand.cs` · G3 golden import of both
-  fixtures · G4 docs.
+  fixtures · G4 `char(n)` trimming in the PostgreSQL converter · G5 docs.
 - **C4.** G1 `RecordKey`, `KeyDef`, `id:` syntax and rules · G2 `long` to `RecordKey` in records and queries · G2b commands and
   events · G3 platform `0007`, migration hook, upgrade test from platform version 6 with rows · G4 API and `RecordKeyRoute` · G5 SDK,
   generator, testing fakes · G6 web (`id: number | string`, `encodeURIComponent`) · G7 import, uuid and string fixture tables, docs.
-- **C5.** G1 `key:` rules and metamodel, multi-column reference mapping · G2 reads, joins, golden SQL · G3 writes, aggregates,
-  collection actions · G4 generator key structs · G5 API, web, Playwright · G6 import, `order_details` fixture, docs.
-- **C6.** G1 schema and rules · G2 codecs in both converters · G3 validation and UI for kept values · G4 check, import, fixture rows
-  with bad data.
-- **C7.** G1 snapshot v3, v2 upgrade, structural comparison · G2 DDL and diff with physical names and keys · G3 baseline handling
-  in `MigrationRunner` · G4 `karu db adopt` · G5 docs.
+- **C5.** G1 `key:` rules and metamodel · G2 reads and golden SQL · G3 writes, aggregates and collection actions · G4 API, web,
+  Playwright · G5 import, `order_details` fixture, docs.
 
 ## Relationship to D28
 
 D28 (approved 16 November 2026, not implemented) is the logical type and identity contract. Its precondition, `add-sql-queries`, is
 archived. This plan implements part of it and amends it:
 
-- **Implemented:** typed single ids (int32, int64, uuid, string) with assigned, identity, sequence and uuidv7 generation; references
-  take their target's key type; platform records hold a lossless canonical key; API, SDK, audit, approvals, events and snapshots
-  keep the key domain (C4, C5, C7).
-- **Amended:** composite keys, which D28 left to a separate design (ADR-0046), and date key parts.
-- **Deferred** (recorded in ADR-0045): uuid as the default id; unsigned, 128-bit and arbitrary-size ids; custom key domains; the rest
-  of the type catalogue and the temporal semantics.
+- **Implemented:** typed single ids (int, uuid, string) with assigned, identity, sequence or database-default generation;
+  references take their target's key type; platform records hold a lossless canonical key; API, SDK, audit, approvals and events
+  keep the key domain (C4, C5).
+- **Amended:** composite keys, which D28 left to a separate design, limited to entities nothing references (ADR-0046); integer ids
+  stay JSON numbers (ADR-0045).
+- **Deferred** (recorded in ADR-0045 and ADR-0046): uuid as the default id; UUIDv7 generation; int64 ids as JSON strings; unsigned,
+  128-bit and arbitrary-size ids; custom key domains; references to composite keys and date key parts; the rest of the type
+  catalogue and the temporal semantics.
 
 ## Risks
 
 | Risk | Change | Mitigation |
 | --- | --- | --- |
-| `DeletedAt` becomes optional on about 14 call sites | C1 | One group owns the change; the full suite gates it |
-| Mixed-case and schema-qualified names in raw SqlKata expressions | C1 | Golden SQL per dialect for mapped queries |
-| PostgreSQL `timestamp` vs `timestamptz`; `varchar` collation vs `COLLATE "C"` ordering | C1 | Converter binds Kind Unspecified UTC; ordering documented; parity tests use the fixture's collation |
-| One unqualified `karu_` left behind silently uses `public` | C2 | Source check; PostgreSQL test with `REVOKE CREATE ON SCHEMA public` |
+| Generated model fails to build, or differs between runs | C3 | Build on a temporary copy before writing; deterministic ordering; golden import of both fixtures |
 | About 45 files change signature | C4 | Split groups; keep `long` overloads in the SDK |
 | `0007` rewrites and locks large audit tables; SQLite foreign keys must come back on | C4 | Upgrade guide; hook restores in `finally`; upgrade test with rows |
-| Shared foreign key columns; URL edge cases; children of composite roots | C5 | Refuse overlapping writable columns; route tests; aggregate tests |
-| Lenient reads hide real corruption | C6 | Count and log tolerated values |
-| Baseline detection on a drifted production database; SQLite rebuild drops triggers | C7 | Check before baseline; refuse on SQLite; partial state fails loudly |
-| False drift after the snapshot upgrade | C7 | The backoffice v2 snapshot must pass startup unchanged; golden tests over every sample |
+| URL edge cases | C4, C5 | `RecordKeyRoute` tests for `/`, `%`, `,`, space, `+`, non-ASCII |
+| An update or delete matching only the first key column; composite children losing rows | C5 | Golden SQL per dialect; aggregate tests |
+| A reference to a composite entity slipping in later | C5 | KARU3xx error at validation; import turns such foreign keys into plain fields |
 
 ## Verification
 
 - **Brownfield sample** `samples/legacy-orders/`. Its database is always built by `fixtures/sqlite.sql` and
   `fixtures/postgresql.sql`, two plain scripts for the same logical schema, never by Karu migrations. The fixtures grow per change:
-  integer keys, a view, mixed-case names, an `is_deleted` flag and a `timestamp` column (C1); uuid and string keys (C4);
-  `order_details` with a composite key and a composite foreign key (C5); bad enum values and mixed date formats (C6). It gets a
-  `migrations/` folder only when C7 adopts an entity.
+  integer keys, a view, mixed-case names, an `is_deleted` flag and a `timestamp` column (C1); a `char(n)` code column (C3); uuid and
+  string keys (C4); `order_details` with a composite key, as a child of orders (C5).
 - **PostgreSQL tests** use `[PostgresFact]` and `PgSchema` (`t_<guid>`, platform schema `t_<guid>_karu`, one test with a second named
   schema) and skip when `KARU_TEST_POSTGRES` is unset.
 - **Parity.** The shared behaviour suite runs list, sort, filter, get, create, update and delete on mapped entities on both dialects.
 - **Golden tests** for mapped and composite SQL per dialect, and for import output.
-- **Upgrade tests.** A platform database at version 6 with approvals, audit, notifications and command requests migrates through
-  `0007` with every key filled. After C7 the backoffice v2 snapshot passes startup unchanged.
+- **Upgrade test.** A platform database at version 6 with approvals, audit, notifications and command requests migrates through
+  `0007` with every key filled.
 - **Playwright** `web/e2e/brownfield.spec.ts` on a third runtime started by `web/e2e/serve.sh` (port 5182) on the SQLite fixture:
-  mapped list and detail, a read-only view, disabled versus hard delete, a string key with `/` and `,`, a composite key detail URL,
-  and an unknown enum value.
+  mapped list and detail, a read-only view, disabled versus hard delete, a string key with `/` and `,`, and a composite key detail
+  URL.
 - **Gate for every change.**
 
 ```bash
@@ -464,6 +417,44 @@ export PATH=$HOME/.dotnet:$PATH
 export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu"
 dotnet build Karu.slnx && dotnet test Karu.slnx
 dotnet run --project src/Karu.Cli -- validate samples/backoffice
-dotnet run --project src/Karu.Cli -- validate samples/legacy-orders      # from C1 on
+dotnet run --project src/Karu.Cli -- validate samples/legacy-orders
 (cd web && npm ci && npm run build && npx playwright test)
 ```
+
+## Deferred
+
+Kept from the first plan (3 December 2026) as a starting point, **not settled**. Pick one up only when a real database needs it,
+re-check it against the code at that time, and give it the next free ADR number. Until then: declare an odd column as `string`,
+clean data with a reviewed SQL script, and keep a table mapped.
+
+### Legacy values (was C6)
+
+Per field, in the storage file:
+
+```yaml
+entities:
+  Order:
+    values:
+      status: { unknown: keep }                         # read unknown enum values as they are; accept them back unchanged
+      shippedOn: { formats: ["yyyy-MM-dd", "dd/MM/yyyy"] }   # read any listed format; write the first
+      createdAt: { epoch: seconds }                     # SQLite Unix time
+```
+
+Integer booleans and inexact `real` columns read as decimal (with a warning) would be recognised from the physical type. The UI
+would show an unknown enum value as `Unknown (X)`, and every tolerated value would be counted and logged, so lenient reads do not
+hide real damage. (`char(n)` trimming, first listed here as `trim: true`, moved into C3 as B13.)
+
+### Adopting a mapped table (was C7)
+
+The goal: a team that has moved to Karu lets Karu migrations own a mapped table from then on, without recreating it.
+
+- **Snapshot format 3** adds the table schema, the key (parts and generation), physical column names, the soft-delete strategy, and
+  references as `{ table, schema, columns }`. A v2 snapshot would be read by filling in physical names with today's naming rule,
+  compared by structure instead of bytes, and rewritten as v3 by `karu migrations add` without writing a script.
+- **`karu db adopt <folder> <Feature.Entity>...`** would run `MappedSchemaCheck`, refuse SQLite tables whose rebuild would drop
+  triggers, partial indexes or checks, switch `mode: mapped` to `managed` keeping comments, write a
+  `migrations/<dialect>/NNNN_adopt_<entity>.sql` starting with `-- karu:baseline Sales.Customer` with the full `CREATE TABLE`, and
+  journal it as applied without running it.
+- **`MigrationRunner`** would journal a baseline script whose tables all exist and pass the check, run it when none exist (fresh
+  dev, CI and scenario databases), and fail when only some exist.
+- This also lifts B9 (overrides on managed entities), and would let greenfield entities choose `id: uuid` or `key: [...]`.

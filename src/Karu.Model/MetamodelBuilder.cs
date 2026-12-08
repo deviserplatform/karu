@@ -301,7 +301,7 @@ public static partial class MetamodelBuilder
 
         var sources = ((YMap)loaded.Datasources!.Root!).Entries
             .Select(e => (Name: e.Key.Value, Entry: (YMap)e.Value))
-            .Select(e => new DataSourceDef(e.Name, Text(e.Entry["dialect"]), OptionalText(e.Entry["file"]), OptionalText(e.Entry["connectionEnv"])))
+            .Select(e => new DataSourceDef(e.Name, Text(e.Entry["dialect"]), OptionalText(e.Entry["file"]), OptionalText(e.Entry["connectionEnv"]), OptionalText(e.Entry["platformSchema"])))
             .ToList();
         var model = new AppModel(name, label, features, sources) { Roles = roles };
         EnsureContractUses(model);

@@ -16,6 +16,7 @@ postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }
 | `dialect` | all | `sqlite` or `postgresql` |
 | `file` | `sqlite` | The database file, relative to the model folder. Default `data/app.db`. |
 | `connectionEnv` | `postgresql` | The name of the environment variable that holds the connection string |
+| `platformSchema` | `postgresql` | The schema that holds Karu's platform tables (see [Platform tables](#platform-tables)). Optional. |
 
 A PostgreSQL connection string is never written in YAML. Put it in the environment of the runtime and of `karu migrate`, for example:
 
@@ -108,6 +109,33 @@ Besides the tables of your entities, Karu keeps its own tables. All their names 
 | `karu_job_run` | The history of scheduled job runs |
 
 The runtime creates and upgrades these tables itself at every start, in one locked transaction, after it has checked your application migrations. A new Karu version can add platform migrations; they are applied the first time the new runtime starts and are not rolled back by going back to an older version. Back up before you upgrade (see [Upgrading](upgrading.md)).
+
+### Keeping them in their own schema
+
+On PostgreSQL, a data source can name the schema that holds the platform tables:
+
+```yaml
+postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION, platformSchema: karu }
+```
+
+The name is a lower-case identifier (`^[a-z_][a-z0-9_]*$`, at most 63 characters) and must not start with `pg_`, which PostgreSQL reserves for its own schemas. With it set, the runtime and `karu migrate` create the schema if it is missing and put all the tables above in it, including both migration journals, `karu_migrations` and `karu_platform_migrations`. Your own tables, and the tables a mapped entity points at, stay where they are. Without `platformSchema`, the platform tables go into the connection's current schema, next to your tables, as before.
+
+Pick a name that the connection's `search_path` does not resolve to. PostgreSQL's default `search_path` is `"$user", public`, so a schema named like the database role becomes the current schema as soon as it exists: with role `karu` and `platformSchema: karu`, your own tables would be created there too. The runtime and `karu migrate` refuse that before writing anything:
+
+```text
+platformSchema 'karu' of data source 'postgres' would also hold the application's tables: the search_path is "$user", public, and "$user" is the role 'karu'.
+Choose another platformSchema, for example 'karu_platform', or give the role a search_path that does not resolve to 'karu'.
+```
+
+Set it when the model maps tables of an existing database: the platform tables then stay apart from the application's tables. `karu validate` reports these cases:
+
+| Message | Severity |
+|---|---|
+| `platformSchema is for postgresql data sources; a sqlite data source keeps the platform tables in the database file, so remove it` | error `KARU725` |
+| `platformSchema 'pg_karu' starts with 'pg_', which PostgreSQL reserves for its own schemas; choose another name, e.g. karu` | error `KARU725` |
+| `platform tables will be created in the connection's current schema, next to the mapped tables; set platformSchema, e.g. platformSchema: karu` | warning `KARU726`, when the model has a mapped entity |
+
+A name that does not match the pattern is reported as `KARU205`. To add `platformSchema` to a database that already has platform tables, see [Upgrading](upgrading.md#moving-the-platform-tables-into-a-schema).
 
 ## Backups
 

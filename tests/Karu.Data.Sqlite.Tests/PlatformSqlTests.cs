@@ -21,13 +21,13 @@ public sealed class PlatformSqlTests
             Assert.Throws<ArgumentException>(() => provider.QueryCompiler.Compile(new PlatformQuery((PlatformTable)999, [PlatformColumn.Id])));
             new PlatformMigrationRunner(provider.PlatformMigrations).Initialize();
             using var db = provider.Connections.Open();
-            var insert = provider.PlatformSql.Insert(new PlatformInsert("karu_user", new Dictionary<string, object?>
+            var insert = provider.PlatformSql.Insert(new PlatformInsert(PlatformTable.User, new Dictionary<string, object?>
             {
                 ["subject"] = "dev:test", ["display_name"] = "Test", ["first_seen_at"] = "2026-01-01 00:00:00.001", ["last_seen_at"] = "2026-01-01 00:00:00.001",
             }));
-            Assert.Throws<ArgumentException>(() => provider.PlatformSql.Insert(new PlatformInsert("arbitrary_table", new Dictionary<string, object?> { ["subject"] = "x" })));
-            Assert.Throws<ArgumentException>(() => provider.PlatformSql.Insert(new PlatformInsert("karu_user", new Dictionary<string, object?> { ["qualified_name"] = "x" })));
-            Assert.Throws<ArgumentException>(() => provider.PlatformSql.Insert(new PlatformInsert("karu_approval_definition", new Dictionary<string, object?> { ["subject"] = "x" })));
+            Assert.Throws<ArgumentException>(() => provider.PlatformSql.Insert(new PlatformInsert((PlatformTable)999, new Dictionary<string, object?> { ["subject"] = "x" })));
+            Assert.Throws<ArgumentException>(() => provider.PlatformSql.Insert(new PlatformInsert(PlatformTable.User, new Dictionary<string, object?> { ["qualified_name"] = "x" })));
+            Assert.Throws<ArgumentException>(() => provider.PlatformSql.Insert(new PlatformInsert(PlatformTable.ApprovalDefinition, new Dictionary<string, object?> { ["subject"] = "x" })));
             var id = db.QuerySingle<long>(insert.Sql, insert.Parameters);
             Assert.True(id > 0);
             Assert.Equal("dev:test", db.QuerySingle<string>("SELECT subject FROM karu_user WHERE id=@id", new { id }));

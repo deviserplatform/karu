@@ -52,12 +52,12 @@ public class StorageRuleTests
     [InlineData("storage-rule-schema-postgresql-only")]
     [InlineData("storage-rule-sequence-postgresql-only")]
     public void Valid_fixture_loads_with_no_diagnostics(string fixture) =>
-        Assert.Empty(ModelLoader.Load(Fixture(fixture)).Diagnostics);
+        PlatformSchemaTestSupport.AssertOnlyPlatformSchemaWarning(ModelLoader.Load(Fixture(fixture)).Diagnostics);
 
     [Fact]
     public void Missing_table_and_id_are_two_errors_at_the_entity_key()
     {
-        var found = ModelLoader.Load(Fixture("storage-rule-table-and-id-missing")).Diagnostics;
+        var found = ModelLoader.Load(Fixture("storage-rule-table-and-id-missing")).Diagnostics.WithoutPlatformSchemaWarning();
         Assert.Equal(2, found.Count(d => d.Code == Codes.StorageIncomplete && d.Line == 42 && d.Col == 3));
         Assert.Equal(2, found.Count);
     }
@@ -68,7 +68,7 @@ public class StorageRuleTests
         foreach (var dir in Directory.GetDirectories(TestPaths.Fixtures, "storage-rule-*"))
         {
             // KARU205 (the schema's name pattern) accompanies KARU717 for a name with a dot.
-            var codes = ModelLoader.Load(dir).Diagnostics.Select(d => d.Code).Where(c => c != Codes.BadPattern).Distinct().ToList();
+            var codes = ModelLoader.Load(dir).Diagnostics.Select(d => d.Code).Where(c => c != Codes.BadPattern && c != Codes.PlatformSchemaMissing).Distinct().ToList();
             Assert.True(codes.Count <= 1, $"{Path.GetFileName(dir)} reports {string.Join(", ", codes)}");
         }
     }
@@ -88,7 +88,7 @@ public class StorageRuleTests
             // An unknown key is a schema error; the incomplete Customer below must not add rule errors.
             var storage = Path.Combine(dir, "infra", "storage", "sales.yaml");
             File.WriteAllText(storage, File.ReadAllText(storage).Replace("    table: Customers\n", "    tableName: Customers\n"));
-            var diags = ModelLoader.Load(dir).Diagnostics;
+            var diags = ModelLoader.Load(dir).Diagnostics.WithoutPlatformSchemaWarning();
             Assert.Equal(Codes.UnknownKey, Assert.Single(diags).Code);
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }

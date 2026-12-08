@@ -121,7 +121,7 @@ public static class DataSources
                         $"environment variable {variable} for data source '{def.Name}' is not set");
                 try
                 {
-                    return new(new ActiveDataSource(def, new PostgreSqlProvider(connectionString), null), null);
+                    return new(new ActiveDataSource(def, new PostgreSqlProvider(connectionString, def.PlatformSchema), null), null);
                 }
                 catch (ArgumentException)
                 {

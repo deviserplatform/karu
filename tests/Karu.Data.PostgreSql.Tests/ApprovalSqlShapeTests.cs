@@ -28,7 +28,7 @@ public sealed class ApprovalSqlShapeTests
         {
             var columns = PlatformSchema.ColumnsFor(table);
             var sql = provider.QueryCompiler.Compile(new PlatformQuery(table, columns));
-            Assert.Contains(PlatformSchema.TableName(table), sql.Sql);
+            Assert.Contains(PlatformNames.Name(table), sql.Sql);
             Assert.DoesNotContain("deleted_at", sql.Sql);
         }
     }

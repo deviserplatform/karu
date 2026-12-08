@@ -5,4 +5,5 @@ namespace Karu.Metamodel;
 /// <param name="Dialect">sqlite or postgresql.</param>
 /// <param name="File">sqlite: database file path relative to the model root; null otherwise.</param>
 /// <param name="ConnectionEnv">postgresql: name of the environment variable holding the connection string; null otherwise.</param>
-public sealed record DataSourceDef(string Name, string Dialect, string? File, string? ConnectionEnv = null);
+/// <param name="PlatformSchema">postgresql: schema that holds the platform tables and journals; null keeps them in the connection's current schema.</param>
+public sealed record DataSourceDef(string Name, string Dialect, string? File, string? ConnectionEnv = null, string? PlatformSchema = null);

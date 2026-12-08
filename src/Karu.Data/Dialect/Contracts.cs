@@ -169,6 +169,13 @@ public interface IDialectProvider
     /// <exception cref="NotSupportedException">The provider has no schema reader.</exception>
     ISchemaIntrospector Introspector => throw new NotSupportedException("This provider has no schema reader.");
 
+    /// <summary>
+    /// Design D5 (add-platform-schema): the refusal text when the platform schema is set but the connection's current schema
+    /// already holds platform tables; empty when there is nothing to refuse. The default (SQLite) is empty and opens no command.
+    /// </summary>
+    /// <param name="dataSourceName">Named in the message; null says <c>default</c>.</param>
+    IReadOnlyList<string> CheckPlatformSchema(DbConnection connection, string? dataSourceName = null) => [];
+
     /// <summary>Idempotent; Dapper type handlers are process-wide, so call once at process start.</summary>
     void RegisterTypeHandlers();
 }

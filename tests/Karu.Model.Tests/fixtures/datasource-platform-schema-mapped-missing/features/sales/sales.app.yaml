@@ -1,0 +1,10 @@
+entities:
+  Customer:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      city: string?
+  Order:
+    fields:
+      number: { type: string, required: true, max: 20 }
+      customer: Customer
+      orderDate: datetime?

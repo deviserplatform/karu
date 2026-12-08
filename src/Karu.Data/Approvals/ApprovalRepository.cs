@@ -30,14 +30,14 @@ public sealed class ApprovalRepository(IDialectProvider provider)
         ArgumentNullException.ThrowIfNull(steps);
         if (request.Status != "Pending") throw new ArgumentException("A new approval request must be Pending.", nameof(request));
         var timestamp = Timestamp(provider, request.RequestedAt);
-        var id = Insert(provider, connection, transaction, "karu_approval_request", new Dictionary<string, object?>
+        var id = Insert(provider, connection, transaction, T.ApprovalRequest, new Dictionary<string, object?>
         {
             ["definition_id"] = request.DefinitionId, ["record_id"] = request.RecordId, ["status"] = "Pending",
             ["model_commit"] = request.ModelCommit, ["requested_by"] = request.RequestedBy, ["requested_at"] = timestamp,
             ["trigger_field"] = request.TriggerField, ["trigger_state"] = request.TriggerState
         });
         foreach (var step in steps.OrderBy(step => step.StepNo))
-            Insert(provider, connection, transaction, "karu_approval_step", new Dictionary<string, object?>
+            Insert(provider, connection, transaction, T.ApprovalStep, new Dictionary<string, object?>
             {
                 ["request_id"] = id, ["step_no"] = step.StepNo, ["step_name"] = step.StepName, ["rule"] = step.Rule,
                 ["status"] = "Waiting", ["approver_kind"] = step.ApproverKind, ["approver_role"] = step.ApproverRole
@@ -81,7 +81,7 @@ public sealed class ApprovalRepository(IDialectProvider provider)
     public long AddAssignment(DbConnection connection, DbTransaction transaction, long stepId, long approverId, string source = "Approver")
     {
         if (source is not ("Approver" or "Escalation")) throw new ArgumentException("Assignment source must be Approver or Escalation.", nameof(source));
-        return Insert(provider, connection, transaction, "karu_approval_assignment", new Dictionary<string, object?>
+        return Insert(provider, connection, transaction, T.ApprovalAssignment, new Dictionary<string, object?>
         { ["step_id"] = stepId, ["approver_id"] = approverId, ["status"] = "Pending", ["source"] = source });
     }
 

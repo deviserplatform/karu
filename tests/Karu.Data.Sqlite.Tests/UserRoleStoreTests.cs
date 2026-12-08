@@ -195,7 +195,7 @@ public sealed class UserRoleStoreTests
     public void The_role_table_is_only_written_through_the_platform_sql_statements()
     {
         using var fx = New();
-        Assert.Throws<ArgumentException>(() => fx.Provider.PlatformSql.Insert(new PlatformInsert("karu_user_role",
+        Assert.Throws<ArgumentException>(() => fx.Provider.PlatformSql.Insert(new PlatformInsert(PlatformTable.UserRole,
             new Dictionary<string, object?> { ["user_id"] = 1L, ["role"] = "Manager" })));
         Assert.Throws<ArgumentException>(() => fx.Provider.PlatformSql.RenameRegistry(PlatformTable.UserRole, 1, "x"));
         Assert.Equal(["user_id", "role"], PlatformSchema.ColumnsFor(PlatformTable.UserRole).Select(PlatformSchema.ColumnName));

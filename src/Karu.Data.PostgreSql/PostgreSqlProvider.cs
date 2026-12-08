@@ -16,13 +16,24 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
 
     private readonly PostgreSqlConnectionFactory _connections;
 
-    public PostgreSqlProvider(string? connectionString)
+    public PostgreSqlProvider(string? connectionString, string? platformSchema = null)
     {
+        PlatformNames = platformSchema is null ? PlatformNames.Default : new PlatformNames(platformSchema);
         _connections = new PostgreSqlConnectionFactory(connectionString);
-        PlatformMigrations = new PostgreSqlPlatformMigrationProvider(_connections);
+        Journal = new PostgreSqlJournalSql(PlatformNames);
+        PlatformSql = new PostgreSqlPlatformSql(PlatformNames);
+        QueryCompiler = new SqlKataQueryCompiler(KataDialect.PostgreSql, PlatformNames);
+        PlatformMigrations = new PostgreSqlPlatformMigrationProvider(_connections, PlatformNames);
         Types = new PostgreSqlTypeMapper();
         Ddl = new PostgreSqlDdlGenerator(Types);
     }
+
+    /// <summary>The platform table and journal names, qualified when a platform schema is set.</summary>
+    public PlatformNames PlatformNames { get; }
+
+    /// <summary>Design D5: refuses when a platform schema is set and the current schema already holds platform tables.</summary>
+    public IReadOnlyList<string> CheckPlatformSchema(DbConnection connection, string? dataSourceName = null) =>
+        PlatformSchemaGuard.Check(connection, PlatformNames, dataSourceName);
 
     public string Name => DialectName;
 
@@ -61,13 +72,13 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
     public IValueConverter Values { get; } = new PostgreSqlValueConverter();
     public ITypeMapper Types { get; }
     public IDdlGenerator Ddl { get; }
-    public IJournalSql Journal { get; } = new PostgreSqlJournalSql();
+    public IJournalSql Journal { get; }
     public IMigrationSessionSql MigrationSession { get; } = new PostgreSqlMigrationSessionSql();
     public IPlatformMigrationProvider PlatformMigrations { get; }
-    public IPlatformSql PlatformSql { get; } = new PostgreSqlPlatformSql();
+    public IPlatformSql PlatformSql { get; }
     public Karu.Data.Schema.ISchemaIntrospector Introspector { get; } = new PostgreSqlSchemaIntrospector();
 
-    public IQueryCompiler QueryCompiler { get; } = new SqlKataQueryCompiler(KataDialect.PostgreSql);
+    public IQueryCompiler QueryCompiler { get; }
     public IWriteBuilder Writes { get; } = new PostgreSqlWriteBuilder();
     public IDbErrorMapper Errors { get; } = new PostgreSqlErrorMapper();
 

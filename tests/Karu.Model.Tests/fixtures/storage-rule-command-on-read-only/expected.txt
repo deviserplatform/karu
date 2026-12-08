@@ -1,1 +1,2 @@
 error features/sales/sales.app.yaml:39:3 KARU723
+warning infra/datasources.yaml:1:1 KARU726

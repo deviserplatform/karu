@@ -79,14 +79,14 @@ public sealed class AuditTrailWriter(IDialectProvider provider)
         }
 
         var entityTypeId = ResolveEntityType(connection, transaction, entry.Entity);
-        var entryId = Insert(provider, connection, transaction, "karu_audit_entry", new Dictionary<string, object?>
+        var entryId = Insert(provider, connection, transaction, T.AuditEntry, new Dictionary<string, object?>
         {
             ["entity_type_id"] = entityTypeId, ["record_id"] = entry.RecordId, ["action"] = entry.Action,
             ["command_name"] = entry.Command, ["actor_kind"] = entry.ActorKind, ["actor_id"] = entry.ActorId,
             ["cause_entry_id"] = entry.CauseEntryId, ["model_commit"] = entry.ModelCommit, ["occurred_at"] = occurredAt
         });
         foreach (var change in changes)
-            Insert(provider, connection, transaction, "karu_audit_change", new Dictionary<string, object?>
+            Insert(provider, connection, transaction, T.AuditChange, new Dictionary<string, object?>
             {
                 ["entry_id"] = entryId, ["field_name"] = change.Field, ["old_value"] = change.OldValue, ["new_value"] = change.NewValue
             });

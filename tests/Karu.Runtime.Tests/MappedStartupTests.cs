@@ -163,18 +163,33 @@ public sealed class MappedStartupTests
         var root = Path.Combine(TestSupport.NewTempDir(), "legacy-orders");
         CopyDir(Path.Combine(TestSupport.RepoRoot, "samples", "legacy-orders"), root);
         using var schema = new PgSchema();
-        ExecuteSql(new PostgreSqlProvider(schema.ConnectionString).Connections.Open(), Fixture("postgresql.sql"));
-        await using var app = RuntimeHost.Build(new RuntimeOptions(root, DataSource: "postgres"), TestSupport.Development("--urls", "http://127.0.0.1:0"), null,
-            Env((Variable, schema.ConnectionString)));
-        await app.StartAsync();
+        // The sample sets platformSchema: karu_platform; the copy uses a schema of its own so that no test shares it.
+        var platform = schema.Name + "_karu";
+        var datasources = Path.Combine(root, "infra", "datasources.yaml");
+        var text = File.ReadAllText(datasources);
+        Assert.Contains("platformSchema: karu_platform", text);
+        File.WriteAllText(datasources, text.Replace("platformSchema: karu_platform", "platformSchema: " + platform, StringComparison.Ordinal));
         try
         {
-            using var metadata = await Get(app, "/api/metadata");
-            Assert.False(Directory.Exists(Path.Combine(root, "migrations")));
+            ExecuteSql(new PostgreSqlProvider(schema.ConnectionString).Connections.Open(), Fixture("postgresql.sql"));
+            await using var app = RuntimeHost.Build(new RuntimeOptions(root, DataSource: "postgres"), TestSupport.Development("--urls", "http://127.0.0.1:0"), null,
+                Env((Variable, schema.ConnectionString)));
+            await app.StartAsync();
+            try
+            {
+                using var metadata = await Get(app, "/api/metadata");
+                Assert.False(Directory.Exists(Path.Combine(root, "migrations")));
+            }
+            finally
+            {
+                await app.StopAsync();
+            }
         }
         finally
         {
-            await app.StopAsync();
+            using var admin = new PostgreSqlProvider(PgSchema.ServerConnectionString);
+            using var c = admin.Connections.Open();
+            Dapper.SqlMapper.Execute(c, $"DROP SCHEMA IF EXISTS \"{platform}\" CASCADE");
         }
     }
 }

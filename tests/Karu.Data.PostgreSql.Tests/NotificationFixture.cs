@@ -33,7 +33,7 @@ internal sealed class NotificationFixture : IDisposable
         using var connection = Open();
         long Insert(string table, string column, string value)
         {
-            var sql = Provider.PlatformSql.Insert(new(table, new Dictionary<string, object?> { [column] = value }));
+            var sql = Provider.PlatformSql.Insert(new(Enum.GetValues<PlatformTable>().Single(t => PlatformNames.Name(t) == table), new Dictionary<string, object?> { [column] = value }));
             return connection.QuerySingle<long>(sql.Sql, sql.Parameters);
         }
         EntityTypeId = Insert("karu_entity_type", "qualified_name", "Catalogue.Product");

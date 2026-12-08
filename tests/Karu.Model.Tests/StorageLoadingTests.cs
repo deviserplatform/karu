@@ -14,7 +14,7 @@ public class StorageLoadingTests
     public void Storage_file_of_a_feature_loads_with_no_diagnostics()
     {
         var loaded = ModelLoader.Load(Fixture("storage-valid"));
-        Assert.Empty(loaded.Diagnostics);
+        PlatformSchemaTestSupport.AssertOnlyPlatformSchemaWarning(loaded.Diagnostics);
         Assert.Equal(["infra/storage/sales.yaml"], loaded.Storage.Select(f => f.Path));
         Assert.IsType<YMap>(loaded.Storage[0].Root);
     }
@@ -23,7 +23,7 @@ public class StorageLoadingTests
     public void Storage_file_of_an_unknown_feature_is_KARU714_at_the_file()
     {
         var loaded = ModelLoader.Load(Fixture("storage-unknown-feature"));
-        var d = Assert.Single(loaded.Diagnostics);
+        var d = Assert.Single(loaded.Diagnostics.WithoutPlatformSchemaWarning());
         Assert.Equal((Codes.StorageFile, Severity.Error, "infra/storage/billing.yaml", 1, 1), (d.Code, d.Severity, d.File, d.Line, d.Col));
         Assert.StartsWith("'billing' is not a feature listed in app.yaml", d.Message);
         Assert.Equal(["infra/storage/billing.yaml", "infra/storage/sales.yaml"], loaded.Storage.Select(f => f.Path));
@@ -33,7 +33,7 @@ public class StorageLoadingTests
     public void A_file_that_is_not_yaml_in_the_storage_folder_is_a_KARU604_warning()
     {
         var loaded = ModelLoader.Load(Fixture("storage-stray-file"));
-        var d = Assert.Single(loaded.Diagnostics);
+        var d = Assert.Single(loaded.Diagnostics.WithoutPlatformSchemaWarning());
         Assert.Equal((Codes.StrayFile, Severity.Warning, "infra/storage/notes.txt"), (d.Code, d.Severity, d.File));
         Assert.False(loaded.HasErrors);
         Assert.Single(loaded.Storage);
@@ -54,7 +54,7 @@ public class StorageLoadingTests
             Directory.CreateDirectory(Path.Combine(dir, "infra", "storage", "old"));
             File.WriteAllText(Path.Combine(dir, "infra", "storage", "old", "billing.yaml"), "entities: {}\n");
             var loaded = ModelLoader.Load(dir);
-            Assert.Empty(loaded.Diagnostics);
+            PlatformSchemaTestSupport.AssertOnlyPlatformSchemaWarning(loaded.Diagnostics);
             Assert.Single(loaded.Storage);
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }

@@ -7,6 +7,17 @@ using Karu.Data.Platform;
 
 namespace Karu.Runtime.Tests;
 
+/// <summary>
+/// Holds the database-wide approval write gate for about five seconds per operation, so any PostgreSQL write in a
+/// parallel test class would get approvalBusy. Runs alone, after the parallel classes.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ApprovalGateHolderCollection
+{
+    public const string Name = "approval write gate holder";
+}
+
+[Collection(ApprovalGateHolderCollection.Name)]
 public sealed class ApprovalWriterGateApiTests
 {
     [Fact] public Task Sqlite_all_runtime_writes_are_gated_without_current_approval_definitions() => Contention(false);

@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Karu.Data\Karu.Data.csproj" />
     <ProjectReference Include="..\..\src\Karu.Model\Karu.Model.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Data.SqlKata\Karu.Data.SqlKata.csproj" />
   </ItemGroup>
 
   <ItemGroup>

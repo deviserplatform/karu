@@ -15,7 +15,7 @@ static class DatasourceRules
         ("postgresql", "connectionEnv", "connectionEnv: KARU_POSTGRES_CONNECTION"),
     ];
 
-    static readonly string[] AllowedKeys = ["dialect", "file", "connectionEnv"];
+    static readonly string[] AllowedKeys = ["dialect", "file", "connectionEnv", "platformSchema"];
 
     public static string SupportedList => string.Join(", ", Shapes.Select(s => s.Dialect));
 
@@ -25,7 +25,7 @@ static class DatasourceRules
             ? root.Entries.Select(e => (e.Value as YMap)?["dialect"] as YScalar).OfType<YScalar>().Select(s => s.Value).Distinct().ToList()
             : [];
 
-    public static void Check(YamlFile? datasources, List<Diagnostic> diags)
+    public static void Check(YamlFile? datasources, bool hasMappedEntity, List<Diagnostic> diags)
     {
         if (datasources == null) return;   // missing file: KARU701 already reported
         if (datasources.Root is not YMap root)
@@ -61,7 +61,31 @@ static class DatasourceRules
             if (!foreign && !unknown && entry.KeyOf(shape.Key) == null)
                 diags.Add(Diagnostic.Error(key, Codes.MissingRequired,
                     $"a {shape.Dialect} data source needs '{shape.Key}'; add it to '{key.Value}', e.g. {shape.Example}"));
+            CheckPlatformSchema(key, entry, shape.Dialect, hasMappedEntity, diags);
         }
+    }
+
+    /// <summary>KARU725 (platformSchema on sqlite, or a pg_ name) and KARU726 (a mapped model without platformSchema).</summary>
+    static void CheckPlatformSchema(YScalar key, YMap entry, string dialect, bool hasMappedEntity, List<Diagnostic> diags)
+    {
+        var setting = entry.KeyOf("platformSchema");
+        if (dialect == "sqlite")
+        {
+            if (setting != null)
+                diags.Add(Diagnostic.Error(setting, Codes.PlatformSchema,
+                    "platformSchema is for postgresql data sources; a sqlite data source keeps the platform tables in the database file, so remove it"));
+            return;
+        }
+        if (setting == null)
+        {
+            if (hasMappedEntity)
+                diags.Add(Diagnostic.Warning(key, Codes.PlatformSchemaMissing,
+                    "platform tables will be created in the connection's current schema, next to the mapped tables; set platformSchema, e.g. platformSchema: karu"));
+            return;
+        }
+        if (entry["platformSchema"] is YScalar { Value: { } name } value && name.StartsWith("pg_", StringComparison.Ordinal))
+            diags.Add(Diagnostic.Error(value, Codes.PlatformSchema,
+                $"platformSchema '{name}' starts with 'pg_', which PostgreSQL reserves for its own schemas; choose another name, e.g. karu"));
     }
 
     const string DefaultMissing =

@@ -5,13 +5,15 @@ using Karu.Data.Platform;
 namespace Karu.Data.SqlKata;
 
 /// <summary>Compiles neutral fixed-platform operations with the same dialect compiler as application queries.</summary>
-public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqlite)
+public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqlite, PlatformNames? names = null)
 {
+    private readonly PlatformNames _names = names ?? PlatformNames.Default;
+
     public CompiledSql Compile(PlatformQuery query)
     {
         if (query.Columns.Count == 0) throw new ArgumentException("Platform query requires columns.", nameof(query));
         PlatformSchema.Validate(query.Table, query.Columns);
-        var q = new global::SqlKata.Query(PlatformSchema.TableName(query.Table));
+        var q = new global::SqlKata.Query(_names.Table(query.Table));
         if (!query.Count) q.Select(query.Columns.Select(PlatformSchema.ColumnName).ToArray());
         if (query.EqualityColumn is { } column) Filter(q, query.Table, [(column, query.EqualityValue)]);
         if (query.Conditions is { } conditions) Filter(q, query.Table, conditions);
@@ -40,7 +42,7 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
     public CompiledSql Compile(PlatformUpdate update)
     {
         PlatformSchema.ValidateUpdate(update);
-        var q = new global::SqlKata.Query(PlatformSchema.TableName(update.Table));
+        var q = new global::SqlKata.Query(_names.Table(update.Table));
         Filter(q, update.Table, update.Conditions);
         if (update.Ranges is { } ranges) FilterRanges(q, update.Table, ranges);
         return CompileQuery(q.AsUpdate(update.Values.ToDictionary(pair => PlatformSchema.ColumnName(pair.Key), pair => pair.Value)));
@@ -52,11 +54,11 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
     {
         if (query.ApproverId <= 0 || query.Page < 1 || query.Size is < 1 or > 100)
             throw new ArgumentOutOfRangeException(nameof(query));
-        var q = new global::SqlKata.Query("karu_approval_assignment as a")
-            .Join("karu_approval_step as s", "s.id", "a.step_id")
-            .Join("karu_approval_request as r", "r.id", "s.request_id")
-            .Join("karu_approval_definition as d", "d.id", "r.definition_id")
-            .Join("karu_entity_type as e", "e.id", "d.entity_type_id")
+        var q = new global::SqlKata.Query($"{_names.Table(PlatformTable.ApprovalAssignment)} as a")
+            .Join($"{_names.Table(PlatformTable.ApprovalStep)} as s", "s.id", "a.step_id")
+            .Join($"{_names.Table(PlatformTable.ApprovalRequest)} as r", "r.id", "s.request_id")
+            .Join($"{_names.Table(PlatformTable.ApprovalDefinition)} as d", "d.id", "r.definition_id")
+            .Join($"{_names.Table(PlatformTable.EntityType)} as e", "e.id", "d.entity_type_id")
             .Where("a.approver_id", query.ApproverId).Where("a.status", "Pending")
             .Where("s.status", "Active").Where("r.status", "Pending")
             .Where(eligible => eligible.Where(approver => approver.Where("a.source", "Approver").Where(source =>

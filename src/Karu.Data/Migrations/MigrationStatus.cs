@@ -6,7 +6,7 @@ using Karu.Metamodel;
 
 namespace Karu.Data.Migrations;
 
-public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch, UnknownScript, SnapshotFormat, Unreachable, MappedSchema }
+public enum MigrationProblemKind { MissingDatabase, PendingScript, ChangedChecksum, SnapshotMismatch, UnknownScript, SnapshotFormat, Unreachable, MappedSchema, PlatformSchema }
 
 public sealed record MigrationProblem(MigrationProblemKind Kind, string Message);
 
@@ -46,6 +46,9 @@ public static class MigrationStatus
             Dictionary<string, string> journal;
             using (connection)
             {
+                // Design D5 (add-platform-schema): a second platform history is refused before anything else is read.
+                foreach (var line in provider.CheckPlatformSchema(connection!, dataSourceName))
+                    problems.Add(new(MigrationProblemKind.PlatformSchema, line));
                 journal = ReadJournal(provider, connection!);
                 if (model is not null) CheckMapped(provider, connection!, model, dataSourceName, problems, findings);
             }

@@ -34,7 +34,7 @@ public sealed class PlatformRegistrySynchronizer(IDialectProvider provider)
         foreach (var name in channels ?? NotificationBindingDef.Default.Channels.Select(c => c.Name).ToArray())
             if (Find(PlatformTable.NotificationChannel, name, connection, transaction) is null)
             {
-                var sql = provider.PlatformSql.Insert(new(TableName(PlatformTable.NotificationChannel), new Dictionary<string, object?> { ["name"] = name }));
+                var sql = provider.PlatformSql.Insert(new(PlatformTable.NotificationChannel, new Dictionary<string, object?> { ["name"] = name }));
                 connection.QuerySingle<long>(sql.Sql, sql.Parameters, transaction);
             }
     }
@@ -57,7 +57,7 @@ public sealed class PlatformRegistrySynchronizer(IDialectProvider provider)
         {
             var values = new Dictionary<string, object?> { ["qualified_name"] = name };
             if (entityId is not null) values["entity_type_id"] = entityId;
-            var sql = provider.PlatformSql.Insert(new(TableName(table), values));
+            var sql = provider.PlatformSql.Insert(new(table, values));
             connection.QuerySingle<long>(sql.Sql, sql.Parameters, transaction);
         }
     }
@@ -75,15 +75,6 @@ public sealed class PlatformRegistrySynchronizer(IDialectProvider provider)
         var row = connection.QuerySingleOrDefault(query.Sql, query.Parameters, transaction);
         return row is null ? null : new RegistryEntry((long)row.id, table == PlatformTable.ApprovalDefinition ? (long)row.entity_type_id : null);
     }
-
-    private static string TableName(PlatformTable table) => table switch
-    {
-        PlatformTable.EntityType => "karu_entity_type",
-        PlatformTable.ApprovalDefinition => "karu_approval_definition",
-        PlatformTable.NotificationDefinition => "karu_notification_definition",
-        PlatformTable.NotificationChannel => "karu_notification_channel",
-        _ => throw NotRegistry(table),
-    };
 
     private static ArgumentException NotRegistry(PlatformTable table) => new($"Table {table} is not a registry table.", nameof(table));
 
