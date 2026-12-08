@@ -306,19 +306,20 @@ hermes
 
 ```text
 /openspec-propose add-db-import: generate a Karu model from an existing database, per docs/design/karu-brownfield-plan.md (decisions B7,
-B10, B11, B13; Design section 3; change C3). Settled, do not reopen: (1) CLI karu db import <folder> --datasource <name> [--schema <s>]
-[--tables <glob>]... [--feature <name>] [--dry-run] [--force] in a new src/Karu.Cli/DbCommand.cs (next to karu db verify), wired into
-Program.cs and its usage text. One schema per run; no prefix stripping. (2) src/Karu.Data/Import/ModelImporter.cs is pure: a
+B10, B11, B13; Design section 3; change C3). Settled, do not reopen: (1) CLI karu db import <folder> --datasource <name> --feature <name>
+[--schema <s>] [--tables <glob>]... [--dry-run] [--force] in a new src/Karu.Cli/DbImportCommand.cs, dispatched from the existing
+src/Karu.Cli/DbCommand.cs (karu db verify), wired into Program.cs and its usage text. One schema per run; no prefix stripping. (2) src/Karu.Data/Import/ModelImporter.cs is pure: a
 DatabaseSchema (from ISchemaIntrospector) and options in, file texts and diagnostics out. Names: entity = PascalCase of the table, field
 = camelCase of the column, a foreign key column becomes a reference named after the column without _id or ID; no plural or singular
 guessing; collisions get a numeric suffix and a warning. Types through a per-provider compatibility table; unsupported columns go to
-ignore: with a warning. Keys: a single integer primary key becomes the default id with id.column, generate and the physical type;
-anything the current model cannot express (uuid or string keys before add-record-keys, composite keys before add-composite-keys) makes
-the table readOnly with a warning naming the change that will lift it; no primary key makes it readOnly with a warning; a view is
+ignore: with a warning. Keys: a single integer primary key becomes the default id with id.column, generate and, on PostgreSQL, the
+physical type; an integer key the database does not generate makes the table readOnly; anything the current model cannot express
+(uuid or string keys before add-record-keys, composite keys before add-composite-keys, no usable key) leaves the table out with a
+warning naming the change that will lift it; no primary key but a single integer unique index makes it readOnly; a view is
 readOnly; triggers give a note. Foreign keys to tables outside the import, and foreign keys of more than one column, become plain fields
 with a warning. (3) It writes features/<f>/<f>.app.yaml and infra/storage/<f>.yaml through ModelFormatter (application and
-infrastructure kinds), listing every mapped column explicitly as decision B11 requires and writing the physical type of every char(n)
-column, adds the feature to app.yaml, and adds platformSchema: karu to a postgresql data source that lacks it. Before writing,
+storage kinds), listing every mapped column explicitly as decision B11 requires and writing the physical type of every char(n)
+column, adds the feature to app.yaml, and adds platformSchema: karu_platform to a postgresql data source that lacks it. Before writing,
 MetamodelBuilder.Build must succeed on a temporary copy; existing files are refused without --force; --dry-run prints the files and
 diagnostics; connection strings are never printed; output order is deterministic. (4) B13: on PostgreSQL, a mapped string field whose
 physical type is char(n) or character(n) is read with trailing spaces removed by the PostgreSQL value converter, selected by the
@@ -326,8 +327,8 @@ metamodel; writes are unchanged because PostgreSQL pads them; no setting, manage
 the model from an existing database" as Proposed, covering the char(n) rule; it reverses the karu-phase-5-plan.md out-of-scope line for
 scaffold (amend that line with a pointer). Relies on ADR-0036, 0042, 0043. No new package. Plan groups: G1 ModelImporter and naming
 with golden tests over hand-built DatabaseSchema values; G2 the CLI command, write and round-trip checks; G3 golden import of
-samples/legacy-orders/fixtures/sqlite.sql and, under KARU_TEST_POSTGRES, postgresql.sql, matching the committed sample mapping apart from
-labels; G4 char(n) trimming, with a char(n) code column added to both fixtures and the sample; G5 docs
+samples/legacy-orders/fixtures/sqlite.sql and, under KARU_TEST_POSTGRES, postgresql.sql, covering every table, key column, column and
+reference of the committed sample mapping, with the remaining differences asserted; G4 char(n) trimming, with a char(n) code column added to both fixtures and the sample; G5 docs
 (docs/guide/build/existing-databases.md import walkthrough, docs/guide/reference/cli.md, docs/guide/reference/model-files.md).
 Read first: AGENTS.md, openspec/config.yaml, docs/design/karu-design-plan.md, docs/design/karu-brownfield-plan.md, the ADRs named above,
 the storage-mapping and schema-introspection specs in openspec/specs/, src/Karu.Data/Schema/DatabaseSchema.cs, the two introspectors,

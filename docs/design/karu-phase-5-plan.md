@@ -21,7 +21,7 @@ audit trail records it. CI is green on that pull request, and the app looks righ
 | Back-office shell: activity bar, sidebar panel, status bar (ADR-0008) | Custom UI components (design plan: not in the MVP) |
 | Tailwind 4.3, semantic component classes with `@apply`, light and dark mode | `visibleWhen`, `placement` and `parameters` UI hints: built when a feature needs one |
 | Model themes: `themes/<name>/theme.css` loaded at runtime, no rebuild (ADR-0008) | A web editor for BAs (ADR-0011: after the pilot) |
-| YAML scenario tests and `karu test` (ADR-0017, build step 9) | `karu rename`, `diff` and `scaffold` (D15: the validator already fails on a missed rename) |
+| YAML scenario tests and `karu test` (ADR-0017, build step 9) | `karu rename`, `diff` and `scaffold` (D15: the validator already fails on a missed rename; generating a model from an existing database was later decided in [ADR-0044](../adr/0044-generate-the-model-from-an-existing-database.md), `karu db import`) |
 | CI workflow, `karu migrations check`, licence check | Containers, SQL Server, external notification channels, data providers |
 | App repository kit: VS Code settings, agent guide, CODEOWNERS example, agent commit trailers | Purge of personal data (decide before the pilot holds real customers) |
 

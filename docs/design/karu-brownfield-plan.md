@@ -71,7 +71,7 @@ them.
 | B4 | Keys | Single typed ids: `int`, `uuid`, `string`. The integer width is physical (C1 maps `smallint`, `integer` and `bigint` with range checks), so the application model has no int32/int64 split. Composite keys only on entities that **no other entity references** and that have no children; parts are `int`, `uuid`, `string` or a reference to a single-key entity. This extends D28, which excluded composite keys | C4, C5 |
 | B5 | Greenfield default id | Unchanged: an entity with no `id:` or `key:` still gets `id`, int64, identity. D28's "default uuid" is deferred, recorded in ADR-0045 | C4 |
 | B6 | Integer ids in JSON | Every integer id, implicit or declared, is a JSON **number**, as today. uuid and string ids are JSON strings. D28's int64-as-string is deferred until an id above 2^53 turns up | C4 |
-| B7 | Karu's platform tables | New `platformSchema` on a PostgreSQL data source. Absent means today's unqualified names, so existing installs never move tables. `karu db import` always writes `platformSchema: karu`; a data source with mapped entities and no `platformSchema` gets a warning. Not allowed on SQLite | C2 |
+| B7 | Karu's platform tables | New `platformSchema` on a PostgreSQL data source. Absent means today's unqualified names, so existing installs never move tables. `karu db import` always writes `platformSchema: karu_platform` (amended 8 December 2026: `karu` collides with a role named `karu`); a data source with mapped entities and no `platformSchema` gets a warning. Not allowed on SQLite | C2 |
 | B8 | Mapping a managed table | Refused. Turning an entity that is in the snapshot into `mapped` would make the diff drop its table; `migrations add` and `check` stop with an error | C1 |
 | B9 | Overrides on managed entities | Not allowed, so snapshot v2 stays untouched. Lifting this belongs to the deferred adoption design | C1 |
 | B10 | Imported names | Entity = PascalCase of the table, field = camelCase of the column, a foreign key column becomes a reference named after the column without `_id`/`ID`; no plural/singular guessing and no prefix stripping (rename in the generated files) | C3 |
@@ -299,16 +299,18 @@ views, columns, the ordered primary key, foreign keys with ordered columns, inde
 exist. PostgreSQL reads `pg_catalog`; SQLite reads `sqlite_schema` and the `pragma_*` table functions.
 
 ```text
-karu db import <folder> --datasource <name> [--schema <s>] [--tables <glob>]... [--feature <name>] [--dry-run] [--force]
+karu db import <folder> --datasource <name> --feature <name> [--schema <s>] [--tables <glob>]... [--dry-run] [--force]
 karu db verify <folder> [--datasource <name>]                                             # C1
 ```
 
 `ModelImporter` (`src/Karu.Data/Import/`) is pure: a `DatabaseSchema` and options in, file texts and diagnostics out, so it is
 golden-tested without a database. It writes `features/<f>/<f>.app.yaml` and `infra/storage/<f>.yaml` through `ModelFormatter`,
-adds the feature to `app.yaml`, and adds `platformSchema: karu` to a PostgreSQL data source. Unsupported column types go to
-`ignore:` with a warning; a table without a primary key becomes `readOnly` with a warning; a view becomes `readOnly`; triggers get
-a note. A key the model cannot yet express (uuid and string before C4, composite before C5) makes the table `readOnly` with a
-warning naming the change that lifts it. A foreign key to a composite key, or to a table outside the import, becomes plain fields
+adds the feature to `app.yaml`, and adds `platformSchema: karu_platform` to a PostgreSQL data source. Unsupported column types go
+to `ignore:` with a warning; a view becomes `readOnly`; triggers get a note. An integer key the database does not generate makes
+the table `readOnly`; a table without a primary key is `readOnly` on a single-column integer unique index. A key the model cannot
+yet express (uuid and string before C4, composite before C5, or no usable key) leaves the table out with a warning naming the
+change that lifts it, because a read-only entity still needs a single integer key column (amended 8 December 2026, add-db-import
+design D6). A foreign key to a composite key, or to a table outside the import, becomes plain fields
 with a warning. Every `char(n)` column gets its physical `type`, so B13 applies. Before writing, the result must build
 (`MetamodelBuilder.Build` on a temporary copy). Existing files are refused without `--force`. Connection strings are never printed.
 
