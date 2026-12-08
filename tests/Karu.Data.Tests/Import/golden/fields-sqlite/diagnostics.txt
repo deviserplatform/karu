@@ -1,0 +1,4 @@
+warning: measures.amount: column 'amount' has type 'REAL' and holds floating-point values; imported as decimal(15, 2)
+warning: measures.loose: column 'loose' has type 'NUMERIC' without a precision of 1 to 28; imported as decimal(15, 2)
+warning: measures.guid: column 'guid' has type 'UUID', which is not supported; it is ignored
+warning: measures.units: column 'units' has no declared type; it is ignored

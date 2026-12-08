@@ -131,4 +131,52 @@ public class ValueConverterTests
             Assert.Null(Conv.ToDb(f, null));
         }
     }
+
+    private static FieldDef Mapped(string? type, FieldType kind = FieldType.String, IReadOnlyList<string>? values = null) =>
+        new("code", kind, "Code", new Label("code", "Code"), enumValues: values, physicalType: type, mapped: true);
+
+    [Fact]
+    public void A_fixed_length_string_is_read_without_trailing_spaces_only()
+    {
+        var f = Mapped("char(8)");
+        Assert.Equal("ALFKI", Conv.FromDb(f, "ALFKI   "));
+        Assert.Equal(" AL FKI", Conv.FromDb(f, " AL FKI  "));
+        Assert.Equal("AL\t", Conv.FromDb(f, "AL\t  "));
+        Assert.Equal("", Conv.FromDb(f, "        "));
+        Assert.Null(Conv.FromDb(f, null));
+        Assert.Throws<ValueConversionException>(() => Conv.FromDb(f, 5));
+    }
+
+    [Fact]
+    public void Other_strings_keep_their_spaces()
+    {
+        foreach (var type in new string?[] { "varchar(8)", "character varying(8)", "char", "bpchar", "text", null })
+            Assert.Equal("ALFKI   ", Conv.FromDb(Mapped(type), "ALFKI   "));
+        Assert.Equal("ALFKI   ", Conv.FromDb(Field("code", FieldType.String), "ALFKI   "));
+    }
+
+    [Fact]
+    public void Enum_values_are_not_trimmed_and_writes_are_unchanged()
+    {
+        var e = Mapped("char(8)", FieldType.Enum, ["Draft", "Draft  "]);
+        Assert.Equal("Draft  ", Conv.FromDb(e, "Draft  "));
+        var f = Mapped("char(8)");
+        Assert.Equal("ALFKI  ", Conv.ToDb(f, "ALFKI  "));
+        Assert.Equal("ALFKI  ", Conv.ToQueryParameter(f, "ALFKI  "));
+    }
+
+    [PostgresFact]
+    public void A_managed_entity_keeps_trailing_spaces_on_PostgreSQL()
+    {
+        using var schema = new PgSchema();
+        var model = TestSupport.Catalogue();
+        var brand = model.FindEntity("Catalogue.Brand")!;
+        using (var c = schema.Open())
+            QueryAndWriteTests.CreateTables(schema.Provider, c, brand, model.FindEntity("Catalogue.Category")!, model.FindEntity("Catalogue.Product")!);
+        var service = new Karu.Data.Records.RecordService(schema.Provider, model);
+        var created = service.Create(brand, System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Lumen  " }));
+        Assert.True(created.IsValid);
+        var read = service.Get(brand, Convert.ToInt64(created.Record!["id"]));
+        Assert.Equal("Lumen  ", read!["name"]);
+    }
 }

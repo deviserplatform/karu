@@ -1,0 +1,11 @@
+warning: 2020_sales: table is left out: Unsafe mapped name '2020_sales'
+warning: order_items: name 'OrderItems' is already used by 'OrderItems'; named 'OrderItems2'
+warning: sample_rows.payload: column 'payload' has type 'jsonb', which is not supported; it is ignored
+warning: sample_rows.secret: column 'secret' has type 'bytea', which is not supported; it is ignored
+warning: sample_rows.secret: column 'secret' is NOT NULL without a default and is not mapped; the entity is read-only
+warning: sample_rows.open_ended: column 'open_ended' has type 'numeric' without a precision of 1 to 28; it is ignored
+warning: sample_rows.bad name: column 'bad name' is left unlisted: Unsafe mapped name 'bad name'
+warning: sample_rows.karu_flag: column 'karu_flag' is left unlisted: The 'karu_' name prefix is reserved for the platform: 'karu_flag'
+warning: sample_rows.id: name 'id' is reserved; named 'id2'
+warning: sample_rows.deleted_at: name 'deletedAt' is reserved; named 'deletedAt2'
+warning: sample_rows.2020_total: column '2020_total' is left unlisted: Unsafe mapped name '2020_total'

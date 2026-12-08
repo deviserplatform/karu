@@ -1,0 +1,36 @@
+dialect: postgresql
+entities:
+  OrderItems:
+    mode: mapped
+    table: OrderItems
+    id: { column: item_id, generate: identity, type: integer }
+  'Null':
+    mode: mapped
+    table: 'null'
+    id: { column: null_id, generate: identity, type: integer }
+    columns:
+      'true': 'true'
+  OrderItems2:
+    mode: mapped
+    table: order_items
+    id: { column: item_id, generate: identity, type: integer }
+    columns:
+      qty: qty
+  SampleRows:
+    mode: mapped
+    table: sample_rows
+    id: { column: row_id, type: integer }
+    columns:
+      title: title
+      code: code
+      fixed: { column: fixed, type: character(8) }
+      stamp: { column: stamp, type: timestamp }
+      zoned: zoned
+      price: price
+      born: born
+      active: active
+      id2: id
+      deletedAt2: deleted_at
+      plainText: plain_text
+    ignore: [payload, secret, open_ended]
+    readOnly: true

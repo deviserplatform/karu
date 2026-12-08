@@ -1,0 +1,13 @@
+dialect: sqlite
+entities:
+  Measures:
+    mode: mapped
+    table: measures
+    id: { column: measure_id, generate: identity }
+    columns:
+      amount: amount
+      exact: exact
+      loose: loose
+      created: created
+      fixed: { column: fixed, type: CHAR(8) }
+    ignore: [guid, units]

@@ -16,7 +16,7 @@ public sealed record SnapshotDef(string Path, string Reference, FieldDef Source)
     public string TargetPath => Path[(Reference.Length + 1)..];
 }
 
-public sealed record FieldDef
+public sealed partial record FieldDef
 {
     public const int DefaultPrecision = 15;
     public const int DefaultScale = 2;
@@ -147,6 +147,12 @@ public sealed record FieldDef
         "integer" or "int" or "int4" => 32,
         _ => 64,
     };
+    /// <summary>True for a fixed-length character column (<c>char(n)</c>, <c>character(n)</c>) declared in
+    /// <see cref="PhysicalType"/>: the database pads stored values with spaces. <c>varchar(n)</c>, <c>character varying(n)</c>,
+    /// bare <c>char</c>, <c>bpchar</c> and <c>text</c> are not fixed length.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool FixedLength => PhysicalType != null && FixedLengthType().IsMatch(PhysicalType);
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(char|character)\s*\(\s*\d+\s*\)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex FixedLengthType();
     /// <summary>True when <see cref="Computed"/> is set.</summary>
     public bool IsComputed => Computed != null;
     /// <summary>True when the field has a database column: every field except a computed field that is not stored and a

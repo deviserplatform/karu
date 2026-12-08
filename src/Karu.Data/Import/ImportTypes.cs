@@ -1,0 +1,141 @@
+using System.Text.RegularExpressions;
+using Karu.Data.Schema;
+using Karu.Metamodel;
+
+namespace Karu.Data.Import;
+
+/// <summary>The model field a column maps to (add-db-import design D4).</summary>
+/// <param name="Type">Int, String, Decimal, Bool, Date or DateTime.</param>
+/// <param name="Required">NOT NULL, no default, not identity.</param>
+/// <param name="Max">String length, or null.</param>
+/// <param name="Precision">Decimal only.</param>
+/// <param name="Scale">Decimal only.</param>
+/// <param name="PhysicalType">The storage <c>type:</c> text (<c>character(8)</c>, <c>CHAR(8)</c>, <c>timestamp</c>), or null.</param>
+public sealed record ImportFieldShape(
+    FieldType Type, bool Required, int? Max, int? Precision, int? Scale, string? PhysicalType)
+{
+    /// <summary>The type word of the application file: <c>int</c>, <c>string</c>, <c>decimal</c>, <c>bool</c>, <c>date</c>, <c>datetime</c>.</summary>
+    public string TypeName => Type switch
+    {
+        FieldType.Int => "int",
+        FieldType.String => "string",
+        FieldType.Decimal => "decimal",
+        FieldType.Bool => "bool",
+        FieldType.Date => "date",
+        FieldType.DateTime => "datetime",
+        _ => throw new InvalidOperationException($"No import type name for {Type}."),
+    };
+}
+
+/// <summary>The mapping of one column: a <paramref name="Shape"/> (null when the column is ignored) and the
+/// <paramref name="Warning"/> to emit for it (always set when ignored).</summary>
+public sealed record ImportTypeResult(ImportFieldShape? Shape, string? Warning)
+{
+    public bool Ignored => Shape is null;
+}
+
+/// <summary>The per-dialect type table of the import (add-db-import design D4).</summary>
+public static partial class ImportTypes
+{
+    public const string PostgreSql = "postgresql";
+    public const string Sqlite = "sqlite";
+
+    /// <summary>Largest decimal precision that is mapped.</summary>
+    public const int MaxPrecision = 28;
+
+    [GeneratedRegex(@"^\s*(char|character)\s*\(\s*\d+\s*\)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex FixedCharRegex();
+
+    [GeneratedRegex(@"^\s*timestamp\s*(\(\s*\d+\s*\))?\s+without\s+time\s+zone\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TimestampRegex();
+
+    // SQLite classifies a declared type by affinity: a name that is not a numeric type (DATETIME2, TIME, POINT, UUID, JSON)
+    // still gets NUMERIC or INTEGER affinity, but the column keeps the text it was given, so reading it as a number fails.
+    // Only these declared names are mapped as decimal or int on SQLite; the rest of the two families is ignored.
+    [GeneratedRegex(@"^(NUMERIC|DECIMAL|NUMBER|MONEY)$")]
+    private static partial Regex SqliteDecimalNameRegex();
+
+    [GeneratedRegex(@"^(INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT|UNSIGNED BIG INT|INT2|INT4|INT8)$")]
+    private static partial Regex SqliteIntegerNameRegex();
+
+    [GeneratedRegex(@"\s*\(.*\)\s*$")]
+    private static partial Regex SizeSuffixRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex SpacesRegex();
+
+    [GeneratedRegex(@"^\s*(bigint|int8)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex BigintRegex();
+
+    /// <summary>The declared SQLite type name without its size, upper-cased, single-spaced (<c>DECIMAL</c> for <c>decimal (10, 2)</c>).</summary>
+    private static string SqliteName(string native) =>
+        SpacesRegex().Replace(SizeSuffixRegex().Replace(native.Trim(), "").ToUpperInvariant(), " ");
+
+    /// <summary>True when <paramref name="column"/> holds integers: family Integer, and on SQLite also a declared integer
+    /// type name (a <c>POINT</c> column has INTEGER affinity but holds text). Keys, references and views use it.</summary>
+    public static bool IsInteger(SchemaColumn column, string dialect) =>
+        column.Family == TypeFamily.Integer && (dialect != Sqlite || SqliteIntegerNameRegex().IsMatch(SqliteName(column.NativeType)));
+
+    /// <summary>Required = NOT NULL, no default, not identity; the same rule the mapped schema check applies.</summary>
+    public static bool IsRequired(SchemaColumn column) => !column.Nullable && column.Default is null && !column.IsIdentity;
+
+    /// <summary>Maps <paramref name="column"/> for <paramref name="dialect"/> (<c>postgresql</c> or <c>sqlite</c>).</summary>
+    /// <exception cref="ArgumentException">For another dialect.</exception>
+    public static ImportTypeResult Map(SchemaColumn column, string dialect)
+    {
+        var pg = dialect switch
+        {
+            PostgreSql => true,
+            Sqlite => false,
+            _ => throw new ArgumentException($"Unknown dialect '{dialect}'.", nameof(dialect)),
+        };
+        var required = IsRequired(column);
+        var native = column.NativeType.Trim();
+        ImportTypeResult Ok(FieldType type, int? max = null, int? precision = null, int? scale = null, string? physical = null,
+            string? warning = null) => new(new ImportFieldShape(type, required, max, precision, scale, physical), warning);
+        ImportTypeResult Ignore(string why) => new(null, why);
+
+        var unsupported = $"column '{column.Name}' has type '{native}', which is not supported; it is ignored";
+        if (!pg && column.Family == TypeFamily.Integer && !IsInteger(column, dialect)) return Ignore(unsupported);
+        if (!pg && column.Family == TypeFamily.Decimal && !SqliteDecimalNameRegex().IsMatch(SqliteName(native))) return Ignore(unsupported);
+
+        switch (column.Family)
+        {
+            case TypeFamily.Integer:
+                // The model's int is 32 bits; a PostgreSQL bigint column is mapped, but a larger value fails to read.
+                return pg && BigintRegex().IsMatch(native)
+                    ? Ok(FieldType.Int, warning: $"column '{column.Name}' has type '{native}'; imported as int, so a value outside the 32-bit range fails to read")
+                    : Ok(FieldType.Int);
+            case TypeFamily.Decimal:
+                if (column.Precision is >= 1 and <= MaxPrecision)
+                    return Ok(FieldType.Decimal, precision: column.Precision, scale: column.Scale ?? 0);
+                if (pg)
+                    return Ignore($"column '{column.Name}' has type '{native}' without a precision of 1 to {MaxPrecision}; it is ignored");
+                return Ok(FieldType.Decimal, precision: FieldDef.DefaultPrecision, scale: FieldDef.DefaultScale,
+                    warning: $"column '{column.Name}' has type '{native}' without a precision of 1 to {MaxPrecision}; "
+                        + $"imported as decimal({FieldDef.DefaultPrecision}, {FieldDef.DefaultScale})");
+            case TypeFamily.Real:
+                if (pg)
+                    return Ignore($"column '{column.Name}' has floating-point type '{native}'; it is ignored");
+                return Ok(FieldType.Decimal, precision: FieldDef.DefaultPrecision, scale: FieldDef.DefaultScale,
+                    warning: $"column '{column.Name}' has type '{native}' and holds floating-point values; "
+                        + $"imported as decimal({FieldDef.DefaultPrecision}, {FieldDef.DefaultScale})");
+            case TypeFamily.Text:
+                return Ok(FieldType.String, max: column.Length is > 0 ? column.Length : null,
+                    physical: FixedCharRegex().IsMatch(native) ? native : null);
+            case TypeFamily.Boolean:
+                return Ok(FieldType.Bool);
+            case TypeFamily.Date:
+                return Ok(FieldType.Date);
+            case TypeFamily.DateTime:
+                return Ok(FieldType.DateTime, physical: pg && TimestampRegex().IsMatch(native) ? "timestamp" : null);
+            default:
+                return Ignore(native.Length == 0 ? $"column '{column.Name}' has no declared type; it is ignored" : unsupported);
+        }
+    }
+
+    /// <summary>The physical <c>type:</c> of an id or reference column: the native integer type (<c>smallint</c>,
+    /// <c>integer</c>, <c>bigint</c>) on PostgreSQL, null on SQLite (D5).</summary>
+    public static string? KeyPhysicalType(SchemaColumn column, string dialect) =>
+        dialect == PostgreSql ? column.NativeType.Trim() : null;
+}

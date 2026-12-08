@@ -1,0 +1,4 @@
+warning: countries.code: string key 'code' (type 'CHAR(2)') needs add-record-keys; the table is left out
+warning: regions.region_id: integer key 'region_id' is assigned by the application; the entity is read-only until add-record-keys makes assigned integer keys writable
+note: sales_view: view has triggers; Karu does not see what the triggers change
+warning: sales_view.sale_id: view is read-only; column 'sale_id' is its id, confirm that it identifies one row

@@ -105,7 +105,7 @@ internal sealed class MappedBehaviourScenarios
         Assert.Equal(9885m, cents);
 
         Assert.Equal("""{"id":1,"firstName":"Nancy","lastName":"Davolio","hiredOn":"2020-05-01"}""", Row("Employee", 1));
-        Assert.Equal("""{"id":2,"companyName":"Ana Trujillo Emparedados","contactName":"Ana Trujillo","place":{"city":"Mexico City","country":"Mexico"}}""", Row("Customer", 2));
+        Assert.Equal("""{"id":2,"companyName":"Ana Trujillo Emparedados","contactName":"Ana Trujillo","place":{"city":"Mexico City","country":"Mexico"},"customerCode":"ANATR"}""", Row("Customer", 2));
 
         // The view lists one row per product, cancelled orders excluded from the sums; a view is read by its key.
         var sales = Page("ProductSales");
@@ -171,14 +171,14 @@ internal sealed class MappedBehaviourScenarios
     {
         var customer = Created(records.Create(E("Customer"), Json(new { companyName = "Blauer See", place = new { city = "Hamburg", country = "Germany" } })));
         Assert.Equal(5, customer);
-        Assert.Equal("""{"id":5,"companyName":"Blauer See","contactName":null,"place":{"city":"Hamburg","country":"Germany"}}""", Row("Customer", customer));
+        Assert.Equal("""{"id":5,"companyName":"Blauer See","contactName":null,"place":{"city":"Hamburg","country":"Germany"},"customerCode":null}""", Row("Customer", customer));
         Assert.Equal("Hamburg", Scalar<string>("""SELECT "City" FROM "Customers" WHERE "CustomerID" = 5"""));
         // The column the model ignores keeps its database default.
         Assert.Equal(1, Scalar<int>("""SELECT "RowVersion" FROM "Customers" WHERE "CustomerID" = 5"""));
 
         var updated = records.Update(E("Customer"), customer, Json(new { companyName = "Blauer See GmbH", contactName = "Frieda", place = new { city = "Hamburg", country = "Germany" } }));
         Assert.True(updated.IsValid, string.Join("; ", updated.Errors));
-        Assert.Equal("""{"id":5,"companyName":"Blauer See GmbH","contactName":"Frieda","place":{"city":"Hamburg","country":"Germany"}}""", Row("Customer", customer));
+        Assert.Equal("""{"id":5,"companyName":"Blauer See GmbH","contactName":"Frieda","place":{"city":"Hamburg","country":"Germany"},"customerCode":null}""", Row("Customer", customer));
 
         // timestamp (no zone): the UTC instant sent is the instant read back, on both providers.
         var order = Created(records.Create(E("Order"), Json(new { customer, orderDate = "2024-07-01T23:15:30Z", shipCity = "Hamburg" })));
@@ -266,5 +266,48 @@ internal sealed class MappedBehaviourScenarios
         Assert.Equal(DeleteStatus.Deleted, records.Delete(E("Product"), tofu).Status);
         Assert.Equal(5, Page("Product").Total);
         Assert.Equal("missing", Row("Product", tofu));
+    }
+
+    /// <summary>"Padded code read on PostgreSQL": the stored <c>char(8)</c> value is padded by PostgreSQL (SQLite stores it\n    /// as written), and the field is read without padding in a get and a list.</summary>
+    public void A_fixed_length_code_is_read_without_padding()
+    {
+        var postgres = !db.FixtureFile.StartsWith("sqlite", StringComparison.Ordinal);
+        Assert.Equal(postgres ? 8 : 5, Scalar<int>(postgres
+            ? """SELECT octet_length("CustomerCode") FROM "Customers" WHERE "CustomerID" = 1"""
+            : """SELECT length(CAST("CustomerCode" AS BLOB)) FROM "Customers" WHERE "CustomerID" = 1"""));
+        Assert.Equal("""{"id":1,"companyName":"Alfreds Futterkiste","contactName":"Maria Anders","place":{"city":"Berlin","country":"Germany"},"customerCode":"ALFKI"}""", Row("Customer", 1));
+        Assert.Equal(["ALFKI", "ANATR", "AROUT", "BERGS"], Names("Customer", "customerCode", Page("Customer", "customerCode")));
+    }
+
+    /// <summary>"Same value on both providers": a created code reads back, matches an equality filter and a contains filter, and
+    /// sorts, with the same result on both providers.</summary>
+    public void A_fixed_length_code_behaves_the_same_on_both_providers()
+    {
+        var customer = Created(records.Create(E("Customer"), Json(new { companyName = "Blauer See", customerCode = "BLAUS" })));
+        Assert.Equal(5, customer);
+        Assert.Equal("""{"id":5,"companyName":"Blauer See","contactName":null,"place":null,"customerCode":"BLAUS"}""", Row("Customer", customer));
+
+        // Filters belong to named queries; the list page uses the same compiler.
+        var query = new QueryDef("CustomerCodes", "sales", "Sales.Customer", ["id", "customerCode"], null, [new OrderDef("id")]);
+        List<(long Id, string? Code)> Filtered(string filter)
+        {
+            var result = records.Query(query, new ListRequest { Filters = [filter], AllowedFilters = ["customerCode"] });
+            Assert.True(result.IsValid, string.Join("; ", result.Errors.Select(e => $"{e.Field}:{e.Code}")));
+            return result.Items.Select(r => (Convert.ToInt64(r["id"]), RecordJson.ToJson(r)["customerCode"]?.ToString())).ToList();
+        }
+
+        Assert.Equal([(5L, "BLAUS")], Filtered("customerCode:eq:BLAUS"));
+        Assert.Equal([(5L, "BLAUS")], Filtered("customerCode:contains:LAU"));
+        Assert.Equal([(2L, "ANATR")], Filtered("customerCode:eq:ANATR"));
+        Assert.Equal(["ALFKI", "ANATR", "AROUT", "BERGS", "BLAUS"], Names("Customer", "customerCode", Page("Customer", "customerCode")));
+        Assert.Equal(["BLAUS", "BERGS", "AROUT", "ANATR", "ALFKI"], Names("Customer", "customerCode", Page("Customer", "customerCode", "desc")));
+    }
+
+    /// <summary>"Varying text keeps its spaces": a mapped <c>varchar(30)</c> column keeps the trailing spaces it stores.</summary>
+    public void Varying_text_keeps_its_spaces()
+    {
+        using (var c = db.Open())
+            c.Execute("""UPDATE "Customers" SET "City" = 'Berlin  ' WHERE "CustomerID" = 1""");
+        Assert.Equal("""{"id":1,"companyName":"Alfreds Futterkiste","contactName":"Maria Anders","place":{"city":"Berlin  ","country":"Germany"},"customerCode":"ALFKI"}""", Row("Customer", 1));
     }
 }

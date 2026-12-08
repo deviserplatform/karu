@@ -1,0 +1,2 @@
+warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row
+warning: product_sales.units_sold: column 'units_sold' has type 'bigint'; imported as int, so a value outside the 32-bit range fails to read

@@ -1,0 +1,71 @@
+dialect: postgresql
+entities:
+  Customers:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: Customers
+    id: { column: CustomerID, generate: identity, type: integer }
+    columns:
+      companyName: CompanyName
+      contactName: ContactName
+      city: City
+      country: Country
+      rowVersion: RowVersion
+      customerCode: { column: CustomerCode, type: character(8) }
+  Orders:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: Orders
+    id: { column: OrderID, generate: identity, type: integer }
+    columns:
+      customer: { column: CustomerID, type: integer }
+      employee: { column: EmployeeID, type: integer }
+      orderDate: { column: OrderDate, type: timestamp }
+      shipCity: ShipCity
+      cancelledAt: { column: CancelledAt, type: timestamp }
+  Categories:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: categories
+    id: { column: category_id, generate: identity, type: smallint }
+    columns:
+      name: name
+      description: description
+  Employees:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: employees
+    id: { column: employee_id, generate: identity, type: integer }
+    columns:
+      firstName: first_name
+      lastName: last_name
+      hiredOn: hired_on
+  OrderItems:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: order_items
+    id: { column: order_item_id, generate: identity, type: integer }
+    columns:
+      order: { column: order_id, type: integer }
+      product: { column: product_id, type: bigint }
+      quantity: quantity
+  ProductSales:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: product_sales
+    id: { column: product_id, type: bigint }
+    columns:
+      productName: product_name
+      unitsSold: units_sold
+    readOnly: true
+  Products:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: products
+    id: { column: product_id, generate: identity, type: bigint }
+    columns:
+      productName: product_name
+      category: { column: category_id, type: smallint }
+      unitPrice: unit_price
+      discontinued: discontinued
+      isDeleted: is_deleted

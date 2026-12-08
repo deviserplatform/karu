@@ -10,6 +10,129 @@ Map an entity when its table exists and you cannot or should not move it. Keep a
 
 A mapped entity needs a single integer key column. Text, uuid and composite keys are not supported yet.
 
+## Import the model
+
+You do not have to write the storage file by hand. `karu db import` reads the live schema and writes the feature file and the storage file for you. It only reads the database. This walkthrough imports the SQLite database of `samples/legacy-orders` into a new feature `sales`.
+
+Start from a model folder with an `app.yaml` and an `infra/datasources.yaml` that declares the data source. The feature does not exist yet; the command adds it.
+
+```yaml
+# app.yaml
+schemaVersion: 1
+name: shop
+features: []
+```
+
+```yaml
+# infra/datasources.yaml
+default: { dialect: sqlite, file: data/shop.db }
+```
+
+For PostgreSQL, declare the data source with `connectionEnv` instead of a file and set that environment variable; the connection string never goes into a model file and the command never prints it. To import from a schema other than the connection's default (`--schema`), the model must declare no SQLite data source: storage files then carry `schema:`, which a model with a SQLite data source refuses (KARU720).
+
+```yaml
+postgres: { dialect: postgresql, connectionEnv: SHOP_CONNECTION }
+```
+
+### Look first, then write
+
+`--dry-run` prints what the command would write and changes nothing. It starts with the findings (the first lines below), then each file as `--- <path>` followed by its text. This is the run on the sample, with the files cut to their first lines:
+
+```console
+$ karu db import . --datasource default --feature sales --dry-run
+warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row
+warning: product_sales.units_sold: column 'units_sold' has no declared type; it is ignored
+warning: products.unit_price: column 'unit_price' has type 'REAL' and holds floating-point values; imported as decimal(15, 2)
+--- features/sales/sales.app.yaml
+entities:
+  Customers:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      contactName: { type: string, max: 30 }
+...
+--- infra/storage/sales.yaml
+dialect: sqlite
+entities:
+  Customers:
+    mode: mapped
+    table: Customers
+    id: { column: CustomerID, generate: identity }
+...
+--- app.yaml
+schemaVersion: 1
+name: shop
+features: [sales]
+```
+
+(The `...` lines are cut here; the command prints every file in full.) Run it again without `--dry-run` to write the files:
+
+```console
+$ karu db import . --datasource default --feature sales
+warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row
+warning: product_sales.units_sold: column 'units_sold' has no declared type; it is ignored
+warning: products.unit_price: column 'unit_price' has type 'REAL' and holds floating-point values; imported as decimal(15, 2)
+wrote features/sales/sales.app.yaml
+wrote infra/storage/sales.yaml
+wrote app.yaml
+imported 7 of 7 tables and views into feature sales
+```
+
+The command refuses to replace a feature it already wrote, before it connects to the database. Pass `--force` to overwrite both files:
+
+```console
+$ karu db import . --datasource default --feature sales
+features/sales/sales.app.yaml already exists; use --force to overwrite it
+infra/storage/sales.yaml already exists; use --force to overwrite it
+```
+
+Before it writes anything, the command builds the result in a scratch copy of the model. When the imported model has errors it prints them, then `the imported model has errors; nothing was written`, and your folder stays as it was.
+
+### Read the warnings
+
+Every line before `wrote` is a finding about the database, not about the model, so it has no `KARU` code. A `warning` is something to look at; a `note` is information. Tables and views are listed in table-name order, each finding names the table and, when it applies, the column.
+
+- A **view** is imported `readOnly`, keyed by the column the import takes for its id. The warning asks you to confirm that the column is unique in the view.
+- A **column with a type Karu does not map**, or no declared type, goes to `ignore` and is named in a warning. On SQLite only declared integer names (`INTEGER`, `INT`, `BIGINT`, ...) become `int` and only `NUMERIC`, `DECIMAL`, `NUMBER` and `MONEY` become `decimal`; a type such as `DATETIME2`, `TIME` or `POINT` is ignored, because SQLite keeps such values as text.
+- A PostgreSQL **`bigint` column** that is not a key or reference becomes an `int` field with a warning: Karu's `int` is 32 bits, so reading a larger value fails.
+- A **floating-point column** becomes a decimal (`decimal(15, 2)` here). Check the precision and scale against your data.
+- A **table name or column name** that is not a usable entity or field name is changed, with a warning that says what it was changed to (a leading digit, a name already taken, the reserved names `id` and `deletedAt`).
+- `--tables <pattern>` limits the import to matching tables and views (`*` and `?`, case-sensitive; repeat the option to add patterns). A pattern that matches nothing is a warning: `warning: invoice*: no table or view matches this pattern`. When nothing at all is selected the command prints `no table or view was selected from data source 'default'`, writes nothing and exits 1.
+
+### What import writes
+
+- **Names.** Entities and fields are named from the table and column names (`order_items` becomes `OrderItems`, `CompanyName` becomes `companyName`, `CustomerID` becomes the reference `customer`). The physical names stay in the storage file, with their letter case.
+- **Keys and references.** The one integer key becomes `id`, with `generate: identity` for an identity, serial or rowid column and `generate: default` when its default calls a function (a sequence or an expression); a key with a constant default, or none, is assigned by the application, so the entity is `readOnly` with a warning. a foreign key to an imported table becomes a reference (`customer: Customers`, `employee: Employees?` when the column is nullable).
+- **A table whose key Karu cannot use** (a composite, uuid or text key, or no column that identifies one row) is left out and a warning says why, for example `composite primary key (...) needs add-composite-keys; the table is left out`. Such a table is still counted in the `m` of `imported <n> of <m> tables and views`. Text, uuid and composite keys come later (see [What later changes add](#what-later-changes-add)).
+- **`app.yaml`** gains the feature in `features`. On PostgreSQL, `infra/datasources.yaml` gains `platformSchema: karu_platform` on the data source you imported from, so that Karu's own `karu_*` tables do not land in the legacy schema ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)). The name is `karu_platform` and not `karu` because a database role named `karu` is common, and PostgreSQL's default `search_path` resolves `"$user"` to a schema of that name; Karu then refuses to start. You can rename the schema to any name you like; an entry that already has `platformSchema` is left alone, and SQLite data sources never get one. Both files keep their comments and the rest of their text.
+
+### Edit the result
+
+The import gives you a model that loads and matches the database. It cannot know your intent, so the next edits are yours:
+
+- **Rename entities and fields.** `Customers` becomes `Customer`: change the key in the feature file and in the storage file, and every reference that names it. A reference left behind is an error from `karu validate`:
+
+  ```console
+  $ karu validate .
+  features/sales/sales.app.yaml:30:14: error KARU329: field 'order' names 'Orders', but that is not a built-in type, a named type, an entity or a value object of feature 'Sales'; did you mean 'Order'?
+  1 error(s), 0 warning(s)
+  ```
+
+- **Soft delete.** The import maps a deletion marker as an ordinary field (`cancelledAt`, `isDeleted`). Remove the field and its `columns` entry and give the entity a `softDelete` entry instead (see [Delete strategies](#delete-strategies)): `softDelete: { column: CancelledAt, kind: timestamp }`.
+- **`ignore`.** Drop a field you do not want (`rowVersion`) from the feature file and move its column from `columns` to `ignore: [RowVersion]`. A field you remove from the feature file but leave in `columns` is an error (KARU715).
+- **Value objects.** Fields such as `city` and `country` can be grouped into a value object (`place: { city: City, country: Country }` in the storage file), as in the storage file shown below.
+- **Permissions and the rest.** The import writes no roles, permissions, labels or rules. Add them to the feature file as for any entity, and give a view's key a second look.
+
+Then check the model and the database:
+
+```console
+$ karu validate .
+model is valid
+$ karu db verify .
+mapped tables match the model
+```
+
+`karu db import` exits 0 on success, 1 for a database, model or refusal problem and 2 for a usage error. Every option is in the [CLI reference](../reference/cli.md#db-import).
+
 ## The storage file
 
 `infra/storage/<feature>.yaml` describes the entities of one feature, named after the feature folder. An entity without an entry is managed. This is the whole file of the sample for two entities; every key is explained in [Model files](../reference/model-files.md#the-storage-file).
@@ -43,6 +166,7 @@ The entity itself stays in the feature file, as for any entity (`features/sales/
 - Names keep their letter case. `Customers` and `CustomerID` are quoted in every statement, so mixed-case names work on both databases.
 - `schema` (PostgreSQL only) names a schema other than the connection's default.
 - A column's physical `type` (for example `smallint`, or `timestamp` for a PostgreSQL column without time zone) is optional. `dialect` says which database the types describe.
+- A `char(n)` (or `character(n)`) column of a mapped entity on PostgreSQL is read without its trailing spaces: the database pads a short value to `n` characters, and Karu hands back the value that was stored, so `ALFKI` stays `ALFKI` in the API, in display text, in filters, in the audit trail and in scenarios. Values are written as they are; the database pads them. This applies to mapped entities only and to PostgreSQL only (SQLite does not pad), and only to `char(n)` and `character(n)`, not to `varchar(n)` or `text`. A named SQL query reads the raw column, so it still returns the padding.
 
 ### Complete mappings
 
@@ -116,6 +240,6 @@ The sample declares the role `Clerk` and a development user, so start its runtim
 
 ## What later changes add
 
-Mapped entities have single integer keys. To keep Karu's own `karu_*` tables out of the legacy schema on PostgreSQL, set `platformSchema` on the data source ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)). Planned next: `karu db import`, which writes the mapping from the database; text, uuid and assigned keys; and composite keys on tables that no other table references. Until then, use a view to give such a table a single integer key, and map the view `readOnly`.
+`karu db import` is here (see [Import the model](#import-the-model)). Mapped entities still have single integer keys, so a table with a uuid, text or composite key is left out of the import. To keep Karu's own `karu_*` tables out of the legacy schema on PostgreSQL, set `platformSchema` on the data source ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)); the import does it for you. Planned next: text, uuid and assigned keys, and composite keys on tables that no other table references. When they arrive, the tables the import now leaves out are imported too. Until then, use a view to give such a table a single integer key, and map the view `readOnly`.
 
 Not planned for now: tolerance for legacy value formats, and adopting a mapped table into managed mode. Declare a column with odd values as `string`, clean data with a reviewed SQL script, and keep the table mapped.

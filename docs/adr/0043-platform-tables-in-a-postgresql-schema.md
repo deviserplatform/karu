@@ -36,7 +36,8 @@ keeps every statement explicit.
 
 * `infra/datasources.yaml` accepts `platformSchema: <name>` on a `postgresql` data source (`^[a-z_][a-z0-9_]*$`, not
   `pg_*`). It is refused on SQLite. If it is absent, names stay unqualified, as before. A model with mapped entities
-  and no `platformSchema` gets a warning. `karu db import` (ADR-0044) writes `platformSchema: karu`.
+  and no `platformSchema` gets a warning. `karu db import` (ADR-0044) writes `platformSchema: karu_platform` (amended on 8 December 2026: `karu` collides with
+  a database role named `karu`; see the search-path rule below).
 * `PlatformNames` is the one place that spells platform table and journal names. Every store, query, the registry
   sync and both journals use it. A test fails the build on a platform name in a string literal elsewhere in `src/`.
 * The platform initialization transaction runs `CREATE SCHEMA IF NOT EXISTS` and `SET LOCAL search_path`, so scripts

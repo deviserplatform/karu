@@ -18,6 +18,9 @@ public sealed class MappedBehaviourTests
     [PostgresFact] public void Create_and_update_store_the_mapped_columns() => Run(s => s.Create_and_update_store_the_mapped_columns());
     [PostgresFact] public void Values_outside_the_declared_width_are_refused() => Run(s => s.Values_outside_the_declared_width_are_refused());
     [PostgresFact] public void Every_delete_strategy_gives_the_same_result() => Run(s => s.Every_delete_strategy_gives_the_same_result());
+    [PostgresFact] public void A_fixed_length_code_is_read_without_padding() => Run(s => s.A_fixed_length_code_is_read_without_padding());
+    [PostgresFact] public void A_fixed_length_code_behaves_the_same_on_both_providers() => Run(s => s.A_fixed_length_code_behaves_the_same_on_both_providers());
+    [PostgresFact] public void Varying_text_keeps_its_spaces() => Run(s => s.Varying_text_keeps_its_spaces());
     [PostgresFact] public void A_null_flag_counts_as_live() =>
         Run(s => s.A_null_flag_counts_as_live(), t => t.Replace("is_deleted   boolean NOT NULL DEFAULT false", "is_deleted   boolean", StringComparison.Ordinal));
 }

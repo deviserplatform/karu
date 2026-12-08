@@ -1,0 +1,14 @@
+entities:
+  Orders:
+    fields:
+      customerId: int
+      employeeId: int?
+      orderDate: datetime
+      shipCity: { type: string, max: 30 }
+      cancelledAt: datetime?
+
+  OrderItems:
+    fields:
+      order: Orders
+      productId: int
+      quantity: int

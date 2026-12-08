@@ -1,0 +1,8 @@
+entities:
+  Measures:
+    fields:
+      amount: { type: decimal, precision: 15, scale: 2 }
+      exact: { type: decimal, precision: 10, scale: 2 }
+      loose: { type: decimal, precision: 15, scale: 2 }
+      created: datetime?
+      fixed: { type: string, max: 8 }

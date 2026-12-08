@@ -1,0 +1,25 @@
+entities:
+  OrderItems:
+    fields: {}
+
+  'Null':
+    fields:
+      'true': int?
+
+  OrderItems2:
+    fields:
+      qty: int
+
+  SampleRows:
+    fields:
+      title: { type: string, required: true, max: 60 }
+      code: { type: string, required: true, unique: true, max: 12 }
+      fixed: { type: string, max: 8 }
+      stamp: datetime
+      zoned: datetime?
+      price: { type: decimal, precision: 10, scale: 2 }
+      born: date?
+      active: bool
+      id2: int?
+      deletedAt2: int?
+      plainText: string?

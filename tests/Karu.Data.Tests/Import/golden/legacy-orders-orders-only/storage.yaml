@@ -1,0 +1,12 @@
+dialect: postgresql
+entities:
+  Orders:
+    mode: mapped
+    table: Orders
+    id: { column: OrderID, generate: identity, type: integer }
+    columns:
+      customerId: CustomerID
+      employeeId: EmployeeID
+      orderDate: { column: OrderDate, type: timestamp }
+      shipCity: ShipCity
+      cancelledAt: { column: CancelledAt, type: timestamp }

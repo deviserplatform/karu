@@ -13,7 +13,8 @@ CREATE TABLE "Customers" (
     "ContactName" VARCHAR(30),
     "City"        VARCHAR(30),
     "Country"     VARCHAR(15),
-    "RowVersion"  INTEGER NOT NULL DEFAULT 1
+    "RowVersion"  INTEGER NOT NULL DEFAULT 1,
+    "CustomerCode" CHAR(8)
 );
 
 CREATE TABLE employees (
@@ -63,11 +64,11 @@ INSERT INTO categories (name, description) VALUES
     ('Condiments', 'Sweet and savory sauces, relishes, spreads'),
     ('Produce', NULL);
 
-INSERT INTO "Customers" ("CompanyName", "ContactName", "City", "Country") VALUES
-    ('Alfreds Futterkiste', 'Maria Anders', 'Berlin', 'Germany'),
-    ('Ana Trujillo Emparedados', 'Ana Trujillo', 'Mexico City', 'Mexico'),
-    ('Around the Horn', 'Thomas Hardy', 'London', 'UK'),
-    ('Berglunds snabbkop', 'Christina Berglund', 'Lulea', 'Sweden');
+INSERT INTO "Customers" ("CompanyName", "ContactName", "City", "Country", "CustomerCode") VALUES
+    ('Alfreds Futterkiste', 'Maria Anders', 'Berlin', 'Germany', 'ALFKI'),
+    ('Ana Trujillo Emparedados', 'Ana Trujillo', 'Mexico City', 'Mexico', 'ANATR'),
+    ('Around the Horn', 'Thomas Hardy', 'London', 'UK', 'AROUT'),
+    ('Berglunds snabbkop', 'Christina Berglund', 'Lulea', 'Sweden', 'BERGS');
 
 INSERT INTO employees (first_name, last_name, hired_on) VALUES
     ('Nancy', 'Davolio', '2020-05-01'),

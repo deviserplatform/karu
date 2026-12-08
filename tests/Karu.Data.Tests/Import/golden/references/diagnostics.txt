@@ -1,0 +1,8 @@
+warning: children.child_id: foreign key is not a reference: the column is the key of this entity
+warning: children.code_ref: foreign key is not a reference: it targets column `code`, not the key of `parents`
+warning: children.left_out_id: foreign key is not a reference: target `left_out` is not imported
+warning: children.outside_id: foreign key is not a reference: target `elsewhere` is not imported
+warning: children.pair_a: foreign key is not a reference: it has 2 columns
+warning: children.pair_b: foreign key is not a reference: it has 2 columns
+warning: children.twin_id: foreign key is not a reference: column 'twin_id' is already a reference to `children`
+warning: left_out.code: string key 'code' (type 'character(2)') needs add-record-keys; the table is left out
