@@ -1,0 +1,2 @@
+warning: Orders.CustomerID: foreign key is not a reference: target `Customers` is not imported
+warning: Orders.EmployeeID: foreign key is not a reference: target `employees` is not imported

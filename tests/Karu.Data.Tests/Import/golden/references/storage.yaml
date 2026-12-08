@@ -1,0 +1,22 @@
+dialect: postgresql
+entities:
+  Children:
+    mode: mapped
+    table: children
+    id: { column: child_id, generate: identity, type: integer }
+    columns:
+      parent: { column: parent_id, type: integer }
+      codeRef: code_ref
+      otherRef: other_ref
+      leftOutId: left_out_id
+      outsideId: outside_id
+      pairA: pair_a
+      pairB: pair_b
+      twin: { column: twin_id, type: integer }
+      boss: { column: boss_id, type: integer }
+  Parents:
+    mode: mapped
+    table: parents
+    id: { column: parent_id, generate: identity, type: integer }
+    columns:
+      code: code

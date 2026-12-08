@@ -15,6 +15,7 @@ entities:
       companyName: CompanyName
       contactName: ContactName
       place: { city: City, country: Country }
+      customerCode: { column: CustomerCode, type: char(8) }
     ignore: [RowVersion]
   Employee:
     mode: mapped

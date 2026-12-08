@@ -1,0 +1,15 @@
+entities:
+  Regions:
+    fields:
+      name: string
+
+  SalesView:
+    fields:
+      label: string?
+
+  Tags:
+    fields: {}
+
+  Widgets:
+    fields:
+      label: { type: string, max: 20 }

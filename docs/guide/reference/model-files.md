@@ -77,6 +77,8 @@ entities:
 | `readOnly` | `true`, `false` | The entity is never written. Use it for reference data and views. | `add-storage-mapping` |
 | `ignore` | list of column names | Columns of the table that Karu knows and does not map. | `add-storage-mapping` |
 
+A `char(n)` or `character(n)` column type on a mapped field makes Karu read the value without trailing spaces on PostgreSQL, where the database pads it to `n` characters; writes are unchanged (see [Existing databases](../build/existing-databases.md#the-storage-file)). `karu db import` writes the feature file and this storage file from a live schema ([CLI reference](cli.md#db-import)).
+
 Mapped names match `^[A-Za-z_][A-Za-z0-9_$]*$`, have at most 63 bytes and never start with `karu_` in any letter case (KARU717). A dot is not allowed; the schema goes in `schema`. Mapped names keep their letter case in every statement.
 
 ## Other files

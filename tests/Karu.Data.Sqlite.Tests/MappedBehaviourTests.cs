@@ -14,6 +14,9 @@ public sealed class MappedBehaviourTests : IDisposable
     [Fact] public void Create_and_update_store_the_mapped_columns() => Scenarios().Create_and_update_store_the_mapped_columns();
     [Fact] public void Values_outside_the_declared_width_are_refused() => Scenarios().Values_outside_the_declared_width_are_refused();
     [Fact] public void Every_delete_strategy_gives_the_same_result() => Scenarios().Every_delete_strategy_gives_the_same_result();
+    [Fact] public void A_fixed_length_code_is_read_without_padding() => Scenarios().A_fixed_length_code_is_read_without_padding();
+    [Fact] public void A_fixed_length_code_behaves_the_same_on_both_providers() => Scenarios().A_fixed_length_code_behaves_the_same_on_both_providers();
+    [Fact] public void Varying_text_keeps_its_spaces() => Scenarios().Varying_text_keeps_its_spaces();
     [Fact] public void A_null_flag_counts_as_live() =>
         Scenarios(s => s.Replace("is_deleted   BOOLEAN NOT NULL DEFAULT 0", "is_deleted   BOOLEAN", StringComparison.Ordinal)).A_null_flag_counts_as_live();
 }

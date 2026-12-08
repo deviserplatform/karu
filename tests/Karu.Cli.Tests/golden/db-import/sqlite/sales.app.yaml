@@ -1,0 +1,46 @@
+entities:
+  Customers:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      contactName: { type: string, max: 30 }
+      city: { type: string, max: 30 }
+      country: { type: string, max: 15 }
+      rowVersion: int?
+      customerCode: { type: string, max: 8 }
+
+  Orders:
+    fields:
+      customer: Customers
+      employee: Employees?
+      orderDate: datetime
+      shipCity: { type: string, max: 30 }
+      cancelledAt: datetime?
+
+  Categories:
+    fields:
+      name: { type: string, required: true, unique: true, max: 60 }
+      description: string?
+
+  Employees:
+    fields:
+      firstName: { type: string, required: true, max: 30 }
+      lastName: { type: string, required: true, max: 30 }
+      hiredOn: date?
+
+  OrderItems:
+    fields:
+      order: Orders
+      product: Products
+      quantity: int
+
+  ProductSales:
+    fields:
+      productName: { type: string, max: 40 }
+
+  Products:
+    fields:
+      productName: { type: string, required: true, max: 40 }
+      category: Categories?
+      unitPrice: { type: decimal, precision: 15, scale: 2 }
+      discontinued: bool?
+      isDeleted: bool?

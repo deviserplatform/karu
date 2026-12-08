@@ -1,0 +1,46 @@
+dialect: postgresql
+entities:
+  Gadgets:
+    mode: mapped
+    table: gadgets
+    id: { column: gadget_id, generate: default, type: bigint }
+    columns:
+      label: label
+  LegacyCodes:
+    mode: mapped
+    table: legacy_codes
+    id: { column: code, type: integer }
+    columns:
+      note: note
+    readOnly: true
+  ProductSales:
+    mode: mapped
+    table: product_sales
+    id: { column: product_id, type: bigint }
+    columns:
+      productName: product_name
+      unitsSold: units_sold
+    readOnly: true
+  Regions:
+    mode: mapped
+    table: regions
+    id: { column: region_id, type: integer }
+    columns:
+      name: name
+    readOnly: true
+  Stock:
+    mode: mapped
+    table: stock
+    id: { column: stock_id, generate: identity, type: integer }
+    columns:
+      quantity: quantity
+  Tags:
+    mode: mapped
+    table: tags
+    id: { column: tag_id, generate: identity, type: integer }
+  Widgets:
+    mode: mapped
+    table: widgets
+    id: { column: widget_id, generate: identity, type: integer }
+    columns:
+      label: label

@@ -12,6 +12,7 @@ karu <command>
   migrations check <folder>
   migrate <folder> [--datasource <name>] [--database <file>]
   db verify <folder> [--datasource <name>]
+  db import <folder> --datasource <name> --feature <name> [--schema <s>] [--tables <glob>]... [--dry-run] [--force]
   fmt [--check] <folder>
   --version
 ```
@@ -125,6 +126,76 @@ Data source 'postgres' cannot be reached.
 ```
 
 An unreachable server prints only the data source's name, never the connection string or part of it. `karu db` without `verify`, or `karu db verify` without a folder, is a usage error (exit 2). The runtime runs the same check at startup (see [Databases](../host/databases.md#mapped-tables)).
+
+## db import
+
+```text
+karu db import <folder> --datasource <name> --feature <name> [--schema <s>] [--tables <glob>]... [--dry-run] [--force]
+```
+
+Reads the schema of a data source and writes the feature file (`features/<feature>/<feature>.app.yaml`) and the storage file (`infra/storage/<feature>.yaml`) for it, lists the feature in `app.yaml` and, on PostgreSQL, adds `platformSchema: karu_platform` to the data source in `infra/datasources.yaml`. It only reads the database. The folder must already hold a valid model with `app.yaml` and `infra/datasources.yaml`. The walkthrough is in [Existing databases](../build/existing-databases.md#import-the-model).
+
+| Option | Meaning |
+|---|---|
+| `--datasource <name>` | Required. The data source to read. It must be declared in `infra/datasources.yaml`; `KARU_DATASOURCE` is not consulted. |
+| `--feature <name>` | Required. The feature to write. A lowercase folder name: lowercase letters and digits, separated by single hyphens, starting with a letter. It need not exist yet. |
+| `--schema <name>` | PostgreSQL only: import the tables of this schema. Without it the connection's current schema is read. A SQLite data source has no schemas, and a model that declares any SQLite data source cannot hold `schema:` in its storage files (KARU720), so with `--schema` the import is refused with `the imported model has errors; nothing was written`. |
+| `--tables <pattern>` | Import only the tables and views whose name matches. `*` and `?` are wildcards, matching is case-sensitive, and the option may be repeated (a name that matches any pattern is imported). |
+| `--dry-run` | Print what would be written and write nothing. |
+| `--force` | Overwrite the feature file and the storage file when they exist. |
+
+Each option may be given once (`--tables` excepted). The command checks the model first, refuses existing files before it connects, and builds the result in a scratch copy of the model; only when that model is free of errors does it write anything.
+
+Exit codes follow the common table above:
+
+- **0**: the import succeeded. Warnings do not change the exit code.
+- **1**: a database, model, build or refusal problem: the data source is not declared, its environment variable is not set, the SQLite file does not exist, the database cannot be reached or its schema cannot be read, a file exists and `--force` is missing, nothing was selected, or the imported model has errors.
+- **2**: a usage error: a missing folder, `--datasource` or `--feature`, a missing option value, an unexpected argument, an invalid feature name, or `--schema` with a SQLite data source.
+
+On success, standard output has the findings, one per line, as `warning: <table>.<column>: <message>` or `note: <table>: <message>` (the column part is left out when the finding is about the whole table), then one line per file written and a summary:
+
+```text
+wrote features/<feature>/<feature>.app.yaml
+wrote infra/storage/<feature>.yaml
+wrote app.yaml
+wrote infra/datasources.yaml
+imported <n> of <m> tables and views into feature <feature>
+```
+
+`wrote app.yaml` and `wrote infra/datasources.yaml` appear only when the file changed. `<m>` counts every table and view that was read, including the ones left out; Karu's own `karu_*` tables are among them. With `--dry-run` there are no `wrote` and `imported` lines. After the findings, each changed file is printed as `--- <path>` followed by its full text: the feature file, the storage file, then `app.yaml` and `infra/datasources.yaml` when they would change. Paths are relative to the folder and use `/`.
+
+Failures go to standard error and name the data source, never the connection string or a driver message:
+
+```text
+data source 'nope' is not declared; declared data sources: default
+environment variable <VAR> for data source '<name>' is not set
+Database file '<path>' does not exist; build it first.
+features/sales/sales.app.yaml already exists; use --force to overwrite it
+Data source '<name>' cannot be reached.
+The schema could not be read from data source '<name>'.
+no table or view was selected from data source '<name>'
+the imported model has errors; nothing was written
+```
+
+A model that does not build stops the command before it connects: it prints the errors, then `model has errors; fix them (see karu validate) first`. The same file refusal is also made with `--dry-run`.
+
+```console
+$ karu db import . --datasource default --feature sales
+warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row
+warning: product_sales.units_sold: column 'units_sold' has no declared type; it is ignored
+warning: products.unit_price: column 'unit_price' has type 'REAL' and holds floating-point values; imported as decimal(15, 2)
+wrote features/sales/sales.app.yaml
+wrote infra/storage/sales.yaml
+wrote app.yaml
+imported 7 of 7 tables and views into feature sales
+$ karu db import . --datasource default --feature sales
+features/sales/sales.app.yaml already exists; use --force to overwrite it
+infra/storage/sales.yaml already exists; use --force to overwrite it
+$ karu db import . --datasource default --feature sales --tables 'Cust*' --tables 'invoice*' --dry-run --force
+warning: invoice*: no table or view matches this pattern
+```
+
+The last command prints the files after that line; they are cut here. Check the result with `karu validate` and `karu db verify`. `karu db import` without a folder, `--datasource` or `--feature` is a usage error (exit 2).
 
 ## fmt
 

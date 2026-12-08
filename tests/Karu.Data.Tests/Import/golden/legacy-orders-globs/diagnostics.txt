@@ -1,0 +1,5 @@
+warning: invoice*: no table or view matches this pattern
+warning: Orders.CustomerID: foreign key is not a reference: target `Customers` is not imported
+warning: Orders.EmployeeID: foreign key is not a reference: target `employees` is not imported
+warning: order_items.product_id: foreign key is not a reference: target `products` is not imported
+warning: order_items.product_id: column 'product_id' has type 'bigint'; imported as int, so a value outside the 32-bit range fails to read

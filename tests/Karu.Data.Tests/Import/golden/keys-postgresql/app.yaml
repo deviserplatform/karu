@@ -1,0 +1,28 @@
+entities:
+  Gadgets:
+    fields:
+      label: string?
+
+  LegacyCodes:
+    fields:
+      note: string?
+
+  ProductSales:
+    fields:
+      productName: string?
+      unitsSold: int?
+
+  Regions:
+    fields:
+      name: { type: string, required: true, max: 40 }
+
+  Stock:
+    fields:
+      quantity: int
+
+  Tags:
+    fields: {}
+
+  Widgets:
+    fields:
+      label: { type: string, max: 20 }

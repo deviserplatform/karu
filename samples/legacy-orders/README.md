@@ -5,7 +5,7 @@ A sample of Karu on a database it did not create. Seven entities are mapped to t
 | Entity | Table | What it shows |
 |---|---|---|
 | `Category` | `categories` | `smallint` key (`type: smallint`), unique name, deletes disabled |
-| `Customer` | `Customers` | Mixed-case names, a value object `place` spread over `City` and `Country`, an `ignore`d column, deletes disabled |
+| `Customer` | `Customers` | Mixed-case names, a value object `place` spread over `City` and `Country`, an `ignore`d column, a `char(8)` column (`customerCode`, padded by PostgreSQL and trimmed on read), deletes disabled |
 | `Employee` | `employees` | `readOnly`: reference data that can be read and referenced, never written |
 | `Product` | `products` | Flag soft delete (`is_deleted`; a null flag counts as live) |
 | `Order` | `Orders` | Timestamp soft delete (`CancelledAt`, `timestamp` without time zone) |

@@ -124,6 +124,14 @@ that names the column and its native type.
 | DateTime | `datetime`; `timestamp without time zone` adds `type: timestamp` | `datetime` |
 | Uuid, Binary, Json, Other | ignored | ignored (including view expression columns with no declared type) |
 
+- **SQLite type names (amended during apply after review).** SQLite classifies a declared type by affinity, so
+  `DATETIME2`, `TIME` or `POINT` get numeric or integer affinity while the column keeps text, and a read as `decimal`
+  or `int` fails. On SQLite the Integer row applies only to integer type names (`INT`, `INTEGER`, `TINYINT`,
+  `SMALLINT`, `MEDIUMINT`, `BIGINT`, `UNSIGNED BIG INT`, `INT2`, `INT4`, `INT8`) and the Decimal rows only to
+  `NUMERIC`, `DECIMAL`, `NUMBER` and `MONEY`; every other declared type is ignored with the unsupported-type warning.
+  The same rule picks integer keys, view ids and references. The schema reader keeps its affinity families.
+- **`bigint` (amended during apply after review).** A PostgreSQL `bigint`/`int8` column that is not a key or reference
+  becomes `int` with a warning: the model's `int` is 32 bits, so a larger value fails to read.
 - **Required** = `NOT NULL`, no default, not identity. Optional otherwise. The rule matches `MappedSchemaCheck`
   (an optional field on a `NOT NULL` column needs a default).
 - **Unique** = a unique index without predicate whose only column is this non-key column.
@@ -142,7 +150,9 @@ Decided per table, in this order:
 1. **View.** Read-only; the id is its first column of family Integer, with a warning asking to confirm that it
    identifies one row. No integer column: left out with a warning.
 2. **One primary key column of family Integer.** The default id with `id.column`. `generate: identity` when the column
-   is identity (identity, serial, rowid); `generate: default` when it has another default; otherwise the entity is
+   is identity (identity, serial, rowid); `generate: default` when its default calls a function (`nextval(...)`, an
+   expression such as `(random() * 1000)::bigint`; amended during apply after review: a constant default such as
+   `DEFAULT 0` would give every created row the same key, so it counts as no default); otherwise the entity is
    read-only with a warning that add-record-keys will make assigned integer keys writable.
 3. **One primary key column of another family, or several primary key columns.** Left out (D6).
 4. **No primary key.** A unique index without predicate on one `NOT NULL` integer column (first by index name, ordinal)
@@ -194,7 +204,7 @@ reference. Self-references are references.
 - **Application file.** `entities:` only. Each entity is `Name:` with `fields:`; entities are separated by one blank
   line, as in the samples. A field is short (`int`, `string?`, `Customers`) when it has no extra key; otherwise a flow
   map with keys in the order `type, required, unique, max, precision, scale`
-  (`{ type: string, required: true, unique: true, max: 60 }`). An entity whose only column is its key is `Name: {}`.
+  (`{ type: string, required: true, unique: true, max: 60 }`). An entity whose only column is its key is `Name:` with `fields: {}` (amended during apply, approved by the decision-maker: `Name: {}` fails the build with KARU202, missing `fields`).
 - **Storage file.** `dialect` (the data source's), then `entities:`. Each entry holds, in this order, `mode: mapped`,
   `schema` (only with `--schema`), `table`, `id` (flow map `column, generate, type`), `columns` (one line per field:
   the column name, or `{ column, type }`), `ignore` (flow list in column order), `readOnly: true`. No `delete`,

@@ -1,0 +1,26 @@
+dialect: sqlite
+entities:
+  Regions:
+    mode: mapped
+    table: regions
+    id: { column: region_id }
+    columns:
+      name: name
+    readOnly: true
+  SalesView:
+    mode: mapped
+    table: sales_view
+    id: { column: sale_id }
+    columns:
+      label: label
+    readOnly: true
+  Tags:
+    mode: mapped
+    table: tags
+    id: { column: tag_id, generate: identity }
+  Widgets:
+    mode: mapped
+    table: widgets
+    id: { column: widget_id, generate: identity }
+    columns:
+      label: label

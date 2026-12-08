@@ -19,7 +19,8 @@ public static class DbCommand
     /// <param name="env">Environment lookup for the data source; null reads the process environment.</param>
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr, Func<string, string?>? env = null)
     {
-        if (args.Length == 0 || args[0] != "verify") return UsageError(stderr, "db needs a subcommand: verify");
+        if (args.Length > 0 && args[0] == "import") return DbImportCommand.Run(args[1..], stdout, stderr, env);
+        if (args.Length == 0 || args[0] != "verify") return UsageError(stderr, "db needs a subcommand: verify or import");
         string? folder = null, datasource = null;
         for (var i = 1; i < args.Length; i++)
         {
@@ -89,7 +90,7 @@ public static class DbCommand
         }
     }
 
-    private static int UsageError(TextWriter stderr, string message)
+    internal static int UsageError(TextWriter stderr, string message)
     {
         stderr.WriteLine(message);
         stderr.WriteLine(Program.Usage);

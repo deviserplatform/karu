@@ -46,13 +46,13 @@ Files:
   "ignored" with the warning text).
 - Tests: new `tests/Karu.Data.Tests/Import/ImportNamesTests.cs`, `tests/Karu.Data.Tests/Import/ImportTypesTests.cs`.
 
-- [ ] 1.1 Names. Table-driven tests: `order_items` → `OrderItems`, `Customers` → `Customers`, `ORDERS` → `Orders`,
+- [x] 1.1 Names. Table-driven tests: `order_items` → `OrderItems`, `Customers` → `Customers`, `ORDERS` → `Orders`,
       `HTTPStatus` → `HttpStatus`, `CompanyName` → `companyName`, `unit_price` → `unitPrice`, `CustomerID` →
       `customerId`, `address2` → `address2`, `2020_sales` → `Table2020Sales` (warning), `$$` → `Table` (warning);
       reference stripping `CustomerID` → `customer`, `category_id` → `category`, `ORDER_ID` → `order`, `paid` →
       `paid`, `id` → `id`; suffixing `OrderItems`, `OrderItems2`, `OrderItems3`; reserved `id` → `id2`, `deletedAt` →
       `deletedAt2`. Covers the "Imported names" scenarios.
-- [ ] 1.2 Types. Tests for every row of the D4 table on both dialects, with native types as each introspector reports
+- [x] 1.2 Types. Tests for every row of the D4 table on both dialects, with native types as each introspector reports
       them (`character varying(40)`, `character(8)`, `numeric(10,2)`, `numeric`, `money`, `real`,
       `timestamp without time zone`, `timestamp with time zone`, `uuid`, `jsonb`, `bytea`; SQLite `VARCHAR(40)`,
       `CHAR(8)`, `REAL`, `NUMERIC`, `BOOLEAN`, `TIMESTAMP`, `BLOB`, empty). Check the required rule (`NOT NULL`,
@@ -74,13 +74,13 @@ Files:
   `tests/Karu.Data.Tests/Import/golden/<case>/{app.yaml,storage.yaml,diagnostics.txt}`, built from hand-written
   `DatabaseSchema` values (no database).
 
-- [ ] 2.1 Keys and views. Cases: identity key (PostgreSQL `integer`, `type: integer`; SQLite rowid, no `type`), `default`
+- [x] 2.1 Keys and views. Cases: identity key (PostgreSQL `integer`, `type: integer`; SQLite rowid, no `type`), `default`
       key, assigned integer key (read-only, add-record-keys warning, no `generate`), uuid key, `char(2)` key and
       composite key (left out with the D6 warnings), no key with a single integer unique index (read-only on it), no
       key at all (left out), a view keyed by its first integer column (warning), a view without an integer column (left
-      out), a key-only table (`Name: {}`), a `karu_user` table (left out, note), a table with triggers (note). Covers
+      out), a key-only table (`fields: {}`), a `karu_user` table (left out, note), a table with triggers (note). Covers
       the "Keys of imported tables", "Tables that cannot be mapped yet" and "Views and triggers" scenarios.
-- [ ] 2.2 Fields and references. Cases: the legacy-orders tables as hand-built PostgreSQL and SQLite schemas (references
+- [x] 2.2 Fields and references. Cases: the legacy-orders tables as hand-built PostgreSQL and SQLite schemas (references
       `customer: Customers`, `employee: Employees?`, `category: Categories?` with `type: smallint` on PostgreSQL),
       foreign key to a table outside the globs, to a left-out table, to a non-key column, two-column foreign key (plain
       fields, warnings), self-reference, two foreign keys on one column, unique index → `unique: true`, ignored
@@ -88,10 +88,10 @@ Files:
       `Naming.MappedNameProblem`, `char(8)` with `type: character(8)`, `timestamp` with `type: timestamp`, `--schema`
       writing `schema:`, globs `order*` and `Orders` and a glob matching nothing (warning). Covers "Table globs",
       "Required and unique fields", "References from foreign keys", "Complete storage entries".
-- [ ] 2.3 Output properties. For every golden: `ModelFormatter.Format(text, Application|Storage)` returns the text
+- [x] 2.3 Output properties. For every golden: `ModelFormatter.Format(text, Application|Storage)` returns the text
       unchanged; the two files plus a minimal `app.yaml`/`infra/datasources.yaml` in a temp folder build with
-      `MetamodelBuilder.Build` without errors; importing the same schema with its tables and columns given in reverse
-      order yields byte-identical text and diagnostics (ordering, D8). Covers "Stable, formatted output" for the pure
+      `MetamodelBuilder.Build` without errors; importing the same schema with its tables, foreign keys and indexes given in reverse
+      order (amended during apply: fields follow column order by design, so columns are not reversed) yields byte-identical text and diagnostics (ordering, D8). Covers "Stable, formatted output" for the pure
       part.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && dotnet build Karu.slnx && dotnet test tests/Karu.Data.Tests --filter "FullyQualifiedName~Import"`,
@@ -112,19 +112,19 @@ Files:
   `DbVerifyCommandTests.cs`), and `tests/Karu.Cli.Tests/DbVerifyCommandTests.cs` only where it pins the old
   subcommand message or usage text (line 162 and any `needs a subcommand` assertion).
 
-- [ ] 3.1 Edits. `AddFeature` on `features: []`, `[a]`, a block list with a comment, an already listed feature;
+- [x] 3.1 Edits. `AddFeature` on `features: []`, `[a]`, a block list with a comment, an already listed feature;
       `AddPlatformSchema` on a flow entry with a comment above it, a block entry, an entry that has one, a SQLite entry.
       Each result keeps every other line byte for byte and is a fixed point of `ModelFormatter.Format`. Covers
       "PostgreSQL data source without platform schema".
-- [ ] 3.2 Usage and selection. Verify "Missing data source option", "Missing feature option", "Schema on SQLite", "Unknown subcommand",
+- [x] 3.2 Usage and selection. Verify "Missing data source option", "Missing feature option", "Schema on SQLite", "Unknown subcommand",
       "Undeclared data source", "Invalid feature name", "Empty starter model" (check that a model with `features: []`
       builds; if the builder refuses it, stop and report rather than changing the builder), "Nothing matched", and
       that `karu db verify` behaves as before.
-- [ ] 3.3 Writing. Verify "Existing files refused" (folder byte-identical afterwards, checked by hashing every file),
+- [x] 3.3 Writing. Verify "Existing files refused" (folder byte-identical afterwards, checked by hashing every file),
       "Force overwrites", "Generated model fails to build" (an `app.yaml` `types:` entry named like a generated entity;
       nothing written, the temp copy removed), "Dry run of the fixture" (folder unchanged, `--- <path>` blocks on
       stdout), and the summary and `wrote` lines of D10.
-- [ ] 3.4 Secrets. Verify "Unreachable server during import": data source `postgres` with
+- [x] 3.4 Secrets. Verify "Unreachable server during import": data source `postgres` with
       `Host=localhost;Port=1;Username=u;Password=s3cr3t-import;Database=d` in its variable; exit 1, the D10 message,
       and neither stdout nor stderr contains `s3cr3t-import`, `Port=1` or `Username=u`.
 
@@ -143,17 +143,18 @@ Files:
   them from the source tree as other Karu.Cli.Tests fixtures do.
 - `src/Karu.Data/Import/*` or `src/Karu.Cli/DbImportCommand.cs` only for fixes the fixtures reveal; report each fix.
 
-- [ ] 4.1 SQLite. A starter folder (`app.yaml` with `features: []`, `default` SQLite data source on a file built from
+- [x] 4.1 SQLite. A starter folder (`app.yaml` with `features: []`, `default` SQLite data source on a file built from
       `samples/legacy-orders/fixtures/sqlite.sql`, plus a `postgres` entry whose variable is unset). Import with
       `--datasource default --feature sales`; compare with the goldens; run `karu validate`, `karu fmt --check` and
       `karu db verify` on the folder (all exit 0, verify with no `error` line); import again into a second starter
       and compare byte for byte. Verify "SQLite fixture round trip", "Run twice", "Fixed-length code" (SQLite form).
-- [ ] 4.2 PostgreSQL (`[PostgresFact]`). Load `fixtures/postgresql.sql` into `PgSchema`, import with
-      `--datasource postgres --schema <PgSchema.Name> --feature sales`, compare with the goldens after replacing the
+- [x] 4.2 PostgreSQL (`[PostgresFact]`). Load `fixtures/postgresql.sql` into `PgSchema`, import into a starter whose only
+      data source is `default` on PostgreSQL (amended during apply: a model declaring a SQLite data source refuses
+      `schema:`, KARU720) with `--datasource default --schema <PgSchema.Name> --feature sales`, compare with the goldens after replacing the
       schema name, and run `karu db verify` (no `error` line). Verify "PostgreSQL fixture round trip", "Identity key",
       "Timestamp without time zone", "Reference column type on PostgreSQL", "Product sales view", and that
       `datasources.yaml` gained `platformSchema: karu_platform`.
-- [ ] 4.3 Sample comparison (D13), on both dialects: load the committed sample's metamodel and the imported one, and
+- [x] 4.3 Sample comparison (D13), on both dialects: load the committed sample's metamodel and the imported one, and
       assert per sample entity the same table and id column, every sample column listed or ignored in the import, and
       every sample reference column an import reference to the same table. Assert the known differences of D13
       explicitly, so a later change to either side fails the test.
@@ -181,18 +182,18 @@ Files:
   both `SchemaIntrospectorTests.cs` if they count columns, `web/e2e/brownfield.spec.ts` only if it lists Customer
   columns).
 
-- [ ] 5.1 Derivation. `FixedLength` is true for `char(8)`, `CHARACTER(8)`, ` character ( 8 ) `; false for
+- [x] 5.1 Derivation. `FixedLength` is true for `char(8)`, `CHARACTER(8)`, ` character ( 8 ) `; false for
       `character varying(8)`, `varchar(8)`, `char`, `bpchar`, `text`, null. The metamodel JSON of `samples/backoffice` and
       `samples/legacy-orders` is unchanged apart from the new field.
-- [ ] 5.2 Converter. `FromDb` trims trailing spaces (only spaces) for a String field with `FixedLength`, keeps them
+- [x] 5.2 Converter. `FromDb` trims trailing spaces (only spaces) for a String field with `FixedLength`, keeps them
       otherwise, and leaves Enum and other types alone; `ToDb` and `ToQueryParameter` are unchanged. Verify "Varying
       text keeps its spaces" and "Managed entity unchanged" (a code-built managed entity on `PgSchema`).
-- [ ] 5.3 Sample and parity. With the new column, verify "Padded code read on PostgreSQL" (the stored value is padded:
+- [x] 5.3 Sample and parity. With the new column, verify "Padded code read on PostgreSQL" (the stored value is padded:
       `SELECT octet_length("CustomerCode")` is 8) and "Same value on both providers" (create `BLAUS`, read, equality
       filter, `contains` filter `LAU`, sort by `customerCode`) through the shared mapped behaviour tests; `karu db
       verify samples/legacy-orders` on a SQLite database rebuilt from the fixture exits 0; the mapped-schema-check
       scenario "Fixture matches the sample" still holds on both providers.
-- [ ] 5.4 Frontend gate (the only browser group of wave 1): `cd web && npm ci && npm run build && npx playwright test`
+- [x] 5.4 Frontend gate (the only browser group of wave 1): `cd web && npm ci && npm run build && npx playwright test`
       passes; fix `web/e2e/brownfield.spec.ts` only if a Customer column assertion fails.
 
 Test: `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && dotnet build Karu.slnx && dotnet test tests/Karu.Metamodel.Tests --filter "FullyQualifiedName~FixedLength" && dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~ValueConverter|FullyQualifiedName~MappedBehaviour|FullyQualifiedName~SchemaIntrospector|FullyQualifiedName~MappedSchemaCheck" && dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~MappedBehaviour|FullyQualifiedName~SchemaIntrospector|FullyQualifiedName~MappedSchemaCheck" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~LegacyOrders|FullyQualifiedName~Mapped"`,
@@ -214,7 +215,7 @@ Files:
 - `docs/guide/reference/model-files.md`: in "The storage file", that `char(n)` types are read trimmed on PostgreSQL and
   that `karu db import` writes these files.
 
-- [ ] 6.1 Run every command of the walkthrough on a scratch copy and paste the real output; check that each message
+- [x] 6.1 Run every command of the walkthrough on a scratch copy and paste the real output; check that each message
       quoted in the docs matches design D10 and the import diagnostics; no page prints a connection string.
 
 Test: the backend gate (docs only; confirms nothing else moved).
@@ -223,11 +224,11 @@ Test: the backend gate (docs only; confirms nothing else moved).
 
 Dependencies: after groups 4 and 6.
 
-- [ ] 7.1 Run the full gate with `KARU_TEST_POSTGRES` set and confirm no PostgreSQL test was skipped:
+- [x] 7.1 Run the full gate with `KARU_TEST_POSTGRES` set and confirm no PostgreSQL test was skipped:
       `export PATH=$HOME/.dotnet:$PATH && export KARU_TEST_POSTGRES="Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu" && openspec validate add-db-import && dotnet build Karu.slnx && dotnet test Karu.slnx && dotnet run --project src/Karu.Cli -- validate samples/backoffice && dotnet run --project src/Karu.Cli -- validate samples/legacy-orders && (cd web && npm ci && npm run build && npx playwright test)`.
-- [ ] 7.2 Confirm greenfield is byte-identical: `git diff --stat origin/main -- samples/backoffice tests/*/golden src/Karu.Data.*/migrations`
+- [x] 7.2 Confirm greenfield is byte-identical: `git diff --stat origin/main -- samples/backoffice tests/*/golden src/Karu.Data.*/migrations`
       shows no changed file.
-- [ ] 7.3 By hand: import the SQLite fixture into an empty starter folder, run `karu validate` and `karu db verify` on
+- [x] 7.3 By hand: import the SQLite fixture into an empty starter folder, run `karu validate` and `karu db verify` on
       it, and start the runtime on it. On PostgreSQL, open a customer of the sample with a `customerCode` and check the
       value shows without padding.
 

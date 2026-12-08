@@ -25,6 +25,7 @@ public static class Program
           migrations check <folder>                                   Exit 1 naming each difference between the model, its snapshot and every declared dialect's scripts; writes nothing
           migrate <folder> [--datasource <name>] [--database <file>]  Apply pending migration scripts to the data source
           db verify <folder> [--datasource <name>]                    Compare the mapped tables with the data source's schema; writes nothing
+          db import <folder> --datasource <name> --feature <name> [--schema <s>] [--tables <glob>]... [--dry-run] [--force]  Write a feature's application and storage files from the data source's schema
           fmt [--check] <folder>                                      Rewrite the model files in the model style; --check writes nothing and exits 1 naming each file that would change
           --version                                                   Print the Karu version
 
@@ -32,6 +33,7 @@ public static class Program
         migrate uses the data source named by --datasource, else KARU_DATASOURCE, else default;
         --database overrides the file of a sqlite data source.
         db verify prints one line per finding (error, warning, note) and exits 1 on any error; it uses the data source as migrate does.
+        db import lists the feature in app.yaml, refuses existing feature files without --force and writes nothing with --dry-run.
         fmt keeps every comment and the order of keys, and writes nothing when the formatted model would load differently.
         """;
 

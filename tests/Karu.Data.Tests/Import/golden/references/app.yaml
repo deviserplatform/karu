@@ -1,0 +1,16 @@
+entities:
+  Children:
+    fields:
+      parent: Parents
+      codeRef: int?
+      otherRef: int?
+      leftOutId: int?
+      outsideId: int?
+      pairA: int?
+      pairB: int?
+      twin: Children?
+      boss: Children?
+
+  Parents:
+    fields:
+      code: { type: string, required: true, unique: true, max: 10 }

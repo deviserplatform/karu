@@ -1,0 +1,64 @@
+dialect: sqlite
+entities:
+  Customers:
+    mode: mapped
+    table: Customers
+    id: { column: CustomerID, generate: identity }
+    columns:
+      companyName: CompanyName
+      contactName: ContactName
+      city: City
+      country: Country
+      rowVersion: RowVersion
+      customerCode: { column: CustomerCode, type: CHAR(8) }
+  Orders:
+    mode: mapped
+    table: Orders
+    id: { column: OrderID, generate: identity }
+    columns:
+      customer: CustomerID
+      employee: EmployeeID
+      orderDate: OrderDate
+      shipCity: ShipCity
+      cancelledAt: CancelledAt
+  Categories:
+    mode: mapped
+    table: categories
+    id: { column: category_id, generate: identity }
+    columns:
+      name: name
+      description: description
+  Employees:
+    mode: mapped
+    table: employees
+    id: { column: employee_id, generate: identity }
+    columns:
+      firstName: first_name
+      lastName: last_name
+      hiredOn: hired_on
+  OrderItems:
+    mode: mapped
+    table: order_items
+    id: { column: order_item_id, generate: identity }
+    columns:
+      order: order_id
+      product: product_id
+      quantity: quantity
+  ProductSales:
+    mode: mapped
+    table: product_sales
+    id: { column: product_id }
+    columns:
+      productName: product_name
+    ignore: [units_sold]
+    readOnly: true
+  Products:
+    mode: mapped
+    table: products
+    id: { column: product_id, generate: identity }
+    columns:
+      productName: product_name
+      category: category_id
+      unitPrice: unit_price
+      discontinued: discontinued
+      isDeleted: is_deleted

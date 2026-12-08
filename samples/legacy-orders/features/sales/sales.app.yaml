@@ -15,6 +15,7 @@ entities:
       companyName: { type: string, required: true, max: 40 }
       contactName: { type: string, max: 30 }
       place: Place?
+      customerCode: { type: string, max: 8 }
 
   Employee:
     fields:

@@ -57,7 +57,7 @@ public sealed class PostgreSqlValueConverter : IValueConverter
                 FieldType.Int => stored switch { int i => i, short sh => (int)sh, long l => checked((int)l), _ => throw Unexpected(stored) },
                 FieldType.Decimal => stored is decimal d ? AtScale(d, field.Scale) : throw Unexpected(stored),
                 FieldType.Bool => stored is bool b ? b : throw Unexpected(stored),
-                FieldType.String => stored as string ?? throw Unexpected(stored),
+                FieldType.String => stored is string text ? (field.FixedLength ? text.TrimEnd(' ') : text) : throw Unexpected(stored),
                 FieldType.Enum => stored is string s && field.EnumValues.Contains(s) ? s : throw Unexpected(stored),
                 FieldType.Date => stored switch
                 {
