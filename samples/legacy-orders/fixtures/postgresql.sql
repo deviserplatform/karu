@@ -50,6 +50,14 @@ CREATE TABLE order_items (
     quantity      smallint NOT NULL
 );
 
+CREATE TABLE order_details (
+    order_id   integer NOT NULL REFERENCES "Orders" ("OrderID"),
+    product_id bigint NOT NULL REFERENCES products (product_id),
+    quantity   smallint NOT NULL,
+    removed_at timestamp,
+    PRIMARY KEY (order_id, product_id)
+);
+
 CREATE TABLE shippers (
     shipper_id   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     company_name varchar(40) COLLATE "C" NOT NULL,
@@ -103,6 +111,16 @@ INSERT INTO "Orders" ("CustomerID", "EmployeeID", "OrderDate", "ShipCity", "Canc
     (1, NULL, '2024-03-15 16:45:00.000', 'Berlin', '2024-03-16 08:00:00.000');
 
 INSERT INTO order_items (order_id, product_id, quantity) VALUES
+    (1, 1, 2),
+    (1, 2, 1),
+    (2, 3, 5),
+    (2, 1, 3),
+    (3, 4, 1),
+    (3, 5, 2),
+    (4, 2, 4),
+    (4, 6, 1);
+
+INSERT INTO order_details (order_id, product_id, quantity) VALUES
     (1, 1, 2),
     (1, 2, 1),
     (2, 3, 5),

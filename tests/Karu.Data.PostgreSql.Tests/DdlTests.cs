@@ -100,4 +100,36 @@ public class DdlTests
         Assert.Equal("INSERT INTO \"catalogue_product\" DEFAULT VALUES RETURNING \"id\"",
             p.Writes.Insert(Product(), new Dictionary<string, object?>()).Sql);
     }
+
+    /// <summary>add-composite-keys (fix): a managed composite-keyed entity (OrderLine, key: [order, product]); the
+    /// generated CREATE TABLE must carry a composite PRIMARY KEY so duplicate keys are rejected at the database, not
+    /// only by the save pipeline.</summary>
+    internal static EntityDef ManagedOrderLine()
+    {
+        var order = new FieldDef("order", FieldType.Ref, Naming.ReferenceColumn("order"), Label.ForField("sales", "OrderLine", "order"),
+            required: true, target: new ReferenceTarget("Catalogue.Brand", "catalogue_brand"));
+        var product = Field("product", FieldType.Int);
+        var quantity = Field("quantity", FieldType.Int);
+        return new("sales", "OrderLine", [order, product, quantity], key: KeyDef.Composite([order, product]));
+    }
+
+    [Fact]
+    public void Composite_key_create_table_has_a_primary_key_on_both_columns_without_a_server()
+    {
+        var actual = Render(new PostgreSqlProvider(null), ManagedOrderLine());
+        Assert.Contains("PRIMARY KEY (\"order_id\", \"product\")", actual);
+    }
+
+    [PostgresFact]
+    public void Composite_key_primary_key_is_enforced_on_a_real_database()
+    {
+        using var schema = new PgSchema();
+        using var c = schema.Open();
+        Exec(c, Render(schema.Provider, Brand()));
+        Exec(c, "INSERT INTO catalogue_brand (name) VALUES ('Acme')");
+        Exec(c, Render(schema.Provider, ManagedOrderLine()));
+        const string insert = "INSERT INTO sales_order_line (order_id, product, quantity) VALUES (1, 1, 1)";
+        Exec(c, insert);
+        Assert.ThrowsAny<System.Data.Common.DbException>(() => Exec(c, insert));
+    }
 }

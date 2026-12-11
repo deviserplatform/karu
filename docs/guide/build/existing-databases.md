@@ -8,7 +8,7 @@ The examples come from `samples/legacy-orders`, an order system with mixed-case 
 
 Map an entity when its table exists and you cannot or should not move it. Keep an entity managed (the default) when Karu may own the table: managed tables get the platform `id` and `deletedAt` columns, migrations and a partial unique index per unique field. One feature may mix both, and a managed entity may reference a mapped one (its foreign key points at the mapped table's schema, name and key column).
 
-A mapped entity needs a single key column: an integer, a uuid or text (see [Keys](#keys)). Composite keys are not supported yet; they come with a later change.
+A mapped entity needs a key: one column holding an integer, a uuid or text, or two or more columns on a table that no other table references (see [Keys](#keys)).
 
 ## Import the model
 
@@ -117,7 +117,9 @@ Every line before `wrote` is a finding about the database, not about the model, 
   | text (`text`, `varchar(n)`, `char(n)`; SQLite `TEXT`, `VARCHAR(n)`, `CHAR(n)`) | `id: { type: string, assigned: true, max: <n> }` | no `generate` |
 
   An assigned key is writable: a client sends it on create (see [Keys](#keys)). A foreign key to an imported table becomes a reference of the target's key type (`customer: Customers`, `employee: Employees?` when the column is nullable, `shipper: Shippers?` for a uuid key). A table that has no primary key but a unique, non-null integer column uses that column and is imported `readOnly`, with a warning.
-- **A table whose key Karu cannot use** (a composite key, a key of another type such as a timestamp or a decimal, or no column that identifies one row) is left out and a warning says why, for example `composite primary key (...) needs add-composite-keys; the table is left out`. Such a table is still counted in the `m` of `imported <n> of <m> tables and views`. Composite keys come later (see [What later changes add](#what-later-changes-add)).
+- **A composite primary key.** A table whose primary key has several columns is imported with `key: [...]` on the entity, in the order of the key columns, and no `id` entry in the storage file; each key column is an ordinary field and column. A foreign key among the key columns becomes a reference (`key: [order, product]` for `order_details`), any other key column a plain field (`key: [orderId, productId]` when the targets are not imported). A key part must be an integer, a uuid or text column; a table with another kind of key part is left out with a warning. See [Keys](#composite-keys).
+  - **Referenced composite keys.** A composite key that another imported table's foreign key points at cannot be referenced yet. The table is imported `readOnly` with a warning, and the referencing table gets plain fields instead of a reference.
+- **A table whose key Karu cannot use** (a key of another type such as a timestamp or a decimal, or no column that identifies one row) is left out and a warning says why, for example `warning: ticks.at: timestamp key 'at' (type 'TIMESTAMP') cannot be mapped; the table is left out`. Such a table is still counted in the `m` of `imported <n> of <m> tables and views`.
 - **SQLite has no uuid column type.** A `TEXT` key is imported as a string key, even when its default writes a uuid, so the `shippers` table of the sample imports as `id: { type: string, assigned: true, max: 255 }` on SQLite and as `id: uuid` with `generate: default` on PostgreSQL. To get the uuid key on SQLite, change the entity to `id: uuid` and the storage entry to `generate: default` by hand, as `samples/legacy-orders` does.
 - **`app.yaml`** gains the feature in `features`. On PostgreSQL, `infra/datasources.yaml` gains `platformSchema: karu_platform` on the data source you imported from, so that Karu's own `karu_*` tables do not land in the legacy schema ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)). The name is `karu_platform` and not `karu` because a database role named `karu` is common, and PostgreSQL's default `search_path` resolves `"$user"` to a schema of that name; Karu then refuses to start. You can rename the schema to any name you like; an entry that already has `platformSchema` is left alone, and SQLite data sources never get one. Both files keep their comments and the rest of their text.
 
@@ -243,7 +245,89 @@ The pairing is checked when the model loads: an assigned id with `generate: defa
 - **`char(n)` keys** (`character(n)` on PostgreSQL) are read without the padding the database adds, as `char(n)` fields are, so a `char(8)` key stored as `ALFKI   ` is `ALFKI` in the API and in references. The import writes `max: n` for it.
 - **Assigned keys** are sent in the create body (`{ "id": "N/1,X", "description": "North one" }`) and cannot be changed afterwards. A key that already exists is 422 `unique`. A generated key sent in a body is 422 `readOnly`. [Entities and fields](entities-and-fields.md#ids) lists every message.
 - **References** to a uuid or string key hold that kind of key, and their column must have the same type as the target's key.
-- **Composite keys** are not supported yet.
+- **Composite keys** are described [below](#composite-keys).
+
+#### Composite keys
+
+A table whose primary key has two or more columns, such as `order_details (order_id, product_id)`, is mapped with `key:` instead of `id:`. The key fields are ordinary fields of the entity, listed in the order of the key; the storage file has no `id` entry, and each key field has a normal column entry. The sample's `OrderDetail` is a child of `Order`:
+
+```yaml
+# features/sales/sales.app.yaml
+entities:
+  Order:
+    aggregate: true
+    fields:
+      customer: Customer
+      employee: Employee?
+      orderDate: datetime
+      shipCity: { type: string, max: 30 }
+    children:
+      details: OrderDetail
+
+  OrderDetail:
+    key: [order, product]
+    fields:
+      order: Order
+      product: Product
+      quantity: { type: int, required: true, min: 1 }
+```
+
+```yaml
+# infra/storage/sales.yaml
+  OrderDetail:
+    mode: mapped
+    table: order_details
+    columns:
+      order: order_id
+      product: product_id
+      quantity: quantity
+    softDelete: { column: removed_at, kind: timestamp, type: timestamp }
+```
+
+- **Key parts** are integer, uuid or string fields, or references to an entity with a single key. Every part is given by the client on create and cannot be changed afterwards (422 `readOnly`). An entity declares `id:` or `key:`, not both (KARU342).
+- **A composite-keyed entity is a leaf.** No other entity references it, it owns no children, and it takes no approval rules. It is either a root of its own or, as here, a child of a single-key root, where the key part that references the root is the owner.
+- **In the API** a record has no `id`. A child such as `OrderDetail` is saved and read through its root: `GET /api/data/sales/Order/1` answers `"details":[{"product":{"id":1,"display":"Chai"},"quantity":2},{"product":{"id":2,"display":"Chang"},"quantity":1}]`, and a `PUT` of the order with a `details` array adds the lines it names, updates the ones it repeats and removes the ones it leaves out, each line matched by both key columns. Asking for `/api/data/sales/OrderDetail/1,2` directly answers 404 `sales/OrderDetail is read through sales/Order.`
+- **The check** requires the table's primary key, or a unique index, to cover exactly the key columns in the key's order. With the primary key dropped from `order_details`, `karu db verify` prints:
+
+  ```text
+  error Sales.OrderDetail order_details.order_id: Sales.OrderDetail: key columns (order_id, product_id) of order_details do not identify one row; they are neither the primary key nor covered by a unique index in that order; the table has no primary key and no unique index
+  1 error(s) in the mapped tables of data source 'default'
+  ```
+
+- **Import.** A composite primary key that no other table references is imported as `key:`. Importing only `order_details` from the sample fixture (`karu db import <folder> --datasource default --feature sales --tables order_details`) prints
+
+  ```text
+  warning: order_details.order_id: foreign key is not a reference: target `Orders` is not imported
+  warning: order_details.product_id: foreign key is not a reference: target `products` is not imported
+  wrote features/sales/sales.app.yaml
+  wrote infra/storage/sales.yaml
+  wrote app.yaml
+  imported 1 of 10 tables and views into feature sales
+  ```
+
+  and writes
+
+  ```yaml
+  # features/sales/sales.app.yaml
+  entities:
+    OrderDetails:
+      key: [orderId, productId]
+      fields:
+        orderId: int
+        productId: int
+        quantity: int
+        removedAt: datetime?
+  ```
+
+  Import all of the fixture and the foreign keys become references: `key: [order, product]` with `order: Orders` and `product: Products`. When another table has a foreign key to a composite key (here a `detail_notes` table with a foreign key to `order_details (order_id, product_id)`), the import cannot make that a reference and says so:
+
+  ```text
+  warning: detail_notes.order_id: foreign key is not a reference: target `order_details` has the composite key (order_id, product_id), which cannot be referenced yet
+  warning: detail_notes.product_id: foreign key is not a reference: target `order_details` has the composite key (order_id, product_id), which cannot be referenced yet
+  warning: order_details: composite key (order_id, product_id) cannot be referenced yet and is referenced by detail_notes; the entity is read-only
+  ```
+
+  The referenced table is written with `readOnly: true`, and `detail_notes` keeps `orderId` and `productId` as plain `int` fields.
 
 ### Uniqueness
 
@@ -300,6 +384,6 @@ The sample declares the role `Clerk` and a development user, so start its runtim
 
 ## What later changes add
 
-`karu db import` is here (see [Import the model](#import-the-model)), and mapped entities may have integer, uuid and text keys, generated or assigned (see [Keys](#keys)). To keep Karu's own `karu_*` tables out of the legacy schema on PostgreSQL, set `platformSchema` on the data source ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)); the import does it for you. Planned next: composite keys on tables that no other table references. When they arrive, the tables the import now leaves out for a composite key are imported too. Until then, use a view to give such a table a single key, and map the view `readOnly`.
+`karu db import` is here (see [Import the model](#import-the-model)), and mapped entities may have integer, uuid and text keys, generated or assigned, or a composite key (see [Keys](#keys)). To keep Karu's own `karu_*` tables out of the legacy schema on PostgreSQL, set `platformSchema` on the data source ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)); the import does it for you. Composite keys on tables that no other table references are mapped too (see [Composite keys](#composite-keys)). A composite key that another table references cannot be referenced yet: use a view that gives the table a single key and map the view `readOnly`.
 
 Not planned for now: tolerance for legacy value formats (for example upper-case uuids on SQLite), and adopting a mapped table into managed mode. Declare a column with odd values as `string`, clean data with a reviewed SQL script, and keep the table mapped.

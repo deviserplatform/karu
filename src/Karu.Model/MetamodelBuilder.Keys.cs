@@ -44,4 +44,15 @@ public static partial class MetamodelBuilder
             : FieldDef.ForMappedId(column, map.IdType, type);
         return (new KeyDef([mappedField], KeySource.Declared, type, assigned, map.Storage.KeyGeneration, declaration.Max), mappedField);
     }
+
+    /// <summary>The composite key of an entity from its <c>key: [a, b]</c> (add-composite-keys design D6): each named field of
+    /// <paramref name="defs"/>, in key order, as <see cref="KeyDef.Composite"/>. Null when the entity declares no <c>key:</c>.
+    /// <see cref="KeyRules"/> has refused every unsupported declaration; the guards here refuse only an unvalidated one.</summary>
+    static KeyDef? BuildCompositeKey(YMap node, IReadOnlyList<FieldDef> defs)
+    {
+        if (node["key"] is not YSeq names) return null;
+        var parts = names.Items.Select(item => defs.FirstOrDefault(f => f.Name == (item as YScalar)?.Value)
+            ?? throw new InvalidOperationException($"Unvalidated composite key part '{(item as YScalar)?.Value}'")).ToArray();
+        return KeyDef.Composite(parts);
+    }
 }

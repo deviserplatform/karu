@@ -111,7 +111,10 @@ static class AggregateRules
         if (entity.KeyOf("aggregate") is { } aggregate && entity.KeyOf("children") == null && IsTrue(entity["aggregate"]))
             diags.Add(Diagnostic.Error(aggregate, Codes.ChildCollectionInvalid, $"child entity '{name.Value}' cannot own children"));
         var ownerField = OwnerField(owner.Root);
-        if ((entity["fields"] as YMap)?.KeyOf(ownerField) is { } clash)
+        // A composite child may name the reference to its root as a key part: that part is the owner (add-composite-keys).
+        var ownerIsKeyPart = (entity["key"] as YSeq)?.Items.OfType<YScalar>().Any(k => k.Value == ownerField) == true
+            && ((entity["fields"] as YMap)?[ownerField] as YMap)?["ref"] is YScalar ownerRef && ownerRef.Value.Split('.')[^1] == owner.Root;
+        if (!ownerIsKeyPart && (entity["fields"] as YMap)?.KeyOf(ownerField) is { } clash)
             diags.Add(Diagnostic.Error(clash, Codes.ChildCollectionInvalid,
                 $"'{name.Value}' declares field '{ownerField}', which is its owner field"));
         if (entity.KeyOf("readonlyWhen") is { } readonlyWhen)

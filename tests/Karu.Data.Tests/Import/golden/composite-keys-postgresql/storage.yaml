@@ -1,0 +1,49 @@
+dialect: postgresql
+entities:
+  Documents:
+    mode: mapped
+    table: documents
+    id: { column: doc_id, generate: default }
+  Memberships:
+    mode: mapped
+    table: memberships
+    columns:
+      region: { column: region, type: character(2) }
+      doc: doc
+      line: line
+      note: note
+  OrderDetails:
+    mode: mapped
+    table: order_details
+    columns:
+      order: { column: order_id, type: integer }
+      product: { column: product_id, type: integer }
+      quantity: quantity
+  Orders:
+    mode: mapped
+    table: orders
+    id: { column: order_id, generate: identity, type: integer }
+  Products:
+    mode: mapped
+    table: products
+    id: { column: product_id, generate: identity, type: integer }
+  StockLevels:
+    mode: mapped
+    table: stock_levels
+    columns:
+      warehouse: { column: warehouse_id, type: integer }
+      sku: sku
+      onHand: on_hand
+    readOnly: true
+  StockNotes:
+    mode: mapped
+    table: stock_notes
+    id: { column: note_id, generate: identity, type: integer }
+    columns:
+      warehouseId: warehouse_id
+      sku: sku
+      body: body
+  Warehouses:
+    mode: mapped
+    table: warehouses
+    id: { column: warehouse_id, generate: identity, type: integer }

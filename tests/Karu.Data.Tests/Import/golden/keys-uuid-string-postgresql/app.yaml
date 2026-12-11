@@ -24,6 +24,12 @@ entities:
     fields:
       body: string?
 
+  OrderDetails:
+    key: [orderId, productId]
+    fields:
+      orderId: int
+      productId: int
+
   Regions:
     id: { type: int, assigned: true }
     fields:

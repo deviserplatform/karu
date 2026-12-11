@@ -16,7 +16,7 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
         foreach (var (name, value) in values)
         {
             var field = entity.Field(name) ?? throw new ArgumentException($"{entity.Name} has no field '{name}'.", nameof(values));
-            if (field.Name == entity.Id.Name && !entity.Key.Assigned) throw new ArgumentException("The id is generated and cannot be supplied.", nameof(values));
+            if (!entity.Key.Assigned && field.Name == entity.Id.Name) throw new ArgumentException("The id is generated and cannot be supplied.", nameof(values));
             var p = "p" + parameters.Count;
             columns.Add(Quote(field.Column));
             placeholders.Add("@" + p);
@@ -25,7 +25,8 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
         if (entity.Key.Assigned)
         {
             // An assigned key is written like any column (add-record-keys D6); it must have been given.
-            if (!values.ContainsKey(entity.Id.Name)) throw new NotSupportedException($"{entity.Name} does not generate its key, so Karu cannot insert it.");
+            // A composite key is always assigned: every part is a named column and must have been given (add-composite-keys D4).
+            if (entity.Key.Parts.Any(part => !values.ContainsKey(part.Name))) throw new NotSupportedException($"{entity.Name} does not generate its key, so Karu cannot insert it.");
         }
         else
         {
@@ -48,8 +49,8 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
 
         var table = TableName(entity);
         var sql = columns.Count == 0
-            ? $"INSERT INTO {table} DEFAULT VALUES RETURNING {Quote(entity.Id.Column)}"
-            : $"INSERT INTO {table} ({string.Join(", ", columns)}) VALUES ({string.Join(", ", placeholders)}) RETURNING {Quote(entity.Id.Column)}";
+            ? $"INSERT INTO {table} DEFAULT VALUES RETURNING {Quote(entity.Key.Parts[0].Column)}"
+            : $"INSERT INTO {table} ({string.Join(", ", columns)}) VALUES ({string.Join(", ", placeholders)}) RETURNING {Quote(entity.Key.Parts[0].Column)}";
         return new CompiledSql(sql, parameters);
     }
 
@@ -67,10 +68,10 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
             parameters[p] = value;
         }
         if (assignments.Count == 0) throw new ArgumentException($"An update of {entity.Name} needs at least one field.", nameof(values));
-        parameters["id"] = KeyParameter(entity, id);
+        var where = KeyCondition(entity, id, parameters);
 
         var sql = $"UPDATE {TableName(entity)} SET {string.Join(", ", assignments)} " +
-                  $"WHERE {Quote(entity.Id.Column)} = @id{LiveCondition(entity)}";
+                  $"WHERE {where}{LiveCondition(entity)}";
         if (guard is not null)
         {
             var field = entity.Field(guard.Field)
@@ -116,25 +117,54 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
             default:
                 throw new NotSupportedException(soft.Kind.ToString());
         }
-        parameters["id"] = KeyParameter(entity, id);
-        var sql = $"UPDATE {TableName(entity)} SET {assignment} WHERE {Quote(entity.Id.Column)} = @id{LiveCondition(entity)}";
+        var where = KeyCondition(entity, id, parameters);
+        var sql = $"UPDATE {TableName(entity)} SET {assignment} WHERE {where}{LiveCondition(entity)}";
         return new CompiledSql(sql, parameters);
     }
 
-    public CompiledSql HardDelete(EntityDef entity, RecordKey id) =>
-        new($"DELETE FROM {TableName(entity)} WHERE {Quote(entity.Id.Column)} = @id", new Dictionary<string, object?> { ["id"] = KeyParameter(entity, id) });
+    public CompiledSql HardDelete(EntityDef entity, RecordKey id)
+    {
+        var parameters = new Dictionary<string, object?>();
+        return new($"DELETE FROM {TableName(entity)} WHERE {KeyCondition(entity, id, parameters)}", parameters);
+    }
 
-    public CompiledSql KeyExists(EntityDef entity, RecordKey id) =>
-        new($"SELECT 1 FROM {TableName(entity)} WHERE {Quote(entity.Id.Column)} = @id", new Dictionary<string, object?> { ["id"] = KeyParameter(entity, id) });
+    public CompiledSql KeyExists(EntityDef entity, RecordKey id)
+    {
+        var parameters = new Dictionary<string, object?>();
+        return new($"SELECT 1 FROM {TableName(entity)} WHERE {KeyCondition(entity, id, parameters)}", parameters);
+    }
+
+    /// <summary>The key condition: <c>"col" = @id</c> for a single-part key (unchanged), else one <c>"col" = @idN</c> per part,
+    /// <c>AND</c>-joined in key order, each bound to its part's storage form (add-composite-keys D4). Adds the parameters.</summary>
+    private static string KeyCondition(EntityDef entity, RecordKey id, Dictionary<string, object?> parameters)
+    {
+        var key = entity.Key;
+        if (key.Parts.Count == 1)
+        {
+            parameters["id"] = KeyParameter(entity, id);
+            return $"{Quote(key.Parts[0].Column)} = @id";
+        }
+        var raw = KeyValues.RawParts(key, id);
+        var terms = new List<string>();
+        for (var i = 0; i < raw.Count; i++)
+        {
+            var name = "id" + i;
+            parameters[name] = PartParameter(key.PartTypes[i], raw[i]);
+            terms.Add($"{Quote(key.Parts[i].Column)} = @{name}");
+        }
+        return string.Join(" AND ", terms);
+    }
 
     /// <summary>The key as its column binds it (<see cref="KeyValues.Raw(KeyDef, RecordKey)"/>: a long for an integer key, else the canonical text, bound as a <see cref="Guid"/> for a uuid column).</summary>
     private static object KeyParameter(EntityDef entity, RecordKey id) => KeyValues.Raw(entity.Key, id) is string text && entity.Key.Type == KeyType.Uuid ? Guid.Parse(text) : KeyValues.Raw(entity.Key, id);
+
+    private static object PartParameter(KeyType type, object raw) => type == KeyType.Uuid && raw is string text ? Guid.Parse(text) : raw;
 
     private static string TableName(EntityDef entity) => SqlIdentifiers.Table(entity.Schema, entity.Table);
 
     /// <summary>The key and, for a managed entity, deletedAt are never written.</summary>
     private static bool IsGenerated(EntityDef entity, FieldDef field) =>
-        field.Name == entity.Id.Name || (entity.HasDeletedAt && field.Name == entity.DeletedAt.Name);
+        entity.Key.Parts.Any(part => part.Name == field.Name) || (entity.HasDeletedAt && field.Name == entity.DeletedAt.Name);
 
     /// <summary>The live condition, with its leading <c> AND </c>; empty when the entity has no soft delete (design D1 item 1).</summary>
     private static string LiveCondition(EntityDef entity)

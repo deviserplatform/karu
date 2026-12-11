@@ -55,6 +55,14 @@ entities:
       product: product_id
       quantity: quantity
     delete: hard
+  OrderDetail:
+    mode: mapped
+    table: order_details
+    columns:
+      order: order_id
+      product: product_id
+      quantity: quantity
+    softDelete: { column: removed_at, kind: timestamp, type: timestamp }
   Shipper:
     mode: mapped
     table: shippers

@@ -25,6 +25,13 @@ entities:
     columns:
       note: note
     readOnly: true
+  OrderDetails:
+    mode: mapped
+    table: order_details
+    columns:
+      orderId: order_id
+      productId: product_id
+      quantity: quantity
   ProductSales:
     mode: mapped
     table: product_sales

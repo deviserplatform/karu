@@ -19,7 +19,7 @@ public class LegacyOrdersSampleTests
     }
 
     [Fact]
-    public void Builds_nine_mapped_entities_as_design_D15_says()
+    public void Builds_ten_mapped_entities_as_design_D15_says()
     {
         var build = MetamodelBuilder.Build(Sample);
         Assert.Empty(build.Diagnostics);
@@ -31,6 +31,7 @@ public class LegacyOrdersSampleTests
                 ("Sales.Customer", "Customers", "CustomerID", SoftDeleteKind.None, DeleteMode.Disabled, false),
                 ("Sales.Employee", "employees", "employee_id", SoftDeleteKind.None, DeleteMode.Disabled, true),
                 ("Sales.Order", "Orders", "OrderID", SoftDeleteKind.Timestamp, DeleteMode.Soft, false),
+                ("Sales.OrderDetail", "order_details", "order_id,product_id", SoftDeleteKind.Timestamp, DeleteMode.Soft, false),
                 ("Sales.OrderItem", "order_items", "order_item_id", SoftDeleteKind.None, DeleteMode.Hard, false),
                 ("Sales.Product", "products", "product_id", SoftDeleteKind.Flag, DeleteMode.Soft, false),
                 ("Sales.ProductSales", "product_sales", "product_id", SoftDeleteKind.None, DeleteMode.Disabled, true),
@@ -38,12 +39,21 @@ public class LegacyOrdersSampleTests
                 ("Sales.Territory", "territories", "TerritoryCode", SoftDeleteKind.None, DeleteMode.Hard, false),
             ],
             model.Entities.OrderBy(e => e.QualifiedName, StringComparer.Ordinal)
-                .Select(e => (e.QualifiedName, e.Table, e.Id.Column, e.SoftDelete.Kind, e.Storage.DeleteMode, e.ReadOnly)));
+                .Select(e => (e.QualifiedName, e.Table, string.Join(",", e.Key.Parts.Select(p => p.Column)), e.SoftDelete.Kind, e.Storage.DeleteMode, e.ReadOnly)));
 
         var product = model.FindEntity("Sales.Product")!;
         Assert.Equal("is_deleted", product.SoftDelete.Column);
         Assert.Equal(16, product.Field("category")!.IntegerWidth);
         Assert.Equal(("categories", "category_id"), (product.Field("category")!.Target!.Table, product.Field("category")!.Target!.KeyColumn));
+
+        // Composite key (add-composite-keys): OrderDetail is keyed by order then product, has no id field and is a child of Order.
+        var detail = model.FindEntity("Sales.OrderDetail")!;
+        Assert.Equal(["order", "product"], detail.Key.Parts.Select(p => p.Name));
+        Assert.Equal([KeyType.Int, KeyType.Int], detail.Key.PartTypes);
+        Assert.Equal(["order", "product", "quantity"], detail.Fields.Select(f => f.Name));
+        Assert.True(detail.IsChild);
+        Assert.Equal("order", detail.OwnerField!.Name);
+        Assert.Equal(["details"], model.FindEntity("Sales.Order")!.Children.Select(c => c.Name));
 
         var order = model.FindEntity("Sales.Order")!;
         Assert.Equal(new SoftDeleteDef(SoftDeleteKind.Timestamp, "CancelledAt", "timestamp"), order.SoftDelete);

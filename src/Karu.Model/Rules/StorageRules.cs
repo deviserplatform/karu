@@ -123,7 +123,14 @@ public static class StorageRules
             diags.Add(Diagnostic.Error(entry.Key, Codes.StorageIncomplete, $"mapped entity '{name}': 'table' is missing in {entry.File.Path}"));
 
         var id = body["id"] as YMap;
-        if (id == null) diags.Add(Diagnostic.Error(entry.Key, Codes.StorageIncomplete, $"mapped entity '{name}': 'id' is missing in {entry.File.Path}"));
+        if (entry.Entity != null && KeyRules.IsComposite(entry.Entity))
+        {
+            // A composite-keyed entity has no id entry; its key fields are ordinary entries under columns (add-composite-keys).
+            if (body.KeyOf("id") is { } idKey)
+                diags.Add(Diagnostic.Error(idKey, Codes.StorageIncomplete,
+                    $"mapped entity '{name}': a composite-keyed entity has no 'id:' entry; its key columns go in 'columns:'"));
+        }
+        else if (id == null) diags.Add(Diagnostic.Error(entry.Key, Codes.StorageIncomplete, $"mapped entity '{name}': 'id' is missing in {entry.File.Path}"));
         else
         {
             if (id["column"] is YScalar idColumn) { Name(idColumn); uses.Add(new ColumnUse("id", idColumn)); }
@@ -139,7 +146,8 @@ public static class StorageRules
 
         var isChild = entry.Feature.Children.ContainsKey(name);
         if (body["owner"] is YScalar owner) { Name(owner); uses.Add(new ColumnUse("owner", owner)); }
-        else if (isChild) diags.Add(Diagnostic.Error(entry.Key, Codes.StorageIncomplete, $"mapped entity '{name}': the owner column is missing in {entry.File.Path}"));
+        else if (isChild && !KeyRules.OwnerIsKeyPart(entry.Entity, entry.Feature.Children[name]))
+            diags.Add(Diagnostic.Error(entry.Key, Codes.StorageIncomplete, $"mapped entity '{name}': the owner column is missing in {entry.File.Path}"));
 
         CheckColumns(entry, symbols, uses, listed, PhysicalType, diags);
 

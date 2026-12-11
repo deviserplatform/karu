@@ -115,6 +115,38 @@ public sealed class ModelImporterTests : IDisposable
             Table("snapshots", [Of("taken_at", "TIMESTAMP", TypeFamily.DateTime, nullable: false)], ["taken_at"], schema: "main"),
         ]), Opts(Lite));
 
+        // --- add-composite-keys 3.1/3.2: composite primary keys, unreferenced and referenced
+        cases["composite-keys-postgresql"] = (new DatabaseSchema([
+            Table("orders", [Serial("order_id")], ["order_id"]),
+            Table("products", [Serial("product_id")], ["product_id"]),
+            Table("order_details", [Int("order_id"), Int("product_id"), Int("quantity")], ["order_id", "product_id"],
+                fks: [Fk(["order_id"], "orders", ["order_id"], "order_details_order_fkey"), Fk(["product_id"], "products", ["product_id"], "order_details_product_fkey")]),
+            Table("documents", [Of("doc_id", "uuid", TypeFamily.Uuid, nullable: false, def: "gen_random_uuid()")], ["doc_id"]),
+            Table("memberships", [Text("region", "character(2)", 2, nullable: false), Of("doc", "uuid", TypeFamily.Uuid, nullable: false),
+                Int("line"), Text("note", "text", null)], ["line", "region", "doc"],
+                fks: [Fk(["doc"], "documents", ["doc_id"], "memberships_doc_fkey")]),
+            Table("tokens", [Of("token", "uuid", TypeFamily.Uuid, nullable: false), Int("line")], ["token", "line"]),
+            Table("warehouses", [Serial("warehouse_id")], ["warehouse_id"]),
+            Table("stock_levels", [Int("warehouse_id"), Text("sku", "character varying(12)", 12, nullable: false), Int("on_hand")], ["warehouse_id", "sku"],
+                fks: [Fk(["warehouse_id"], "warehouses", ["warehouse_id"], "stock_levels_warehouse_fkey")]),
+            Table("stock_notes", [Serial("note_id"), Int("warehouse_id"), Text("sku", "character varying(12)", 12, nullable: false), Text("body", "text", null)],
+                ["note_id"], fks: [Fk(["warehouse_id", "sku"], "stock_levels", ["warehouse_id", "sku"], "stock_notes_stock_fkey")]),
+            Table("flags", [Text("owner", "text", null, nullable: false), Of("on_day", "date", TypeFamily.Date, nullable: false)], ["owner", "on_day"]),
+        ]), Opts(Pg));
+
+        cases["composite-keys-sqlite"] = (new DatabaseSchema([
+            Table("orders", [Rowid("order_id")], ["order_id"], schema: "main"),
+            Table("products", [Rowid("product_id")], ["product_id"], schema: "main"),
+            Table("order_details", [Int("order_id", "INTEGER"), Int("product_id", "INTEGER"), Int("quantity", "INTEGER")], ["order_id", "product_id"], schema: "main",
+                fks: [Fk(["order_id"], "orders", ["order_id"], null, "main"), Fk(["product_id"], "products", ["product_id"], null, "main")]),
+            Table("memberships", [Text("region", "CHAR(2)", 2, nullable: false), Int("line", "INTEGER"), Text("note", "TEXT", null)], ["line", "region"], schema: "main"),
+            Table("warehouses", [Rowid("warehouse_id")], ["warehouse_id"], schema: "main"),
+            Table("stock_levels", [Int("warehouse_id", "INTEGER"), Text("sku", "VARCHAR(12)", 12, nullable: false), Int("on_hand", "INTEGER")], ["warehouse_id", "sku"], schema: "main",
+                fks: [Fk(["warehouse_id"], "warehouses", ["warehouse_id"], null, "main")]),
+            Table("stock_notes", [Rowid("note_id"), Int("warehouse_id", "INTEGER"), Text("sku", "VARCHAR(12)", 12, nullable: false)], ["note_id"], schema: "main",
+                fks: [Fk(["warehouse_id", "sku"], "stock_levels", ["warehouse_id", "sku"], null, "main")]),
+        ]), Opts(Lite));
+
         // --- 2.2 legacy-orders, both dialects
         cases["legacy-orders-postgresql"] = (LegacyOrders(true), Opts(Pg));
         cases["legacy-orders-sqlite"] = (LegacyOrders(false), Opts(Lite));
@@ -386,17 +418,69 @@ public sealed class ModelImporterTests : IDisposable
     }
 
     [Fact]
-    public void Uuid_and_string_keys_are_imported_and_composite_and_keyless_tables_are_left_out()
+    public void Uuid_and_string_keys_are_imported_and_keyless_tables_are_left_out()
     {
         var r = Run("keys-postgresql");
         Assert.Contains("Documents", r.Entities);
         Assert.Contains("Countries", r.Entities);
-        Assert.DoesNotContain("OrderDetails", r.Entities);
         Assert.DoesNotContain("AuditLog", r.Entities);
         var lines = Lines(r).ToList();
         Assert.DoesNotContain(lines, l => l.Contains("add-record-keys"));
-        Assert.Contains(lines, l => l.StartsWith("warning: order_details:") && l.Contains("add-composite-keys") && l.Contains("composite"));
+        Assert.DoesNotContain(lines, l => l.Contains("add-composite-keys"));
         Assert.Contains(lines, l => l.StartsWith("warning: audit_log:") && l.Contains("no column identifies one row"));
+    }
+
+    // Scenario "Composite key with no referencing table".
+    [Theory]
+    [InlineData("composite-keys-postgresql")]
+    [InlineData("composite-keys-sqlite")]
+    public void An_unreferenced_composite_key_is_written_as_key_in_key_column_order(string name)
+    {
+        var r = Run(name);
+        var details = AppSection(r, "OrderDetails");
+        Assert.Contains("    key: [order, product]\n", details);
+        Assert.Contains("      order: Orders\n", details);
+        Assert.Contains("      product: Products\n", details);
+        Assert.DoesNotContain("    id:", details);
+        Assert.DoesNotContain("readOnly", Section(r.StorageText, "OrderDetails"));
+        Assert.DoesNotContain("    id:", Section(r.StorageText, "OrderDetails"));
+        Assert.Contains("    key: [line, region", AppSection(r, "Memberships"));
+        Assert.DoesNotContain(Lines(r), l => l.StartsWith("warning: order_details:") || l.StartsWith("warning: memberships:"));
+    }
+
+    [Fact]
+    public void Composite_key_parts_are_required_references_or_plain_int_and_string_fields()
+    {
+        var r = Run("composite-keys-postgresql");
+        var m = AppSection(r, "Memberships");
+        Assert.Contains("    key: [line, region, doc]\n", m);
+        Assert.Contains("      region: { type: string, required: true, max: 2 }\n", m);
+        Assert.Contains("      doc: Documents\n", m);
+        Assert.Contains("      line: int\n", m);
+        Assert.Contains("      note: string?\n", m);
+        // a date column cannot be a key part: left out with a warning
+        Assert.DoesNotContain("Flags", r.Entities);
+        Assert.DoesNotContain("Tokens", r.Entities);
+        Assert.Contains(Lines(r), l => l.StartsWith("warning: tokens.token:") && l.Contains("uuid"));
+        Assert.Contains(Lines(r), l => l.StartsWith("warning: flags.on_day:") && l.Contains("cannot be a key part"));
+    }
+
+    // Scenarios "Composite key that is itself referenced" and "Reference to a composite-keyed table".
+    [Theory]
+    [InlineData("composite-keys-postgresql")]
+    [InlineData("composite-keys-sqlite")]
+    public void A_referenced_composite_key_stays_read_only_and_the_foreign_key_becomes_plain_fields(string name)
+    {
+        var r = Run(name);
+        Assert.Contains("    readOnly: true", Section(r.StorageText, "StockLevels"));
+        var notes = AppSection(r, "StockNotes");
+        Assert.Contains("      warehouseId: int\n", notes);
+        Assert.Contains("      sku: { type: string, required: true, max: 12 }\n", notes);
+        Assert.DoesNotContain("StockLevels", notes);
+        var lines = Lines(r).ToList();
+        Assert.Contains(lines, l => l.StartsWith("warning: stock_levels:") && l.Contains("cannot be referenced") && l.Contains("stock_notes"));
+        Assert.Contains(lines, l => l.StartsWith("warning: stock_notes.warehouse_id:") && l.Contains("stock_levels") && l.Contains("composite key"));
+        Assert.Contains(lines, l => l.StartsWith("warning: stock_notes.sku:") && l.Contains("stock_levels") && l.Contains("composite key"));
     }
 
     private static string AppSection(ImportResult r, string entity) => Section(r.AppText, entity);

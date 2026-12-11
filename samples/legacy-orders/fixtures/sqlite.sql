@@ -49,6 +49,14 @@ CREATE TABLE order_items (
     quantity      SMALLINT NOT NULL
 );
 
+CREATE TABLE order_details (
+    order_id   INTEGER NOT NULL REFERENCES "Orders" ("OrderID"),
+    product_id BIGINT NOT NULL REFERENCES products (product_id),
+    quantity   SMALLINT NOT NULL,
+    removed_at TIMESTAMP,
+    PRIMARY KEY (order_id, product_id)
+);
+
 CREATE TABLE shippers (
     shipper_id   TEXT NOT NULL PRIMARY KEY DEFAULT (lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))),
     company_name VARCHAR(40) NOT NULL,
@@ -102,6 +110,16 @@ INSERT INTO "Orders" ("CustomerID", "EmployeeID", "OrderDate", "ShipCity", "Canc
     (1, NULL, '2024-03-15 16:45:00.000', 'Berlin', '2024-03-16 08:00:00.000');
 
 INSERT INTO order_items (order_id, product_id, quantity) VALUES
+    (1, 1, 2),
+    (1, 2, 1),
+    (2, 3, 5),
+    (2, 1, 3),
+    (3, 4, 1),
+    (3, 5, 2),
+    (4, 2, 4),
+    (4, 6, 1);
+
+INSERT INTO order_details (order_id, product_id, quantity) VALUES
     (1, 1, 2),
     (1, 2, 1),
     (2, 3, 5),

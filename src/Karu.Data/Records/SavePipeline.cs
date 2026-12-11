@@ -147,7 +147,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         // Step 5: the write.
         var insert = dialect.Writes.Insert(entity, stored);
         // An assigned key is the submitted one (its duplicate is the unique error); a generated key is read back with RETURNING.
-        var assigned = entity.Key.Assigned ? KeyValues.KeyOf(entity.Key, validation.Values[entity.Id.Name]!) : null;
+        var assigned = entity.Key.Assigned ? AssignedKey(entity, validation.Values) : null;
         if (!TryWrite(entity, () => connection.ExecuteScalar(insert.Sql, Params(insert), tx), out var inserted, out var unique, assigned))
             return Invalid([unique!]);
         var newId = assigned ?? KeyValues.KeyOf(entity.Key,
@@ -158,7 +158,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
 
         // Step 6 (group 8): the audit entries (D11), then the explicit create command's events, from the record as written
         // (with its new id).
-        if (proposed is not null) proposed[entity.Id.Name] = KeyValues.Raw(entity.Key, newId);
+        if (proposed is not null && entity.Key.Parts.Count == 1) proposed[entity.Id.Name] = KeyValues.Raw(entity.Key, newId);
         var entryId = AuditRecord(scope, entity, newId, AuditActions.Created, command?.QualifiedName, () => Audits.ForCreate(entity, stored), childAudit);
         ApprovalHooks?.After(scope, entity, newId, null, command?.QualifiedName);
         AuditWrite(scope, "RecordCreated", entity, newId, command?.QualifiedName);
@@ -198,7 +198,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (entity.Key.Assigned)
         {
             submission = submission with { RootBody = TakeSentKey(entity, submission.RootBody, id, keyErrors) };
-            keep.Add(entity.Id.Name);
+            foreach (var part in entity.Key.Parts) keep.Add(part.Name);
         }
         var validation = FieldRules.Validate(entity, submission.RootBody, keep.Count == 0 ? null : keep);
         var errors = validation.Errors.ToList();
@@ -382,7 +382,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     internal void CheckUnique(SaveScope scope, EntityDef entity, IReadOnlyDictionary<string, object?> values, RecordKey? id, List<FieldError> errors)
     {
         if (!entity.IsMapped) return;
-        foreach (var field in entity.Fields.Where(f => f.Unique && f.Name != entity.Id.Name && f.Type != FieldType.Value))
+        foreach (var field in entity.Fields.Where(f => f.Unique && !entity.Key.Parts.Contains(f) && f.Type != FieldType.Value))
         {
             if (!values.TryGetValue(field.Name, out var value) || value is null) continue;
             if (errors.Any(e => e.Field == field.Name)) continue;
@@ -405,12 +405,28 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// </summary>
     internal void CheckAssignedKey(SaveScope scope, EntityDef entity, IReadOnlyDictionary<string, object?> values, List<FieldError> errors)
     {
-        if (!entity.Key.Assigned || errors.Any(e => e.Field == entity.Id.Name)) return;
-        if (!values.TryGetValue(entity.Id.Name, out var raw) || raw is null) return;
-        var key = KeyValues.KeyOf(entity.Key, raw);
+        if (!entity.Key.Assigned || errors.Any(e => entity.Key.Parts.Any(p => p.Name == e.Field))) return;
+        if (entity.Key.Parts.Any(p => !values.TryGetValue(p.Name, out var raw) || raw is null)) return;
+        var key = AssignedKey(entity, values);
         var exists = dialect.Writes.KeyExists(entity, key);
+        // A composite key's duplicate is reported at its last part, the one a caller types last (add-composite-keys D4).
         if (scope.Connection.ExecuteScalar(exists.Sql, Params(exists), scope.Transaction) is not null)
-            errors.Add(new FieldError(entity.Id.Name, "unique", AlreadyExists(entity, key)));
+            errors.Add(new FieldError(entity.Key.Parts[^1].Name, "unique", AlreadyExists(entity, key)));
+    }
+
+    /// <summary>The key of an assigned-key entity from its validated <paramref name="values"/>: the single part's raw value, or every
+    /// part's in key order (a reference part by its target's key).</summary>
+    private static RecordKey AssignedKey(EntityDef entity, IReadOnlyDictionary<string, object?> values) =>
+        entity.Key.Parts.Count == 1 ? KeyValues.KeyOf(entity.Key, values[entity.Id.Name]!) : CompositeKey(entity, values);
+
+    /// <summary>The key of a composite-keyed <paramref name="entity"/> from <paramref name="values"/>, one value per key part by field
+    /// name (a reference part as a <see cref="RefValue"/>, a key or the target's raw key).</summary>
+    internal static RecordKey CompositeKey(EntityDef entity, IReadOnlyDictionary<string, object?> values)
+    {
+        var raw = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var part in entity.Key.Parts)
+            raw[part.Name] = part.Type == FieldType.Ref ? RefKey(part, values[part.Name]) is { } k ? KeyValues.Raw(part.Target!.KeyType, k) : null : values[part.Name];
+        return KeyValues.KeyOf(entity.Key, raw);
     }
 
     /// <summary>The <c>unique</c> message of an assigned key that is taken: <c>"&lt;Label&gt; &lt;key&gt; already exists."</c>.</summary>
@@ -420,12 +436,21 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// <c>"Id cannot be changed."</c> in <paramref name="errors"/> unless it is the record's own key (add-record-keys D6).</summary>
     private static JsonElement TakeSentKey(EntityDef entity, JsonElement body, RecordKey id, List<FieldError> errors)
     {
-        if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty(entity.Id.Name, out var sent)) return body;
-        if (!(KeyValues.TryRead(sent, entity.Key, out var same) && same == id))
-            errors.Add(new FieldError(entity.Id.Name, "readOnly", $"{entity.Id.Label.Text} cannot be changed."));
+        if (body.ValueKind != JsonValueKind.Object) return body;
+        var parts = entity.Key.Parts;
+        if (!parts.Any(p => body.TryGetProperty(p.Name, out _))) return body;
+        // Every key part is read-only (add-composite-keys D4): a sent value that is not the record's own part is refused at that part.
+        var raw = KeyValues.RawParts(entity.Key, id);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (!body.TryGetProperty(parts[i].Name, out var sent)) continue;
+            var type = entity.Key.PartTypes[i];
+            if (!(KeyValues.TryRead(sent, type, out var value) && value == KeyValues.KeyOf(type, raw[i])))
+                errors.Add(new FieldError(parts[i].Name, "readOnly", $"{parts[i].Label.Text} cannot be changed."));
+        }
         var rest = new JsonObject();
         foreach (var p in body.EnumerateObject())
-            if (p.Name != entity.Id.Name) rest[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+            if (!parts.Any(part => part.Name == p.Name)) rest[p.Name] = JsonNode.Parse(p.Value.GetRawText());
         return JsonSerializer.SerializeToElement(rest);
     }
 
@@ -436,6 +461,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// </summary>
     internal static RecordKey? NormalizeKey(EntityDef entity, RecordKey key)
     {
+        if (entity.Key.Parts.Count > 1)
+            return key.Types.Count == entity.Key.Parts.Count && key.Types.Zip(entity.Key.PartTypes, (t, k) => t == KeyValues.PartType(k)).All(x => x) ? key : null;
         var type = KeyValues.PartType(entity.Key.Type);
         if (key.IsComposite) return null;
         if (key.Types[0] == type) return key;
@@ -728,7 +755,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
                 replaced[name] = json;
                 continue;
             }
-            if (name == entity.Id.Name) throw HandlerFailed(handler, $"the handler changed '{name}', the record id.");
+            if (entity.Key.Parts.Any(p => p.Name == name)) throw HandlerFailed(handler, $"the handler changed '{name}', the record id.");
             var field = entity.Field(name);
             if (field is null || (entity.HasDeletedAt && field.Name == entity.DeletedAt.Name))
                 throw HandlerFailed(handler, $"the handler changed '{name}', which '{entity.QualifiedName}' does not have.");
@@ -892,8 +919,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             result = default!;
             var label = entity.Field(fieldName)?.Label.Text ?? fieldName;
             // The primary key of an assigned key: a concurrent insert of the same key (add-record-keys D6).
-            unique = key is not null && fieldName == entity.Id.Name
-                ? new FieldError(fieldName, "unique", AlreadyExists(entity, key))
+            unique = key is not null && entity.Key.Parts.Any(p => p.Name == fieldName)
+                ? new FieldError(entity.Key.Parts[^1].Name, "unique", AlreadyExists(entity, key))
                 : new FieldError(fieldName, "unique", $"{label} is already used.");
             return false;
         }
@@ -1170,7 +1197,8 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
     /// </summary>
     private Dictionary<string, object?> ProposedForCreate(DbConnection connection, DbTransaction tx, EntityDef entity, ValidationResult validation)
     {
-        var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [entity.Id.Name] = null };
+        var proposed = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (entity.Key.Parts.Count == 1) proposed[entity.Id.Name] = null;
         foreach (var (name, value) in validation.Values) proposed[name] = value;
         return WithReferences(connection, tx, entity, proposed);
     }

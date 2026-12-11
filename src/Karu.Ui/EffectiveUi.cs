@@ -247,7 +247,8 @@ public static class EffectiveUi
         {
             var child = model.FindEntity(collection.Entity)
                 ?? throw new ArgumentException($"Child collection {collection.Name} names entity {collection.Entity}, which is not in the model");
-            var fields = child.Fields.Where(f => !f.IsPlatform).Select(f => Map(model, f, column: false)).ToList();
+            // A composite child whose key holds its owner reference (add-composite-keys D5) leaves that part out: the parent supplies it.
+            var fields = child.Fields.Where(f => !f.IsPlatform && f != child.OwnerField).Select(f => Map(model, f, column: false)).ToList();
             // Computed and snapshot fields are filled by the platform (add-reference-snapshot D8).
             fields = fields.Select(f => child.Field(f.Field) is { IsComputed: true } or { IsSnapshot: true } ? f with { ReadOnly = true } : f).ToList();
             return new UiChildCollection(collection.Name, ToUi(collection.Label), $"{child.Feature}/{child.Name}", fields);
@@ -414,9 +415,14 @@ public static class EffectiveUi
     private static List<UiSection> Sections(EntityDef entity, FormDef? form, string pageName)
     {
         var shown = entity.Fields.Where(f => !f.IsPlatform).Select(f => f.Name).ToList();
-        // An assigned key is typed in by the user, so it is the first form field (add-record-keys D14).
-        var assigned = entity.Key.Assigned && entity.Owner is null ? entity.Id.Name : null;
-        if (assigned is not null) shown.Insert(0, assigned);
+        // An assigned key is typed in by the user, so it is the first form field (add-record-keys D14); every part of a
+        // composite key is one, first and in key order (add-composite-keys D7).
+        var assigned = AssignedKeyFields(entity);
+        if (assigned.Count > 0)
+        {
+            shown.RemoveAll(assigned.Contains);
+            shown.InsertRange(0, assigned);
+        }
         var result = new List<UiSection>();
         var used = new HashSet<string>();
         foreach (var (section, i) in (form?.Sections ?? []).Select((s, i) => (s, i)))
@@ -429,10 +435,11 @@ public static class EffectiveUi
             }
             result.Add(new UiSection(new UiLabel($"{entity.Feature}.pages.{pageName}.sections.{i + 1}", section.Title), section.Fields, section.Layout));
         }
-        if (assigned is not null && !used.Contains(assigned) && result.Count > 0)
+        var unplaced = assigned.Where(n => !used.Contains(n)).ToList();
+        if (unplaced.Count > 0 && result.Count > 0)
         {
-            result[0] = result[0] with { Fields = [assigned, .. result[0].Fields] };
-            used.Add(assigned);
+            result[0] = result[0] with { Fields = [.. unplaced, .. result[0].Fields] };
+            used.UnionWith(unplaced);
         }
         var rest = shown.Where(n => !used.Contains(n)).ToList();
         if (rest.Count > 0) result.Add(new UiSection(null, rest));
@@ -456,8 +463,24 @@ public static class EffectiveUi
             .ToList();
 
     /// <summary>The form fields of an entity in section order.</summary>
-    private static List<UiField> FormFields(AppModel model, EntityDef entity, IReadOnlyList<UiSection> sections) =>
-        sections.SelectMany(s => s.Fields).Select(n => Map(model, entity.Field(n)!, column: false)).ToList();
+    private static List<UiField> FormFields(AppModel model, EntityDef entity, IReadOnlyList<UiSection> sections)
+    {
+        var composite = entity.Key.Parts.Count > 1 ? AssignedKeyFields(entity) : [];
+        return sections.SelectMany(s => s.Fields)
+            .Select(n =>
+            {
+                var field = Map(model, entity.Field(n)!, column: false);
+                return composite.Contains(n) ? field with { Key = true } : field;
+            })
+            .ToList();
+    }
+
+    /// <summary>The names of the key fields the user types in, in key order: the id of an assigned single key, every part
+    /// of a composite key; none for a generated key or a child entity.</summary>
+    private static List<string> AssignedKeyFields(EntityDef entity) =>
+        !entity.Key.Assigned || entity.Owner is not null ? []
+        : entity.Key.Parts.Count > 1 ? [.. entity.Key.Parts.Select(p => p.Name)]
+        : [entity.Id.Name];
 
     // ---- navigation ----
 

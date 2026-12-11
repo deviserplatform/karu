@@ -22,7 +22,9 @@ public sealed class PostgreSqlDdlGenerator(ITypeMapper types) : IDdlGenerator
     private string RenderCreateTable(CreateTable op)
     {
         if (op.Entity.IsMapped) return RenderMappedCreateTable(op.Entity);
-        var columns = op.Entity.Columns.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}");
+        var columns = op.Entity.Columns.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}").ToList();
+        if (op.Entity.Key.Parts.Count > 1)
+            columns.Add($"  PRIMARY KEY ({string.Join(", ", op.Entity.Key.Parts.Select(p => Q(p.Column)))})");
         return $"CREATE TABLE {Q(op.Entity.Table)} (\n{string.Join(",\n", columns)}\n);";
     }
 
@@ -56,6 +58,8 @@ public sealed class PostgreSqlDdlGenerator(ITypeMapper types) : IDdlGenerator
                 SoftDeleteKind.Timestamp => $"  {Q(column)} {Declared(soft, "timestamptz")}",
                 _ => throw new NotSupportedException($"soft delete {soft.Kind} has no mapped column"),
             });
+        if (entity.Key.Parts.Count > 1)
+            columns.Add($"  PRIMARY KEY ({string.Join(", ", entity.Key.Parts.Select(p => Q(p.Column)))})");
         statements.Add($"CREATE TABLE {SqlIdentifiers.Table(storage.Schema, entity.Table, Q)} (\n{string.Join(",\n", columns)}\n);");
         return string.Join("\n\n", statements);
     }

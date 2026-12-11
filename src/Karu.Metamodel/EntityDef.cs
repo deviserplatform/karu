@@ -21,18 +21,28 @@ public sealed record EntityDef
     /// <see cref="EntityStorage.KeyGeneration"/> for a mapped one. A managed entity's declared key part replaces the platform
     /// id as <c>Fields[0]</c>; a mapped entity's key part must be <paramref name="id"/>. A child entity cannot have an
     /// assigned key.</param>
-    /// <exception cref="ArgumentException">A child entity is given an assigned key; or the key has more than one part, or
-    /// its part is not a field <c>id</c> of type id.</exception>
+    /// <exception cref="ArgumentException">A child entity is given an assigned key; or a single-part key's part is not a
+    /// field <c>id</c> of type id; or a composite key's part is not one of the declared fields (add-composite-keys: a
+    /// composite entity has no <c>id</c> field, no <paramref name="id"/>, and its key parts are among its declared fields;
+    /// a child's owner field may itself be a key part).</exception>
     public EntityDef(string feature, string name, IEnumerable<FieldDef> declaredFields, bool isAggregate = false,
         IEnumerable<ChildCollectionDef>? children = null, OwnerDef? owner = null, FieldDef? ownerField = null,
         EntityStorage? storage = null, string? table = null, FieldDef? id = null, KeyDef? key = null)
     {
         Storage = storage ?? EntityStorage.Managed;
+        var composite = key is { Parts.Count: > 1 };
         if (Storage.IsMapped)
         {
-            if (table == null || id == null) throw new ArgumentException($"Mapped entity {name} needs its table and its id field");
-            if (id is not { Type: FieldType.Id, Name: "id" })
-                throw new ArgumentException($"Entity {name}: the mapped id must be a field named 'id' of type id");
+            if (composite)
+            {
+                if (table == null || id != null) throw new ArgumentException($"Mapped composite-keyed entity {name} needs its table and has no id field");
+            }
+            else
+            {
+                if (table == null || id == null) throw new ArgumentException($"Mapped entity {name} needs its table and its id field");
+                if (id is not { Type: FieldType.Id, Name: "id" })
+                    throw new ArgumentException($"Entity {name}: the mapped id must be a field named 'id' of type id");
+            }
             Naming.EnsureMappedName(table, "table");
             if (Storage.Schema != null) Naming.EnsureMappedName(Storage.Schema, "schema");
             Table = table;
@@ -45,31 +55,48 @@ public sealed record EntityDef
         }
         if (key != null)
         {
-            if (key.Parts.Count != 1) throw new ArgumentException($"Entity {name}: only a single-part key is supported");
-            if (key.Single is not { Type: FieldType.Id, Name: "id" })
-                throw new ArgumentException($"Entity {name}: the key part must be a field named 'id' of type id");
-            if (Storage.IsMapped && !ReferenceEquals(key.Single, id) && key.Single != id)
-                throw new ArgumentException($"Entity {name}: the key of a mapped entity must be its id field");
-            if (key.Assigned && owner != null)
-                throw new ArgumentException($"Child entity {name} cannot have an assigned key");
+            if (composite)
+            {
+                if (isAggregate || (children ?? []).Any())
+                    throw new ArgumentException($"Entity {name}: a composite-keyed entity cannot own children");
+            }
+            else
+            {
+                if (key.Parts.Count != 1) throw new ArgumentException($"Entity {name}: a key needs at least one part");
+                if (key.Single is not { Type: FieldType.Id, Name: "id" })
+                    throw new ArgumentException($"Entity {name}: the key part must be a field named 'id' of type id");
+                if (Storage.IsMapped && !ReferenceEquals(key.Single, id) && key.Single != id)
+                    throw new ArgumentException($"Entity {name}: the key of a mapped entity must be its id field");
+                if (key.Assigned && owner != null)
+                    throw new ArgumentException($"Child entity {name} cannot have an assigned key");
+            }
         }
         var declared = declaredFields.ToArray();
+        if (composite)
+            foreach (var part in key!.Parts)
+                if (!declared.Contains(part))
+                    throw new ArgumentException($"Entity {name}: key part '{part.Name}' is not one of its declared fields");
+        // A composite child whose key has the reference to its root: that part is the owner (add-composite-keys, aggregates).
+        var ownerInKey = composite && ownerField != null && key!.Parts.Contains(ownerField);
         if (declared.Any(f => f.Name == "id")) throw new ArgumentException($"Entity {name} declares the reserved field 'id'");
         if (declared.Any(f => f.Name == FieldDef.PlatformDeletedAt.Name))
             throw new ArgumentException($"Entity {name} declares the reserved field 'deletedAt'");
         if ((owner == null) != (ownerField == null))
             throw new ArgumentException($"Entity {name}: a child entity needs both its owner and its owner field");
-        if (ownerField != null && (ownerField.Type != FieldType.Ref || !ownerField.Required || !ownerField.ReadOnly || !ownerField.IsPlatform
-                || ownerField.Target!.QualifiedName != owner!.Root))
+        if (ownerField != null && (ownerField.Type != FieldType.Ref || !ownerField.Required || ownerField.Target!.QualifiedName != owner!.Root
+                || (!ownerInKey && (!ownerField.ReadOnly || !ownerField.IsPlatform))))
             throw new ArgumentException($"Entity {name}: the owner field must be a required, read-only platform reference to {owner?.Root}");
-        if (ownerField != null && declared.Any(f => f.Name == ownerField.Name))
+        if (ownerField != null && !ownerInKey && declared.Any(f => f.Name == ownerField.Name))
             throw new ArgumentException($"Entity {name} declares '{ownerField.Name}', which is its owner field");
         Feature = feature;
         Name = name;
         QualifiedName = $"{Naming.PascalCase(feature)}.{name}";
         Label = Label.ForEntity(feature, name);
         DeclaredFields = declared;
-        Fields = Storage.IsMapped
+        var extraOwner = ownerField != null && !ownerInKey ? new[] { ownerField } : [];
+        Fields = composite
+            ? Storage.IsMapped ? [.. extraOwner, .. declared] : [FieldDef.PlatformDeletedAt, .. extraOwner, .. declared]
+            : Storage.IsMapped
             ? (ownerField == null ? [id!, .. declared] : [id!, ownerField, .. declared])
             : ownerField == null ? [key?.Single ?? FieldDef.PlatformId, FieldDef.PlatformDeletedAt, .. declared]
             : [key?.Single ?? FieldDef.PlatformId, FieldDef.PlatformDeletedAt, ownerField, .. declared];
@@ -82,11 +109,10 @@ public sealed record EntityDef
             ? new KeyDef([Fields[0]], KeySource.Declared, Fields[0].KeyType, Storage.KeyGeneration == KeyGeneration.None,
                 Storage.KeyGeneration, Fields[0].Max is { } max ? (int)max : null)
             : KeyDef.Surrogate(Fields[0]));
-        Id = Key.Single;
         Columns = Fields.SelectMany(f => f.Type == FieldType.Value ? f.Parts : f.HasColumn ? [f] : Array.Empty<FieldDef>()).ToArray();
         DisplayField = declared.FirstOrDefault(f => f is { Name: "name", Type: FieldType.String, HasColumn: true })
             ?? declared.FirstOrDefault(f => f is { Type: FieldType.String, HasColumn: true })
-            ?? Id;
+            ?? Key.Parts[0];
     }
 
     public string Feature { get; }
@@ -124,15 +150,16 @@ public sealed record EntityDef
     /// <summary>The declared fields in declaration order, without the platform fields.</summary>
     public IReadOnlyList<FieldDef> DeclaredFields { get; }
     /// <summary>The entity's id field; always equals <see cref="Key"/>.<see cref="KeyDef.Single"/>.</summary>
-    public FieldDef Id { get; }
+    /// <exception cref="InvalidOperationException">The entity has a composite key and no <c>id</c> field.</exception>
+    public FieldDef Id => Key.Single;
     /// <summary>The entity's key (add-record-keys design D4): the surrogate platform id unless the model declares one.
     /// Not serialized.</summary>
     [JsonIgnore] public KeyDef Key { get; }
     /// <summary>The platform soft-delete field (column <c>deleted_at</c>) of a managed entity. Not serialized: it is
-    /// <c>Fields[1]</c>, and a mapped entity has none.</summary>
+    /// <c>Fields[1]</c> (<c>Fields[0]</c> of a composite-keyed entity, which has no id field before it), and a mapped entity has none.</summary>
     /// <exception cref="InvalidOperationException">For a mapped entity, which has no such field (see <see cref="HasDeletedAt"/>
     /// and <see cref="SoftDelete"/>).</exception>
-    [JsonIgnore] public FieldDef DeletedAt => HasDeletedAt ? Fields[1]
+    [JsonIgnore] public FieldDef DeletedAt => HasDeletedAt ? Fields[Key.Parts.Count > 1 ? 0 : 1]
         : throw new InvalidOperationException($"Mapped entity {QualifiedName} has no deletedAt field; use SoftDelete");
     /// <summary>True for an aggregate root (<c>aggregate: true</c>).</summary>
     public bool IsAggregate { get; }

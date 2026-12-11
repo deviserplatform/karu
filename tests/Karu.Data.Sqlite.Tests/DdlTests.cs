@@ -72,6 +72,38 @@ public class DdlTests
         Assert.Equal("catalogue_brand", Scalar(c, "SELECT \"table\" FROM pragma_foreign_key_list('catalogue_product')"));
     }
 
+    /// <summary>add-composite-keys (fix): a managed composite-keyed entity (OrderLine, key: [order, product]); the
+    /// generated CREATE TABLE must carry a composite PRIMARY KEY so duplicate keys are rejected at the database, not
+    /// only by the save pipeline.</summary>
+    internal static EntityDef ManagedOrderLine()
+    {
+        var order = new FieldDef("order", FieldType.Ref, Naming.ReferenceColumn("order"), Label.ForField("sales", "OrderLine", "order"),
+            required: true, target: new ReferenceTarget("Catalogue.Brand", "catalogue_brand"));
+        var product = Field("product", FieldType.Int);
+        var quantity = Field("quantity", FieldType.Int);
+        return new("sales", "OrderLine", [order, product, quantity], key: KeyDef.Composite([order, product]));
+    }
+
+    [Fact]
+    public void Composite_key_create_table_has_a_primary_key_on_both_columns()
+    {
+        var actual = Render(new TempDb().Provider, ManagedOrderLine());
+        Assert.Contains("PRIMARY KEY (\"order_id\", \"product\")", actual);
+    }
+
+    [Fact]
+    public void Composite_key_primary_key_is_enforced_on_a_real_database()
+    {
+        using var db = new TempDb();
+        using var c = db.Open();
+        Exec(c, Render(db.Provider, DdlTests.Brand()));
+        Exec(c, "INSERT INTO catalogue_brand (name) VALUES ('Acme')");
+        Exec(c, Render(db.Provider, ManagedOrderLine()));
+        const string insert = "INSERT INTO sales_order_line (order_id, product, quantity) VALUES (1, 1, 1)";
+        Exec(c, insert);
+        Assert.ThrowsAny<System.Data.Common.DbException>(() => Exec(c, insert));
+    }
+
     [Fact]
     public void Optional_fields_are_nullable()
     {

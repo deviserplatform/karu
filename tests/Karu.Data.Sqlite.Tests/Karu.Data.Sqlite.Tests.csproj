@@ -31,6 +31,9 @@
     <Compile Include="..\shared\ReferenceSnapshotScenarios.cs" Link="shared\ReferenceSnapshotScenarios.cs" />
     <Compile Include="..\shared\MappedBehaviourScenarios.cs" Link="shared\MappedBehaviourScenarios.cs" />
     <Compile Include="..\shared\RecordKeyReadScenarios.cs" Link="shared\RecordKeyReadScenarios.cs" />
+    <Compile Include="..\shared\CompositeKeyReadScenarios.cs" Link="shared\CompositeKeyReadScenarios.cs" />
+    <Compile Include="..\shared\CompositeKeyWriteScenarios.cs" Link="shared\CompositeKeyWriteScenarios.cs" />
+    <Compile Include="..\shared\CompositeKeyAggregateScenarios.cs" Link="shared\CompositeKeyAggregateScenarios.cs" />
     <Compile Include="..\shared\RecordKeyWriteScenarios.cs" Link="shared\RecordKeyWriteScenarios.cs" />
     <Compile Include="..\shared\RecordKeyAggregateScenarios.cs" Link="shared\RecordKeyAggregateScenarios.cs" />
     <Compile Include="..\shared\RecordKeyCommandScenarios.cs" Link="shared\RecordKeyCommandScenarios.cs" />

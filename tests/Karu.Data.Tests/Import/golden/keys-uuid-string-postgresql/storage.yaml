@@ -31,6 +31,12 @@ entities:
     id: { column: note_key }
     columns:
       body: body
+  OrderDetails:
+    mode: mapped
+    table: order_details
+    columns:
+      orderId: order_id
+      productId: product_id
   Regions:
     mode: mapped
     table: regions

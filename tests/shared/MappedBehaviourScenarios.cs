@@ -99,7 +99,7 @@ internal sealed class MappedBehaviourScenarios
         var orders = Page("Order");
         Assert.Equal(3, orders.Total);
         Assert.Equal("missing", Row("Order", 4));
-        Assert.Equal("""{"id":1,"customer":{"id":1,"display":"Alfreds Futterkiste"},"employee":{"id":1,"display":"Nancy"},"orderDate":"2024-03-01T09:30:00.000Z","shipCity":"Berlin"}""", Row("Order", 1));
+        Assert.Equal("""{"id":1,"customer":{"id":1,"display":"Alfreds Futterkiste"},"employee":{"id":1,"display":"Nancy"},"orderDate":"2024-03-01T09:30:00.000Z","shipCity":"Berlin","details":[{"product":{"id":1,"display":"Chai"},"quantity":2},{"product":{"id":2,"display":"Chang"},"quantity":1}]}""", Row("Order", 1));
 
         // Prices are exact on both providers (REAL on SQLite is rounded to the declared scale).
         var cents = products.Items.Sum(p => Math.Round(Convert.ToDecimal(p["unitPrice"]) * 100));
@@ -184,7 +184,7 @@ internal sealed class MappedBehaviourScenarios
         // timestamp (no zone): the UTC instant sent is the instant read back, on both providers.
         var order = Created(records.Create(E("Order"), Json(new { customer, orderDate = "2024-07-01T23:15:30Z", shipCity = "Hamburg" })));
         Assert.Equal(5, order);
-        Assert.Equal("""{"id":5,"customer":{"id":5,"display":"Blauer See GmbH"},"employee":null,"orderDate":"2024-07-01T23:15:30.000Z","shipCity":"Hamburg"}""", Row("Order", order));
+        Assert.Equal("""{"id":5,"customer":{"id":5,"display":"Blauer See GmbH"},"employee":null,"orderDate":"2024-07-01T23:15:30.000Z","shipCity":"Hamburg","details":[]}""", Row("Order", order));
 
         var product = Created(records.Create(E("Product"), Json(new { name = "Tofu", category = 3, unitPrice = "23.25", discontinued = false })));
         Assert.Equal(7, product);
@@ -410,5 +410,50 @@ internal sealed class MappedBehaviourScenarios
         Assert.Equal(DeleteStatus.Deleted, records.Delete(E("Shipper"), key).Status);
         Assert.Equal("missing", RowOf("Shipper", key));
         Assert.Equal(3, Scalar<int>("SELECT COUNT(*) FROM shippers"));
+    }
+    static long Id(object? reference) => ((RefValue)reference!).Id.AsInt64();
+
+    string Detail(long order, long product) => records.Get(E("OrderDetail"), RecordKey.Of(order, product)) is { } r
+        ? Dump(RecordJson.ToJson(E("OrderDetail"), r)) : "missing";
+
+    /// <summary>"Composite key matches the primary key": the eight order details list in key order, one is read by its
+    /// two-part key, a create names both key columns, a duplicate key is refused, an update changes the quantity but no
+    /// key part, and a delete matches both columns and leaves every other line of the order and of the product alone.</summary>
+    public void Order_details_are_listed_read_created_updated_and_deleted_by_their_composite_key()
+    {
+        var details = Page("OrderDetail");
+        Assert.Equal(8, details.Total);
+        // A reference sorts by its display text by default, then by the key columns: compare the keys as a set.
+        Assert.Equal(["1,1", "1,2", "2,1", "2,3", "3,4", "3,5", "4,2", "4,6"],
+            details.Items.Select(r => $"{Id(r["order"])},{Id(r["product"])}").Order(StringComparer.Ordinal));
+        Assert.Equal("""{"product":{"id":1,"display":"Chai"},"quantity":3}""", Detail(2, 1));
+        Assert.Equal("missing", Detail(9, 9));
+
+        // Create: both key parts are given; the second line of the same order and product is a duplicate.
+        Assert.True(records.Create(E("OrderDetail"), Json(new { order = 3, product = 1, quantity = 7 })).IsValid);
+        Assert.Equal(9, Scalar<int>("SELECT COUNT(*) FROM order_details"));
+        Assert.Equal(7, Scalar<int>("SELECT quantity FROM order_details WHERE order_id = 3 AND product_id = 1"));
+        var again = records.Create(E("OrderDetail"), Json(new { order = 3, product = 1, quantity = 1 }));
+        Assert.False(again.IsValid);
+        Assert.Equal(9, Scalar<int>("SELECT COUNT(*) FROM order_details"));
+        Assert.Equal(1, Page("OrderDetail", size: "100").Items.Count(r => Id(r["order"]) == 3 && Id(r["product"]) == 1));
+
+        // Update: the quantity changes on that row only; a key part cannot change.
+        var key = RecordKey.Of(3, 1);
+        Assert.True(records.Update(E("OrderDetail"), key, Json(new { quantity = 8 })).IsValid);
+        Assert.Equal(8, Scalar<int>("SELECT quantity FROM order_details WHERE order_id = 3 AND product_id = 1"));
+        Assert.Equal(1, Scalar<int>("SELECT quantity FROM order_details WHERE order_id = 1 AND product_id = 2"));
+        Assert.Equal(3, Scalar<int>("SELECT quantity FROM order_details WHERE order_id = 2 AND product_id = 1"));
+        var moved = records.Update(E("OrderDetail"), key, Json(new { product = 2, quantity = 8 }));
+        Assert.Equal(("product", "readOnly"), (Assert.Single(moved.Errors).Field, Assert.Single(moved.Errors).Code));
+
+        // Delete: only the row with both columns matching goes (a soft delete on the removed_at mark).
+        Assert.Equal(DeleteStatus.Deleted, records.Delete(E("OrderDetail"), key).Status);
+        Assert.Equal("missing", Detail(3, 1));
+        Assert.Equal(8, Page("OrderDetail").Total);
+        Assert.Equal(1, Scalar<int>("SELECT COUNT(*) FROM order_details WHERE removed_at IS NOT NULL"));
+        Assert.Equal(DeleteStatus.Missing, records.Delete(E("OrderDetail"), key).Status);
+        Assert.NotEqual("missing", Detail(2, 1));
+        Assert.NotEqual("missing", Detail(3, 4));
     }
 }

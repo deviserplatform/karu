@@ -73,7 +73,8 @@ static class ReferenceRules
                     if (field["ref"] is YScalar r)
                     {
                         var target = Resolve(table, f, r, $"field '{fieldKey.Value}' of entity '{entity.Name}'", diags);
-                        if (target != null) AggregateRules.Misuse(target, r, r.Value, diags);
+                        if (target != null && !AggregateRules.Misuse(target, r, r.Value, diags))
+                            KeyRules.Refuse(target, r, r.Value, "and cannot be referenced", diags);
                     }
                     else if (field["value"] is YScalar v && field["type"] == null)
                         ValueObjectRules.Resolve(table, f, v, diags);

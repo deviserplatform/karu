@@ -33,7 +33,56 @@ public static class KeyValues
 
     /// <summary>The key of a single-part <paramref name="key"/> definition for the raw value <paramref name="raw"/>.</summary>
     /// <exception cref="ArgumentException">The raw value is not one the key type holds.</exception>
-    public static RecordKey KeyOf(KeyDef key, object raw) => KeyOf(key.Type, raw);
+    /// <exception cref="InvalidOperationException">The key is composite: use <see cref="KeyOf(KeyDef, IReadOnlyDictionary{string, object?})"/>.</exception>
+    public static RecordKey KeyOf(KeyDef key, object raw) => key.Parts.Count > 1
+        ? throw new InvalidOperationException(
+            $"The key has {key.Parts.Count} parts; use KeyOf(KeyDef, IReadOnlyDictionary<string, object?>) with the row.")
+        : KeyOf(key.Type, raw);
+
+    /// <summary>The key of <paramref name="key"/> read from <paramref name="row"/> by each part's field name (add-composite-keys
+    /// design D2): the single part's raw value, or every part's raw value in key order. A reference part's raw value is its
+    /// target's key.</summary>
+    /// <exception cref="ArgumentException">A part is missing or null in the row, or its value is not one the part type holds.</exception>
+    public static RecordKey KeyOf(KeyDef key, IReadOnlyDictionary<string, object?> row)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(row);
+        var types = key.PartTypes;
+        var parts = new object[key.Parts.Count];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var name = key.Parts[i].Name;
+            if (!row.TryGetValue(name, out var raw) || raw is null)
+                throw new ArgumentException($"The row has no value for key part '{name}'.", nameof(row));
+            parts[i] = KeyOf(types[i], raw is RefValue reference ? reference.Id : raw);
+        }
+        return parts.Length == 1 ? (RecordKey)parts[0] : RecordKey.Of(parts);
+    }
+
+    /// <summary>The storage-form value of each part of <paramref name="id"/>, in key order: a <see cref="long"/> for an
+    /// integer part, else the canonical text (add-composite-keys design D2).</summary>
+    /// <exception cref="InvalidCastException">The key does not have the definition's parts or part types.</exception>
+    public static IReadOnlyList<object> RawParts(KeyDef key, RecordKey id)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(id);
+        var types = key.PartTypes;
+        if (id.Parts.Count != types.Count)
+            throw new InvalidCastException($"The record key '{id.Text}' has {id.Parts.Count} parts, not {types.Count}.");
+        var raw = new object[types.Count];
+        for (var i = 0; i < raw.Length; i++)
+        {
+            if (id.Types[i] != PartType(types[i]))
+                throw new InvalidCastException($"Part {i + 1} of the record key '{id.Text}' is not a {Describe(types[i])} key part.");
+            raw[i] = types[i] switch
+            {
+                KeyType.Int => (long)id.Parts[i],
+                KeyType.Uuid => ((Guid)id.Parts[i]).ToString("D"),
+                _ => (string)id.Parts[i],
+            };
+        }
+        return raw;
+    }
 
     /// <summary>The key of type <paramref name="type"/> for the raw value: a whole number (<see cref="long"/>, <see cref="int"/>
     /// or <see cref="short"/>) for an integer key; the canonical text (or a <see cref="Guid"/>) for a uuid key; a non-empty

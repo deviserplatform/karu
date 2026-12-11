@@ -36,6 +36,14 @@ entities:
       firstName: first_name
       lastName: last_name
       hiredOn: hired_on
+  OrderDetails:
+    mode: mapped
+    table: order_details
+    columns:
+      order: order_id
+      product: product_id
+      quantity: quantity
+      removedAt: removed_at
   OrderItems:
     mode: mapped
     table: order_items

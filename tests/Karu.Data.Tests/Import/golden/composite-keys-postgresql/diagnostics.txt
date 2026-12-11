@@ -1,0 +1,5 @@
+warning: flags.on_day: composite key column 'on_day' has type 'date', which cannot be a key part; the table is left out
+warning: stock_levels: composite key (warehouse_id, sku) cannot be referenced yet and is referenced by stock_notes; the entity is read-only
+warning: stock_notes.warehouse_id: foreign key is not a reference: target `stock_levels` has the composite key (warehouse_id, sku), which cannot be referenced yet
+warning: stock_notes.sku: foreign key is not a reference: target `stock_levels` has the composite key (warehouse_id, sku), which cannot be referenced yet
+warning: tokens.token: composite key column 'token' is a uuid that does not reference an imported uuid-keyed table, so it cannot be a key part; the table is left out

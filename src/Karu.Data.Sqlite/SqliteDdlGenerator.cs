@@ -24,7 +24,9 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
     private string RenderCreateTable(string table, EntityDef entity)
     {
         if (entity.IsMapped) return RenderMappedCreateTable(entity);
-        var columns = entity.Columns.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}");
+        var columns = entity.Columns.Select(f => $"  {Q(f.Column)} {types.ColumnType(f)}").ToList();
+        if (entity.Key.Parts.Count > 1)
+            columns.Add($"  PRIMARY KEY ({string.Join(", ", entity.Key.Parts.Select(p => Q(p.Column)))})");
         return $"CREATE TABLE {Q(table)} (\n{string.Join(",\n", columns)}\n);";
     }
 
@@ -45,6 +47,8 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
                 SoftDeleteKind.Timestamp => $"  {Q(column)} TEXT",
                 _ => throw new NotSupportedException($"soft delete {soft.Kind} has no mapped column"),
             });
+        if (entity.Key.Parts.Count > 1)
+            columns.Add($"  PRIMARY KEY ({string.Join(", ", entity.Key.Parts.Select(p => Q(p.Column)))})");
         return $"CREATE TABLE {Q(entity.Table)} (\n{string.Join(",\n", columns)}\n);";
     }
 

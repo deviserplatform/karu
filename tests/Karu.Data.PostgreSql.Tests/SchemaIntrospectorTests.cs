@@ -26,9 +26,9 @@ public class SchemaIntrospectorTests
     {
         using var pg = Fixture();
         using var c = pg.Open();
-        var counts = new[] { "categories", "Customers", "employees", "products", "Orders", "order_items", "shippers", "territories" }
+        var counts = new[] { "categories", "Customers", "employees", "products", "Orders", "order_items", "order_details", "shippers", "territories" }
             .Select(t => Convert.ToInt64(Scalar(c, $"SELECT COUNT(*) FROM \"{t}\""))).ToArray();
-        Assert.Equal([3L, 4L, 3L, 6L, 4L, 8L, 3L, 3L], counts);
+        Assert.Equal([3L, 4L, 3L, 6L, 4L, 8L, 8L, 3L, 3L], counts);
         Assert.Equal(1L, Scalar(c, "SELECT COUNT(*) FROM products WHERE is_deleted"));
         Assert.Equal(1L, Scalar(c, "SELECT COUNT(*) FROM \"Orders\" WHERE \"CancelledAt\" IS NOT NULL"));
         Assert.Equal(6L, Scalar(c, "SELECT COUNT(*) FROM product_sales"));
@@ -40,7 +40,7 @@ public class SchemaIntrospectorTests
     {
         using var pg = Fixture();
         var schema = Read(pg);
-        Assert.Equal(["Customers", "Orders", "categories", "employees", "order_items", "product_sales", "products", "shippers", "territories"],
+        Assert.Equal(["Customers", "Orders", "categories", "employees", "order_details", "order_items", "product_sales", "products", "shippers", "territories"],
             schema.Tables.Select(t => t.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(["product_sales"], schema.Tables.Where(t => t.IsView).Select(t => t.Name).ToArray());
         Assert.All(schema.Tables, t => Assert.Equal(pg.Name, t.Schema));
@@ -159,7 +159,7 @@ public class SchemaIntrospectorTests
         DatabaseSchema schema;
         using (var session = pg.Provider.OpenReadOnlySession())
             schema = pg.Provider.Introspector.Read(session.Connection, null, session.Transaction);
-        Assert.Equal(9, schema.Tables.Count);
+        Assert.Equal(10, schema.Tables.Count);
         using var c = pg.Open();
         Assert.Equal(6L, Scalar(c, "SELECT COUNT(*) FROM products"));
     }

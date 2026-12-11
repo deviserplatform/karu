@@ -1,0 +1,24 @@
+{
+  "formatVersion": 2,
+  "tables": [
+    {
+      "entity": "Sales.Order",
+      "table": "sales_order",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "customer", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null }
+      ]
+    },
+    {
+      "entity": "Sales.OrderLine",
+      "table": "sales_order_line",
+      "columns": [
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "order", "fieldType": "ref", "required": true, "unique": false, "precision": 0, "scale": 0, "references": "sales_order" },
+        { "name": "product", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "quantity", "fieldType": "int", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null }
+      ]
+    }
+  ]
+}

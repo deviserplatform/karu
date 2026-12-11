@@ -31,7 +31,7 @@ public sealed class RecordKeyActions
     /// <summary>The action names of each distinct key of <paramref name="keys"/>, as <see cref="RecordActions.For"/> lists them.</summary>
     public IReadOnlyDictionary<RecordKey, IReadOnlyList<string>> For(EntityDef entity, IReadOnlyList<RecordKey> keys, Caller caller)
     {
-        if (entity.Key.Type == KeyType.Int)
+        if (entity.Key.Parts.Count == 1 && entity.Key.Type == KeyType.Int)
         {
             var byId = actions.For(entity, [.. keys.Select(k => k.AsInt64())], caller);
             return byId.ToDictionary(kv => RecordKey.Of(kv.Key), kv => kv.Value);
@@ -65,7 +65,7 @@ public sealed class RecordKeyActions
     /// <summary>The <c>_readOnly</c> names of the live record <paramref name="key"/>: fields, then collections.</summary>
     public IReadOnlyList<string> ReadOnlyNames(EntityDef entity, RecordKey key)
     {
-        if (entity.Key.Type == KeyType.Int) return actions.ReadOnlyNames(entity, key.AsInt64());
+        if (entity.Key.Parts.Count == 1 && entity.Key.Type == KeyType.Int) return actions.ReadOnlyNames(entity, key.AsInt64());
         var guarded = entity.Fields.Where(f => f.ReadonlyWhen is not null).Select(f => (f.Name, f.ReadonlyWhen!))
             .Concat(entity.Children.Where(c => c.ReadonlyWhen is not null).Select(c => (c.Name, c.ReadonlyWhen!))).ToList();
         if (guarded.Count == 0) return [];

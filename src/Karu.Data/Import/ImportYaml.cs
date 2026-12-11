@@ -25,7 +25,8 @@ internal sealed record ImportEntityEntry(
     bool ReadOnly,
     string KeyType = ImportKeyTypes.Int,
     bool Assigned = false,
-    int? KeyMax = null)
+    int? KeyMax = null,
+    IReadOnlyList<string>? KeyFields = null)
 {
     /// <summary>The value of the application file <c>id:</c> line, or null for a generated integer key (no line).</summary>
     public string? IdDeclaration =>
@@ -79,7 +80,8 @@ internal static partial class ImportYaml
             if (i > 0) sb.Append('\n');
             var e = entities[i];
             sb.Append("  ").Append(Scalar(e.Name)).Append(":\n");
-            if (e.IdDeclaration is { } id) sb.Append("    id: ").Append(id).Append('\n');
+            if (e.KeyFields is not null) sb.Append("    key: [").Append(string.Join(", ", e.KeyFields.Select(Scalar))).Append("]\n");
+            else if (e.IdDeclaration is { } id) sb.Append("    id: ").Append(id).Append('\n');
             if (e.Fields.Count == 0)
             {
                 sb.Append("    fields: {}\n");
@@ -115,10 +117,13 @@ internal static partial class ImportYaml
             sb.Append("    mode: mapped\n");
             if (schema is not null) sb.Append("    schema: ").Append(Scalar(schema)).Append('\n');
             sb.Append("    table: ").Append(Scalar(e.Table)).Append('\n');
-            var id = new List<string> { "column: " + Scalar(e.IdColumn) };
-            if (e.Generate is not null) id.Add("generate: " + e.Generate);
-            if (e.IdType is not null) id.Add("type: " + Scalar(e.IdType));
-            sb.Append("    id: { ").Append(string.Join(", ", id)).Append(" }\n");
+            if (e.KeyFields is null)
+            {
+                var id = new List<string> { "column: " + Scalar(e.IdColumn) };
+                if (e.Generate is not null) id.Add("generate: " + e.Generate);
+                if (e.IdType is not null) id.Add("type: " + Scalar(e.IdType));
+                sb.Append("    id: { ").Append(string.Join(", ", id)).Append(" }\n");
+            }
             if (e.Fields.Count > 0)
             {
                 sb.Append("    columns:\n");

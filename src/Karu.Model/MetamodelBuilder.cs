@@ -367,15 +367,19 @@ public static partial class MetamodelBuilder
             .Select(c => new ChildCollectionDef(c.Key.Value, Qualify(feature, ChildLocal(ChildEntityName(c.Value))),
                 Label.ForField(feature, entity, c.Key.Value), Key: OptionalText((c.Value as YMap)?["key"])))
             .ToArray();
+        var compositeKey = BuildCompositeKey(node, defs);
         FieldDef? ownerField = null;
-        if (owner is { } o)
+        // A composite child whose key has the reference to its root: that key part is the owner, with no hidden owner column.
+        if (owner is { } keyed && compositeKey?.Parts.FirstOrDefault(p => p.Target?.QualifiedName == keyed.Owner.Root) is { } ownerPart)
+            ownerField = ownerPart;
+        else if (owner is { } o)
         {
             var rootName = o.RootName;
             var rootTarget = (storage ?? StorageIndex.Empty).Target(o.Owner.Root, Naming.Table(feature, rootName));
             ownerField = map == null ? FieldDef.ForOwner(feature, entity, rootName, rootTarget)
                 : FieldDef.ForOwner(feature, entity, rootName, rootTarget, map.Owner ?? Naming.ReferenceColumn(char.ToLowerInvariant(rootName[0]) + rootName[1..]));
         }
-        var (idKey, mappedId) = BuildKey(KeyDeclaration.Read(node), map);
+        var (idKey, mappedId) = compositeKey != null ? (compositeKey, null) : BuildKey(KeyDeclaration.Read(node), map);
         return new EntityDef(feature, entity, defs, Bool(node["aggregate"]), children, owner?.Owner, ownerField,
             map?.Storage, map == null ? null : map.Table ?? Naming.Table(feature, entity), mappedId, idKey)
         {

@@ -31,13 +31,23 @@ entities:
       discontinued: bool
 
   Order:
+    aggregate: true
     fields:
       customer: Customer
       employee: Employee?
       orderDate: datetime
       shipCity: { type: string, max: 30 }
+    children:
+      details: OrderDetail
 
   OrderItem:
+    fields:
+      order: Order
+      product: Product
+      quantity: { type: int, required: true, min: 1 }
+
+  OrderDetail:
+    key: [order, product]
     fields:
       order: Order
       product: Product

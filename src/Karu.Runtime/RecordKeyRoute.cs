@@ -20,7 +20,7 @@ public static class RecordKeyRoute
         var segments = RawPath(context).Split('/');
         if (segmentFromEnd < 1 || segmentFromEnd > segments.Length) return false;
         if (!TryUnescape(segments[^segmentFromEnd], out var text)) return false;
-        if (!RecordKey.TryParse(text, KeyValues.PartType(entity.Key.Type), out var parsed) || parsed is null) return false;
+        if (!RecordKey.TryParse(text, [.. entity.Key.PartTypes.Select(KeyValues.PartType)], out var parsed) || parsed is null) return false;
         key = parsed;
         return true;
     }

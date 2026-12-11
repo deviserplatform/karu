@@ -2,7 +2,6 @@ warning: audit_log: no column identifies one row (no primary key and no unique i
 note: karu_user: table is a platform table; it is not imported
 warning: legacy_codes.code: no primary key; column 'code' (unique index 'legacy_codes_code_key') is used as its id and the entity is read-only
 warning: names_view: view has no integer column; it is left out
-warning: order_details: composite primary key (order_id, product_id) needs add-composite-keys; the table is left out
 warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row
 warning: product_sales.units_sold: column 'units_sold' has type 'bigint'; imported as int, so a value outside the 32-bit range fails to read
 note: stock: table has triggers; Karu does not see what the triggers change

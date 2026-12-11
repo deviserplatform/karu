@@ -130,6 +130,11 @@ public static class Codes
     /// <summary>An entity's <c>id:</c> breaks a rule the schema cannot express: a string id without <c>max</c> or not assigned,
     /// <c>max</c> on a uuid or int id, or an assigned id on a child entity (add-record-keys design D7).</summary>
     public const string IdDeclaration = "KARU341";
+    /// <summary>An entity's <c>key:</c> (a composite key) breaks a rule: a part that is unknown, repeated, not required,
+    /// computed or of an unsupported type; <c>id:</c> and <c>key:</c> together; a reference, query <c>from</c>, command or
+    /// approval <c>on</c> that names a composite-keyed entity; <c>children:</c> on one; or one as a child of anything but a
+    /// single-key root (add-composite-keys design D6).</summary>
+    public const string CompositeKeyDeclaration = "KARU342";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";

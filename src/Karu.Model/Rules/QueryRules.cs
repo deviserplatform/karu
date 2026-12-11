@@ -43,7 +43,8 @@ static class QueryRules
                 if (q.KeyOf("sql") != null) continue;   // a sql query: its parameters are used in the .sql files (group 4)
                 if (q["from"] is not YScalar fromNode) continue;
                 var from = ReferenceRules.Resolve(table, f, fromNode, ctx, diags);
-                if (from == null || AggregateRules.Misuse(from, fromNode, fromNode.Value, diags)) continue;
+                if (from == null || AggregateRules.Misuse(from, fromNode, fromNode.Value, diags)
+                    || KeyRules.Refuse(from, fromNode, fromNode.Value, "and cannot be the from of a query", diags)) continue;
                 Terminal? Resolve(YScalar p) => ResolvePath(table, from, p, ctx, diags);
                 foreach (var item in (q["select"] as YSeq)?.Items ?? [])
                     if (item is YScalar s) Resolve(s);
