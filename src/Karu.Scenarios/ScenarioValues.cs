@@ -32,6 +32,8 @@ public static class ScenarioValues
         FieldType.Int => value.Kind == ScenarioScalarKind.Integer,
         FieldType.Decimal => value.Kind is ScenarioScalarKind.String or ScenarioScalarKind.Integer or ScenarioScalarKind.Number,
         FieldType.Bool => value.Kind == ScenarioScalarKind.Boolean,
+        // A key: a number for an integer key, text for a uuid or string key (the JSON rule of add-record-keys D3).
+        FieldType.Id => value.Kind == (field.KeyType == KeyType.Int ? ScenarioScalarKind.Integer : ScenarioScalarKind.String),
         _ => false
     };
 

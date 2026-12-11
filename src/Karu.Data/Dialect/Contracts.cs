@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Karu.Data.Query;
 using Karu.Data.Platform;
+using Karu.Extensions.Sdk;
 using Karu.Data.Schema;
 using Karu.Metamodel;
 
@@ -56,18 +57,24 @@ public interface IDdlGenerator
 
 public interface IWriteBuilder
 {
-    /// <summary>One INSERT statement returning the generated id; values are keyed by field name and already in storage form.</summary>
+    /// <summary>One INSERT statement returning the record's key (<c>RETURNING</c>); values are keyed by field name and already in
+    /// storage form. A generated key (identity, database default, sequence) is left out of <paramref name="values"/> and read back; an
+    /// assigned key (<see cref="KeyDef.Assigned"/>, add-record-keys D6) must be in <paramref name="values"/> under the id field's name and is
+    /// written.</summary>
+    /// <exception cref="ArgumentException">A generated key is among the values.</exception>
+    /// <exception cref="NotSupportedException">An assigned key is missing from the values, or the provider cannot generate the key.</exception>
     CompiledSql Insert(EntityDef entity, IReadOnlyDictionary<string, object?> values);
 
     /// <summary>
-    /// One UPDATE of the live record <paramref name="id"/>: <c>SET</c> every given column, <c>WHERE "id" = @id AND
+    /// One UPDATE of the live record <paramref name="id"/> (a key of the entity's key type: the parameter is the raw integer, the
+    /// uuid as the provider binds it, or the text): <c>SET</c> every given column, <c>WHERE "id" = @id AND
     /// "deleted_at" IS NULL</c>; values are keyed by field name and already in storage form. The affected row count is
     /// 0 when no live record has the id.
     /// </summary>
     /// <remarks>With a <paramref name="guard"/> (design D7), the WHERE clause ends with <c>AND "&lt;guard column&gt;"
     /// IN (@g0, @g1, ...)</c>, so a row whose state changed in the meantime is not written (0 rows affected). Without
     /// one the statement is exactly the unguarded UPDATE.</remarks>
-    CompiledSql Update(EntityDef entity, long id, IReadOnlyDictionary<string, object?> values, UpdateGuard? guard = null);
+    CompiledSql Update(EntityDef entity, RecordKey id, IReadOnlyDictionary<string, object?> values, UpdateGuard? guard = null);
 
     /// <summary>
     /// The soft delete of the live record <paramref name="id"/> (design D9): <c>UPDATE ... SET "deleted_at" = @p0
@@ -75,14 +82,21 @@ public interface IWriteBuilder
     /// storage form (<c>Values.ToDb(entity.DeletedAt, utcNow)</c>). The affected row count is 0 when no live record has
     /// the id.
     /// </summary>
-    CompiledSql SoftDelete(EntityDef entity, long id, object deletedAtStored);
+    CompiledSql SoftDelete(EntityDef entity, RecordKey id, object deletedAtStored);
 
     /// <summary>
     /// The hard delete of the record <paramref name="id"/> (add-storage-mapping design D8): <c>DELETE FROM ... WHERE
     /// "id" = @id</c>, qualified with the entity's schema. It does not look at the live condition; the affected row
     /// count is 0 when no row has the id. The default throws; the providers implement it.
     /// </summary>
-    CompiledSql HardDelete(EntityDef entity, long id) => throw new NotSupportedException("This write builder has no hard delete.");
+    CompiledSql HardDelete(EntityDef entity, RecordKey id) => throw new NotSupportedException("This write builder has no hard delete.");
+
+    /// <summary>
+    /// The existence check of an assigned key before its insert (add-record-keys D6): <c>SELECT 1 FROM ... WHERE "key" = @id</c>, qualified
+    /// with the entity's schema and WITHOUT the live condition, so a soft-deleted row counts. It returns a row when the key is taken. The
+    /// default throws; the providers implement it.
+    /// </summary>
+    CompiledSql KeyExists(EntityDef entity, RecordKey id) => throw new NotSupportedException("This write builder has no key existence check.");
 }
 
 /// <summary>

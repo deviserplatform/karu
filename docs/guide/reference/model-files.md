@@ -25,7 +25,7 @@ my-app/
 | File | Layer | Schema | Holds | Guide |
 |---|---|---|---|---|
 | `app.yaml` | manifest | `manifest.schema.json` | `schemaVersion`, `name`, `label`, `features`, `roles`, `theme`, `types` | [Tutorial](../tutorial.md), [The application repository](../build/app-repository.md), [Model style](../build/model-style.md) |
-| `features/<f>/<f>.app.yaml` | application | `app.schema.json` | Named types, entities, value objects, state machines, commands, rules, approvals, events, queries, contracts, ports, permissions | [Entities and fields](../build/entities-and-fields.md), [Commands and states](../build/commands-and-states.md), [Approvals](../build/approvals.md), [Events and notifications](../build/events-and-notifications.md), [Queries and reports](../build/queries-and-reports.md) |
+| `features/<f>/<f>.app.yaml` | application | `app.schema.json` | Named types, entities (with an optional `id:`: `int`, `uuid` or `string`), value objects, state machines, commands, rules, approvals, events, queries, contracts, ports, permissions | [Entities and fields](../build/entities-and-fields.md), [Commands and states](../build/commands-and-states.md), [Approvals](../build/approvals.md), [Events and notifications](../build/events-and-notifications.md), [Queries and reports](../build/queries-and-reports.md) |
 | `features/<f>/<f>.ui.yaml` | UI | `ui.schema.json` | Overrides of the computed UI: pages, views, navigation, actions | [UI](../build/ui.md) |
 | `features/<f>/<f>.scenarios.yaml` | tests | `scenarios.schema.json` | Scenario cases: `given`, `when`, `expect` | [Scenario tests](../build/scenario-tests.md) |
 | `infra/datasources.yaml` | infrastructure | `datasources.schema.json` | Named data sources (`default` and others): dialect, SQLite file or connection-string variable, and for PostgreSQL the optional `platformSchema` (a lower-case schema name for the platform tables; KARU725 on SQLite or a `pg_` name, KARU726 warning when a mapped model leaves it out) | [Databases](../host/databases.md) |
@@ -69,13 +69,54 @@ entities:
 | `mode` | `managed` (default), `mapped` | Managed entries hold no other key (KARU722). | `add-storage-mapping` |
 | `schema` | database name | The schema of the table. PostgreSQL only; absent means the connection's current schema. | `add-storage-mapping` |
 | `table` | database name | The table or view of a mapped entity. | `add-storage-mapping` |
-| `id` | `{ column, generate, type }` | The single key column. `generate` is `identity` (default), `default`, `none` or `{ sequence: <name> }` (PostgreSQL only). `type` is an optional physical type such as `smallint`. | `add-storage-mapping` (typed, assigned and composite keys come with later changes) |
+| `id` | `{ column, generate, type }` | The single key column. `generate` is `identity`, `default`, `none` or `{ sequence: <name> }` (PostgreSQL only); left out, it follows the entity's `id:` (see below). `type` is an optional physical type such as `smallint`, `uuid` or `varchar(20)`. | `add-storage-mapping`, `add-record-keys` (composite keys come with a later change) |
 | `owner` | column name | The column that holds the owner's key. Child entities only. | `add-storage-mapping` |
 | `columns` | field name to a column name, `{ column, type }`, or for a value-object field a map of its parts to column names | One entry for every stored field and every value-object part. Nothing falls back to a derived name (KARU716). | `add-storage-mapping` |
 | `softDelete` | `{ column, kind, type }`; `kind` is `timestamp` or `flag` | The column that marks a deleted row. A timestamp is null for a live row. A flag is live unless it is true, so a null flag is live. Absent means none. | `add-storage-mapping` |
 | `delete` | `disabled` (default), `hard` | What deleting does without a `softDelete` column: refuse, or remove the row. | `add-storage-mapping` |
 | `readOnly` | `true`, `false` | The entity is never written. Use it for reference data and views. | `add-storage-mapping` |
 | `ignore` | list of column names | Columns of the table that Karu knows and does not map. | `add-storage-mapping` |
+
+**`id:` and `generate`.** The application file's `id:` (`int`, `uuid` or `string`, plain or `{ type, assigned, max }`) says what kind of key the entity has; the storage `id` says where it lives. Without `id:` the key is a generated integer. An absent `generate` follows the application id: `identity` for an integer id, `default` for a generated uuid id and `none` for an assigned id. An explicit value that does not fit is KARU721, reported at the value (a read-only entity's `generate` is not checked):
+
+| Application `id:` | `generate` that fits | KARU721 message for the others |
+|---|---|---|
+| generated `int` (or none) | `identity`, `default`, `sequence` | `none`: `generate: none means the application assigns the key; declare id: { type: <t>, assigned: true } on <Entity>.` |
+| generated `uuid` | `default` | `none`: the message above; `identity` or `sequence`: `A uuid key is generated by a database default; use generate: default.` |
+| `assigned: true` (any type) | `none`, or left out | `identity`, `default` or `sequence`: `<Entity>'s id is assigned in the application model; use generate: none or leave generate out.` |
+
+```yaml
+# features/sales/sales.app.yaml
+entities:
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Shipper:
+    id: uuid
+    fields:
+      name: { type: string, required: true, max: 100 }
+```
+
+```yaml
+# infra/storage/sales.yaml
+dialect: postgresql
+entities:
+  Territory:
+    mode: mapped
+    table: Territories
+    id: { column: TerritoryCode, type: varchar(20) }
+    columns:
+      name: TerritoryName
+  Shipper:
+    mode: mapped
+    table: shippers
+    id: { column: shipper_id, generate: default, type: uuid }
+    columns:
+      name: company_name
+```
+
+See [Ids](../build/entities-and-fields.md#ids) for the forms and their rules. A uuid key is a `uuid` column on PostgreSQL and lower-case text on SQLite.
 
 A `char(n)` or `character(n)` column type on a mapped field makes Karu read the value without trailing spaces on PostgreSQL, where the database pads it to `n` characters; writes are unchanged (see [Existing databases](../build/existing-databases.md#the-storage-file)). `karu db import` writes the feature file and this storage file from a live schema ([CLI reference](cli.md#db-import)).
 

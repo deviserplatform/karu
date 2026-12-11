@@ -16,7 +16,7 @@ public sealed class PlatformMigrationTests
             var provider = new SqliteProvider(path);
             var runner = new PlatformMigrationRunner(provider.PlatformMigrations);
             runner.Initialize(); runner.Initialize();
-            using (var db = provider.Connections.Open()) Assert.Equal(6, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+            using (var db = provider.Connections.Open()) Assert.Equal(7, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
             Assert.Throws<InvalidOperationException>(() => runner.Initialize((connection, transaction) =>
             {
                 Dapper.SqlMapper.Execute(connection, "INSERT INTO karu_entity_type(qualified_name) VALUES('Rolled.Back')", transaction: transaction);
@@ -27,7 +27,7 @@ public sealed class PlatformMigrationTests
                 Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='karu_platform_migrations'"));
                 Assert.Equal(0, db.QuerySingle<int>("SELECT count(*) FROM karu_entity_type"));
                 runner.Initialize();
-                Assert.Equal(6, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+                Assert.Equal(7, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
             }
         }
         finally { if (File.Exists(path)) File.Delete(path); }
@@ -64,7 +64,7 @@ public sealed class PlatformMigrationTests
             var first = Run(); var second = Run(); start.Set();
             await Task.WhenAll(first, second);
             using var check = new SqliteProvider(path).Connections.Open();
-            Assert.Equal(6, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+            Assert.Equal(7, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }
@@ -81,16 +81,16 @@ public sealed class PlatformMigrationTests
             db.Execute("INSERT INTO karu_user(subject,display_name,first_seen_at,last_seen_at) VALUES('u','U','2026-01-01 00:00:00.123','2026-01-01 00:00:00.123')");
             db.Execute("INSERT INTO karu_entity_type(qualified_name) VALUES('Sales.Order')");
             db.Execute("INSERT INTO karu_approval_definition(qualified_name,entity_type_id) VALUES('Sales.OrderApproval',1)");
-            const long recordId = 9223372036854770000L;
-            db.Execute("INSERT INTO karu_approval_request(definition_id,record_id,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,@record,'Pending','commit',1,'2026-01-01 00:00:00.123','status','Draft')", new { record = recordId });
-            Assert.ThrowsAny<System.Data.Common.DbException>(() => db.Execute("INSERT INTO karu_approval_request(definition_id,record_id,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,@record,'Pending','commit',1,'2026-01-01 00:00:00.123','status','Draft')", new { record = recordId }));
-            Assert.Equal(recordId, db.QuerySingle<long>("SELECT record_id FROM karu_approval_request"));
+            const string recordId = "9223372036854770000";
+            db.Execute("INSERT INTO karu_approval_request(definition_id,record_key,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,@record,'Pending','commit',1,'2026-01-01 00:00:00.123','status','Draft')", new { record = recordId });
+            Assert.ThrowsAny<System.Data.Common.DbException>(() => db.Execute("INSERT INTO karu_approval_request(definition_id,record_key,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,@record,'Pending','commit',1,'2026-01-01 00:00:00.123','status','Draft')", new { record = recordId }));
+            Assert.Equal(recordId, db.QuerySingle<string>("SELECT record_key FROM karu_approval_request"));
             Assert.Equal("status", db.QuerySingle<string>("SELECT trigger_field FROM karu_approval_request"));
             db.Execute("INSERT INTO karu_entity_type(qualified_name) VALUES('sales.order')");
             Assert.Equal(2, db.QuerySingle<int>("SELECT count(*) FROM karu_entity_type"));
             Assert.ThrowsAny<System.Data.Common.DbException>(() => db.Execute("INSERT INTO karu_approval_definition(qualified_name,entity_type_id) VALUES('Other.Missing',999)"));
             Assert.Equal("2026-01-01 00:00:00.123", db.QuerySingle<string>("SELECT requested_at FROM karu_approval_request"));
-            Assert.ThrowsAny<System.Data.Common.DbException>(() => db.Execute("INSERT INTO karu_approval_request(definition_id,record_id,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,3,'Unknown','commit',1,'2026-01-01','status','Draft')"));
+            Assert.ThrowsAny<System.Data.Common.DbException>(() => db.Execute("INSERT INTO karu_approval_request(definition_id,record_key,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,3,'Unknown','commit',1,'2026-01-01','status','Draft')"));
             Assert.ThrowsAny<System.Data.Common.DbException>(() => db.Execute("INSERT INTO karu_approval_step(request_id,step_no,step_name,rule,status,approver_kind,approver_role) VALUES(1,1,'Review','nonsense','Waiting','Role','Manager')"));
             Assert.ThrowsAny<System.Data.Common.DbException>(() => db.Execute("INSERT INTO karu_approval_step(request_id,step_no,step_name,rule,status,approver_kind,approver_role) VALUES(1,1,'Review','any','Waiting','Role',NULL)"));
             db.Execute("INSERT INTO karu_approval_step(request_id,step_no,step_name,rule,status,approver_kind,approver_role) VALUES(1,1,'Review','any','Active','Role','Manager')");

@@ -202,13 +202,21 @@ internal sealed class RecordCalculations(IExtensionInvoker? extensions, AppModel
     private static object? ToSdk(string owner, FieldSchema field, object? value) => (field.Kind, value) switch
     {
         (_, null) => null,
-        (FieldKind.Ref, RefValue r) => new RecordRef(r.Id, r.Display),
+        // The raw id of a uuid or string key is its canonical text; the SDK record holds it as a RecordKey (add-record-keys D8).
+        (FieldKind.Id, string text) when field.Key != RecordKeyPartType.Integer && RecordKey.TryParse(text, field.Key, out var key) => key,
+        (FieldKind.Ref, RefValue r) => ToRecordRef(r),
         (FieldKind.Ref, _) => throw new InvalidOperationException(
             $"{owner}.{field.Name}: a reference must be resolved to its display text before a calculation, rule or handler sees it."),
         (FieldKind.Int, long l) => checked((int)l),
         (FieldKind.Value, IReadOnlyDictionary<string, object?> parts) => ToSdkParts(owner, field, parts),
         _ => value,
     };
+
+    private static RecordRef ToRecordRef(RefValue r)
+    {
+        RecordKey key = r.Id;
+        return new RecordRef(key, r.Display);
+    }
 
     /// <summary>The parts of a value field's <see cref="ValueRecord"/> as SDK values keyed by part name, so the contract sees
     /// the nested object (a part int read as a long becomes an int, as for a field).</summary>

@@ -4,6 +4,7 @@ using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Approvals;
 using Karu.Data.Platform;
+using Karu.Extensions.Sdk;
 
 namespace Karu.Data.Notifications;
 
@@ -12,7 +13,7 @@ public enum DeliveryStatus { Pending, Sent, Failed }
 
 /// <summary>A notification to insert. <paramref name="EntityTypeId"/> and <paramref name="RecordId"/> are both set or both null.
 /// <paramref name="CreatedAt"/> must be UTC; it is stored with millisecond precision.</summary>
-public sealed record NewNotification(long DefinitionId, long RecipientId, long? EntityTypeId, long? RecordId,
+public sealed record NewNotification(long DefinitionId, long RecipientId, long? EntityTypeId, RecordKey? RecordId,
     string MessageKey, string MessageText, DateTime CreatedAt);
 
 /// <summary>A delivery to insert with its notification. Pending needs <paramref name="NextAttemptAt"/>; Sent needs
@@ -22,7 +23,7 @@ public sealed record NewDelivery(long ChannelId, DeliveryStatus Status, int Atte
 /// <summary>A stored notification with its registry names resolved. <paramref name="Entity"/> is the qualified entity name
 /// of the link (null with no link); times are UTC with millisecond precision.</summary>
 public sealed record NotificationRow(long Id, long DefinitionId, string Definition, long RecipientId, long? EntityTypeId, string? Entity,
-    long? RecordId, string MessageKey, string MessageText, DateTime CreatedAt, DateTime? ReadAt);
+    RecordKey? RecordId, string MessageKey, string MessageText, DateTime CreatedAt, DateTime? ReadAt);
 
 /// <summary>Notification rows of the platform tables. Every method runs on the caller's connection and transaction and never
 /// commits, rolls back or opens a connection. Every read and write of a user's notifications filters by recipient id.</summary>
@@ -43,7 +44,7 @@ public sealed class NotificationStore(IDialectProvider provider)
         var id = ApprovalStorage.Insert(provider, connection, transaction, PlatformTable.Notification, new Dictionary<string, object?>
         {
             ["definition_id"] = notification.DefinitionId, ["recipient_id"] = notification.RecipientId,
-            ["entity_type_id"] = notification.EntityTypeId, ["record_id"] = notification.RecordId,
+            ["entity_type_id"] = notification.EntityTypeId, ["record_key"] = notification.RecordId is { } key ? ApprovalStorage.KeyText(key) : null,
             ["message_key"] = notification.MessageKey, ["message_text"] = notification.MessageText,
             ["created_at"] = ApprovalStorage.Timestamp(provider, notification.CreatedAt), ["read_at"] = null
         });
@@ -122,7 +123,7 @@ public sealed class NotificationStore(IDialectProvider provider)
             long? entityTypeId = row["entity_type_id"] is null ? null : ApprovalStorage.Id(row, "entity_type_id");
             return new NotificationRow(ApprovalStorage.Id(row), definitionId, definitions[definitionId], ApprovalStorage.Id(row, "recipient_id"),
                 entityTypeId, entityTypeId is { } type ? entities[type] : null,
-                row["record_id"] is null ? null : ApprovalStorage.Id(row, "record_id"),
+                row["record_key"] is null ? null : ApprovalStorage.Key(row, "record_key"),
                 ApprovalStorage.Text(row, "message_key"), ApprovalStorage.Text(row, "message_text"),
                 ApprovalStorage.Utc(row["created_at"]!), ApprovalStorage.OptionalTime(row, "read_at"));
         }).ToArray());

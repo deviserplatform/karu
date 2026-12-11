@@ -37,7 +37,7 @@ public sealed class RegistrySyncTests
         var definition = connection.QuerySingle<long>("SELECT id FROM karu_approval_definition");
         var entity = connection.QuerySingle<long>("SELECT id FROM karu_entity_type");
         connection.Execute("INSERT INTO karu_user(subject, display_name, first_seen_at, last_seen_at) VALUES('dev:manager', 'manager', '2026-01-01 00:00:00.123', '2026-01-01 00:00:00.123')");
-        connection.Execute("INSERT INTO karu_approval_request(definition_id, record_id, status, model_commit, requested_by, requested_at, trigger_field, trigger_state) VALUES(@definition, 9223372036854770000, 'Pending', 'old', (SELECT id FROM karu_user), '2026-01-01 00:00:00.123', 'status', 'Draft')", new { definition });
+        connection.Execute("INSERT INTO karu_approval_request(definition_id, record_key, status, model_commit, requested_by, requested_at, trigger_field, trigger_state) VALUES(@definition, '9223372036854770000', 'Pending', 'old', (SELECT id FROM karu_user), '2026-01-01 00:00:00.123', 'status', 'Draft')", new { definition });
         var renamed = Model([new("catalogue", "Product", [])], [Approval(old: "ItemApproval")]);
         db.Sync(renamed);
         db.Sync(renamed);
@@ -47,7 +47,7 @@ public sealed class RegistrySyncTests
         Assert.Equal(entity, connection.QuerySingle<long>("SELECT entity_type_id FROM karu_approval_definition"));
         Assert.Equal(definition, connection.QuerySingle<long>("SELECT definition_id FROM karu_approval_request"));
         Assert.Equal("Pending", connection.QuerySingle<string>("SELECT status FROM karu_approval_request"));
-        Assert.Equal(9223372036854770000L, connection.QuerySingle<long>("SELECT record_id FROM karu_approval_request"));
+        Assert.Equal("9223372036854770000", connection.QuerySingle<string>("SELECT record_key FROM karu_approval_request"));
     }
 
     [Fact] public void Sqlite_registry_collision_rolls_back_all_changes() => Collision(false);

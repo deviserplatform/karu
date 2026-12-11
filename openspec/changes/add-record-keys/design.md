@@ -316,7 +316,9 @@ New `src/Karu.Runtime/RecordKeyRoute.cs`: `static bool TryRead(HttpContext ctx, 
 out RecordKey key)`.
 
 - **Reading.** It reads `ctx.Features.Get<IHttpRequestFeature>()!.RawTarget`, cuts the query string, splits on `/`,
-  takes the segment, unescapes it once with `Uri.UnescapeDataString`, and parses it with the entity's part type.
+  takes the segment, unescapes it once with a strict UTF-8 percent-decoder, and parses it with the entity's part type.
+  (Decided during apply: `Uri.UnescapeDataString` leaves a malformed escape such as `%zz` or an invalid UTF-8 sequence such
+  as `%FF` as literal text, while the spec makes a malformed escape an unknown record, 404.)
 - **Escapes.** A segment holding a `%` that is not followed by two hex digits does not parse. `+` stays a literal plus,
   because paths never decode `+`.
 - **Routes.** The record routes (`/api/data/.../{id}` GET, PUT and DELETE, `/api/command/.../{id}`,
@@ -341,13 +343,17 @@ out RecordKey key)`.
 ### D12. Platform migration 7 and the session hook
 
 - **Hook.** `IPlatformMigrationProvider` gains `IMigrationSessionSql? Session => null;` as a default interface member, so
-  the eight test doubles compile unchanged. The SQLite provider returns `SqliteMigrationSessionSql`; PostgreSQL keeps
+  the eight test doubles compile unchanged. The SQLite provider returns `SqlitePlatformSessionSql` (amended during apply:
+  it is `SqliteMigrationSessionSql` plus `PRAGMA legacy_alter_table = ON` before and `OFF` after, so a rebuild's
+  `RENAME` does not re-parse business views, which SQLite refused for the view of samples/legacy-orders); PostgreSQL keeps
   `null`.
 - **Runner** (`PlatformMigrationRunner.Initialize`):
   1. Open the connection.
   2. Run `Session?.BeforeScript` on the connection before `BeginInitialization`.
   3. Run the scripts as today.
-  4. After the last script and registry sync, run `Session?.ForeignKeyCheck` and fail on any row: roll back and throw
+  4. After the last script and registry sync, run `Session?.ForeignKeyCheck` and fail on any row of a platform table
+     (`PlatformNames.All`; rows of business or legacy tables in the same database are ignored, decided during apply so
+     that a brownfield database with dangling references still starts): roll back and throw
      `Platform migration <name> left broken references in <table>`, which exits 3 as other platform migration failures
      do.
   5. Commit.
@@ -372,8 +378,10 @@ out RecordKey key)`.
   ALTER TABLE karu_command_request ADD CONSTRAINT karu_command_request_record_key_check CHECK (record_key <> '');
   ```
 
-  - Indexes, the partial pending index and the unique constraint are rebuilt by `ALTER ... TYPE`. Their names do not
-    contain `record_id`, so they stay.
+  - Indexes, the partial pending index and the unique constraint are rebuilt by `ALTER ... TYPE`. Their names stay,
+    except the auto-named unique constraint `karu_command_request_entity_type_id_record_id_command_name__key`, which
+    contains `record_id` and is renamed to `karu_command_request_entity_type_id_record_key_command_name_key` (amended
+    during apply).
   - The both-or-neither checks follow the rename.
   - Group 8 confirms the auto-generated constraint name `karu_command_request_record_id_check` on the container before
     relying on it, and the upgrade test asserts that no check mentions `record_id`.
@@ -482,6 +490,8 @@ out RecordKey key)`.
   `tests/Karu.Data.Sqlite.Tests/golden/mapped_approval_pending.sqlite.sql` change because of settled point (5).
 - `tests/Karu.Extensions.Generator.Tests/golden/sample-generated-sha256.json` changes because of D13.
 - `tests/Karu.Data.Tests/Import/golden/keys-postgresql/*` and `keys-sqlite/*` change with the import keys.
+- `tests/Karu.Data.Tests/Import/golden/references/diagnostics.txt` changes by one line (amended during apply): its left-out
+  table had a `char(2)` key, which D15 now imports, so the fixture's key became a timestamp to keep the left-out case.
 - The legacy-orders fixture import goldens and the introspector table lists change because of the two new tables.
 - Tests that pin the platform journal (`[1..6]`, the script-name list, `StartsWith("6:...")`) gain version 7.
 

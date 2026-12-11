@@ -1,0 +1,2 @@
+# Holds the scenarios that step on the uuid- and string-keyed records of depot (one scenario file per feature).
+entities: {}

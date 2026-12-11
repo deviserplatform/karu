@@ -25,6 +25,7 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
         QueryCompiler = new SqlKataQueryCompiler(KataDialect.PostgreSql, PlatformNames);
         PlatformMigrations = new PostgreSqlPlatformMigrationProvider(_connections, PlatformNames);
         Types = new PostgreSqlTypeMapper();
+        Errors = new PostgreSqlErrorMapper(_connections);
         Ddl = new PostgreSqlDdlGenerator(Types);
     }
 
@@ -80,7 +81,7 @@ public sealed class PostgreSqlProvider : IDialectProvider, IDisposable
 
     public IQueryCompiler QueryCompiler { get; }
     public IWriteBuilder Writes { get; } = new PostgreSqlWriteBuilder();
-    public IDbErrorMapper Errors { get; } = new PostgreSqlErrorMapper();
+    public IDbErrorMapper Errors { get; }
 
     /// <summary>No-op: values bind as driver-native types (dates as DateOnly, datetimes as DateTimeOffset).</summary>
     public void RegisterTypeHandlers() { }

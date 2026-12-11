@@ -3,7 +3,7 @@
 // - Kleene three-valued logic; a comparison with an empty field is unknown (except isNull); the final unknown is false.
 // - Strings (text, enum) compare by Unicode code point, NOT by UTF-16 code unit; contains/startsWith fold A-Z only and
 //   treat every character literally.
-// - int and ref compare as integers, decimals as decimal strings (never as double), dates as text, datetimes as instants.
+// - int compares as integers, ref (an id: number, uuid or string) as its string form (integer-looking ids still order numerically), decimals as decimal strings (never as double), dates as text, datetimes as instants.
 import { compareDecimal } from './decimal';
 import type { FieldType, ViewWhere } from './metadata';
 
@@ -111,12 +111,18 @@ function norm(path: string, type: FieldType, v: unknown): string | bigint | bool
       return typeof v === 'string' ? v : bad();
     case 'bool':
       return typeof v === 'boolean' ? v : bad();
-    case 'int':
-    case 'ref': {
+    case 'int': {
       const id = typeof v === 'object' && v !== null && 'id' in v ? (v as { id: unknown }).id : v;
       if (typeof id === 'bigint') return id;
       if (typeof id === 'number' && Number.isInteger(id)) return BigInt(id);
       if (typeof id === 'string' && INT.test(id)) return BigInt(id);
+      return bad();
+    }
+    case 'ref': {
+      // An id or reference value (integer, uuid or string key) compares as its string form: no BigInt coercion.
+      const id = typeof v === 'object' && v !== null && 'id' in v ? (v as { id: unknown }).id : v;
+      if (typeof id === 'string') return id;
+      if ((typeof id === 'number' && Number.isInteger(id)) || typeof id === 'bigint') return String(id);
       return bad();
     }
     case 'decimal': {
@@ -147,8 +153,10 @@ function order(path: string, type: FieldType, a: string | bigint | boolean, b: s
       return a === b ? 0 : 1;
     case 'decimal':
       return compareDecimal(a as string, b as string);
-    case 'int':
     case 'ref':
+      if (typeof a === 'string' && typeof b === 'string' && INT.test(a) && INT.test(b)) return BigInt(a) === BigInt(b) ? 0 : BigInt(a) < BigInt(b) ? -1 : 1;
+      return cmpCodePoints(a as string, b as string);
+    case 'int':
     case 'datetime':
       return a === b ? 0 : (a as bigint) < (b as bigint) ? -1 : 1;
     case 'date':

@@ -16,9 +16,16 @@ public sealed record EntityDef
     /// its <see cref="Fields"/> are <c>[id, (owner), ..declared]</c>.</param>
     /// <param name="table">A mapped entity's table name (<see cref="Naming.EnsureMappedName"/> rules).</param>
     /// <param name="id">A mapped entity's key field, from <see cref="FieldDef.ForMappedId"/>.</param>
+    /// <param name="key">The key of an entity that declares <c>id:</c> or maps one; null derives it from <see cref="Fields"/>[0]:
+    /// <see cref="KeyDef.Surrogate"/> for a managed entity, a declared key of the mapped id's type and the storage's
+    /// <see cref="EntityStorage.KeyGeneration"/> for a mapped one. A managed entity's declared key part replaces the platform
+    /// id as <c>Fields[0]</c>; a mapped entity's key part must be <paramref name="id"/>. A child entity cannot have an
+    /// assigned key.</param>
+    /// <exception cref="ArgumentException">A child entity is given an assigned key; or the key has more than one part, or
+    /// its part is not a field <c>id</c> of type id.</exception>
     public EntityDef(string feature, string name, IEnumerable<FieldDef> declaredFields, bool isAggregate = false,
         IEnumerable<ChildCollectionDef>? children = null, OwnerDef? owner = null, FieldDef? ownerField = null,
-        EntityStorage? storage = null, string? table = null, FieldDef? id = null)
+        EntityStorage? storage = null, string? table = null, FieldDef? id = null, KeyDef? key = null)
     {
         Storage = storage ?? EntityStorage.Managed;
         if (Storage.IsMapped)
@@ -35,6 +42,16 @@ public sealed record EntityDef
             if (table != null || id != null) throw new ArgumentException($"Entity {name} is managed and keeps its derived table and id");
             // Defence in depth: identifiers that reach SQL come only from here, and must be boring.
             Table = Naming.Table(feature, name);
+        }
+        if (key != null)
+        {
+            if (key.Parts.Count != 1) throw new ArgumentException($"Entity {name}: only a single-part key is supported");
+            if (key.Single is not { Type: FieldType.Id, Name: "id" })
+                throw new ArgumentException($"Entity {name}: the key part must be a field named 'id' of type id");
+            if (Storage.IsMapped && !ReferenceEquals(key.Single, id) && key.Single != id)
+                throw new ArgumentException($"Entity {name}: the key of a mapped entity must be its id field");
+            if (key.Assigned && owner != null)
+                throw new ArgumentException($"Child entity {name} cannot have an assigned key");
         }
         var declared = declaredFields.ToArray();
         if (declared.Any(f => f.Name == "id")) throw new ArgumentException($"Entity {name} declares the reserved field 'id'");
@@ -54,14 +71,18 @@ public sealed record EntityDef
         DeclaredFields = declared;
         Fields = Storage.IsMapped
             ? (ownerField == null ? [id!, .. declared] : [id!, ownerField, .. declared])
-            : ownerField == null ? [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, .. declared]
-            : [FieldDef.PlatformId, FieldDef.PlatformDeletedAt, ownerField, .. declared];
+            : ownerField == null ? [key?.Single ?? FieldDef.PlatformId, FieldDef.PlatformDeletedAt, .. declared]
+            : [key?.Single ?? FieldDef.PlatformId, FieldDef.PlatformDeletedAt, ownerField, .. declared];
         IsAggregate = isAggregate;
         Owner = owner;
         OwnerField = ownerField;
         if (owner != null && isAggregate) throw new ArgumentException($"Child entity {name} cannot be an aggregate root");
         Children = (children ?? []).ToArray();
-        Id = Fields[0];
+        Key = key ?? (Storage.IsMapped
+            ? new KeyDef([Fields[0]], KeySource.Declared, Fields[0].KeyType, Storage.KeyGeneration == KeyGeneration.None,
+                Storage.KeyGeneration, Fields[0].Max is { } max ? (int)max : null)
+            : KeyDef.Surrogate(Fields[0]));
+        Id = Key.Single;
         Columns = Fields.SelectMany(f => f.Type == FieldType.Value ? f.Parts : f.HasColumn ? [f] : Array.Empty<FieldDef>()).ToArray();
         DisplayField = declared.FirstOrDefault(f => f is { Name: "name", Type: FieldType.String, HasColumn: true })
             ?? declared.FirstOrDefault(f => f is { Type: FieldType.String, HasColumn: true })
@@ -102,7 +123,11 @@ public sealed record EntityDef
     public IReadOnlyList<FieldDef> Fields { get; }
     /// <summary>The declared fields in declaration order, without the platform fields.</summary>
     public IReadOnlyList<FieldDef> DeclaredFields { get; }
+    /// <summary>The entity's id field; always equals <see cref="Key"/>.<see cref="KeyDef.Single"/>.</summary>
     public FieldDef Id { get; }
+    /// <summary>The entity's key (add-record-keys design D4): the surrogate platform id unless the model declares one.
+    /// Not serialized.</summary>
+    [JsonIgnore] public KeyDef Key { get; }
     /// <summary>The platform soft-delete field (column <c>deleted_at</c>) of a managed entity. Not serialized: it is
     /// <c>Fields[1]</c>, and a mapped entity has none.</summary>
     /// <exception cref="InvalidOperationException">For a mapped entity, which has no such field (see <see cref="HasDeletedAt"/>

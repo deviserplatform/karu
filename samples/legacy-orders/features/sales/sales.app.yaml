@@ -43,6 +43,18 @@ entities:
       product: Product
       quantity: { type: int, required: true, min: 1 }
 
+  Shipper:
+    id: uuid
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      phone: { type: string, max: 24 }
+
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      description: { type: string, required: true, max: 60 }
+      shipper: Shipper?
+
   ProductSales:
     fields:
       name: { type: string, required: true, max: 40 }
@@ -55,4 +67,6 @@ permissions:
   Product: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
   Order: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
   OrderItem: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
+  Shipper: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
+  Territory: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
   ProductSales: { read: [Clerk] }

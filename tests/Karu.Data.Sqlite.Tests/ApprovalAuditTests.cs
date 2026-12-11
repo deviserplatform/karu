@@ -1,3 +1,4 @@
+using Karu.Extensions.Sdk;
 using System.Data.Common;
 using Dapper;
 using Karu.Data.Approvals;
@@ -45,7 +46,7 @@ public sealed class ApprovalAuditTests
         Assert.Equal("  decision\n保留  ", stored[3].Entry.Comment);
         Assert.Equal("System", stored[6].Entry.ActorKind);
         Assert.Equal("Catalogue.Complete", stored[6].Entry.CommandName);
-        Assert.Equal(9876543210123, stored[6].Entry.TargetRecordId);
+        Assert.Equal(RecordKey.Of(9876543210123), stored[6].Entry.TargetRecordId);
         var automatic = Entry(db, request, "Completed") with { ActorId = null, ActorKind = "System" };
         writer.Append(connection, tx, automatic);
         Assert.Null(writer.ReadForRequest(connection, tx, request).Last().Entry.ActorId);

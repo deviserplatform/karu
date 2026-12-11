@@ -26,6 +26,8 @@ internal static class BodyJson
         decimal d => JsonValue.Create(d.ToString(Inv)),
         DateOnly d => JsonValue.Create(d.ToString(StorageValues.DateFormat, Inv)),
         DateTime dt => JsonValue.Create(dt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", Inv)),
+        // A uuid or string key (id or reference) read from an extension effect: the key text, as the data API takes it.
+        Karu.Extensions.Sdk.RecordKey k => KeyValues.ToJsonNode(k),
         _ => throw new NotSupportedException(value.GetType().Name),
     };
 

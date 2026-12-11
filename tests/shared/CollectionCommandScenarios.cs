@@ -163,8 +163,8 @@ internal sealed class CollectionCommandScenarios : IApproverDirectory
     List<string> Audit(long after = 0)
     {
         using var c = db.Open();
-        return c.Query($"SELECT e.record_id, e.action, e.command_name, t.qualified_name FROM karu_audit_entry e JOIN karu_entity_type t ON t.id = e.entity_type_id WHERE e.id > {after} ORDER BY e.id")
-            .Select(r => $"{r.qualified_name}#{Convert.ToInt64(r.record_id)} {r.action} {r.command_name ?? "-"}").ToList();
+        return c.Query($"SELECT e.record_key, e.action, e.command_name, t.qualified_name FROM karu_audit_entry e JOIN karu_entity_type t ON t.id = e.entity_type_id WHERE e.id > {after} ORDER BY e.id")
+            .Select(r => $"{r.qualified_name}#{Convert.ToInt64(r.record_key)} {r.action} {r.command_name ?? "-"}").ToList();
     }
 
     long LastAudit()

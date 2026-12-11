@@ -1,6 +1,7 @@
 using Dapper;
 using Karu.Data.Platform;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using Karu.Metamodel.Infra;
 
@@ -16,7 +17,7 @@ internal sealed class NotificationService(Karu.Data.Dialect.IDialectProvider pro
 
     /// <summary>Recipients per rule kind, distinct by user id in id order; none writes nothing. An unknown registry row
     /// (definition, entity type or channel) is an <see cref="InvalidOperationException"/>: startup synced them.</summary>
-    public void Fire(SaveScope scope, NotificationDef rule, EntityDef entity, long recordId,
+    public void Fire(SaveScope scope, NotificationDef rule, EntityDef entity, RecordKey recordId,
         IReadOnlyDictionary<string, object?> record, IReadOnlyList<PlatformUser>? approvers, long? requesterId)
     {
         ArgumentNullException.ThrowIfNull(scope);

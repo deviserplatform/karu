@@ -9,7 +9,7 @@ import { ParamForm, missingRequired, paramKey, paramQuery } from './param-form';
 import { ActionOutcome, RecordActions } from './record-actions';
 import { ViewPicker } from './view-picker';
 
-type Row = { id: number; _actions?: string[] } & Record<string, unknown>;
+type Row = { id: number | string; _actions?: string[] } & Record<string, unknown>;
 interface QueryResult {
   items: Row[];
   total: number;

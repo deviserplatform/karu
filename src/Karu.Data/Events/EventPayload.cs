@@ -9,7 +9,7 @@ namespace Karu.Data.Events;
 
 /// <summary>
 /// The payload of a fired event (add-handlers-and-events D8, domain-events "Event payload at run time"): its qualified
-/// name, the source entity and record id, and each declared field, filled from the command's input of that name when
+/// name, the source entity and record key, and each declared field, filled from the command's input of that name when
 /// the command declares one, else from the record as written (after the handler; for a delete, before it), null when
 /// unset. Enum values are already strings. The result is the subscriber input of <see cref="EventRecord"/>.
 /// </summary>
@@ -36,12 +36,13 @@ internal static class EventPayload
         return values;
     }
 
-    /// <summary>The event as an <see cref="EventRecord"/> with source <paramref name="entity"/> and <paramref name="id"/>.</summary>
-    public static EventRecord Record(EventDef @event, EntityDef entity, long id, IReadOnlyDictionary<string, object?> values) =>
+    /// <summary>The event as an <see cref="EventRecord"/> with source <paramref name="entity"/> and the source key <paramref name="id"/>
+    /// (<see cref="EventRecord.SourceKey"/>).</summary>
+    public static EventRecord Record(EventDef @event, EntityDef entity, RecordKey id, IReadOnlyDictionary<string, object?> values) =>
         EventRecord.Create(Schemas.GetOrAdd(@event, SchemaMap.Event), entity.QualifiedName, id, values);
 
     /// <summary>The subscriber-input JSON of <see cref="Record"/>.</summary>
-    public static JsonElement Json(EventDef @event, EntityDef entity, long id, IReadOnlyDictionary<string, object?> values) =>
+    public static JsonElement Json(EventDef @event, EntityDef entity, RecordKey id, IReadOnlyDictionary<string, object?> values) =>
         Record(@event, entity, id, values).ToJson();
 
     private static object? Fit(EventDef @event, EventFieldDef field, object? value)

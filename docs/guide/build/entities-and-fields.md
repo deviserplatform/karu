@@ -35,7 +35,8 @@ entities:
 
 Every entity also gets two platform fields that you never declare:
 
-- `id`, a 64-bit number the database generates. Declaring a field named `id` is an error.
+- `id`, a 64-bit number the database generates, unless you declare another kind of id (see [Ids](#ids)). Declaring a field
+  named `id` is an error.
 - `deletedAt`, the time the record was deleted. Every delete is a soft delete: the row stays and is hidden from every
   list, query and lookup. Declaring a field named `deletedAt` is an error. See
   [ADR 0022](../../adr/0022-soft-delete.md).
@@ -46,6 +47,104 @@ these names only when you write SQL queries (see [Queries and reports](queries-a
 
 Labels come from the names: `warrantyMonths` is shown as "Warranty months", and the list page of `Product` is titled
 "Products". The model files have no keyword to override a label.
+
+## Ids
+
+Without an `id:` key an entity's id is a 64-bit number that the database generates, starting at 1. Add `id:` to the entity
+to choose another kind. It sits next to `fields`, not inside it:
+
+```yaml
+entities:
+  Shipper:
+    id: uuid
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Region:
+    id: { type: int, assigned: true }
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Voucher:
+    id: { type: uuid, assigned: true }
+    fields:
+      note: { type: string, max: 100 }
+```
+
+| Form | Id | Who gives it |
+| --- | --- | --- |
+| no `id:`, `id: int` or `id: { type: int }` | a whole number, 1 or more | the database (an identity column) |
+| `id: uuid` | a uuid | the database, from a column default |
+| `id: { type: uuid, assigned: true }` | a uuid | the client, on create |
+| `id: { type: int, assigned: true }` | a whole number, 1 or more | the client, on create |
+| `id: { type: string, assigned: true, max: 20 }` | non-empty text of at most `max` characters | the client, on create |
+
+`id: int` is the same as leaving `id:` out: the model, the migrations and the API do not change. A string id must be
+assigned and must declare `max`; `max` is allowed on a string id only. Karu does not make uuids itself. A generated uuid
+comes from the database (`gen_random_uuid()` on PostgreSQL; on SQLite a version 4 uuid written by the column default).
+
+**Assigned ids.** A client creates a record with an assigned id by sending the id in the body, for example
+`POST /api/data/shop/Territory` with `{ "id": "EU/WEST,2", "name": "Western Europe" }`. The id is required and checked
+like any other value: a wrong kind or a string longer than `max` is 422, and an id that already exists, deleted records
+included, is 422 `unique` ("Territory EU/WEST,2 already exists."). An assigned id cannot be changed afterwards: an update
+may repeat the stored id, and a different one is 422 `readOnly`. For a generated id, sending `id` is 422 `readOnly` as
+before.
+
+**JSON and URLs.** An integer id is a JSON number, as it always was. A uuid or string id is a JSON string, and so is every
+reference to it. Uuids are lower case with hyphens (`3f2504e0-4f89-41d3-9a0c-0305e82c3301`); an upper-case uuid is 422 in a
+body and 404 in a URL. An integer id has one spelling, so `/Product/007` is a 404, not product 7. Strings are used exactly as
+written, with no trimming or case folding, so `b` and `B` are different records; escape `/`, `%` and `?` in a URL as `%2F`,
+`%25` and `%3F`. Lists sort by id in byte order of the text on both databases.
+
+**References and conditions.** A reference to an entity with a uuid or string id holds that kind of id; its column has the
+matching type. In a condition, an id or the id of a referenced entity takes a quoted literal of the same kind:
+
+```yaml
+entities:
+  Shipper:
+    id: uuid
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      name: { type: string, required: true, max: 100 }
+  Parcel:
+    fields:
+      shipper: { ref: Shipper, required: true }
+      territory: { ref: Territory }
+queries:
+  ForShipper:
+    from: Parcel
+    select: [id]
+    where: { shipper.id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301" }
+  ForTerritory:
+    from: Parcel
+    select: [id]
+    where: { territory.id: "EU/WEST,2" }
+```
+
+An integer literal on a uuid or string id, a uuid that is not lower case, or text on an integer id is KARU322, as for any
+other field of the wrong type.
+
+**Child entities.** A child entity of an aggregate may declare `id: int` or `id: uuid`, but not an assigned id; see
+[Children: aggregates](#children-aggregates).
+
+**Not supported.** Ids of another type (`id: long` is a schema error that lists `int`, `uuid` and `string`), a key of
+several fields, zero or negative integer ids, and changing the id of an entity that already has a table: the migration
+tool refuses it, because converting the data needs a reviewed migration that Karu does not generate.
+
+| Code | Message | At |
+| --- | --- | --- |
+| KARU341 | `A string id needs max, for example id: { type: string, assigned: true, max: 20 }.` | `id` |
+| KARU341 | `A string id must be assigned: add assigned: true.` | `id`, or `assigned: false` |
+| KARU341 | `max applies only to a string id.` | `max` |
+| KARU341 | `Child entities cannot have assigned ids yet.` | `assigned` |
+
+An entity that maps an existing table also declares its key column in the [storage file](../reference/model-files.md#the-storage-file);
+the `generate` there has to fit the id declared here.
 
 ## Field types
 

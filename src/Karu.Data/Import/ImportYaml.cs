@@ -22,7 +22,28 @@ internal sealed record ImportEntityEntry(
     string? IdType,
     IReadOnlyList<ImportFieldEntry> Fields,
     IReadOnlyList<string> Ignore,
-    bool ReadOnly);
+    bool ReadOnly,
+    string KeyType = ImportKeyTypes.Int,
+    bool Assigned = false,
+    int? KeyMax = null)
+{
+    /// <summary>The value of the application file <c>id:</c> line, or null for a generated integer key (no line).</summary>
+    public string? IdDeclaration =>
+        KeyType == ImportKeyTypes.Uuid && !Assigned ? ImportKeyTypes.Uuid
+        : KeyType == ImportKeyTypes.Int && !Assigned ? null
+        : "{ " + string.Join(", ", new[] { "type: " + KeyType, "assigned: true", KeyMax is { } max ? $"max: {max}" : null }.OfType<string>()) + " }";
+}
+
+/// <summary>The key type words of the application file.</summary>
+internal static class ImportKeyTypes
+{
+    public const string Int = "int";
+    public const string Uuid = "uuid";
+    public const string String = "string";
+
+    /// <summary>The noun phrase of a reference warning: <c>an integer</c>, <c>a uuid</c>, <c>a string</c>.</summary>
+    public static string Article(string keyType) => keyType switch { Uuid => "a uuid", String => "a string", _ => "an integer" };
+}
 
 /// <summary>Writes the application and storage files in the model style (add-db-import design D8), so that
 /// <c>ModelFormatter.Format</c> returns them unchanged. <c>Karu.Data</c> cannot call the formatter.</summary>
@@ -58,6 +79,7 @@ internal static partial class ImportYaml
             if (i > 0) sb.Append('\n');
             var e = entities[i];
             sb.Append("  ").Append(Scalar(e.Name)).Append(":\n");
+            if (e.IdDeclaration is { } id) sb.Append("    id: ").Append(id).Append('\n');
             if (e.Fields.Count == 0)
             {
                 sb.Append("    fields: {}\n");

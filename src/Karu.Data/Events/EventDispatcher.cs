@@ -31,7 +31,7 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
     /// input) first, then from <paramref name="written"/> (the record as written; for a delete, before it). Returns the
     /// errors that make the save Invalid; empty when every subscriber accepted and every write was Ok.
     /// </summary>
-    public IReadOnlyList<FieldError> Fire(SaveScope scope, CommandDef? command, EntityDef entity, long id,
+    public IReadOnlyList<FieldError> Fire(SaveScope scope, CommandDef? command, EntityDef entity, RecordKey id,
         IReadOnlyDictionary<string, object?> input, IReadOnlyDictionary<string, object?>? written)
     {
         if (command is null || command.Emits.Count == 0) return [];
@@ -70,12 +70,12 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
 
     /// <summary>Fires the notification rules of <paramref name="event"/> (model order) with the source record as written
     /// (for a delete, as it was before) and its id; a standalone service (no notification service) fires none.</summary>
-    private void FireNotifications(SaveScope scope, EventDef @event, EntityDef entity, long id, IReadOnlyDictionary<string, object?>? written)
+    private void FireNotifications(SaveScope scope, EventDef @event, EntityDef entity, RecordKey id, IReadOnlyDictionary<string, object?>? written)
     {
         if (scope.Pipeline.Notifications is not { } notifications) return;
         var rules = model.NotificationsOnEvent(@event.QualifiedName);
         if (rules.Count == 0) return;
-        var record = new Dictionary<string, object?>(written ?? new Dictionary<string, object?>(), StringComparer.Ordinal) { ["id"] = id };
+        var record = new Dictionary<string, object?>(written ?? new Dictionary<string, object?>(), StringComparer.Ordinal) { ["id"] = KeyValues.Raw(entity.Key, id) };
         foreach (var rule in rules) notifications.Fire(scope, rule, entity, id, record, null, null);
     }
 
@@ -113,9 +113,11 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
                     var entity = model.FindEntity(command.Entity)
                         ?? throw new InvalidOperationException($"Command {command.QualifiedName} runs on {command.Entity}, which the model does not hold.");
                     var body = Body(subscriber, command.QualifiedName, run.Input, n => command.Input.FirstOrDefault(f => f.Name == n));
-                    var result = scope.Pipeline.Run(nested, command, run.Id, body);
+                    // The pipeline parses the key again as the target's key type (a key from the wire is typed by guessing);
+                    // one that does not parse is a record that does not exist.
+                    var result = scope.Pipeline.Run(nested, command, run.Key, body);
                     if (!result.IsOk)
-                        return [Refused($"{subscriber} could not run {command.Label.Text} on {entity.Label.Text} {run.Id}: {Messages(result)}")];
+                        return [Refused($"{subscriber} could not run {command.Label.Text} on {entity.Label.Text} {run.Key.Text}: {Messages(result)}")];
                     break;
                 }
                 default:
@@ -125,8 +127,8 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
         return [];
     }
 
-    /// <summary>The effect values of a write as a data-API body: each JSON value read with its field's kind
-    /// (<see cref="WireFormat.ReadEffect(FieldKind, JsonElement)"/>, a reference as its id), then written as
+    /// <summary>The effect values of a write as a data-API body: each JSON value read with its field's schema
+    /// (<see cref="WireFormat.ReadEffect(FieldSchema, JsonElement)"/>: a reference as its id, read with the target's key type), then written as
     /// <see cref="BodyJson"/>. A value field is the whole nested object of its parts, each part read with its own kind
     /// (an unknown part is an extension failure); the pipeline then validates it with the field rules (errors at
     /// <c>billing.city</c>) and expands it into its part columns.</summary>
@@ -138,7 +140,7 @@ internal sealed class EventDispatcher(AppModel model, IExtensionInvoker? extensi
             var f = field(name) ?? throw Failed(subscriber, $"the subscriber wrote '{name}', which '{owner}' does not have.");
             try
             {
-                body[name] = f.Type == FieldType.Value ? ValueNode(subscriber, owner, f, json) : BodyJson.ToNode(WireFormat.ReadEffect(SchemaMap.Kind(f.Type), json));
+                body[name] = f.Type == FieldType.Value ? ValueNode(subscriber, owner, f, json) : BodyJson.ToNode(WireFormat.ReadEffect(SchemaMap.Field(f), json));
             }
             catch (WireFormatException e)
             {

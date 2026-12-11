@@ -25,11 +25,24 @@ public static class SchemaMap
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
+    /// <summary>The SDK's key part type for the model's key type (an id field's own, a reference's target's).</summary>
+    public static RecordKeyPartType KeyPart(KeyType type) => type switch
+    {
+        KeyType.Int => RecordKeyPartType.Integer,
+        KeyType.Uuid => RecordKeyPartType.Uuid,
+        KeyType.String => RecordKeyPartType.String,
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+    };
+
     /// <summary>One field as an extension sees it; a value field carries its value object and its parts (named as the value
-    /// object's fields).</summary>
-    public static FieldSchema Field(FieldDef f) => f.Type == FieldType.Value
-        ? new FieldSchema(f.Name, FieldKind.Value, f.IsComputed, f.ValueObject, f.Parts.Select(p => new FieldSchema(p.Name, Kind(p.Type))).ToArray())
-        : new FieldSchema(f.Name, Kind(f.Type), f.IsComputed);
+    /// object's fields); an id field carries its key type and a reference its target's.</summary>
+    public static FieldSchema Field(FieldDef f) => f.Type switch
+    {
+        FieldType.Value => new FieldSchema(f.Name, FieldKind.Value, f.IsComputed, f.ValueObject, f.Parts.Select(p => new FieldSchema(p.Name, Kind(p.Type))).ToArray()),
+        FieldType.Id => new FieldSchema(f.Name, FieldKind.Id, f.IsComputed, Key: KeyPart(f.KeyType)),
+        FieldType.Ref => new FieldSchema(f.Name, FieldKind.Ref, f.IsComputed, Key: f.Target is { } target ? KeyPart(target.KeyType) : RecordKeyPartType.Integer),
+        _ => new FieldSchema(f.Name, Kind(f.Type), f.IsComputed),
+    };
 
     /// <summary>Every field of the entity in <see cref="EntityDef.Fields"/> order (the platform id first, computed
     /// fields flagged, a value field with its parts), without the platform <c>deletedAt</c> and, for a child entity,

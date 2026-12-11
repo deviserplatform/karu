@@ -75,7 +75,7 @@ internal sealed class NotificationTriggerApiFixture : IDisposable
     {
         using var c = Provider.Connections.Open();
         return c.Query<(string Definition, string Recipient, string? Entity, long? RecordId, string Key, string Text)>(
-            "SELECT d.qualified_name, u.subject, e.qualified_name, n.record_id, n.message_key, n.message_text FROM karu_notification n " +
+            "SELECT d.qualified_name, u.subject, e.qualified_name, n.record_key, n.message_key, n.message_text FROM karu_notification n " +
             "JOIN karu_notification_definition d ON d.id = n.definition_id JOIN karu_user u ON u.id = n.recipient_id " +
             "LEFT JOIN karu_entity_type e ON e.id = n.entity_type_id ORDER BY n.id")
             .Select(r => new NotificationRow(r.Definition.Replace("Catalogue.", ""), r.Recipient.Replace("dev:", ""), r.Entity, r.RecordId, r.Key, r.Text)).ToList();

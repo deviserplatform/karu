@@ -31,9 +31,27 @@ public sealed class EntityRecord
     /// <summary>True when the record was built as a calculation's input (computed fields are not readable).</summary>
     public bool ForCalculation { get; }
 
-    /// <summary>The record id: the value of the schema's id field; null before the first save or when the schema has no
-    /// id field.</summary>
-    public long? Id => Schema.IdField is { } f ? (long?)_values[_index[f.Name]] : null;
+    /// <summary>The record id of an integer-keyed entity: the value of the schema's id field; null before the first save
+    /// or when the schema has no id field. For a record whose key is a uuid or a string it throws
+    /// <see cref="InvalidOperationException"/> ("The key of Territory is string, not an integer; use Key."): read
+    /// <see cref="Key"/> instead.</summary>
+    public long? Id => Schema.IdField is { } f ? _values[_index[f.Name]] switch
+    {
+        null => null,
+        long l => l,
+        RecordKey k => KeyText.AsLong(k, Entity),
+        var other => (long?)other,
+    } : null;
+
+    /// <summary>The record key (an integer, uuid or string key); null before the first save (or when an assigned key was
+    /// not given) or when the schema has no id field.</summary>
+    public RecordKey? Key => Schema.IdField is { } f ? _values[_index[f.Name]] switch
+    {
+        null => null,
+        long l when l >= 1 => RecordKey.Of(l),
+        RecordKey k => k,
+        _ => null,
+    } : null;
 
     /// <summary>Reads a field as <typeparamref name="T"/>: string (string and enum fields), int, decimal, bool,
     /// <see cref="DateOnly"/>, <see cref="DateTime"/> (UTC), long (the id), <see cref="RecordRef"/> or <see cref="ValueRecord"/>, or
@@ -43,7 +61,7 @@ public sealed class EntityRecord
         var (schema, value) = Read(field);
         var requested = typeof(T);
         var underlying = Nullable.GetUnderlyingType(requested) ?? requested;
-        var expected = WireFormat.ClrType(schema.Kind);
+        var expected = WireFormat.ClrType(schema);
         if (underlying != expected)
         {
             var how = schema.Kind switch
@@ -247,7 +265,14 @@ public sealed class EntityRecord
         writer.WriteEndObject();
     }
 
-    public override string ToString() => $"{Entity}#{Id?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "new"}";
+    public override string ToString() => $"{Entity}#{IdText() ?? "new"}";
+
+    string? IdText() => Schema.IdField is { } f ? _values[_index[f.Name]] switch
+    {
+        null => null,
+        RecordKey k => k.Text,
+        var v => Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture),
+    } : null;
 
     int IndexOrThrow(string name) => _index.TryGetValue(name, out var i) ? i : throw Unknown(name);
 

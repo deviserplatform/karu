@@ -171,6 +171,7 @@ public sealed class SchemaCheck
                     return Diag(null, file, e.Token, Codes.WrongType,
                         $"{field} must be a type name (string, Money, Customers.Customer, or Order? for optional) or a block of keys, but is {Show(e.Token)}");
                 }
+                if (IdTypeError(e, file) is { } idError) return idError;
                 // A text that fails the pattern of a [string, object] schema (a storage column name with a dot) is a pattern error.
                 if (e.Token is { Type: JTokenType.String } && e.Schema?.ActualSchema.Pattern is { } pattern)
                     return Diag(null, file, token, Codes.BadPattern, $"{Show(token)} does not match the required pattern {pattern}{where}");
@@ -186,6 +187,7 @@ public sealed class SchemaCheck
                     $" Use one of: {string.Join(", ", allowed)}");
             }
             case ValidationErrorKind.PatternMismatch:
+                if (IdTypeError(e, file) is { } idTypeError) return idTypeError;
                 return Diag(null, file, token, Codes.BadPattern, $"{Show(token)} does not match the required pattern {e.Schema?.Pattern}{where}");
             case ValidationErrorKind.TooFewItems:
                 return Diag(null, file, token, Codes.OutOfRange, $"the list{where} must not be empty");
@@ -212,6 +214,15 @@ public sealed class SchemaCheck
                 return Diag(null, file, token, Codes.SchemaOther, $"{e.Kind}{where}");
         }
     }
+
+    /// <summary>The pattern of an entity's short <c>id</c> (<c>id: uuid</c>) in app.schema.json.</summary>
+    const string IdTypePattern = "^(int|uuid|string)$";
+
+    /// <summary>A short <c>id:</c> that names no key type reads like an enum error: "must be one of int, uuid, string".</summary>
+    static Diagnostic? IdTypeError(ValidationError e, YamlFile file) =>
+        e.Token is { Type: JTokenType.String } t && Key(t) == "id" && e.Schema?.ActualSchema.Pattern == IdTypePattern
+            ? Diag(null, file, t, Codes.NotAllowedValue, $"{Subject(t)} must be one of int, uuid, string, but is {Show(t)}")
+            : null;
 
     /// <summary>Start of the description of <c>secretValue</c> in identity.schema.json.</summary>
     const string SecretForm = "clientSecret takes ";

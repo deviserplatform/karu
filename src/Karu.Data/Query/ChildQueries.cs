@@ -1,4 +1,7 @@
 using System.Globalization;
+using Karu.Data.Dialect;
+using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Query;
@@ -34,11 +37,48 @@ public static class ChildQueries
         return Build(child, [id], All(child, Owned(child, ownerId)), []);
     }
 
+    /// <summary>As <see cref="LiveIds(EntityDef, long)"/> for owner keys of any type (<paramref name="values"/> converts a
+    /// uuid or string key).</summary>
+    public static ResolvedQuery LiveIdsOfKey(EntityDef child, RecordKey ownerId, IValueConverter? values)
+    {
+        var id = Column(child, child.Id);
+        return Build(child, [id], All(child, Owned(child, Stored(child.OwnerField, ownerId, values))), [new ResolvedSort(id, false)]);
+    }
+
+    /// <summary>As <see cref="OwnedBy(EntityDef, long, long)"/> for keys of any type.</summary>
+    public static ResolvedQuery OwnedByKey(EntityDef child, RecordKey ownerId, RecordKey childId, IValueConverter? values)
+    {
+        var id = Column(child, child.Id);
+        return Build(child, [id], All(child, Owned(child, Stored(child.OwnerField, ownerId, values)),
+            new RCompare(id, Op.Eq, Stored(child.Id, childId, values))), []);
+    }
+
+    /// <summary>As <see cref="CountOf(EntityDef, long)"/> for an owner key of any type.</summary>
+    public static ResolvedQuery CountOfKey(EntityDef child, RecordKey ownerId, IValueConverter? values)
+    {
+        var id = Column(child, child.Id);
+        return Build(child, [id], All(child, Owned(child, Stored(child.OwnerField, ownerId, values))), []);
+    }
+
+    /// <summary>The storage form of a key held by <paramref name="field"/> (an id or a reference): the raw
+    /// <see cref="long"/> of an integer key, else the converter's value.</summary>
+    private static object Stored(FieldDef? field, RecordKey key, IValueConverter? values)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var type = KeyValues.KeyTypeOf(field) ?? throw new ArgumentException($"{field.Name} holds no key.", nameof(field));
+        var raw = KeyValues.Raw(type, key);
+        if (type == KeyType.Int) return raw;
+        if (values is null) throw new ArgumentNullException(nameof(values), $"A {type.ToString().ToLowerInvariant()} key needs the value converter.");
+        return values.ToDb(field, raw)!;
+    }
+
     /// <summary>The live condition of the child (when it has one), then <paramref name="rest"/>.</summary>
     private static RAll All(EntityDef child, params RCondition[] rest) =>
         new(LiveCondition.For(child, RootAlias) is { } live ? [live, .. rest] : rest);
 
-    private static RCompare Owned(EntityDef child, long ownerId)
+    private static RCompare Owned(EntityDef child, long ownerId) => Owned(child, (object)ownerId);
+
+    private static RCompare Owned(EntityDef child, object ownerId)
     {
         var owner = child.OwnerField ?? throw new ArgumentException($"{child.QualifiedName} is not a child entity.", nameof(child));
         return new RCompare(Column(child, owner, ""), Op.Eq, ownerId);

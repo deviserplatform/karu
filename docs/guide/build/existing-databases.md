@@ -8,7 +8,7 @@ The examples come from `samples/legacy-orders`, an order system with mixed-case 
 
 Map an entity when its table exists and you cannot or should not move it. Keep an entity managed (the default) when Karu may own the table: managed tables get the platform `id` and `deletedAt` columns, migrations and a partial unique index per unique field. One feature may mix both, and a managed entity may reference a mapped one (its foreign key points at the mapped table's schema, name and key column).
 
-A mapped entity needs a single integer key column. Text, uuid and composite keys are not supported yet.
+A mapped entity needs a single key column: an integer, a uuid or text (see [Keys](#keys)). Composite keys are not supported yet; they come with a later change.
 
 ## Import the model
 
@@ -43,6 +43,7 @@ $ karu db import . --datasource default --feature sales --dry-run
 warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row
 warning: product_sales.units_sold: column 'units_sold' has no declared type; it is ignored
 warning: products.unit_price: column 'unit_price' has type 'REAL' and holds floating-point values; imported as decimal(15, 2)
+warning: shippers.shipper_id: review max of the string key shipper_id
 --- features/sales/sales.app.yaml
 entities:
   Customers:
@@ -71,10 +72,11 @@ $ karu db import . --datasource default --feature sales
 warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row
 warning: product_sales.units_sold: column 'units_sold' has no declared type; it is ignored
 warning: products.unit_price: column 'unit_price' has type 'REAL' and holds floating-point values; imported as decimal(15, 2)
+warning: shippers.shipper_id: review max of the string key shipper_id
 wrote features/sales/sales.app.yaml
 wrote infra/storage/sales.yaml
 wrote app.yaml
-imported 7 of 7 tables and views into feature sales
+imported 9 of 9 tables and views into feature sales
 ```
 
 The command refuses to replace a feature it already wrote, before it connects to the database. Pass `--force` to overwrite both files:
@@ -94,6 +96,8 @@ Every line before `wrote` is a finding about the database, not about the model, 
 - A **view** is imported `readOnly`, keyed by the column the import takes for its id. The warning asks you to confirm that the column is unique in the view.
 - A **column with a type Karu does not map**, or no declared type, goes to `ignore` and is named in a warning. On SQLite only declared integer names (`INTEGER`, `INT`, `BIGINT`, ...) become `int` and only `NUMERIC`, `DECIMAL`, `NUMBER` and `MONEY` become `decimal`; a type such as `DATETIME2`, `TIME` or `POINT` is ignored, because SQLite keeps such values as text.
 - A PostgreSQL **`bigint` column** that is not a key or reference becomes an `int` field with a warning: Karu's `int` is 32 bits, so reading a larger value fails.
+- A **text key without a length** (`TEXT`, `text`) becomes a string key with `max: 255` and a warning, `review max of the string key tag`: the database has no limit to copy, so check the number against your data. A key with a length (`varchar(20)`, `char(2)`) takes it as `max`.
+- A **table whose key is a timestamp** (or another type Karu cannot use as a key) is left out with a warning, for example `warning: ticks.at: timestamp key 'at' (type 'TIMESTAMP') cannot be mapped; the table is left out`.
 - A **floating-point column** becomes a decimal (`decimal(15, 2)` here). Check the precision and scale against your data.
 - A **table name or column name** that is not a usable entity or field name is changed, with a warning that says what it was changed to (a leading digit, a name already taken, the reserved names `id` and `deletedAt`).
 - `--tables <pattern>` limits the import to matching tables and views (`*` and `?`, case-sensitive; repeat the option to add patterns). A pattern that matches nothing is a warning: `warning: invoice*: no table or view matches this pattern`. When nothing at all is selected the command prints `no table or view was selected from data source 'default'`, writes nothing and exits 1.
@@ -101,8 +105,20 @@ Every line before `wrote` is a finding about the database, not about the model, 
 ### What import writes
 
 - **Names.** Entities and fields are named from the table and column names (`order_items` becomes `OrderItems`, `CompanyName` becomes `companyName`, `CustomerID` becomes the reference `customer`). The physical names stay in the storage file, with their letter case.
-- **Keys and references.** The one integer key becomes `id`, with `generate: identity` for an identity, serial or rowid column and `generate: default` when its default calls a function (a sequence or an expression); a key with a constant default, or none, is assigned by the application, so the entity is `readOnly` with a warning. a foreign key to an imported table becomes a reference (`customer: Customers`, `employee: Employees?` when the column is nullable).
-- **A table whose key Karu cannot use** (a composite, uuid or text key, or no column that identifies one row) is left out and a warning says why, for example `composite primary key (...) needs add-composite-keys; the table is left out`. Such a table is still counted in the `m` of `imported <n> of <m> tables and views`. Text, uuid and composite keys come later (see [What later changes add](#what-later-changes-add)).
+- **Keys and references.** The one key column becomes `id:` on the entity, and its generation goes to the storage file. These are the mappings:
+
+  | Key column | Entity `id:` | Storage `id` |
+  |---|---|---|
+  | integer, identity, serial or rowid | (none: the default integer id) | `generate: identity` |
+  | integer whose default calls a function (a sequence, an expression) | (none) | `generate: default` |
+  | integer with a constant default or none | `id: { type: int, assigned: true }` | no `generate` |
+  | uuid (PostgreSQL) whose default calls a function, such as `gen_random_uuid()` | `id: uuid` | `generate: default` |
+  | uuid (PostgreSQL) without such a default | `id: { type: uuid, assigned: true }` | no `generate` |
+  | text (`text`, `varchar(n)`, `char(n)`; SQLite `TEXT`, `VARCHAR(n)`, `CHAR(n)`) | `id: { type: string, assigned: true, max: <n> }` | no `generate` |
+
+  An assigned key is writable: a client sends it on create (see [Keys](#keys)). A foreign key to an imported table becomes a reference of the target's key type (`customer: Customers`, `employee: Employees?` when the column is nullable, `shipper: Shippers?` for a uuid key). A table that has no primary key but a unique, non-null integer column uses that column and is imported `readOnly`, with a warning.
+- **A table whose key Karu cannot use** (a composite key, a key of another type such as a timestamp or a decimal, or no column that identifies one row) is left out and a warning says why, for example `composite primary key (...) needs add-composite-keys; the table is left out`. Such a table is still counted in the `m` of `imported <n> of <m> tables and views`. Composite keys come later (see [What later changes add](#what-later-changes-add)).
+- **SQLite has no uuid column type.** A `TEXT` key is imported as a string key, even when its default writes a uuid, so the `shippers` table of the sample imports as `id: { type: string, assigned: true, max: 255 }` on SQLite and as `id: uuid` with `generate: default` on PostgreSQL. To get the uuid key on SQLite, change the entity to `id: uuid` and the storage entry to `generate: default` by hand, as `samples/legacy-orders` does.
 - **`app.yaml`** gains the feature in `features`. On PostgreSQL, `infra/datasources.yaml` gains `platformSchema: karu_platform` on the data source you imported from, so that Karu's own `karu_*` tables do not land in the legacy schema ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)). The name is `karu_platform` and not `karu` because a database role named `karu` is common, and PostgreSQL's default `search_path` resolves `"$user"` to a schema of that name; Karu then refuses to start. You can rename the schema to any name you like; an entry that already has `platformSchema` is left alone, and SQLite data sources never get one. Both files keep their comments and the rest of their text.
 
 ### Edit the result
@@ -174,16 +190,60 @@ Every stored field, every part of a value-object field and every reference needs
 
 ### Keys
 
-`id` is the one key column. The entity gets a field named `id` on it, so a record is `{ "id": 4, ... }` and the API is `/api/data/sales/Customer/4`.
+`id` is the one key column. The entity gets a field named `id` on it, so a record is `{ "id": 4, ... }` and the API is `/api/data/sales/Customer/4`. What kind of key it is comes from the entity's `id:` in the feature file; where it lives and who generates it comes from `id` in the storage file. Without `id:` the key is an integer.
+
+```yaml
+# features/sales/sales.app.yaml
+entities:
+  Shipper:
+    id: uuid
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      phone: { type: string, max: 24 }
+
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      description: { type: string, required: true, max: 60 }
+      shipper: Shipper?
+```
+
+```yaml
+# infra/storage/sales.yaml
+  Shipper:
+    mode: mapped
+    table: shippers
+    id: { column: shipper_id, generate: default }
+    columns:
+      companyName: company_name
+      phone: phone
+    delete: hard
+  Territory:
+    mode: mapped
+    table: territories
+    id: { column: TerritoryCode, generate: none }
+    columns:
+      description: description
+      shipper: shipper_id
+    delete: hard
+```
 
 | `generate` | Meaning |
 |---|---|
-| `identity` (default) | The column is an identity, serial or SQLite rowid. Karu leaves it out of the INSERT and reads the new key back. |
-| `default` | The column has a default expression that fills it. The same in the INSERT. |
+| `identity` (default for an integer id) | The column is an identity, serial or SQLite rowid. Karu leaves it out of the INSERT and reads the new key back. |
+| `default` (default for a generated uuid id) | The column has a default expression that fills it. The same in the INSERT. |
 | `sequence: <name>` | PostgreSQL only: the key comes from `nextval` of that sequence. |
-| `none` | Only for `readOnly` entities (KARU721), such as views. |
+| `none` (default for an assigned id) | The application gives the key. The form for an `id:` with `assigned: true`, and for a `readOnly` entity such as a view (KARU721 otherwise). |
 
-Keys and references are `long` inside Karu. Reads widen `smallint` and `integer` columns. Declare `type: smallint` or `type: integer` on an `id`, a reference or an `int` field when the column is narrow: Karu then refuses a value outside the range with 422 `outOfRange` before the database does, on both databases. Without a declared type the check warns when the live column is narrower than 64 bits.
+The pairing is checked when the model loads: an assigned id with `generate: default`, or a generated one with `generate: none`, is KARU721 with the message of [Model files](../reference/model-files.md#the-storage-file).
+
+- **Integer keys** are `long` inside Karu and a JSON number in the API. Reads widen `smallint` and `integer` columns. Declare `type: smallint` or `type: integer` on an `id`, a reference or an `int` field when the column is narrow: Karu then refuses a value outside the range with 422 `outOfRange` before the database does, on both databases. Without a declared type the check warns when the live column is narrower than 64 bits. An assigned integer key must be 1 or more.
+- **Uuid keys** are a JSON string in lower case with hyphens. On PostgreSQL the column is `uuid`. On SQLite it is `TEXT`, and Karu writes and reads the lower-case text. A generated uuid on SQLite needs a column default that fills it (the fixture uses the expression Karu writes for managed tables). SQLite compares text exactly: a legacy row that stores the uuid in upper case is listed in lower case, but it cannot be opened by its key, so store uuids in lower case.
+- **String keys** are used exactly as written: no trimming and no case folding, so `b` and `B` are two records. `max` is a number of characters and is checked on create (422 `maxLength`). A key may hold `/`, `,`, `+` and `%` (`EU/WEST,2`, `A+B %` in the sample); a client escapes them in a URL (`/api/data/sales/Territory/EU%2FWEST%2C2`). Lists sort in byte order on both databases: Karu sorts string keys with `COLLATE "C"` on PostgreSQL, and SQLite compares bytes.
+- **`char(n)` keys** (`character(n)` on PostgreSQL) are read without the padding the database adds, as `char(n)` fields are, so a `char(8)` key stored as `ALFKI   ` is `ALFKI` in the API and in references. The import writes `max: n` for it.
+- **Assigned keys** are sent in the create body (`{ "id": "N/1,X", "description": "North one" }`) and cannot be changed afterwards. A key that already exists is 422 `unique`. A generated key sent in a body is 422 `readOnly`. [Entities and fields](entities-and-fields.md#ids) lists every message.
+- **References** to a uuid or string key hold that kind of key, and their column must have the same type as the target's key.
+- **Composite keys** are not supported yet.
 
 ### Uniqueness
 
@@ -240,6 +300,6 @@ The sample declares the role `Clerk` and a development user, so start its runtim
 
 ## What later changes add
 
-`karu db import` is here (see [Import the model](#import-the-model)). Mapped entities still have single integer keys, so a table with a uuid, text or composite key is left out of the import. To keep Karu's own `karu_*` tables out of the legacy schema on PostgreSQL, set `platformSchema` on the data source ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)); the import does it for you. Planned next: text, uuid and assigned keys, and composite keys on tables that no other table references. When they arrive, the tables the import now leaves out are imported too. Until then, use a view to give such a table a single integer key, and map the view `readOnly`.
+`karu db import` is here (see [Import the model](#import-the-model)), and mapped entities may have integer, uuid and text keys, generated or assigned (see [Keys](#keys)). To keep Karu's own `karu_*` tables out of the legacy schema on PostgreSQL, set `platformSchema` on the data source ([Platform tables](../host/databases.md#keeping-them-in-their-own-schema)); the import does it for you. Planned next: composite keys on tables that no other table references. When they arrive, the tables the import now leaves out for a composite key are imported too. Until then, use a view to give such a table a single key, and map the view `readOnly`.
 
-Not planned for now: tolerance for legacy value formats, and adopting a mapped table into managed mode. Declare a column with odd values as `string`, clean data with a reviewed SQL script, and keep the table mapped.
+Not planned for now: tolerance for legacy value formats (for example upper-case uuids on SQLite), and adopting a mapped table into managed mode. Declare a column with odd values as `string`, clean data with a reviewed SQL script, and keep the table mapped.

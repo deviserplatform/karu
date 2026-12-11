@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Karu.Data.Approvals;
 using Karu.Data.Commands;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using Karu.Model.Scenarios;
 
@@ -65,7 +66,7 @@ public sealed class ScenarioSteps(ScenarioContext context)
             var action = step.Action switch { ScenarioAction.Create => StandardAction.Create, ScenarioAction.Update => StandardAction.Update, _ => StandardAction.Delete };
             if (!Access.Allows(context.Model, entity, action, caller)) return ScenarioStepResult.Forbidden;
         }
-        long? id = null;
+        RecordKey? id = null;
         JsonElement body;
         using (var connection = context.Provider.Connections.Open())
         using (var transaction = context.Provider.BeginReadTransaction(connection))
@@ -75,7 +76,7 @@ public sealed class ScenarioSteps(ScenarioContext context)
         }
         if (command != null)
         {
-            var result = context.Commands.Run(command, id!.Value, body, caller);
+            var result = context.Commands.Run(command, id!, body, caller);
             return result.Status == CommandStatus.NotFound ? Missing(step) : Outcome(result.IsOk, result.Errors);
         }
         switch (step.Action)
@@ -84,10 +85,10 @@ public sealed class ScenarioSteps(ScenarioContext context)
                 var created = context.Records.Create(entity, body, caller);
                 return Outcome(created.IsValid, created.Errors);
             case ScenarioAction.Update:
-                var updated = context.Records.Update(entity, id!.Value, body, caller);
+                var updated = context.Records.Update(entity, id!, body, caller);
                 return updated.NotFound ? Missing(step) : Outcome(updated.IsValid, updated.Errors);
             default:
-                var deleted = context.Records.Delete(entity, id!.Value, caller);
+                var deleted = context.Records.Delete(entity, id!, caller);
                 return deleted.Status == DeleteStatus.Missing ? Missing(step) : Outcome(deleted.IsDeleted, deleted.Errors);
         }
     }
@@ -98,7 +99,7 @@ public sealed class ScenarioSteps(ScenarioContext context)
         using (var connection = context.Provider.Connections.Open())
         using (var transaction = context.Provider.BeginReadTransaction(connection))
         {
-            var targets = new List<(EntityDef Entity, long Id)>();
+            var targets = new List<(EntityDef Entity, RecordKey Id)>();
             var definitions = context.Model.Approvals.Where(d => d.Feature == feature && d.Steps.Any(s => s.Name == step.ApprovalStep!.Text)).ToArray();
             foreach (var entity in definitions.Select(d => context.Model.FindEntity(d.Entity)!).Distinct())
                 targets.AddRange(resolver.Find(entity, step.Selector!, connection, transaction).Select(id => (entity, id)));
@@ -129,7 +130,7 @@ public sealed class ScenarioSteps(ScenarioContext context)
             if (fields.FirstOrDefault(f => f.Name == name) is { } field)
             {
                 if (field.Type == FieldType.Ref && entry.Value is ScenarioScalar { Kind: not ScenarioScalarKind.Null } selector)
-                    body[name] = JsonValue.Create(resolver.Resolve(context.Model.FindEntity(field.Target!.QualifiedName)!, selector, connection, transaction));
+                    body[name] = KeyValues.ToJsonNode(resolver.Resolve(context.Model.FindEntity(field.Target!.QualifiedName)!, selector, connection, transaction));
                 else if (field.Type == FieldType.Value && entry.Value is ScenarioMap map)
                     body[name] = Body(map, field.Parts, entity, connection, transaction);
                 else body[name] = Literal(entry.Value);

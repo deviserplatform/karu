@@ -130,7 +130,8 @@ internal static class NotificationApiCases
         Assert.Equal(JsonValueKind.Null, byId[readable].GetProperty("record").GetProperty("detailPage").ValueKind);
         Assert.Equal("Catalogue.Product", byId[readable].GetProperty("record").GetProperty("entity").GetString());
         Assert.Equal(7, byId[readable].GetProperty("record").GetProperty("id").GetInt64());
-        Assert.Equal(("Catalogue.Gone", 3L), (byId[goneEntity].GetProperty("record").GetProperty("entity").GetString(), byId[goneEntity].GetProperty("record").GetProperty("id").GetInt64()));
+        // The entity is gone: the id is the stored key text (a string), not the integer form.
+        Assert.Equal(("Catalogue.Gone", "3"), (byId[goneEntity].GetProperty("record").GetProperty("entity").GetString(), byId[goneEntity].GetProperty("record").GetProperty("id").GetString()));
         Assert.Equal(JsonValueKind.Null, byId[goneEntity].GetProperty("record").GetProperty("detailPage").ValueKind);
         Assert.Equal("Catalogue.GoneRule", byId[goneDefinition].GetProperty("definition").GetString()); // listed with its stored name
         Assert.Equal("definition gone", byId[goneDefinition].GetProperty("message").GetProperty("text").GetString());

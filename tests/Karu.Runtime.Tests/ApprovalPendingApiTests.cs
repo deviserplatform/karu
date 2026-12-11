@@ -37,7 +37,8 @@ public sealed class ApprovalPendingApiTests
         Assert.Equal("Catalogue.Brand", item.GetProperty("entity").GetString());
         var record = await created.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(record.GetProperty("id").GetInt64(), item.GetProperty("recordId").GetInt64());
-        Assert.Equal(new[] { "assignmentId", "definition", "display", "entity", "modelCommit", "recordId", "requestId", "requestedAt", "stepName" },
+        Assert.Equal(record.GetProperty("id").GetInt64().ToString(), item.GetProperty("recordKey").GetString());
+        Assert.Equal(new[] { "assignmentId", "definition", "display", "entity", "modelCommit", "recordId", "recordKey", "requestId", "requestedAt", "stepName" },
             item.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
     }
 

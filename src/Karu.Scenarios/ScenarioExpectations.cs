@@ -112,10 +112,13 @@ public sealed class ScenarioExpectations(ScenarioContext context)
         {
             if (expected is ScenarioScalar { Kind: ScenarioScalarKind.Null }) return actual == null;
             var id = resolver.Resolve(context.Model.FindEntity(field.Target!.QualifiedName)!, (ScenarioScalar)expected, connection, transaction, ScenarioPhase.Expectation);
-            return Equals(actual, id);
+            return actual != null && RefKey(field, actual) == id;
         }
         return ScenarioValues.Matches(context.Provider.Values, field, expected, actual);
     }
+
+    /// <summary>The key a stored reference value holds, as its target's key type.</summary>
+    RecordKey RefKey(FieldDef field, object stored) => KeyValues.KeyOf(field.Target!.KeyType, context.Provider.Values.FromDb(field, stored)!);
 
     ScenarioLocation MismatchLocation(EntityDef entity, IReadOnlyList<Dictionary<string, object?>> rows, ScenarioMap expected, int count)
     {
@@ -150,12 +153,13 @@ public sealed class ScenarioExpectations(ScenarioContext context)
                     var parts = input.Parts.ToDictionary(p => p.Name, p => context.Provider.Values.FromDb(p, row[input.StorageName(p)]), StringComparer.Ordinal);
                     values[input.Name] = parts.Values.All(v => v == null) ? null : parts;
                 }
-                else if (input.Type == FieldType.Ref && row[input.Name] is long id)
+                else if (input.Type == FieldType.Ref && row[input.Name] is { } stored)
                 {
+                    var id = RefKey(input, stored);
                     var target = context.Model.FindEntity(input.Target!.QualifiedName)!;
-                    var referenced = Rows(target).SingleOrDefault(r => Equals(r[target.Id.Name], id));
-                    var display = referenced == null ? id.ToString(CultureInfo.InvariantCulture)
-                        : Convert.ToString(context.Provider.Values.FromDb(target.DisplayField, referenced[target.DisplayField.Name]), CultureInfo.InvariantCulture) ?? id.ToString(CultureInfo.InvariantCulture);
+                    var referenced = Rows(target).SingleOrDefault(r => Equals(r[target.Id.Name], row[input.Name]));
+                    var display = referenced == null ? id.Text
+                        : Convert.ToString(context.Provider.Values.FromDb(target.DisplayField, referenced[target.DisplayField.Name]), CultureInfo.InvariantCulture) ?? id.Text;
                     values[input.Name] = new RecordRef(id, display);
                 }
                 else values[input.Name] = context.Provider.Values.FromDb(input, row.GetValueOrDefault(input.Name));
@@ -183,10 +187,10 @@ public sealed class ScenarioExpectations(ScenarioContext context)
                 var parts = field.Parts.ToDictionary(p => p.Name, p => context.Provider.Values.FromDb(p, row[field.StorageName(p)]), StringComparer.Ordinal);
                 result[field.Name] = parts.Values.All(v => v == null) ? null : parts;
             }
-            else if (field.Type == FieldType.Ref && row[field.Name] is long id)
+            else if (field.Type == FieldType.Ref && row[field.Name] is { } storedRef)
             {
                 var target = context.Model.FindEntity(field.Target!.QualifiedName)!;
-                var referenced = Rows(target).SingleOrDefault(r => Equals(r[target.Id.Name], id));
+                var referenced = Rows(target).SingleOrDefault(r => Equals(r[target.Id.Name], storedRef));
                 result[field.Name] = referenced == null ? "<missing live reference>" : ScenarioRecordResolver.UniqueFields(target)
                     .ToDictionary(f => f.Name, f => context.Provider.Values.FromDb(f, referenced[f.Name]), StringComparer.Ordinal);
             }

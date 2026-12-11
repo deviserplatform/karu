@@ -39,6 +39,8 @@ public sealed class PostgreSqlDdlGenerator(ITypeMapper types) : IDdlGenerator
             statements.Add($"CREATE SEQUENCE IF NOT EXISTS {SequenceName(storage.Schema, sequence)};");
 
         var columns = entity.Columns.Select(f => f.Type != FieldType.Id ? $"  {Q(f.Column)} {types.ColumnType(f)}"
+            : f.KeyType != KeyType.Int ? $"  {Q(f.Column)} {PostgreSqlTypeMapper.Declared(f, PostgreSqlTypeMapper.ReferenceType(f.KeyType))} PRIMARY KEY"
+                + (f.KeyType == KeyType.Uuid && storage.KeyGeneration == KeyGeneration.Default ? " DEFAULT gen_random_uuid()" : "")
             : storage.KeyGeneration switch
             {
                 KeyGeneration.Identity => $"  {Q(f.Column)} {types.ColumnType(f)}",
@@ -156,7 +158,7 @@ public sealed class PostgreSqlDdlGenerator(ITypeMapper types) : IDdlGenerator
 
     /// <summary>The column type for <c>ALTER COLUMN ... TYPE</c>: no NOT NULL and no REFERENCES.</summary>
     private string StorageType(FieldDef field) =>
-        field.Type == FieldType.Ref ? "bigint" : types.ColumnType(Optional(field));
+        field.Type == FieldType.Ref ? PostgreSqlTypeMapper.ReferenceType(field.Target!.KeyType) : types.ColumnType(Optional(field));
 
     /// <summary>The same field as optional, so the type mapper renders no NOT NULL (set by its own statement).</summary>
     private static FieldDef Optional(FieldDef f) => !f.Required ? f :

@@ -6,7 +6,7 @@ namespace Karu.Extensions.Sdk;
 /// The outcome of a command handler (immutable): valid with zero or more changes to fields of its own record, or invalid
 /// with one or more errors on such fields or on no field. A failed result has no changes.
 /// <para>Change values are string, int, decimal, bool, <see cref="DateOnly"/>, <see cref="DateTime"/> (UTC), a
-/// reference as <see cref="long"/> or <see cref="RecordRef"/> (its id is used), an enum as string, or null. The invoker
+/// reference as <see cref="long"/>, <see cref="RecordKey"/> or <see cref="RecordRef"/> (its key is used), an enum as string, or null. The invoker
 /// checks each change against the record's schema.</para>
 /// <para>A command handler on an aggregate root may also replace a child collection with <see cref="SetChildren"/>, with
 /// the replace semantics of the data API's save: an item with an <c>id</c> updates that live child, an item without one
@@ -109,6 +109,15 @@ public static class ChildEffects
                     var field = child.Find(name);
                     if (field is null) { problem = $"item {index} sets '{name}', which '{child.QualifiedName}' does not have."; return false; }
                     if (field.IsComputed) { problem = $"item {index} sets '{name}', which is computed."; return false; }
+                    if (field.Kind == FieldKind.Id && field.Key != RecordKeyPartType.Integer)
+                    {
+                        if (value is null) continue;
+                        if (!WireFormat.TryEffectJson(field, value, out var keyed))
+                        { problem = $"item {index} has the id {value}, which is not the key of a record."; return false; }
+                        writer.WritePropertyName(name);
+                        keyed.WriteTo(writer);
+                        continue;
+                    }
                     if (field.Kind == FieldKind.Id)
                     {
                         if (value is null) continue;
@@ -132,7 +141,7 @@ public static class ChildEffects
     }
 
     /// <summary>Reads the wire form back as typed values (see <see cref="WireFormat.ReadEffect(FieldSchema, JsonElement)"/>;
-    /// the id as a <see cref="long"/>). Throws <see cref="WireFormatException"/> on another shape.</summary>
+    /// the id as a <see cref="long"/>, or a <see cref="RecordKey"/> for a uuid or string key). Throws <see cref="WireFormatException"/> on another shape.</summary>
     public static IReadOnlyList<IReadOnlyDictionary<string, object?>> Read(EntitySchema child, JsonElement json)
     {
         ArgumentNullException.ThrowIfNull(child);
@@ -145,7 +154,7 @@ public static class ChildEffects
             foreach (var p in item.EnumerateObject())
             {
                 var field = child.Find(p.Name) ?? throw new UnknownFieldException(child.QualifiedName, p.Name, child.Fields.Select(f => f.Name));
-                values[p.Name] = field.Kind == FieldKind.Id ? p.Value.GetInt64() : WireFormat.ReadEffect(field, p.Value);
+                values[p.Name] = field.Kind == FieldKind.Id && field.Key == RecordKeyPartType.Integer ? p.Value.GetInt64() : WireFormat.ReadEffect(field, p.Value);
             }
             items.Add(values);
         }

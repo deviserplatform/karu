@@ -5,7 +5,7 @@ using Karu.Model.Format;
 namespace Karu.Model.Tests;
 
 /// <summary>samples/legacy-orders (add-storage-mapping group 4, design D15): the model loads with no diagnostics and every
-/// model file is formatted. The metamodel has seven mapped entities.</summary>
+/// model file is formatted. The metamodel has nine mapped entities.</summary>
 public class LegacyOrdersSampleTests
 {
     static readonly string Sample = Path.GetFullPath(Path.Combine(TestPaths.Schemas, "..", "samples", "legacy-orders"));
@@ -19,7 +19,7 @@ public class LegacyOrdersSampleTests
     }
 
     [Fact]
-    public void Builds_seven_mapped_entities_as_design_D15_says()
+    public void Builds_nine_mapped_entities_as_design_D15_says()
     {
         var build = MetamodelBuilder.Build(Sample);
         Assert.Empty(build.Diagnostics);
@@ -34,6 +34,8 @@ public class LegacyOrdersSampleTests
                 ("Sales.OrderItem", "order_items", "order_item_id", SoftDeleteKind.None, DeleteMode.Hard, false),
                 ("Sales.Product", "products", "product_id", SoftDeleteKind.Flag, DeleteMode.Soft, false),
                 ("Sales.ProductSales", "product_sales", "product_id", SoftDeleteKind.None, DeleteMode.Disabled, true),
+                ("Sales.Shipper", "shippers", "shipper_id", SoftDeleteKind.None, DeleteMode.Hard, false),
+                ("Sales.Territory", "territories", "TerritoryCode", SoftDeleteKind.None, DeleteMode.Hard, false),
             ],
             model.Entities.OrderBy(e => e.QualifiedName, StringComparer.Ordinal)
                 .Select(e => (e.QualifiedName, e.Table, e.Id.Column, e.SoftDelete.Kind, e.Storage.DeleteMode, e.ReadOnly)));
@@ -48,6 +50,13 @@ public class LegacyOrdersSampleTests
         Assert.Equal("timestamp", order.Field("orderDate")!.PhysicalType);
         Assert.Equal(("Customers", "CustomerID"), (order.Field("customer")!.Target!.Table, order.Field("customer")!.Target!.KeyColumn));
         Assert.Equal(16, model.FindEntity("Sales.Category")!.Id.IntegerWidth);
+
+        // Uuid key with a database default, string key assigned by the caller, and a reference between them (design D15).
+        var shipper = model.FindEntity("Sales.Shipper")!;
+        Assert.Equal((KeyType.Uuid, false, KeyGeneration.Default), (shipper.Key.Type, shipper.Key.Assigned, shipper.Storage.KeyGeneration));
+        var territory = model.FindEntity("Sales.Territory")!;
+        Assert.Equal((KeyType.String, true, KeyGeneration.None, 20), (territory.Key.Type, territory.Key.Assigned, territory.Storage.KeyGeneration, (int)territory.Key.MaxLength!));
+        Assert.Equal(("shippers", "shipper_id", KeyType.Uuid), (territory.Field("shipper")!.Target!.Table, territory.Field("shipper")!.Target!.KeyColumn, territory.Field("shipper")!.Target!.KeyType));
         Assert.Equal(["City", "Country"], model.FindEntity("Sales.Customer")!.Columns.Select(c => c.Column).Where(c => c is "City" or "Country"));
     }
 

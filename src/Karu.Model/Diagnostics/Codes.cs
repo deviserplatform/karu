@@ -127,6 +127,9 @@ public static class Codes
     /// or a value that does not fit, or it is on a field that is not a reference, on a snapshot or on a command input
     /// (add-reference-snapshot design D5).</summary>
     public const string ReferenceCondition = "KARU340";
+    /// <summary>An entity's <c>id:</c> breaks a rule the schema cannot express: a string id without <c>max</c> or not assigned,
+    /// <c>max</c> on a uuid or int id, or an assigned id on a child entity (add-record-keys design D7).</summary>
+    public const string IdDeclaration = "KARU341";
     /// <summary>A value field names a value object that is not declared in the feature (or the named feature), with
     /// did-you-mean.</summary>
     public const string ValueObjectUnresolved = "KARU315";
@@ -279,8 +282,9 @@ public static class Codes
     /// <summary>A storage key the declared dialects cannot honour: a schema or sequence with a SQLite data source, a physical
     /// type without the file's <c>dialect</c>, or a <c>dialect</c> that infra/datasources.yaml does not declare.</summary>
     public const string StorageDialect = "KARU720";
-    /// <summary>A key generation the application model does not allow: <c>generate: none</c> on an entity whose id the
-    /// application model generates, outside read-only entities.</summary>
+    /// <summary>A key generation that does not fit the application model's id: <c>generate: none</c> with a generated id,
+    /// <c>identity</c>, <c>default</c> or <c>sequence</c> with an assigned id, or <c>identity</c> or <c>sequence</c> with a
+    /// uuid id. A read-only entity's <c>generate</c> is not checked.</summary>
     public const string KeyGeneration = "KARU721";
     /// <summary>A managed entity that carries a storage override (<c>table</c>, <c>columns</c>, <c>id</c> and the like): a
     /// managed entity keeps its derived names, so the override needs <c>mode: mapped</c>.</summary>

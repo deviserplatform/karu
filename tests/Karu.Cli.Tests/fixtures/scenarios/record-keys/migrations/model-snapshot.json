@@ -1,0 +1,34 @@
+{
+  "formatVersion": 2,
+  "tables": [
+    {
+      "entity": "Depot.Shipper",
+      "table": "depot_shipper",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "uuid" },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null }
+      ]
+    },
+    {
+      "entity": "Depot.Territory",
+      "table": "depot_territory",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "string", "assigned": true, "max": 20 },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "shipper", "fieldType": "ref", "required": false, "unique": false, "precision": 0, "scale": 0, "references": "depot_shipper", "key": "uuid" },
+        { "name": "parent", "fieldType": "ref", "required": false, "unique": false, "precision": 0, "scale": 0, "references": "depot_territory", "key": "string" }
+      ]
+    },
+    {
+      "entity": "Depot.Region",
+      "table": "depot_region",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "int", "assigned": true },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null }
+      ]
+    }
+  ]
+}

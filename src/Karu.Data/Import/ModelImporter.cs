@@ -16,6 +16,9 @@ public static partial class ModelImporter
         public required SchemaTable Table;
         public SchemaColumn? Key;
         public string? Generate;
+        public string KeyType = ImportKeyTypes.Int;
+        public bool Assigned;
+        public int? KeyMax;
         public bool ReadOnly;
         public string EntityName = "";
         public readonly List<(int Column, int Seq, ImportDiagnostic Diagnostic)> Diagnostics = [];
@@ -131,21 +134,34 @@ public static partial class ModelImporter
                 p.Warn(key, $"key '{key.Name}' has type '{key.NativeType.Trim()}', which is not supported; the table is left out");
                 return false;
             }
-            if (key.Family != TypeFamily.Integer)
+            if (key.Family is not (TypeFamily.Integer or TypeFamily.Uuid or TypeFamily.Text))
             {
-                var what = key.Family == TypeFamily.Text ? "string" : key.Family == TypeFamily.Uuid ? "uuid" : $"{key.Family}".ToLowerInvariant();
-                p.Warn(key, $"{what} key '{key.Name}' (type '{key.NativeType.Trim()}') needs add-record-keys; the table is left out");
+                var what = key.Family switch { TypeFamily.DateTime => "timestamp", TypeFamily.Other => null, _ => $"{key.Family}".ToLowerInvariant() };
+                p.Warn(key, $"{(what is null ? "" : what + " ")}key '{key.Name}' (type '{key.NativeType.Trim()}') cannot be mapped; the table is left out");
                 return false;
             }
             if (KeyNameProblem(p, key)) return false;
-            if (key.IsIdentity) p.Generate = "identity";
-            // A default that calls a function (nextval, a random or sequence expression) generates the key; a constant
-            // default (`DEFAULT 0`) would give every created row the same key, so the key counts as assigned.
-            else if (key.Default is { } keyDefault && FunctionCallRegex().IsMatch(keyDefault)) p.Generate = "default";
+            // A default that calls a function (nextval, gen_random_uuid, a random or sequence expression) generates the key; a
+            // constant default (`DEFAULT 0`) would give every created row the same key, so the key counts as assigned.
+            var generated = key.Default is { } keyDefault && FunctionCallRegex().IsMatch(keyDefault);
+            if (key.Family == TypeFamily.Integer)
+            {
+                if (key.IsIdentity) p.Generate = "identity";
+                else if (generated) p.Generate = "default";
+                else p.Assigned = true;
+            }
+            else if (key.Family == TypeFamily.Uuid)
+            {
+                p.KeyType = ImportKeyTypes.Uuid;
+                if (generated) p.Generate = "default";
+                else p.Assigned = true;
+            }
             else
             {
-                p.ReadOnly = true;
-                p.Warn(key, $"integer key '{key.Name}' is assigned by the application; the entity is read-only until add-record-keys makes assigned integer keys writable");
+                p.KeyType = ImportKeyTypes.String;
+                p.Assigned = true;
+                p.KeyMax = key.Length is > 0 ? key.Length : ImportTypes.DefaultStringKeyMax;
+                if (key.Length is not > 0) p.Warn(key, $"review max of the string key {key.Name}");
             }
         }
         else if (t.PrimaryKey.Count > 1)
@@ -211,8 +227,8 @@ public static partial class ModelImporter
             else if (target is null) reason = $"target `{targetName}` is not imported";
             else if (fk.TargetColumns.Count != 1 || !string.Equals(fk.TargetColumns[0], target.Key!.Name, StringComparison.Ordinal))
                 reason = $"it targets column `{(fk.TargetColumns.Count == 0 ? "" : fk.TargetColumns[0])}`, not the key of `{targetName}`";
-            if (reason is null && columns.Count == 1 && !ImportTypes.IsInteger(columns[0], dialect))
-                reason = $"column '{columns[0].Name}' is not an integer";
+            if (reason is null && columns.Count == 1 && !ImportTypes.HoldsKey(columns[0], target!.KeyType, dialect))
+                reason = $"column '{columns[0].Name}' is not {ImportKeyTypes.Article(target.KeyType)}";
             if (reason is null && columns.Count == 1)
             {
                 var col = columns[0];
@@ -273,7 +289,7 @@ public static partial class ModelImporter
         }
 
         return new ImportEntityEntry(p.EntityName, t.Name, key.Name, p.ReadOnly ? null : p.Generate,
-            ImportTypes.KeyPhysicalType(key, dialect), fields, ignore, p.ReadOnly);
+            ImportTypes.KeyPhysicalType(key, dialect), fields, ignore, p.ReadOnly, p.KeyType, p.Assigned, p.KeyMax);
     }
 
     private static string Claim(Pending p, ImportNameScope scope, ImportName name, SchemaColumn col)

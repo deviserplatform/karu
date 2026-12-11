@@ -3,6 +3,7 @@ using System.Globalization;
 using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Records;
@@ -16,21 +17,21 @@ internal sealed class RecordReader(IDialectProvider dialect, AppModel model)
 {
     /// <summary>The live record <paramref name="id"/> as stored, read in <paramref name="tx"/> when given: computed
     /// fields that are not stored are null (nothing is calculated); references are <see cref="RefValue"/>s.</summary>
-    public Record? Read(DbConnection connection, DbTransaction? tx, EntityDef entity, long id)
+    public Record? Read(DbConnection connection, DbTransaction? tx, EntityDef entity, RecordKey id)
     {
-        var compiled = dialect.QueryCompiler.Compile(QueryResolver.ById(model, entity, id));
+        var compiled = dialect.QueryCompiler.Compile(QueryResolver.ByKey(model, entity, id, null, dialect.Values));
         var row = Query(connection, compiled.Data, tx).FirstOrDefault();
         return row is null ? null : ToRecord(entity, compiled, row);
     }
 
     /// <summary>The display text of the live record <paramref name="id"/>, read in <paramref name="tx"/>; its id when the
     /// entity displays its id or the value is null.</summary>
-    public string Display(DbConnection connection, DbTransaction tx, EntityDef entity, long id)
+    public string Display(DbConnection connection, DbTransaction tx, EntityDef entity, RecordKey id)
     {
-        var compiled = dialect.QueryCompiler.Compile(QueryResolver.ById(model, entity, id));
+        var compiled = dialect.QueryCompiler.Compile(QueryResolver.ByKey(model, entity, id, null, dialect.Values));
         var row = Query(connection, compiled.Data, tx).FirstOrDefault();
         var value = row is null ? null : ToRecord(entity, compiled, row)[entity.DisplayField.Name];
-        return Text(value is RefValue r ? r.Display : value) ?? Text(id)!;
+        return Text(value is RefValue r ? r.Display : value) ?? id.Text;
     }
 
     public static List<IDictionary<string, object?>> Query(DbConnection connection, CompiledSql sql, DbTransaction? tx) =>
@@ -78,8 +79,11 @@ internal sealed class RecordReader(IDialectProvider dialect, AppModel model)
         foreach (var (field, stored) in cells.Where(c => c.Field.DisplayOf is null))
         {
             var value = dialect.Values.FromDb(field.Field, stored);
-            if (field.Field.Type == FieldType.Ref && value is long id)
-                value = new RefValue(id, displays.TryGetValue(field.Path, out var d) && d is not null ? d : Text(id)!);
+            if (field.Field.Type == FieldType.Ref && value is not null)
+            {
+                var id = KeyValues.KeyOf(field.Field.Target!.KeyType, value);
+                value = new RefValue(id, displays.TryGetValue(field.Path, out var d) && d is not null ? d : id.Text);
+            }
             result[field.Path] = (field.Field, value);
         }
         return result;

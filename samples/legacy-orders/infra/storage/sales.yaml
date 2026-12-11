@@ -55,6 +55,22 @@ entities:
       product: product_id
       quantity: quantity
     delete: hard
+  Shipper:
+    mode: mapped
+    table: shippers
+    id: { column: shipper_id, generate: default }
+    columns:
+      companyName: company_name
+      phone: phone
+    delete: hard
+  Territory:
+    mode: mapped
+    table: territories
+    id: { column: TerritoryCode, generate: none }
+    columns:
+      description: description
+      shipper: shipper_id
+    delete: hard
   ProductSales:
     mode: mapped
     table: product_sales

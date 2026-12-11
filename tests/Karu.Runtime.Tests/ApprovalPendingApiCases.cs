@@ -39,7 +39,7 @@ internal static class ApprovalPendingApiCases
         Assert.Equal(new[] { first, shared }, Items(own).Select(i => i.GetProperty("recordId").GetInt64()));
         foreach (var item in Items(own))
         {
-            Keys(item, "assignmentId", "requestId", "definition", "entity", "recordId", "stepName", "requestedAt", "modelCommit", "display");
+            Keys(item, "assignmentId", "requestId", "definition", "entity", "recordId", "recordKey", "stepName", "requestedAt", "modelCommit", "display");
             Assert.Equal(item.GetProperty("recordId").GetInt64() == first ? "private business name" : "shared target", item.GetProperty("display").GetString());
             Assert.Equal("Catalogue.ReviewBrand", item.GetProperty("definition").GetString()); Assert.Equal("Catalogue.Brand", item.GetProperty("entity").GetString());
             Assert.Equal("Review", item.GetProperty("stepName").GetString()); Assert.Equal(RuntimeFactory.Commit, item.GetProperty("modelCommit").GetString());

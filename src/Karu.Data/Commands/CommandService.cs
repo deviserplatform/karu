@@ -44,14 +44,33 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
     /// <exception cref="ArgumentException">The command is a <c>kind</c> command, or its entity is not in the model.</exception>
     public CommandResult Run(CommandDef command, long id, JsonElement input, Caller caller)
     {
+        // An integer key is positive: any other number names no record (a RecordKey cannot hold it).
+        if (id <= 0) return NotFound(command, id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return Run(command, RecordKey.Of(id), input, caller);
+    }
+
+    /// <summary>As <see cref="Run(CommandDef, long, JsonElement, Caller)"/>, for an int id (an overload of its own, so that an int
+    /// argument is not ambiguous between the <see cref="long"/> and <see cref="RecordKey"/> overloads).</summary>
+    public CommandResult Run(CommandDef command, int id, JsonElement input, Caller caller) => Run(command, (long)id, input, caller);
+
+    /// <summary>
+    /// As <see cref="Run(CommandDef, long, JsonElement, Caller)"/>, on the record with this key of any type. A key from the wire is
+    /// typed by guessing, so it is parsed again as the entity's key type; a key that does not parse is a record that does not
+    /// exist (<see cref="CommandStatus.NotFound"/>, nothing is opened or written).
+    /// </summary>
+    public CommandResult Run(CommandDef command, RecordKey key, JsonElement input, Caller caller)
+    {
+        ArgumentNullException.ThrowIfNull(key);
         if (command.Kind != CommandKind.Custom)
             throw new ArgumentException($"Command {command.Name} is a kind: {command.Kind.ToString().ToLowerInvariant()} command; it runs as the standard action", nameof(command));
         var entity = model.FindEntity(command.Entity)
             ?? throw new ArgumentException($"Command {command.Name} runs on {command.Entity}, which the model does not hold", nameof(command));
 
+        if (SavePipeline.NormalizeKey(entity, key) is not { } id) return NotFound(command, key.Text);
+
         return RootSave.Execute(dialect, _pipeline, approvals, caller,
             scope => _records.Hidden(scope, entity, id)
-                ? WriteOutcome.Failed(WriteStatus.NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id.ToString(System.Globalization.CultureInfo.InvariantCulture)} was not found.")])
+                ? WriteOutcome.Failed(WriteStatus.NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id.Text} was not found.")])
                 : _pipeline.Run(scope, command, id, input), (_, outcome) =>
             {
                 if (!outcome.IsOk) return CommandResult.Failed(outcome.Status switch
@@ -77,16 +96,28 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
     /// <exception cref="InvalidOperationException">The command is not a custom command listed for System only.</exception>
     internal JobCommandResult RunForJob(CommandDef command, long id, JsonElement input, string job)
     {
+        if (id <= 0) return JobNotFound(command, id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return RunForJob(command, RecordKey.Of(id), input, job);
+    }
+
+    internal JobCommandResult RunForJob(CommandDef command, int id, JsonElement input, string job) => RunForJob(command, (long)id, input, job);
+
+    /// <summary>As <see cref="RunForJob(CommandDef, long, JsonElement, string)"/>, on the record with this key of any type (parsed
+    /// again as the entity's key type; a key that does not parse is <c>notFound</c>).</summary>
+    internal JobCommandResult RunForJob(CommandDef command, RecordKey key, JsonElement input, string job)
+    {
+        ArgumentNullException.ThrowIfNull(key);
         // The builder turns a [System] permission into SystemOnly with no roles; a code-built command may list System instead.
         if (command.Kind != CommandKind.Custom || !(command.SystemOnly || (command.Roles.Count == 1 && command.Roles[0] == "System")))
             throw new InvalidOperationException($"Command {command.Name} is not a custom command with exactly [System] permission; a job runs those only.");
         var entity = model.FindEntity(command.Entity)
             ?? throw new InvalidOperationException($"Command {command.Name} runs on {command.Entity}, which the model does not hold.");
+        if (SavePipeline.NormalizeKey(entity, key) is not { } id) return JobNotFound(command, key.Text);
         try
         {
             return RootSave.Execute(dialect, _pipeline, approvals, Karu.Data.Jobs.PlatformJobContext.JobCaller,
                 scope => _records.Hidden(scope, entity, id)
-                    ? WriteOutcome.Failed(WriteStatus.NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id.ToString(System.Globalization.CultureInfo.InvariantCulture)} was not found.")])
+                    ? WriteOutcome.Failed(WriteStatus.NotFound, [new FieldError(null, "notFound", $"{entity.Label.Text} {id.Text} was not found.")])
                     : _pipeline.Run(scope.AsJob(job), command, id, input), (_, outcome) =>
                 {
                     if (outcome.IsOk) return JobCommandResult.Success();
@@ -107,4 +138,13 @@ public sealed class CommandService(IDialectProvider dialect, AppModel model, Tim
                 [new JobFieldError(null, JobCommandStatus.ApprovalUnavailable, unavailable.Message)]);
         }
     }
+
+    private CommandResult NotFound(CommandDef command, string key) =>
+        CommandResult.Failed(CommandStatus.NotFound, [new FieldError(null, "notFound", NotFoundText(command, key))]);
+
+    private JobCommandResult JobNotFound(CommandDef command, string key) =>
+        new(JobCommandStatus.NotFound, [new JobFieldError(null, "notFound", NotFoundText(command, key))]);
+
+    private string NotFoundText(CommandDef command, string key) =>
+        $"{(model.FindEntity(command.Entity)?.Label.Text ?? command.Entity)} {key} was not found.";
 }

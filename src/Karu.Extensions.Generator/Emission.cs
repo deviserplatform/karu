@@ -50,8 +50,11 @@ internal static class Emission
             .AppendLine("        Record = record;")
             .AppendLine("    }")
             .AppendLine("    public global::Karu.Extensions.Sdk.EntityRecord Record { get; }")
-            .Append("    public static ").Append(name).Append(" Wrap(global::Karu.Extensions.Sdk.EntityRecord record) => new ").Append(name).AppendLine("(record);")
-            .AppendLine("    public global::System.Int64? Id => Record.Id;");
+            .Append("    public static ").Append(name).Append(" Wrap(global::Karu.Extensions.Sdk.EntityRecord record) => new ").Append(name).AppendLine("(record);");
+        // Id belongs to int keys; Key to every view unless the entity or one of its fields already has that name (design D13).
+        if (entity.Key == KeyKind.Int) sb.AppendLine("    public global::System.Int64? Id => Record.Id;");
+        if (entity.Name != "Key" && entity.Fields.All(f => Projection.Property(f.Name) != "Key"))
+            sb.AppendLine("    public global::Karu.Extensions.Sdk.RecordKey? Key => Record.Key;");
         FieldMembers(sb, feature, entity.Name, qualified, entity.Fields);
         sb.AppendLine("}");
         Enums(sb, entity.Name, entity.Fields);
@@ -93,14 +96,17 @@ internal static class Emission
         ?? "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(owner + Projection.Property(field.Name));
 
     /// <summary>The C# type of a field in a typed handler data write (add-typed-handler-data design D6): as in the views,
-    /// except that a reference is a record id (<c>long</c>).</summary>
+    /// except that a reference is a record id (<c>long</c>, or <c>RecordKey</c> for a target with another key type).</summary>
     internal static string WriteType(Feature feature, string owner, Field field) => field.Type switch
     {
         "enum" => EnumType(feature, owner, field),
         "value" => ValueType(feature, field),
-        "ref" => "global::System.Int64",
+        "ref" => KeyType(field.RefKey),
         _ => ScalarType(field.Type)!
     };
+
+    /// <summary>The C# type of a record id of an entity with this key: <c>long</c> for int keys, else <c>RecordKey</c>.</summary>
+    internal static string KeyType(KeyKind key) => key == KeyKind.Int ? "global::System.Int64" : "global::Karu.Extensions.Sdk.RecordKey";
 
     /// <summary>The generated record type of a value field: <c>global::Karu.Generated.&lt;Feature&gt;.&lt;ValueObject&gt;Value</c>.</summary>
     internal static string ValueType(Feature feature, Field field)

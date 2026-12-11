@@ -1,0 +1,65 @@
+dialect: postgresql
+entities:
+  Cities:
+    mode: mapped
+    table: cities
+    id: { column: city_id }
+    columns:
+      country: { column: country, type: character(2) }
+  Codes:
+    mode: mapped
+    table: codes
+    id: { column: code_id, type: integer }
+    columns:
+      label: label
+  Countries:
+    mode: mapped
+    table: countries
+    id: { column: code, type: character(2) }
+    columns:
+      name: name
+  Mixed:
+    mode: mapped
+    table: mixed
+    id: { column: mixed_id, generate: identity, type: integer }
+    columns:
+      shipper: shipper_id
+      country: country
+  Notes:
+    mode: mapped
+    table: notes
+    id: { column: note_key }
+    columns:
+      body: body
+  Regions:
+    mode: mapped
+    table: regions
+    id: { column: region_id, type: integer }
+    columns:
+      name: name
+  Shippers:
+    mode: mapped
+    table: shippers
+    id: { column: shipper_id, generate: default }
+    columns:
+      companyName: company_name
+      phone: phone
+  Territories:
+    mode: mapped
+    table: territories
+    id: { column: TerritoryCode }
+    columns:
+      description: description
+      shipper: shipper_id
+  Tokens:
+    mode: mapped
+    table: tokens
+    id: { column: token }
+    columns:
+      label: label
+  Vaults:
+    mode: mapped
+    table: vaults
+    id: { column: vault_id }
+    ignore: [secret]
+    readOnly: true

@@ -49,6 +49,7 @@ public static class ModelRules
         SnapshotRules.Check(model, diags);
         RowFilterRules.Check(model, diags);
         OwnershipRules.Check(model, diags);
+        KeyRules.Check(model, diags);
         EventRules.Check(model, diags);
         SqlQueryRules.Check(model, diags);
         SqlFileRules.Check(model, diags);

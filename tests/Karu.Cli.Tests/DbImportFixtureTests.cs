@@ -148,7 +148,7 @@ public sealed class DbImportFixtureTests : IDisposable
         AssertGolden("sqlite", "app.yaml", Read(root, "app.yaml"));
         Assert.Equal(StarterDataSources, Read(root, "infra/datasources.yaml"));
         Assert.EndsWith("wrote features/sales/sales.app.yaml\nwrote infra/storage/sales.yaml\nwrote app.yaml\n" +
-            "imported 7 of 7 tables and views into feature sales\n", r.Out);
+            "imported 9 of 9 tables and views into feature sales\n", r.Out);
 
         AssertFixedPoint(root);
         var verify = Cli(null, "db", "verify", root);
@@ -215,7 +215,7 @@ public sealed class DbImportFixtureTests : IDisposable
         Assert.Contains("default: { dialect: postgresql, connectionEnv: KARU_IMPORT_PG, platformSchema: karu_platform }",
             Read(root, "infra/datasources.yaml"));
         Assert.EndsWith("wrote features/sales/sales.app.yaml\nwrote infra/storage/sales.yaml\nwrote app.yaml\n" +
-            "wrote infra/datasources.yaml\nimported 7 of 7 tables and views into feature sales\n", r.Out);
+            "wrote infra/datasources.yaml\nimported 9 of 9 tables and views into feature sales\n", r.Out);
 
         AssertFixedPoint(root);
         var verify = Cli(env, "db", "verify", root, "--datasource", "default");
@@ -310,6 +310,8 @@ public sealed class DbImportFixtureTests : IDisposable
             }
             if (s.ReadOnly != i.ReadOnly) diffs.Add($"{s.Table}: readOnly {s.ReadOnly} -> {i.ReadOnly}");
             if (s.SoftDelete.Kind != i.SoftDelete.Kind) diffs.Add($"{s.Table}: softDelete {s.SoftDelete.Kind} -> {i.SoftDelete.Kind}");
+            if (s.Key.Type != i.Key.Type) diffs.Add($"{s.Table}: key type {s.Key.Type} -> {i.Key.Type}");
+            if (s.Key.Assigned != i.Key.Assigned) diffs.Add($"{s.Table}: assigned key {s.Key.Assigned} -> {i.Key.Assigned}");
             if (s.Storage.KeyGeneration != i.Storage.KeyGeneration) diffs.Add($"{s.Table}: key {s.Storage.KeyGeneration} -> {i.Storage.KeyGeneration}");
             if (s.Id.PhysicalType != i.Id.PhysicalType) diffs.Add($"{s.Table}: id type {s.Id.PhysicalType ?? "-"} -> {i.Id.PhysicalType ?? "-"}");
             if (s.Storage.DeleteMode != i.Storage.DeleteMode) diffs.Add($"{s.Table}: delete {s.Storage.DeleteMode} -> {i.Storage.DeleteMode}");
@@ -326,7 +328,7 @@ public sealed class DbImportFixtureTests : IDisposable
         var imported = Load(root);
         Assert.Equal(sample.Entities.Count(), imported.Entities.Count());
         Assert.All(imported.Entities, e => Assert.Null(e.Schema));
-        Assert.Equal(["Categories", "Customers", "Employees", "OrderItems", "Orders", "ProductSales", "Products"],
+        Assert.Equal(["Categories", "Customers", "Employees", "OrderItems", "Orders", "ProductSales", "Products", "Shippers", "Territories"],
             imported.Entities.Select(e => e.Name).Order(StringComparer.Ordinal));
         Assert.Equal(SqliteDifferences, Differences(sample, imported));
         AssertNamedDifferences(sample, imported);
@@ -384,6 +386,15 @@ public sealed class DbImportFixtureTests : IDisposable
         Assert.False(EntityOn(imported, "employees").ReadOnly);
         Assert.Equal(KeyGeneration.Identity, EntityOn(imported, "employees").Storage.KeyGeneration);
 
+        // Territory references a shipper: a string key of at most 20 characters, and a reference that takes the key type of the
+        // shippers table (uuid on PostgreSQL, string on SQLite where TEXT has no uuid type).
+        var territory = EntityOn(imported, "territories");
+        Assert.Equal((KeyType.String, true, 20), (territory.Key.Type, territory.Key.Assigned, (int)territory.Key.MaxLength!));
+        var shipper = territory.Field("shipper")!;
+        Assert.Equal(FieldType.Ref, shipper.Type);
+        Assert.Equal("shippers", shipper.Target!.Table);
+        Assert.Equal(EntityOn(imported, "shippers").Key.Type, shipper.Target.KeyType);
+
         // The view stays read-only on both sides; unit_price is optional in the import (column DEFAULT 0).
         Assert.True(EntityOn(sample, "product_sales").ReadOnly);
         Assert.True(EntityOn(imported, "product_sales").ReadOnly);
@@ -397,6 +408,10 @@ public sealed class DbImportFixtureTests : IDisposable
     //  - char(8) is written as the database reports it: CHAR(8) as declared on SQLite, character(8) on PostgreSQL;
     //  - RowVersion, is_deleted and CancelledAt are fields, and no softDelete/delete key is written (deletes stay disabled);
     //  - NOT NULL columns with a default (unit_price, discontinued) and the columns of a view are optional;
+    //  - Shippers and Territories keep their hard delete in the sample only: the import writes no delete key (deletes stay disabled);
+    //  - on SQLite a uuid key is TEXT, so the import maps shippers.shipper_id as an assigned string key (max 255, with the
+    //    "review max" warning) where the sample says `id: uuid` with `generate: default`; on PostgreSQL the uuid column and its
+    //    gen_random_uuid() default import as `id: uuid`, `generate: default` and agree with the sample;
     //  - Employees is writable (identity); on SQLite unit_price REAL is decimal(15,2) and product_sales.units_sold is ignored.
     private static readonly List<string> SqliteDifferences =
     [
@@ -417,7 +432,12 @@ public sealed class DbImportFixtureTests : IDisposable
         "products.discontinued: Bool -> Bool?",
         "products.is_deleted: (not a field) -> Bool?",
         "products: softDelete Flag -> None",
-        "products: delete Soft -> Disabled"
+        "products: delete Soft -> Disabled",
+        "shippers: key type Uuid -> String",
+        "shippers: assigned key False -> True",
+        "shippers: key Default -> None",
+        "shippers: delete Hard -> Disabled",
+        "territories: delete Hard -> Disabled"
     ];
 
     private static readonly List<string> PostgresqlDifferences =
@@ -451,6 +471,8 @@ public sealed class DbImportFixtureTests : IDisposable
         "products.is_deleted: (not a field) -> Bool?",
         "products: softDelete Flag -> None",
         "products: id type - -> bigint",
-        "products: delete Soft -> Disabled"
+        "products: delete Soft -> Disabled",
+        "shippers: delete Hard -> Disabled",
+        "territories: delete Hard -> Disabled"
     ];
 }

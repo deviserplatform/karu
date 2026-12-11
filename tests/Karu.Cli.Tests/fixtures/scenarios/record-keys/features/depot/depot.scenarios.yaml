@@ -1,0 +1,24 @@
+# add-record-keys 13.2: records with uuid and string keys are seeded, selected and expected, references included. The steps on
+# uuid- and string-keyed records are in depot.steps.scenarios.yaml.
+scenarios:
+  - name: Seeded keys are selected and expected
+    given:
+      Shipper: [{ name: Speedy }, { name: Slow }]
+      Territory:
+        - { id: EU/WEST, name: Western Europe, shipper: Speedy }
+        - { id: EU/EAST, name: Eastern Europe, shipper: Slow, parent: EU/WEST }
+      Region: [{ id: 7, name: Seventh }]
+    when: { update: 7, entity: Region, set: { name: Seven }, as: { user: manager.dev } }
+    expect:
+      Territory:
+        - { id: EU/WEST, name: Western Europe, shipper: Speedy }
+        - { id: EU/EAST, name: Eastern Europe, shipper: Slow, parent: EU/WEST }
+      Shipper: [{ name: Speedy }, { name: Slow }]
+      Region: [{ id: 7, name: Seven }]
+      count: { Shipper: 2, Territory: 2, Region: 1 }
+
+  - name: A duplicate assigned key is refused
+    given:
+      Territory: [{ id: EU/WEST, name: Western Europe }]
+    when: { create: { entity: Territory, set: { id: EU/WEST, name: Again } }, as: { user: manager.dev } }
+    expect: { rejected: true, errors: [{ field: id }], Territory: [{ id: EU/WEST, name: Western Europe }], count: { Territory: 1 } }

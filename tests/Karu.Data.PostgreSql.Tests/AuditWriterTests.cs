@@ -1,3 +1,4 @@
+using Karu.Extensions.Sdk;
 using System.Data.Common;
 using Dapper;
 using Karu.Data.Audit;
@@ -30,7 +31,7 @@ public sealed class AuditWriterTests
         Assert.Equal([root, system, anonymous], stored.Select(r => r.Id));
         Assert.True(root > 0);
         var first = stored[0];
-        Assert.Equal(BigRecord, first.Entry.RecordId);
+        Assert.Equal(RecordKey.Of(BigRecord), first.Entry.RecordId);
         Assert.Equal("Command", first.Entry.Action);
         Assert.Equal("Catalogue.RepriceProduct", first.Entry.Command);
         Assert.Equal("User", first.Entry.ActorKind);
@@ -65,7 +66,7 @@ public sealed class AuditWriterTests
             good with { Action = "Command", Command = null }, good with { Action = "Command", Command = "" }, good with { Command = "" },
             good with { ActorKind = "Robot" }, good with { ActorKind = "user" },
             good with { ActorKind = "User", ActorId = null }, good with { ActorKind = "Unidentified" },
-            good with { Entity = "" }, good with { RecordId = 0 }, good with { ActorId = 0 }, good with { CauseEntryId = 0 },
+            good with { Entity = "" }, good with { RecordId = null! }, good with { ActorId = 0 }, good with { CauseEntryId = 0 },
             good with { ModelCommit = "" }, good with { OccurredAt = DateTime.SpecifyKind(Now, DateTimeKind.Unspecified) },
             good with { OccurredAt = DateTime.SpecifyKind(Now, DateTimeKind.Local) }
         ];
@@ -133,14 +134,14 @@ public sealed class AuditWriterTests
         using var c = db.Open();
         const string time = "'2026-01-01 00:00:00.123'";
         string Insert(string action, string? command, string kind, string? actor) =>
-            $"INSERT INTO karu_audit_entry(entity_type_id,record_id,action,command_name,actor_kind,actor_id,model_commit,occurred_at) VALUES({db.EntityId},1,'{action}',{(command is null ? "NULL" : "'" + command + "'")},'{kind}',{actor ?? "NULL"},'c',{time})";
+            $"INSERT INTO karu_audit_entry(entity_type_id,record_key,action,command_name,actor_kind,actor_id,model_commit,occurred_at) VALUES({db.EntityId},'1','{action}',{(command is null ? "NULL" : "'" + command + "'")},'{kind}',{actor ?? "NULL"},'c',{time})";
         Assert.ThrowsAny<DbException>(() => c.Execute(Insert("Purged", null, "System", null)));
         Assert.ThrowsAny<DbException>(() => c.Execute(Insert("Created", null, "Robot", null)));
         Assert.ThrowsAny<DbException>(() => c.Execute(Insert("Created", null, "User", null)));
         Assert.ThrowsAny<DbException>(() => c.Execute(Insert("Created", null, "Unidentified", db.UserId.ToString())));
         Assert.ThrowsAny<DbException>(() => c.Execute(Insert("Command", null, "System", null)));
-        Assert.ThrowsAny<DbException>(() => c.Execute($"INSERT INTO karu_audit_entry(entity_type_id,record_id,action,actor_kind,model_commit,occurred_at) VALUES(99999,1,'Created','System','c',{time})"));
-        Assert.ThrowsAny<DbException>(() => c.Execute($"INSERT INTO karu_audit_entry(entity_type_id,record_id,action,actor_kind,actor_id,model_commit,occurred_at) VALUES({db.EntityId},1,'Created','User',99999,'c',{time})"));
+        Assert.ThrowsAny<DbException>(() => c.Execute($"INSERT INTO karu_audit_entry(entity_type_id,record_key,action,actor_kind,model_commit,occurred_at) VALUES(99999,'1','Created','System','c',{time})"));
+        Assert.ThrowsAny<DbException>(() => c.Execute($"INSERT INTO karu_audit_entry(entity_type_id,record_key,action,actor_kind,actor_id,model_commit,occurred_at) VALUES({db.EntityId},'1','Created','User',99999,'c',{time})"));
         Assert.Equal(0, Count(c, "karu_audit_entry"));
         c.Execute(Insert("Created", null, "User", db.UserId.ToString()));
         c.Execute(Insert("Command", "Catalogue.Do", "System", db.UserId.ToString()));
@@ -171,7 +172,7 @@ public sealed class AuditWriterTests
             tx.Commit();
         }
         Assert.Equal(2, c.QuerySingle<int>("SELECT count(*) FROM karu_audit_change WHERE old_value LIKE '%ana@example.com%' OR new_value LIKE '%ana@example.com%'"));
-        c.Execute("UPDATE karu_audit_change SET old_value=NULL,new_value=NULL,erased_at='2026-02-01 00:00:00.000' WHERE entry_id IN (SELECT id FROM karu_audit_entry WHERE record_id=4)");
+        c.Execute("UPDATE karu_audit_change SET old_value=NULL,new_value=NULL,erased_at='2026-02-01 00:00:00.000' WHERE entry_id IN (SELECT id FROM karu_audit_entry WHERE record_key='4')");
         var texts = c.Query("SELECT command_name AS a, action AS b, actor_kind AS d, model_commit AS e FROM karu_audit_entry").Select(r => string.Join('|', ((IDictionary<string, object?>)r).Values))
             .Concat(c.Query("SELECT field_name AS a, old_value AS b, new_value AS d FROM karu_audit_change").Select(r => string.Join('|', ((IDictionary<string, object?>)r).Values)));
         Assert.DoesNotContain(texts, text => text.Contains("ana@", StringComparison.Ordinal) || text.Contains("Ana", StringComparison.Ordinal));

@@ -153,7 +153,7 @@ public sealed class ApprovalScopeTests
             var root = new SaveScope(connection, tx, Caller.Unrestricted, pipeline, "commit");
             var created = pipeline.Create(root, entity, JsonSerializer.SerializeToElement(new { name = "Original" }));
             Assert.True(created.IsOk);
-            var id = created.Id!.Value;
+            var id = created.Id!.AsInt64();
             var input = JsonSerializer.SerializeToElement(new { value = "Changed" });
             var denied = pipeline.Run(root, command, id, input);
             Assert.False(denied.IsOk);

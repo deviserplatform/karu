@@ -95,9 +95,9 @@ public class SaveScopeTests : IDisposable
 
         // A nested write sees the outer one and goes with its transaction.
         var outer = _pipeline.Create(scope, _product, Body("C-1"));
-        var run = _pipeline.Run(nested, _stamp, outer.Id!.Value, default);
+        var run = _pipeline.Run(nested, _stamp, outer.Id!.AsInt64(), default);
         Assert.Equal(WriteStatus.Ok, run.Status);
-        Assert.Equal("mia", connection.ExecuteScalar<string>("SELECT brand FROM catalogue_product WHERE id = @id", new { id = outer.Id }, tx));
+        Assert.Equal("mia", connection.ExecuteScalar<string>("SELECT brand FROM catalogue_product WHERE id = @id", new { id = outer.Id!.AsInt64() }, tx));
         tx.Rollback();
         Assert.Equal(0, Committed());
     }
@@ -109,7 +109,7 @@ public class SaveScopeTests : IDisposable
         using (var setup = _ws.Provider.Connections.Open())
         using (var tx = setup.BeginTransaction())
         {
-            id = _pipeline.Create(new SaveScope(setup, tx, Caller.Unrestricted, _pipeline), _product, Body("D-1")).Id!.Value;
+            id = _pipeline.Create(new SaveScope(setup, tx, Caller.Unrestricted, _pipeline), _product, Body("D-1")).Id!.AsInt64();
             tx.Commit();
         }
 

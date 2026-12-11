@@ -72,7 +72,7 @@ public sealed class SampleStoredRoleApiTests
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
             using (var db = provider.Connections.Open())
             {
-                Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version").ToArray());
+                Assert.Equal([1, 2, 3, 4, 5, 6, 7], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version").ToArray());
                 Assert.Equal(0, db.QuerySingle<int>("SELECT count(*) FROM karu_user_role"));
             }
 

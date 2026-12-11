@@ -144,6 +144,13 @@ internal static class ScenarioRules
             foreach (var entry in map.Entries)
             {
                 var name = entry.Key.Value;
+                // An assigned key is chosen by the scenario (add-record-keys): fixtures, create steps and expectations may state it.
+                if (name == "id" && ReferenceEquals(fields, entity.Fields) && KeyDeclaration.Read(entity.Body) is { Assigned: true })
+                {
+                    if (entry.Value is not ScenarioScalar { Kind: not ScenarioScalarKind.Null })
+                        Error(entry.Value.Source, $"{context} id needs the key as a scalar");
+                    continue;
+                }
                 if (fields?[name] is YMap field)
                 {
                     if (ValueObjectRules.OfField(symbols, declarationFeature, field) is { } valueObject)
@@ -296,6 +303,10 @@ internal static class ScenarioRules
                     context = "command input";
                 }
                 var collections = allowCollections ? ((entity.Feature.App!["entities"] as YMap)?[entity.Name] as YMap)?["children"] as YMap : null;
+                // The key of an entity with a declared id may be named by an error (add-record-keys), e.g. a duplicate assigned key.
+                if (name == "id" && i == parts.Length - 1 && !indexed && ReferenceEquals(fields, entity.Fields)
+                    && KeyDeclaration.Read(entity.Body) is { IsDefault: false })
+                    return null;
                 if (fields?[name] is YMap field && !indexed)
                 {
                     if (i == parts.Length - 1) return null;

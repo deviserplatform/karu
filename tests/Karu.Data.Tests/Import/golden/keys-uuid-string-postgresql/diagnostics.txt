@@ -1,0 +1,6 @@
+warning: mixed.country: foreign key is not a reference: column 'country' is not a string
+warning: notes.note_key: review max of the string key note_key
+warning: order_details: composite primary key (order_id, product_id) needs add-composite-keys; the table is left out
+warning: snapshots.taken_at: timestamp key 'taken_at' (type 'timestamp without time zone') cannot be mapped; the table is left out
+warning: vaults.secret: column 'secret' has type 'bytea', which is not supported; it is ignored
+warning: vaults.secret: column 'secret' is NOT NULL without a default and is not mapped; the entity is read-only

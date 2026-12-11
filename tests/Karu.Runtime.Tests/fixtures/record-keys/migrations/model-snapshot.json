@@ -1,0 +1,55 @@
+{
+  "formatVersion": 2,
+  "tables": [
+    {
+      "entity": "Sales.Shipper",
+      "table": "sales_shipper",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "uuid" },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null }
+      ]
+    },
+    {
+      "entity": "Sales.Territory",
+      "table": "sales_territory",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "string", "assigned": true, "max": 20 },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "shipper", "fieldType": "ref", "required": false, "unique": false, "precision": 0, "scale": 0, "references": "sales_shipper", "key": "uuid" }
+      ]
+    },
+    {
+      "entity": "Sales.Region",
+      "table": "sales_region",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "int", "assigned": true },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "note", "fieldType": "string", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null }
+      ]
+    },
+    {
+      "entity": "Sales.Depot",
+      "table": "sales_depot",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "string", "assigned": true, "max": 20 },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "note", "fieldType": "string", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "status", "fieldType": "enum", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null }
+      ]
+    },
+    {
+      "entity": "Sales.Crate",
+      "table": "sales_crate",
+      "columns": [
+        { "name": "id", "fieldType": "id", "required": true, "unique": true, "precision": 0, "scale": 0, "references": null, "key": "uuid" },
+        { "name": "deletedAt", "fieldType": "dateTime", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "name", "fieldType": "string", "required": true, "unique": false, "precision": 0, "scale": 0, "references": null },
+        { "name": "status", "fieldType": "enum", "required": false, "unique": false, "precision": 0, "scale": 0, "references": null }
+      ]
+    }
+  ]
+}

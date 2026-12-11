@@ -1,8 +1,9 @@
 using System.Data.Common;
-using System.Globalization;
 using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
+using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using Karu.Model.Scenarios;
 
@@ -29,25 +30,31 @@ public sealed class ScenarioRecordResolver(IDialectProvider provider, AppModel m
             .Select(row => select.ToDictionary(f => f.Path, f => row[f.OutputName] is DBNull ? null : (object?)row[f.OutputName], StringComparer.Ordinal)).ToArray();
     }
 
-    public IReadOnlyList<long> Find(EntityDef entity, ScenarioScalar selector, DbConnection connection, DbTransaction? transaction = null)
+    /// <summary>The key of a row of <see cref="Rows"/>, as the entity's own key type.</summary>
+    public RecordKey Key(EntityDef entity, IReadOnlyDictionary<string, object?> row) =>
+        KeyValues.KeyOf(entity.Key, provider.Values.FromDb(entity.Id, row[entity.Id.Name])!);
+
+    public IReadOnlyList<RecordKey> Find(EntityDef entity, ScenarioScalar selector, DbConnection connection, DbTransaction? transaction = null)
     {
         var fields = UniqueFields(entity);
         if (selector.Kind == ScenarioScalarKind.Null) return [];
-        // A mapped entity with no unique field is picked by its key: a fresh scenario database numbers keys from 1.
-        if (fields.Count == 0)
-            return entity.IsMapped && long.TryParse(selector.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var key)
-                ? Rows(entity, connection, transaction).Select(row => Convert.ToInt64(row[entity.Id.Name], CultureInfo.InvariantCulture)).Where(id => id == key).Distinct().ToArray()
-                : [];
-        return Rows(entity, connection, transaction).Where(row => fields.Any(f => ScenarioValues.Matches(provider.Values, f, selector, row[f.Name])))
-            .Select(row => Convert.ToInt64(row[entity.Id.Name], CultureInfo.InvariantCulture)).Distinct().ToArray();
+        // A selector may also name the key: of a mapped entity with no unique field (a fresh scenario database numbers keys from 1)
+        // and of an entity with an assigned key, the text of which the scenario chooses.
+        RecordKey? wanted = null;
+        if ((fields.Count == 0 && entity.IsMapped) || (entity.Key.Assigned && ScenarioValues.Compatible(entity.Id, selector)))
+            RecordKey.TryParse(selector.Text, KeyValues.PartType(entity.Key.Type), out wanted);
+        if (fields.Count == 0 && wanted == null) return [];
+        return Rows(entity, connection, transaction)
+            .Where(row => fields.Any(f => ScenarioValues.Matches(provider.Values, f, selector, row[f.Name])) || (wanted != null && Key(entity, row) == wanted))
+            .Select(row => Key(entity, row)).Distinct().ToArray();
     }
 
-    public long Resolve(EntityDef entity, ScenarioScalar selector, DbConnection connection, DbTransaction? transaction = null,
+    public RecordKey Resolve(EntityDef entity, ScenarioScalar selector, DbConnection connection, DbTransaction? transaction = null,
         ScenarioPhase phase = ScenarioPhase.Action)
     {
         var found = Find(entity, selector, connection, transaction);
         if (found.Count == 1) return found[0];
         throw new ScenarioFailure(phase, new(ScenarioLocation.At(selector.Source), $"exactly one live {entity.QualifiedName} matching '{selector.Text}'",
-            UniqueFields(entity).Count == 0 ? "The entity has no stored scalar unique field." : $"Matched {found.Count} distinct live records."));
+            UniqueFields(entity).Count == 0 && !entity.Key.Assigned ? "The entity has no stored scalar unique field." : $"Matched {found.Count} distinct live records."));
     }
 }

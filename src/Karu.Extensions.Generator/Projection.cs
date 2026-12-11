@@ -57,13 +57,21 @@ internal sealed class Feature : IEquatable<Feature>
     public override int GetHashCode() => Input.GetHashCode();
 }
 
+/// <summary>The type of a record key, as the model's <c>id:</c> declares it (add-record-keys design D7).</summary>
+internal enum KeyKind { Int, Uuid, String }
+
 internal sealed class Entity
 {
-    internal Entity(string name, ModelYamlNode node, IEnumerable<Field> fields, string? ownerField = null, IEnumerable<ChildCollection>? children = null)
+    internal Entity(string name, ModelYamlNode node, IEnumerable<Field> fields, string? ownerField = null, IEnumerable<ChildCollection>? children = null, KeyKind key = KeyKind.Int, bool keyAssigned = false)
     {
         Name = name; Node = node; Fields = fields.ToImmutableArray(); OwnerField = ownerField;
         Children = (children ?? Array.Empty<ChildCollection>()).ToImmutableArray();
+        Key = key; KeyAssigned = keyAssigned;
     }
+    /// <summary>The key type of <c>id:</c>: int when it is absent, unreadable or <c>int</c> (the same reading as the model builder's <c>KeyDeclaration.Read</c>).</summary>
+    internal KeyKind Key { get; }
+    /// <summary>True for <c>id: { assigned: true }</c>: the caller supplies the key when it creates the record.</summary>
+    internal bool KeyAssigned { get; }
     internal string Name { get; }
     internal ModelYamlNode Node { get; }
     internal ImmutableArray<Field> Fields { get; }
@@ -72,7 +80,7 @@ internal sealed class Entity
     /// <summary>The entity's <c>children:</c> collections, in declaration order.</summary>
     internal ImmutableArray<ChildCollection> Children { get; }
     /// <summary>The same entity with other fields (resolution never changes the rest).</summary>
-    internal Entity With(IEnumerable<Field> fields) => new Entity(Name, Node, fields, OwnerField, Children);
+    internal Entity With(IEnumerable<Field> fields) => new Entity(Name, Node, fields, OwnerField, Children, Key, KeyAssigned);
 }
 
 /// <summary>A collection of an aggregate root: its name and the child entity as written (a local name, or qualified with
@@ -88,11 +96,16 @@ internal sealed class ChildCollection
 internal sealed class Field
 {
     internal Field(string name, string type, bool required, ModelYamlNode node, IEnumerable<string> values, string? reference, string? valueObject = null, string? named = null,
-        string? snapshot = null, string? enumType = null, bool computed = false, bool hasDefault = false)
+        string? snapshot = null, string? enumType = null, bool computed = false, bool hasDefault = false, KeyKind refKey = KeyKind.Int)
     {
+        RefKey = refKey;
         Name = name; Type = type; Required = required; Node = node; Values = values.ToImmutableArray(); Reference = reference; ValueObject = valueObject; Named = named;
         Snapshot = snapshot; EnumType = enumType; Computed = computed; HasDefault = hasDefault;
     }
+    /// <summary>The key type of the entity a reference field points at, known once <see cref="Resolution.Expand"/> has seen every feature; int otherwise.</summary>
+    internal KeyKind RefKey { get; }
+    /// <summary>The same field pointing at an entity with another key type.</summary>
+    internal Field WithRefKey(KeyKind refKey) => new Field(Name, Type, Required, Node, Values, Reference, ValueObject, Named, Snapshot, EnumType, Computed, HasDefault, refKey);
     /// <summary>A computed field (<c>computed:</c>): never written by a caller.</summary>
     internal bool Computed { get; }
     /// <summary>The field, or its named type, has a <c>default</c>: a caller may leave it out.</summary>
@@ -321,7 +334,8 @@ internal static class Projection
                     if (collection.Key.Kind == ModelYamlNodeKind.Scalar && child is { Kind: ModelYamlNodeKind.Scalar } && child.Value.Length != 0)
                         children.Add(new ChildCollection(collection.Key.Value, collection.Key, child.Value));
                 }
-            feature.Entities.Add(new Entity(entityName, entry.Key, entityFields, ownerField, children));
+            var (key, keyAssigned) = ReadKey(entry.Value);
+            feature.Entities.Add(new Entity(entityName, entry.Key, entityFields, ownerField, children, key, keyAssigned));
         }
         var contracts = Find(parsed.Root, "contracts");
         if (contracts != null && Map(feature, contracts, feature.Qualifier + ".contracts")) foreach (var entry in contracts.Entries)
@@ -402,6 +416,21 @@ internal static class Projection
         ReadQueries(feature, Find(parsed.Root, "queries"), ct);
         return feature.Build();
     }
+
+    /// <summary>The key type and assignment of an entity body's <c>id:</c>, read as <c>KeyDeclaration.Read</c> of the model builder
+    /// does: a scalar <c>int</c>, <c>uuid</c> or <c>string</c> (not assigned), or a mapping whose <c>type</c> is one of them, with
+    /// <c>assigned</c> true when it is a YAML boolean true; anything else is the default, an int the database generates.</summary>
+    internal static (KeyKind Type, bool Assigned) ReadKey(ModelYamlNode body)
+    {
+        var id = Find(body, "id");
+        if (id == null) return (KeyKind.Int, false);
+        if (id.Kind == ModelYamlNodeKind.Scalar) return (KeyOf(id.Value) ?? KeyKind.Int, false);
+        if (id.Kind != ModelYamlNodeKind.Mapping || Find(id, "type") is not { Kind: ModelYamlNodeKind.Scalar } type || KeyOf(type.Value) is not { } kind) return (KeyKind.Int, false);
+        var assigned = Find(id, "assigned") is { Kind: ModelYamlNodeKind.Scalar, ScalarKind: ModelYamlScalarKind.Boolean } flag && flag.Value is "true" or "True" or "TRUE";
+        return (kind, assigned);
+    }
+
+    static KeyKind? KeyOf(string name) => name switch { "int" => KeyKind.Int, "uuid" => KeyKind.Uuid, "string" => KeyKind.String, _ => null };
 
     /// <summary>The <c>types:</c> of a feature file, or of <c>app.yaml</c> (<paramref name="owner"/> is then "app.yaml").</summary>
     static void ReadTypes(Builder feature, ModelYamlNode root, string owner, CancellationToken ct)

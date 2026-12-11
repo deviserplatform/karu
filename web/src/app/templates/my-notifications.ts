@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink, UrlTree } from '@angular/router';
 import { displayValue } from '../core/format';
 import { FieldError, FieldMeta, MetadataService, PageMeta } from '../core/metadata';
 import { NOTIFICATIONS_PAGE_SIZE, NOTIFICATION_LABELS, NotificationItem, NotificationPage, NotificationsService } from '../core/notifications';
@@ -117,6 +117,14 @@ const DATETIME: FieldMeta = { field: 'createdAt', label: { key: '', text: '' }, 
 export class MyNotificationsTemplate implements OnInit {
   private service = inject(NotificationsService);
   private md = inject(MetadataService);
+  private router = inject(Router);
+  /** Parsed link targets, kept stable between change detections. A string `routerLink` would escape the key's `%` again. */
+  private links = new Map<string, UrlTree>();
+  private link(url: string): UrlTree {
+    let t = this.links.get(url);
+    if (!t) this.links.set(url, (t = this.router.parseUrl(url)));
+    return t;
+  }
 
   readonly page = input.required<PageMeta>();
   protected readonly pageSize = NOTIFICATIONS_PAGE_SIZE;
@@ -163,10 +171,10 @@ export class MyNotificationsTemplate implements OnInit {
   }
 
   /** The detail page route with the record id, when the item names a detail page that metadata has. */
-  protected recordUrl(i: NotificationItem): string | null {
+  protected recordUrl(i: NotificationItem): UrlTree | null {
     const name = i.record?.detailPage;
     const target = name ? this.md.page(name) : undefined;
-    return target && i.record ? '/' + target.route.replace(':id', encodeURIComponent(String(i.record.id))) : null;
+    return target && i.record ? this.link('/' + target.route.replace(':id', encodeURIComponent(String(i.record.id)))) : null;
   }
 
   /** The row's link was activated: the navigation proceeds, and the item is marked read. */

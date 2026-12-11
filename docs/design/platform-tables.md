@@ -8,10 +8,7 @@ notifications ([ADR-0027](../adr/0027-notifications.md)) and the audit trail
 (`0001_approvals.sql`, `0002_audit.sql`, `0003_notifications.sql`, `0004_jobs_and_escalation.sql`,
 `0005_user_roles.sql`, `0006_command_requests.sql`, `0007_record_keys.sql` in `src/Karu.Data.Sqlite` and
 `src/Karu.Data.PostgreSql`), written by add-approvals-engine, add-conditions-audit-row-filter, add-notifications,
-add-jobs-and-escalation, add-oidc-sign-in, add-idempotent-commands and add-record-keys. Migration 7 is planned by
-add-record-keys ([ADR-0045](../adr/0045-record-keys-and-typed-single-ids.md), accepted); until it is applied, the
-columns this page calls `record_key` and `target_record_key` are the `BIGINT` columns `record_id` and
-`target_record_id` (see [Record keys](#record-keys-change-add-record-keys)).
+add-jobs-and-escalation, add-oidc-sign-in, add-idempotent-commands and add-record-keys. Migration 7 is described under [Record keys](#record-keys-change-add-record-keys) ([ADR-0045](../adr/0045-record-keys-and-typed-single-ids.md)).
 
 On PostgreSQL, a data source may set `platformSchema` ([ADR-0043](../adr/0043-platform-tables-in-a-postgresql-schema.md)):
 every platform table and both journals (`karu_platform_migrations`, `karu_migrations`) then live in that schema, named
@@ -224,7 +221,12 @@ string keys.
   table under an exclusive lock.
 - SQLite rebuilds the five tables (create, copy, drop, rename, re-create indexes). Other platform tables reference three
   of them, so the platform migration run turns foreign keys off before its transaction, runs `PRAGMA
-  foreign_key_check` before commit and turns them back on afterwards, also on failure.
+  foreign_key_check` before commit and turns them back on afterwards, also on failure. Only rows of platform tables
+  fail the check: a dangling reference in a business or legacy table does not stop startup. The `sqlite_sequence`
+  value of each rebuilt table is kept, so ids are not reused.
+- PostgreSQL drops the auto-named check `karu_command_request_record_id_check` and adds
+  `karu_command_request_record_key_check`, and renames the auto-named unique constraint to
+  `karu_command_request_entity_type_id_record_key_command_name_key`; no check, index or constraint mentions `record_id` afterwards.
 - The pending-approval query compares the target's key column, cast to text, with `record_key`.
 
 ## Transaction rule

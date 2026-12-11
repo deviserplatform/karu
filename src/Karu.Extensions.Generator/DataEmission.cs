@@ -81,7 +81,7 @@ internal static class DataEmission
                 classes.Add(new WriteClass(call.Command.Name + "Args", call.Command.Name + "Input", call.Command.Fields, ImmutableArray<ChildCollection>.Empty, null, "command " + call.Name));
             else if (call.Kind == DataKind.Create)
             {
-                classes.Add(new WriteClass(call.Entity!.Name + "Values", call.Entity.Name, call.Entity.Fields, call.Entity.Children, call.Entity.OwnerField, "entity " + call.Name));
+                classes.Add(new WriteClass(call.Entity!.Name + "Values", call.Entity.Name, call.Entity.Fields, call.Entity.Children, call.Entity.OwnerField, "entity " + call.Name, call.Entity.KeyAssigned ? call.Entity.Key : null));
                 foreach (var collection in call.Entity.Children)
                     if (Child(collection) is { } child && classes.All(c => c.Name != child.Name + "Values"))
                         classes.Add(new WriteClass(child.Name + "Values", child.Name, child.Fields, ImmutableArray<ChildCollection>.Empty, null, "child entity " + child.Name));
@@ -92,9 +92,9 @@ internal static class DataEmission
                 // A child's Values may already exist for another created root of this feature: a child has one root.
                 if (types.TryGetValue(type.Name, out var existing) && existing != "handler data class " + type.Name)
                     collision = existing + ", handler data class " + type.Name;
-                else if (type.Writable.Select(f => Projection.Property(f.Name)).FirstOrDefault(p => p == type.Name || p == ToValues) is { } member)
-                    collision = "member " + type.Name + "." + member + ", " + (member == ToValues ? "generated " + ToValues : "enclosing type " + type.Name);
-                else if (type.Children.Select(c => Projection.Property(c.Name)).FirstOrDefault(p => p == type.Name || p == ToValues || type.Writable.Any(f => Projection.Property(f.Name) == p)) is { } collectionMember)
+                else if (type.Writable.Select(f => Projection.Property(f.Name)).FirstOrDefault(p => p == type.Name || p == ToValues || (type.AssignedKey != null && p == "Id")) is { } member)
+                    collision = "member " + type.Name + "." + member + ", " + (member == ToValues ? "generated " + ToValues : member == "Id" ? "generated Id" : "enclosing type " + type.Name);
+                else if (type.Children.Select(c => Projection.Property(c.Name)).FirstOrDefault(p => p == type.Name || p == ToValues || (type.AssignedKey != null && p == "Id") || type.Writable.Any(f => Projection.Property(f.Name) == p)) is { } collectionMember)
                     collision = "collection " + type.Name + "." + collectionMember + ", a field or generated member of the same name";
             }
             if (collision != null)
@@ -128,7 +128,7 @@ internal static class DataEmission
                         .Append("    public static global::System.Collections.Generic.IReadOnlyList<").Append(row).Append("> ").Append(name)
                         .Append("(this ").Append(Sdk).Append("IHandlerData ").Append(Receiver);
                     foreach (var parameter in ordered)
-                        builder.Append(", ").Append(ParameterType(parameter)).Append(parameter.Required ? " " : "? ").Append(Projection.Identifier(parameter.Name)).Append(parameter.Required ? "" : " = null");
+                        builder.Append(", ").Append(ParameterType(call, parameter)).Append(parameter.Required ? " " : "? ").Append(Projection.Identifier(parameter.Name)).Append(parameter.Required ? "" : " = null");
                     builder.AppendLine(")")
                         .Append("        => ").Append(self).Append(".Rows(").Append(Sdk).Append("HandlerDataExtensions.QueryAll(").Append(Receiver).Append(", ").Append(qualified).Append(", ")
                         .Append(self).Append(".Parameters(");
@@ -141,7 +141,7 @@ internal static class DataEmission
                     var args = call.Command!.Fields.Length == 0 ? null : "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(call.Name + "Args");
                     var required = call.Command.Fields.Any(Required);
                     builder.Append("    /// <summary>Runs command ").Append(feature.Qualifier).Append('.').Append(call.Name).AppendLine(" on record <paramref name=\"id\"/>.</summary>")
-                        .Append("    public static void ").Append(name).Append("(this ").Append(Sdk).Append("IHandlerData ").Append(Receiver).Append(", global::System.Int64 id");
+                        .Append("    public static void ").Append(name).Append("(this ").Append(Sdk).Append("IHandlerData ").Append(Receiver).Append(", ").Append(Emission.KeyType(call.KeyOf(call.Command.Entity))).Append(" id");
                     if (args != null) builder.Append(", ").Append(args).Append(required ? " args" : "? args = null");
                     builder.AppendLine(")")
                         .Append("        => ").Append(Receiver).Append(".Run(").Append(qualified).Append(", id")
@@ -152,7 +152,7 @@ internal static class DataEmission
                 {
                     var values = "global::Karu.Generated." + Projection.Identifier(feature.Qualifier) + "." + Projection.Identifier(call.Name + "Values");
                     builder.Append("    /// <summary>Creates a ").Append(feature.Qualifier).Append('.').Append(call.Name).AppendLine(" and returns its id.</summary>")
-                        .Append("    public static global::System.Int64 ").Append(name).Append("(this ").Append(Sdk).Append("IHandlerData ").Append(Receiver).Append(", ").Append(values).AppendLine(" values)")
+                        .Append("    public static ").Append(Emission.KeyType(call.Entity!.Key)).Append(' ').Append(name).Append("(this ").Append(Sdk).Append("IHandlerData ").Append(Receiver).Append(", ").Append(values).AppendLine(" values)")
                         .Append("        => ").Append(Receiver).Append(".Create(").Append(qualified).Append(", (values ?? throw new global::System.ArgumentNullException(nameof(values))).")
                         .Append(ToValues).AppendLine("());");
                     break;
@@ -188,7 +188,7 @@ internal static class DataEmission
         _ => feature.Entities.IndexOf(call.Entity!)
     };
 
-    static string ParameterType(QueryParam parameter) => parameter.Type == "ref" ? "global::System.Int64" : Emission.ScalarType(parameter.Type!)!;
+    static string ParameterType(DataCall call, QueryParam parameter) => parameter.Type == "ref" ? Emission.KeyType(call.KeyOf(parameter.Reference!)) : Emission.ScalarType(parameter.Type!)!;
 
     /// <summary>A field the caller must supply (design D6): required in the model, without a default, and neither the
     /// ownership field nor a snapshot.</summary>
@@ -196,13 +196,15 @@ internal static class DataEmission
 
     sealed class WriteClass
     {
-        internal WriteClass(string name, string owner, ImmutableArray<Field> fields, ImmutableArray<ChildCollection> children, string? ownerField, string what)
+        internal WriteClass(string name, string owner, ImmutableArray<Field> fields, ImmutableArray<ChildCollection> children, string? ownerField, string what, KeyKind? assignedKey = null)
         {
-            Name = name; Owner = owner; Children = children; OwnerField = ownerField; What = what;
+            AssignedKey = assignedKey; Name = name; Owner = owner; Children = children; OwnerField = ownerField; What = what;
             // Computed fields are never written (design D6); id and deletedAt are not projected.
             Writable = fields.Where(f => !f.Computed).ToImmutableArray();
         }
         internal string Name { get; }
+        /// <summary>The key type of an entity whose caller assigns the key (<c>id: { assigned: true }</c>): the write takes it as a required <c>Id</c>; null otherwise.</summary>
+        internal KeyKind? AssignedKey { get; }
         /// <summary>The generated type that owns the fields' enums: the entity or <c>&lt;Command&gt;Input</c>.</summary>
         internal string Owner { get; }
         internal ImmutableArray<Field> Writable { get; }
@@ -220,6 +222,8 @@ internal static class DataEmission
             .AppendLine("/// platform's default, owner or snapshot applies.</summary>")
             .Append("public sealed class ").Append(name).AppendLine()
             .AppendLine("{");
+        if (type.AssignedKey is { } assigned)
+            builder.Append("    public required ").Append(Emission.KeyType(assigned)).AppendLine(" Id { get; init; }");
         foreach (var field in type.Writable)
         {
             var required = type.IsRequired(field);
@@ -233,11 +237,13 @@ internal static class DataEmission
         builder.Append("    internal ").Append(Values).Append(' ').Append(ToValues).AppendLine("()")
             .AppendLine("    {")
             .Append("        var values = new ").Append(Values).AppendLine("();");
+        if (type.AssignedKey != null) builder.AppendLine("        values[\"id\"] = this.Id;");
         foreach (var field in type.Writable)
         {
             var property = "this." + Projection.Identifier(Projection.Property(field.Name));
             var required = type.IsRequired(field);
-            var read = required || field.Type is "value" or "string" ? property : property + ".Value";
+            // Values of reference types (value objects, strings, record keys) are read as they are; the others are nullable structs.
+            var read = required || field.Type is "value" or "string" || (field.Type == "ref" && field.RefKey != KeyKind.Int) ? property : property + ".Value";
             var value = field.Type switch { "enum" => read + ".ToString()", "value" => read + ".ToParts()", _ => read };
             builder.Append("        ").Append(required ? "" : "if (" + property + " != null) ").Append("values[").Append(Projection.Literal(field.Name)).Append("] = ").Append(value).AppendLine(";");
         }

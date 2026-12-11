@@ -1,0 +1,26 @@
+dialect: sqlite
+entities:
+  Countries:
+    mode: mapped
+    table: countries
+    id: { column: code, type: CHAR(2) }
+  Regions:
+    mode: mapped
+    table: regions
+    id: { column: region_id }
+    columns:
+      name: name
+  Shippers:
+    mode: mapped
+    table: shippers
+    id: { column: shipper_id }
+    columns:
+      companyName: company_name
+      phone: phone
+  Territories:
+    mode: mapped
+    table: territories
+    id: { column: TerritoryCode }
+    columns:
+      description: description
+      shipper: shipper_id

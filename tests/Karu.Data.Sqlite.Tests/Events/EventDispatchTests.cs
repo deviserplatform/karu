@@ -437,7 +437,7 @@ internal static class EventScenarios
         Assert.Equal(110.00m, r.Record!["price"]);
         var list = EventShop.Records(db, model, invoker).List(EventShop.PriceChange, new ListRequest());
         var change = Assert.Single(list.Items);
-        Assert.Equal(id, ((RefValue)change["product"]!).Id);
+        Assert.Equal(id, ((RefValue)change["product"]!).Id.AsInt64());
         Assert.Equal("110.00", RecordJson.Format(EventShop.PriceChange.Field("price")!, change["price"]));
         Assert.Equal("10.00", RecordJson.Format(EventShop.PriceChange.Field("percent")!, change["percent"]));
     }

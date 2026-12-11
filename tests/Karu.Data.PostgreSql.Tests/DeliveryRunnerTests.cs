@@ -35,7 +35,7 @@ public sealed class DeliveryRunnerTests
         withLog ? ["inApp", "log"] : ["inApp"]);
 
     static DeliveryRunner Runner(NotificationFixture f, Adapter? adapter, bool withLog = true, TimeSpan? timeout = null, TimeSpan? lease = null,
-        Func<string, long, string?>? link = null) =>
+        Func<string, RecordKey, string?>? link = null) =>
         new(f.Provider, Binding(withLog), adapter is null ? new Dictionary<string, INotificationChannel>() : new() { ["log"] = adapter },
             link ?? ((entity, id) => $"/{entity}/{id}"), timeout, lease);
 

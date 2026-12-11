@@ -1,0 +1,56 @@
+# Runtime test fixture: record keys other than the generated integer (add-record-keys). Shipper has a generated uuid
+# key, Territory an assigned string key, Region an assigned integer key. Its migrations are committed.
+entities:
+  Shipper:
+    id: uuid
+    fields:
+      name: { type: string, required: true, max: 100 }
+
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      name:    { type: string, required: true, max: 100 }
+      shipper: { ref: Shipper }
+
+  Region:
+    id: { type: int, assigned: true }
+    fields:
+      name: { type: string, required: true, max: 100 }
+      note: { type: string, max: 50 }
+
+  # Platform records (add-record-keys group 15): a string-keyed and a uuid-keyed entity with a state, an approval each,
+  # a notification rule and an idempotent command.
+  Depot:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      name:   { type: string, required: true, max: 100 }
+      note:   { type: string, max: 100 }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+
+  Crate:
+    id: uuid
+    fields:
+      name:   { type: string, required: true, max: 100 }
+      status: { type: enum, values: [Draft, Active], default: Draft }
+
+stateMachines:
+  Depot.status: { Draft: [Active] }
+  Crate.status: { Draft: [Active] }
+
+commands:
+  ActivateDepot: { on: Depot, transition: { from: Draft, to: Active } }
+  RejectDepot: { on: Depot, sets: { note: $input.reason }, input: { reason: { type: string, required: true, max: 100 } } }
+  ActivateCrate: { on: Crate, transition: { from: Draft, to: Active } }
+  RejectCrate: { on: Crate, sets: { name: $input.reason }, input: { reason: { type: string, required: true, max: 100 } } }
+  AnnotateDepot:
+    on: Depot
+    idempotent: requestKey
+    sets: { note: $input.text }
+    input:
+      requestKey: { type: string, required: true, max: 64 }
+      text: { type: string, required: true, max: 100 }
+  NoteRegion:
+    on: Region
+    input:
+      text: { type: string, required: true, max: 50 }
+    sets: { note: $input.text }

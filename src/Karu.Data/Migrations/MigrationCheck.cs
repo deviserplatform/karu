@@ -183,6 +183,8 @@ public static class MigrationCheck
         Line("scale", a.Scale.ToString(CultureInfo.InvariantCulture), b.Scale.ToString(CultureInfo.InvariantCulture));
         Line("reference", a.References ?? "none", b.References ?? "none");
         Line("owner", Flag(a.Owner), Flag(b.Owner));
+        var (oldKey, newKey) = (AlterDiff.Describe(a.Key, a.Assigned, a.Max), AlterDiff.Describe(b.Key, b.Assigned, b.Max));
+        if (oldKey != newKey) lines.Add(AlterDiff.IdChange(b.FieldType == "id" ? entity : $"{entity}.{column}", oldKey, newKey));
     }
 
     private static string Flag(bool value) => value ? "true" : "false";

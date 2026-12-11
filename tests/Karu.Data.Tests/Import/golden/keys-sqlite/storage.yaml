@@ -1,12 +1,15 @@
 dialect: sqlite
 entities:
+  Countries:
+    mode: mapped
+    table: countries
+    id: { column: code, type: CHAR(2) }
   Regions:
     mode: mapped
     table: regions
     id: { column: region_id }
     columns:
       name: name
-    readOnly: true
   SalesView:
     mode: mapped
     table: sales_view

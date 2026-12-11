@@ -69,7 +69,19 @@ public sealed class PlatformJobContext : JobContext
         return new JobQueryPage([.. result.Items.Select(ToRow)], result.Total, result.Page, result.Size);
     }
 
-    public override JobCommandResult Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null)
+    public override JobCommandResult Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null) =>
+        RunCore(command, id, null, input);
+
+    /// <summary>Runs the listed command on the record with <paramref name="key"/> of any key type. The engine parses the key
+    /// again as the command entity's key type (a key from a job is typed by guessing); one that does not parse is
+    /// <see cref="JobCommandStatus.NotFound"/>.</summary>
+    public override JobCommandResult Run(string command, RecordKey key, IReadOnlyDictionary<string, object?>? input = null)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return RunCore(command, 0, key, input);
+    }
+
+    private JobCommandResult RunCore(string command, long id, RecordKey? key, IReadOnlyDictionary<string, object?>? input)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (!_contract.Commands.Contains(command, StringComparer.Ordinal))
@@ -77,12 +89,14 @@ public sealed class PlatformJobContext : JobContext
         var def = _model.Commands.FirstOrDefault(c => c.QualifiedName == command)
             ?? throw new JobUsageException($"{_contract.Name} lists the command {command}, which the model does not declare.");
         var body = input is null ? JsonSerializer.SerializeToElement(new Dictionary<string, object?>()) : JsonSerializer.SerializeToElement(input);
-        return _commands.RunForJob(def, id, body, _job.Name);
+        return key is null ? _commands.RunForJob(def, id, body, _job.Name) : _commands.RunForJob(def, key, body, _job.Name);
     }
 
     private static JobRow ToRow(QueryRow row)
     {
-        var id = Convert.ToInt64(row["id"], CultureInfo.InvariantCulture);
+        var id = row.Fields.TryGetValue("id", out var idField) && idField.KeyType != KeyType.Int
+            ? KeyValues.KeyOf(idField.KeyType, row["id"]!)
+            : RecordKey.Of(Convert.ToInt64(row["id"], CultureInfo.InvariantCulture));
         var values = new List<KeyValuePair<string, object?>>();
         foreach (var (path, value) in row)
         {
@@ -96,8 +110,9 @@ public sealed class PlatformJobContext : JobContext
     private static object? CellValue(FieldDef? field, object? value) => value switch
     {
         null => null,
-        RefValue reference => reference.Id,
+        RefValue reference => KeyValues.ToJson(reference.Id),
         _ when field?.Type == FieldType.Int => System.Convert.ToInt32(value, CultureInfo.InvariantCulture),
+        _ when field is { Type: FieldType.Id } && KeyValues.KeyTypeOf(field) is KeyType.Uuid or KeyType.String => value.ToString(),
         _ when field?.Type is FieldType.Id or FieldType.Ref => System.Convert.ToInt64(value, CultureInfo.InvariantCulture),
         _ => value,
     };

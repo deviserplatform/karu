@@ -119,7 +119,7 @@ internal sealed class OwnershipScenarios
         var query = records.Query(Customers, new ListRequest(), Ann);
         Assert.Equal((1, "Ann"), (query.Total, (string?)Assert.Single(query.Items)["name"]));
         var lookup = records.Lookup(Customer, null, null, Ann);
-        Assert.Equal(ann, Assert.Single(lookup.Items).Id);
+        Assert.Equal(ann, Assert.Single(lookup.Items).Id.AsInt64());
         Assert.Null(records.Get(Customer, bob, Ann));
         Assert.NotNull(records.Get(Customer, ann, Ann));
 

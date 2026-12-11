@@ -138,14 +138,14 @@ internal sealed class AuditTrailFixture : IDisposable, IExtensionInvoker, IAppro
     public IReadOnlyList<string> Flatten()
     {
         using var c = Open();
-        var entries = c.Query("SELECT e.id, t.qualified_name AS entity, e.record_id, e.action, e.command_name, e.actor_kind, e.actor_id, e.cause_entry_id, e.model_commit FROM karu_audit_entry e JOIN karu_entity_type t ON t.id = e.entity_type_id ORDER BY e.id").ToList();
+        var entries = c.Query("SELECT e.id, t.qualified_name AS entity, e.record_key, e.action, e.command_name, e.actor_kind, e.actor_id, e.cause_entry_id, e.model_commit FROM karu_audit_entry e JOIN karu_entity_type t ON t.id = e.entity_type_id ORDER BY e.id").ToList();
         var index = entries.Select((e, i) => ((long)e.id, i)).ToDictionary(x => x.Item1, x => x.i);
         var lines = new List<string>();
         foreach (var e in entries)
         {
             var cause = e.cause_entry_id is null ? "-" : index[(long)e.cause_entry_id].ToString();
             var actor = e.actor_id is null ? "-" : (long)e.actor_id == Manager.Id ? "manager" : (long)e.actor_id == Admin.Id ? "admin" : "?";
-            lines.Add($"{index[(long)e.id]} {e.entity}#{e.record_id} {e.action} {e.command_name ?? "-"} {e.actor_kind}:{actor} cause={cause} {e.model_commit}");
+            lines.Add($"{index[(long)e.id]} {e.entity}#{e.record_key} {e.action} {e.command_name ?? "-"} {e.actor_kind}:{actor} cause={cause} {e.model_commit}");
             foreach (var ch in c.Query("SELECT field_name, old_value, new_value FROM karu_audit_change WHERE entry_id = @id ORDER BY id", new { id = (long)e.id }))
                 lines.Add($"    {ch.field_name}: {ch.old_value ?? "null"} -> {ch.new_value ?? "null"}");
         }

@@ -491,8 +491,13 @@ provisioned by listing. Anonymous/unconfigured/unpersisted identities get 401
 The response has exactly `items`, `total`, `page`, `size`. Every item has exactly:
 
 ```json
-{"assignmentId":12,"requestId":8,"definition":"Catalogue.ReviewBrand","entity":"Catalogue.Brand","recordId":5,"stepName":"Review","requestedAt":"2026-01-02T03:04:05.123Z","modelCommit":"starting-commit","display":"Acme"}
+{"assignmentId":12,"requestId":8,"definition":"Catalogue.ReviewBrand","entity":"Catalogue.Brand","recordId":5,"recordKey":"5","stepName":"Review","requestedAt":"2026-01-02T03:04:05.123Z","modelCommit":"starting-commit","display":"Acme"}
 ```
+
+Pending items carry `recordId` and, right after it, `recordKey` (the canonical key text). `recordId` is the key in its
+JSON form: a number for an integer key (`"recordId":7,"recordKey":"7"`), a string for a uuid or string key
+(`"recordId":"EU/WEST","recordKey":"EU/WEST"`); the key text when the entity is gone. Record approvals take the
+escaped key in the path (`/api/approvals/record/sales/Depot/EU%2FWEST`).
 
 `display` is the target record's display text (its `name`, else its first string
 field, else its id), read in the same snapshot after the page is selected, so totals
@@ -682,6 +687,8 @@ for every caller. A model without rules has neither, and its metadata is unchang
 ```
 
 `record` is `null` for a notification without a link. `detailPage` is `<Entity>Detail` when the
+With a string or uuid key `record.id` is the key as a JSON string (`"id":"EU/WEST"`), as in the data API; when the
+entity is no longer in the model it is the stored key text (a string) and `detailPage` is `null`.
 entity is in the model and the caller's current roles may read it, else `null` (the
 entity or the rule may be gone from the model: the stored names are still listed). Times
 are UTC with milliseconds.

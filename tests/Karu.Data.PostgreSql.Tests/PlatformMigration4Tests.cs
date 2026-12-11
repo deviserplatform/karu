@@ -22,12 +22,15 @@ public sealed class PlatformMigration4Tests
     const string At = "'2026-01-01 00:00:00.123'";
     const string AuditSql = "SELECT id || ':' || request_id || ':' || action || ':' || actor_kind || ':' || occurred_at FROM karu_approval_audit ORDER BY id";
 
+    /// <summary>The record column of the approval request: <c>record_id</c> below platform migration 7, <c>record_key</c> from it on.</summary>
+    static string RecordColumn(DbConnection db) => db.QuerySingle<int>("SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='karu_approval_request' AND column_name='record_key'") > 0 ? "record_key" : "record_id";
+
     static void SeedHistory(DbConnection db)
     {
         db.Execute($"INSERT INTO karu_user(subject,display_name,first_seen_at,last_seen_at) VALUES('dev:a','A',{At},{At}),('dev:b','B',{At},{At}),('dev:c','C',{At},{At})");
         db.Execute("INSERT INTO karu_entity_type(qualified_name) VALUES('Catalogue.Product')");
         db.Execute("INSERT INTO karu_approval_definition(qualified_name,entity_type_id) VALUES('Catalogue.Review',1)");
-        db.Execute($"INSERT INTO karu_approval_request(definition_id,record_id,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,7,'Pending','c1',1,{At},'status','Draft')");
+        db.Execute($"INSERT INTO karu_approval_request(definition_id,{RecordColumn(db)},status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,'7','Pending','c1',1,{At},'status','Draft')");
         db.Execute("INSERT INTO karu_approval_step(request_id,step_no,step_name,rule,status,approver_kind,approver_role) VALUES(1,1,'Manager','any','Active','Role','Manager')");
         db.Execute("INSERT INTO karu_approval_assignment(step_id,approver_id,status) VALUES(1,1,'Pending'),(1,2,'Approved')");
         db.Execute($"INSERT INTO karu_approval_audit(request_id,assignment_id,action,actor_id,actor_kind,request_model_commit,execution_model_commit,occurred_at) VALUES(1,NULL,'Requested',1,'User','c1','c1',{At}),(1,NULL,'StepActivated',NULL,'System','c1','c1',{At}),(1,2,'Decided',2,'User','c1','c1',{At})");
@@ -45,7 +48,7 @@ public sealed class PlatformMigration4Tests
 
         new PlatformMigrationRunner(fixture.Provider.PlatformMigrations).Initialize();
 
-        Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
         Assert.Equal(["Approver", "Approver"], db.Query<string>("SELECT source FROM karu_approval_assignment ORDER BY id"));
         Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_approval_step WHERE escalate_after IS NULL AND escalate_role IS NULL AND escalate_at IS NULL AND escalated_at IS NULL"));
         Assert.Equal(before, db.Query<string>(AuditSql).ToArray());

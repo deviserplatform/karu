@@ -20,9 +20,43 @@ public enum ContractKind { Calculation, Rule, CommandHandler, EventHandler, Appr
 /// object, e.g. <c>Customers.Address</c>.</param>
 /// <param name="Parts">A value field only (required there): its parts in declaration order, each a scalar field (not
 /// id, ref or value, not computed) named as the value object's field (<c>city</c>, not <c>billing.city</c>).</param>
+/// <param name="Key">An id field: the type of the entity's key; a ref field: the type of the target's key. Integer
+/// (the default) for every other kind. A non-integer key shows as <c>"key": "uuid"|"string"</c> in <see cref="ToJson"/>
+/// and makes the field's values <see cref="RecordKey"/>s.</param>
 public sealed record FieldSchema(string Name, FieldKind Kind, bool IsComputed = false, string? ValueObject = null,
-    IReadOnlyList<FieldSchema>? Parts = null)
+    IReadOnlyList<FieldSchema>? Parts = null, RecordKeyPartType Key = RecordKeyPartType.Integer)
 {
+    public RecordKeyPartType Key { get; } = CheckKey(Name, Kind, Key);
+
+    static RecordKeyPartType CheckKey(string name, FieldKind kind, RecordKeyPartType key)
+    {
+        if (!Enum.IsDefined(key)) throw new ArgumentOutOfRangeException(nameof(Key), key, null);
+        if (key != RecordKeyPartType.Integer && kind is not (FieldKind.Id or FieldKind.Ref))
+            throw new ArgumentException($"Field '{name}' is {WireFormat.TypeName(kind)}; only an id or ref field has a key type.", nameof(Key));
+        return key;
+    }
+
+    /// <summary>The field as JSON: <c>{"name":"id","type":"id","key":"uuid"}</c>. <c>computed</c> is written only when
+    /// true and <c>key</c> only for a uuid or string key, so the text of a schema with integer keys has no <c>key</c>.
+    /// A value field adds <c>valueObject</c> and <c>parts</c>.</summary>
+    public void WriteTo(System.Text.Json.Utf8JsonWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStartObject();
+        writer.WriteString("name", Name);
+        writer.WriteString("type", WireFormat.TypeName(Kind));
+        if (IsComputed) writer.WriteBoolean("computed", true);
+        if (ValueObject is not null) writer.WriteString("valueObject", ValueObject);
+        if (Parts is not null)
+        {
+            writer.WriteStartArray("parts");
+            foreach (var part in Parts) part.WriteTo(writer);
+            writer.WriteEndArray();
+        }
+        if (Key != RecordKeyPartType.Integer) writer.WriteString("key", KeyText.TypeWord(Key));
+        writer.WriteEndObject();
+    }
+
     public string Name { get; } = string.IsNullOrEmpty(Name)
         ? throw new ArgumentException("A field schema needs a name.", nameof(Name))
         : Name;
@@ -116,6 +150,39 @@ public sealed class EntitySchema
 
     /// <summary>The field with that exact (ordinal) name, or null.</summary>
     public FieldSchema? Find(string name) => _byName.GetValueOrDefault(name);
+
+    /// <summary>The schema as JSON: <c>{"entity":"Catalogue.Product","fields":[…]}</c> (each field as
+    /// <see cref="FieldSchema.WriteTo"/>), then <c>collections</c> (each <c>{"name":…,"schema":{…}}</c>) when the
+    /// entity has any.</summary>
+    public string ToJson()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new System.Text.Json.Utf8JsonWriter(buffer, WireFormat.WriterOptions)) WriteTo(writer);
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    void WriteTo(System.Text.Json.Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("entity", QualifiedName);
+        writer.WriteStartArray("fields");
+        foreach (var field in Fields) field.WriteTo(writer);
+        writer.WriteEndArray();
+        if (Collections.Count > 0)
+        {
+            writer.WriteStartArray("collections");
+            foreach (var (name, child) in Collections)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("name", name);
+                writer.WritePropertyName("schema");
+                child.WriteTo(writer);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
+        writer.WriteEndObject();
+    }
 
     public bool HasField(string name) => _byName.ContainsKey(name);
 

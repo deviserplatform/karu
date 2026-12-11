@@ -1,4 +1,5 @@
 using Karu.Metamodel;
+using Karu.Model.Rules;
 using Karu.Model.Yaml;
 
 namespace Karu.Model;
@@ -21,8 +22,18 @@ public static partial class MetamodelBuilder
         public static StorageIndex Empty { get; } = new(new Dictionary<string, EntityStorageMap>());
 
         readonly IReadOnlyDictionary<string, EntityStorageMap> _maps;
+        readonly IReadOnlyDictionary<string, KeyType> _keyTypes;
 
-        public StorageIndex(IReadOnlyDictionary<string, EntityStorageMap> maps) => _maps = maps;
+        /// <param name="maps">The storage maps of the mapped entities by qualified name.</param>
+        /// <param name="keyTypes">The key type of every entity that declares a non-integer <c>id:</c>, by qualified name.</param>
+        public StorageIndex(IReadOnlyDictionary<string, EntityStorageMap> maps, IReadOnlyDictionary<string, KeyType>? keyTypes = null)
+        {
+            _maps = maps;
+            _keyTypes = keyTypes ?? new Dictionary<string, KeyType>();
+        }
+
+        /// <summary>The key type of an entity by qualified name: what its <c>id:</c> declares, integer without one.</summary>
+        public KeyType KeyTypeOf(string qualified) => _keyTypes.GetValueOrDefault(qualified);
 
         /// <summary>The map of a mapped entity, or null for a managed one.</summary>
         public EntityStorageMap? For(string qualified) => _maps.GetValueOrDefault(qualified);
@@ -31,8 +42,9 @@ public static partial class MetamodelBuilder
         /// mapped, else the derived managed table and key <c>id</c>.</summary>
         public ReferenceTarget Target(string qualified, string managedTable)
         {
-            if (For(qualified) is not { } map) return new ReferenceTarget(qualified, managedTable);
-            return new ReferenceTarget(qualified, map.Table ?? managedTable, map.Storage.Schema, map.IdColumn ?? "id", Mapped: true);
+            var keyType = KeyTypeOf(qualified);
+            if (For(qualified) is not { } map) return new ReferenceTarget(qualified, managedTable, KeyType: keyType);
+            return new ReferenceTarget(qualified, map.Table ?? managedTable, map.Storage.Schema, map.IdColumn ?? "id", Mapped: true, KeyType: keyType);
         }
     }
 
@@ -41,6 +53,7 @@ public static partial class MetamodelBuilder
     internal static StorageIndex ReadStorage(LoadedModel loaded)
     {
         var maps = new Dictionary<string, EntityStorageMap>(StringComparer.Ordinal);
+        var declared = KeyDeclarations(loaded);
         foreach (var file in loaded.Storage)
         {
             if (file.Root is not YMap root) continue;
@@ -51,15 +64,22 @@ public static partial class MetamodelBuilder
             if (root["entities"] is not YMap entities) continue;
             foreach (var (key, node) in entities.Entries)
                 if (node is YMap entry && Scalar(entry["mode"]) == "mapped")
-                    maps[Qualify(feature, key.Value)] = ReadEntity(entry, dialect);
+                    maps[Qualify(feature, key.Value)] = ReadEntity(entry, dialect, declared.GetValueOrDefault(Qualify(feature, key.Value)));
         }
-        return maps.Count == 0 ? StorageIndex.Empty : new StorageIndex(maps);
+        var keyTypes = declared.Where(d => d.Value.Type != KeyType.Int).ToDictionary(d => d.Key, d => d.Value.Type, StringComparer.Ordinal);
+        return maps.Count == 0 && keyTypes.Count == 0 ? StorageIndex.Empty : new StorageIndex(maps, keyTypes);
     }
 
-    static EntityStorageMap ReadEntity(YMap entry, string? dialect)
+    static EntityStorageMap ReadEntity(YMap entry, string? dialect, KeyDeclaration? declared = null)
     {
         string? idColumn = null, idType = null;
-        var generation = KeyGeneration.Identity;
+        // generate absent: identity for an int id, default for a generated uuid id, none for an assigned id (add-record-keys D7).
+        var generation = declared switch
+        {
+            { Assigned: true } => KeyGeneration.None,
+            { Type: KeyType.Uuid } => KeyGeneration.Default,
+            _ => KeyGeneration.Identity,
+        };
         string? sequence = null;
         switch (entry["id"])
         {

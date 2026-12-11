@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Approvals;
@@ -10,13 +11,13 @@ internal sealed class ApprovalStateHooks(ApprovalRepository repository, Approval
 {
     private readonly ApprovalEngine engine = new(repository, audit);
 
-    public Record? Before(SaveScope scope, EntityDef entity, long id)
+    public Record? Before(SaveScope scope, EntityDef entity, RecordKey id)
     {
         try { return scope.Pipeline.Reader.Read(scope.Connection, scope.Transaction, entity, id); }
         catch (DbException error) { throw new ApprovalFailedException(error); }
     }
 
-    public void After(SaveScope scope, EntityDef entity, long id, Record? before, string? command)
+    public void After(SaveScope scope, EntityDef entity, RecordKey id, Record? before, string? command)
     {
         try
         {

@@ -49,6 +49,18 @@ CREATE TABLE order_items (
     quantity      SMALLINT NOT NULL
 );
 
+CREATE TABLE shippers (
+    shipper_id   TEXT NOT NULL PRIMARY KEY DEFAULT (lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))),
+    company_name VARCHAR(40) NOT NULL,
+    phone        VARCHAR(24)
+);
+
+CREATE TABLE territories (
+    "TerritoryCode" VARCHAR(20) NOT NULL PRIMARY KEY,
+    description     VARCHAR(60) NOT NULL,
+    shipper_id      TEXT REFERENCES shippers (shipper_id)
+);
+
 CREATE VIEW product_sales AS
 SELECT p.product_id AS product_id,
        p.product_name AS product_name,
@@ -98,3 +110,13 @@ INSERT INTO order_items (order_id, product_id, quantity) VALUES
     (3, 5, 2),
     (4, 2, 4),
     (4, 6, 1);
+
+INSERT INTO shippers (shipper_id, company_name, phone) VALUES
+    ('0b9d2f4e-3c1a-4e7b-9a55-6c1f0d2a7b01', 'Speedy Express', '+49 30 1234567'),
+    ('5e8c7a12-94d3-4b6f-8f20-a3b1c4d5e602', 'United Package', NULL),
+    ('c4a1e9d0-7b2f-4c38-b6e4-12f8a9d0c303', 'Federal Shipping', '+1 503 555 0199');
+
+INSERT INTO territories ("TerritoryCode", description, shipper_id) VALUES
+    ('EU/WEST,2', 'Western Europe', '0b9d2f4e-3c1a-4e7b-9a55-6c1f0d2a7b01'),
+    ('NA-EAST', 'North America East', '5e8c7a12-94d3-4b6f-8f20-a3b1c4d5e602'),
+    ('A+B %', 'Test territory with a plus and a percent sign', 'c4a1e9d0-7b2f-4c38-b6e4-12f8a9d0c303');

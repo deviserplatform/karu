@@ -8,10 +8,11 @@ using Karu.Metamodel;
 namespace Karu.Data.Notifications;
 
 /// <summary>One notification of the inbox. <paramref name="Text"/> is the stored text, never re-rendered. <paramref name="Entity"/>,
-/// <paramref name="RecordId"/> and <paramref name="DetailPage"/> describe the record link (Entity null: no link; DetailPage null: the
+/// <paramref name="RecordId"/> and <paramref name="DetailPage"/> describe the record link (Entity null: no link; RecordId is the key in
+/// the entity's JSON id form, a number for an integer key and a string otherwise, and the stored key text when the entity is gone; DetailPage null: the
 /// entity is gone from the model, is a child entity, or the caller may not read it now).</summary>
 public sealed record NotificationInboxItem(long Id, string Definition, string Key, string Text, DateTime CreatedAt, DateTime? ReadAt,
-    string? Entity, long? RecordId, string? DetailPage);
+    string? Entity, object? RecordId, string? DetailPage);
 
 /// <summary><paramref name="Unread"/> counts every unread notification of the caller, not only those on the page.</summary>
 public sealed record NotificationInboxPage(IReadOnlyList<NotificationInboxItem> Items, long Total, long Unread, int Page, int Size);
@@ -57,7 +58,14 @@ public sealed class NotificationInboxService(IDialectProvider dialect, AppModel 
         var entity = row.Entity is null ? null : model.FindEntity(row.Entity);
         var page = entity is { IsChild: false } && Access.Allows(model, entity, StandardAction.Read, current) ? $"{entity.Name}Detail" : null;
         return new NotificationInboxItem(row.Id, row.Definition, row.MessageKey, row.MessageText, row.CreatedAt, row.ReadAt,
-            row.Entity, row.RecordId, page);
+            row.Entity, LinkedId(row, entity), page);
+    }
+
+    private static object? LinkedId(NotificationRow row, EntityDef? entity)
+    {
+        if (row.RecordId is not { } key) return null;
+        if (entity is null) return key.Text;
+        return KeyValues.ToJson(ApprovalStorage.Typed(entity, key));
     }
 
     private T Read<T>(Caller caller, Func<SaveScope, PlatformUser, Caller, T> read)

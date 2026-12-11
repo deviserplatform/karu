@@ -69,7 +69,36 @@ internal static class Resolution
             result[i] = new Feature(feature.Input, feature.Qualifier, entityViews, feature.Contracts, commandViews, feature.Events, diagnostics, valueObjectViews, feature.Types,
                 queries: feature.Queries);
         }
-        return Snapshots(result, ct);
+        return RefKeys(Snapshots(result, ct), ct);
+    }
+
+    /// <summary>Gives every reference field the key type of its target entity (add-record-keys design D13); features whose
+    /// references all point at int-keyed entities are returned as they are.</summary>
+    static Feature[] RefKeys(Feature[] files, CancellationToken ct)
+    {
+        var keys = new Dictionary<string, KeyKind>(StringComparer.Ordinal);
+        foreach (var file in files)
+            foreach (var entity in file.Entities)
+                if (entity.Key != KeyKind.Int && !keys.ContainsKey(file.Qualifier + "." + entity.Name)) keys.Add(file.Qualifier + "." + entity.Name, entity.Key);
+        if (keys.Count == 0) return files;
+        var result = new Feature[files.Length];
+        for (var i = 0; i < files.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var feature = files[i];
+            Field Keyed(Field field) => field.Type == "ref" && field.Reference != null && keys.TryGetValue(Projection.Qualified(feature, field.Reference), out var kind)
+                ? field.WithRefKey(kind) : field;
+            bool Points(ImmutableArray<Field> fields) => fields.Any(f => !ReferenceEquals(Keyed(f), f));
+            if (!feature.Entities.Any(e => Points(e.Fields)) && !feature.Commands.Any(c => Points(c.Fields)))
+            {
+                result[i] = feature;
+                continue;
+            }
+            result[i] = new Feature(feature.Input, feature.Qualifier, feature.Entities.Select(e => e.With(e.Fields.Select(Keyed))).ToList(), feature.Contracts,
+                feature.Commands.Select(c => c.With(c.Fields.Select(Keyed))).ToList(), feature.Events, feature.Diagnostics, feature.ValueObjects, feature.Types,
+                queries: feature.Queries);
+        }
+        return result;
     }
 
     /// <summary>
@@ -295,6 +324,10 @@ internal static class Resolution
                         var key = kind + ":" + Projection.Qualified(feature, target.Name);
                         if (!entries.ContainsKey(key)) entries.Add(key, (feature, target, entries.Count));
                     }
+        var keys = new Dictionary<string, KeyKind>(StringComparer.Ordinal);
+        foreach (var file in files)
+            foreach (var entity in file.Entities)
+                if (!keys.ContainsKey(file.Qualifier + "." + entity.Name)) keys.Add(file.Qualifier + "." + entity.Name, entity.Key);
         var result = new Dictionary<Feature, List<DataCall>>();
         foreach (var feature in valid)
         {
@@ -306,17 +339,17 @@ internal static class Resolution
                 if (!Declared(DataKind.Query, query.Name, out var entry) || query.IsSql || !query.SelectsId || query.Params.Any(p => p.Type == null)) continue;
                 var from = Projection.Qualified(feature, query.From).Split('.');
                 if (from.Length != 2 || !features.TryGetValue(from[0], out var owner) || owner.Entities.All(e => e.Name != from[1])) continue;
-                calls.Add(new DataCall(DataKind.Query, feature, query.Name, entry.Declarer, entry.Entry, entry.Order) { Query = query, From = owner.Qualifier + "." + from[1] });
+                calls.Add(new DataCall(DataKind.Query, feature, query.Name, entry.Declarer, entry.Entry, entry.Order) { Query = query, From = owner.Qualifier + "." + from[1], Keys = keys });
             }
             var children = new HashSet<string>(feature.Entities.SelectMany(e => e.Children)
                 .Select(c => c.Entity.IndexOf('.') < 0 ? c.Entity : c.Entity.StartsWith(feature.Qualifier + ".", StringComparison.Ordinal) ? c.Entity.Substring(feature.Qualifier.Length + 1) : ""),
                 StringComparer.Ordinal);
             foreach (var entity in feature.Entities)
                 if (Declared(DataKind.Create, entity.Name, out var entry) && !children.Contains(entity.Name))
-                    calls.Add(new DataCall(DataKind.Create, feature, entity.Name, entry.Declarer, entry.Entry, entry.Order) { Entity = entity });
+                    calls.Add(new DataCall(DataKind.Create, feature, entity.Name, entry.Declarer, entry.Entry, entry.Order) { Entity = entity, Keys = keys });
             foreach (var command in feature.Commands)
                 if (Declared(DataKind.Command, command.Name, out var entry) && command.IsCustom && !command.IsCollection)
-                    calls.Add(new DataCall(DataKind.Command, feature, command.Name, entry.Declarer, entry.Entry, entry.Order) { Command = command });
+                    calls.Add(new DataCall(DataKind.Command, feature, command.Name, entry.Declarer, entry.Entry, entry.Order) { Command = command, Keys = keys });
             if (calls.Count != 0) result.Add(feature, calls);
         }
         return result;
@@ -342,4 +375,8 @@ internal sealed class DataCall
     internal string? From { get; set; }
     internal Entity? Entity { get; set; }
     internal Command? Command { get; set; }
+    /// <summary>The key type of every entity of the supplied features, by qualified name.</summary>
+    internal IReadOnlyDictionary<string, KeyKind> Keys { get; set; } = new Dictionary<string, KeyKind>();
+    /// <summary>The key type of the entity <paramref name="name"/> (as written in this call's feature); int when it is unknown.</summary>
+    internal KeyKind KeyOf(string name) => Keys.TryGetValue(Projection.Qualified(Feature, name), out var kind) ? kind : KeyKind.Int;
 }

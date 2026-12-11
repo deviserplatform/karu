@@ -137,7 +137,7 @@ public sealed class PlatformSchemaEndToEndTests : IDisposable
             var created = await Json(await manager.PostAsJsonAsync("/api/data/catalogue/Product", new { sku = "PS-1", name = "Lamp", price = 10 }), HttpStatusCode.Created);
             var id = created.GetProperty("id").GetInt64();
             Assert.Equal("Draft", created.GetProperty("status").GetString());
-            Assert.True(Scalar<long>($"SELECT count(*) FROM \"{_platform}\".\"karu_audit_entry\" WHERE record_id = {id}") > 0);
+            Assert.True(Scalar<long>($"SELECT count(*) FROM \"{_platform}\".\"karu_audit_entry\" WHERE record_key = '{id}'") > 0);
             var inbox = await Json(await approver.GetAsync("/api/notifications"));
             var note = Assert.Single(inbox.GetProperty("items").EnumerateArray());
             Assert.Equal("Product PS-1 awaits your approval", note.GetProperty("message").GetProperty("text").GetString());

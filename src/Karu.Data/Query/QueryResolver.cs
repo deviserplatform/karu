@@ -1,5 +1,7 @@
 using System.Globalization;
 using Karu.Data.Dialect;
+using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Query;
@@ -42,6 +44,12 @@ public static class QueryResolver
 
     /// <summary>As <see cref="ById(AppModel, EntityDef, long, ConditionDef?, IValueConverter?)"/> for an entity without references.</summary>
     public static ResolvedQuery ById(EntityDef entity, long id) => ById(NoFinder, entity, id, null, null);
+
+    /// <summary>One live record by key, with the same columns as the entity list. A uuid or string key is converted to
+    /// storage form with <paramref name="values"/>, which is then required (an integer key needs no converter).</summary>
+    /// <exception cref="InvalidCastException"><paramref name="id"/> is not a key of the entity's key type.</exception>
+    public static ResolvedQuery ByKey(AppModel model, EntityDef entity, RecordKey id, ConditionDef? rowFilter = null,
+        IValueConverter? values = null) => ById(Finder(model), entity, StoredKey(entity.Id, entity.Key.Type, id, values), rowFilter, values);
 
     /// <summary>
     /// A named query: root <c>id</c> (first, unless selected), the <c>select</c> paths in order, and a display
@@ -137,15 +145,41 @@ public static class QueryResolver
         RCondition? search = null;
         if (!string.IsNullOrEmpty(q))
         {
-            if (key != id) search = new RCompare(key, Op.Contains, LikePattern.Contains(q));
-            else search = long.TryParse(q, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var qid)
-                ? new RCompare(id, Op.Eq, qid)
-                : new RCompare(id, Op.IsNull, true); // ids are never null: no items
+            var keyType = entity.Key.Type;
+            if (key != id)
+            {
+                search = new RCompare(key, Op.Contains, LikePattern.Contains(q));
+                // A uuid or string key also matches the key text exactly (add-record-keys D9).
+                if (keyType != KeyType.Int && KeyEquals(id, keyType, q, values) is { } byKey) search = new RAny([search, byKey]);
+            }
+            else if (keyType == KeyType.Int)
+                search = long.TryParse(q, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var qid)
+                    ? new RCompare(id, Op.Eq, qid)
+                    : new RCompare(id, Op.IsNull, true); // ids are never null: no items
+            else search = KeyEquals(id, keyType, q, values) ?? new RCompare(id, Op.IsNull, true);
         }
 
         var sort = new List<ResolvedSort> { new(key, false) };
         AddIdTieBreak(scope, sort);
         return new QueryResolution(Build(scope, select, Live(entity, search, RowFilter(rowFilter, scope, values)), sort, n, 0), 1, n, []);
+    }
+
+    /// <summary><c>key = q</c> when <paramref name="text"/> is a canonical key of <paramref name="type"/> (a uuid in canonical
+    /// form, any non-empty text for a string key); null when it is not.</summary>
+    private static RCompare? KeyEquals(ResolvedField id, KeyType type, string text, IValueConverter? values)
+    {
+        if (!RecordKey.TryParse(text, KeyValues.PartType(type), out var key)) return null;
+        return new RCompare(id, Op.Eq, StoredKey(id.Field, type, key, values));
+    }
+
+    /// <summary>The storage form of a key: the raw <see cref="long"/> of an integer key, else the converter's value (a
+    /// <see cref="Guid"/> for a PostgreSQL uuid).</summary>
+    private static object StoredKey(FieldDef field, KeyType type, RecordKey key, IValueConverter? values)
+    {
+        var raw = KeyValues.Raw(type, key);
+        if (type == KeyType.Int) return raw;
+        if (values is null) throw new ArgumentNullException(nameof(values), $"A {type.ToString().ToLowerInvariant()} key needs the value converter.");
+        return values.ToDb(field, raw)!;
     }
 
     /// <summary>Live rows of <paramref name="target"/> with this id; run the compiled <c>Count</c> statement (0 or 1).</summary>
@@ -154,6 +188,14 @@ public static class QueryResolver
         var scope = new Scope(NoFinder, target);
         var idField = scope.Field(target.Id.Name);
         return Build(scope, [idField], Live(target, new RCompare(idField, Op.Eq, id)), [], null, null);
+    }
+
+    /// <summary>As <see cref="Exists(EntityDef, long)"/> for a key of any type; a uuid or string key needs <paramref name="values"/>.</summary>
+    public static ResolvedQuery ExistsKey(EntityDef target, RecordKey id, IValueConverter? values = null)
+    {
+        var scope = new Scope(NoFinder, target);
+        var idField = scope.Field(target.Id.Name);
+        return Build(scope, [idField], Live(target, new RCompare(idField, Op.Eq, StoredKey(target.Id, target.Key.Type, id, values))), [], null, null);
     }
 
     /// <summary>Live rows of <paramref name="entity"/> whose <paramref name="field"/> holds <paramref name="stored"/> (storage
@@ -165,6 +207,18 @@ public static class QueryResolver
         var idField = scope.Field(entity.Id.Name);
         RCondition rest = new RCompare(scope.Field(field.Name), Op.Eq, stored);
         if (excludeId is { } self) rest = new RAll([rest, new RCompare(idField, Op.Ne, self)]);
+        return Build(scope, [idField], Live(entity, rest), [], null, null);
+    }
+
+    /// <summary>As <see cref="UniqueCount(EntityDef, FieldDef, object, long?)"/> for a key of any type; a uuid or string key
+    /// needs <paramref name="values"/>.</summary>
+    public static ResolvedQuery UniqueCountKey(EntityDef entity, FieldDef field, object stored, RecordKey? excludeId, IValueConverter? values = null)
+    {
+        var scope = new Scope(NoFinder, entity);
+        var idField = scope.Field(entity.Id.Name);
+        RCondition rest = new RCompare(scope.Field(field.Name), Op.Eq, stored);
+        if (excludeId is { } self)
+            rest = new RAll([rest, new RCompare(idField, Op.Ne, StoredKey(entity.Id, entity.Key.Type, self, values))]);
         return Build(scope, [idField], Live(entity, rest), [], null, null);
     }
 
@@ -188,6 +242,18 @@ public static class QueryResolver
         return Build(scope, [id], Live(entity, rest), [new ResolvedSort(id, false)], null, null);
     }
 
+    /// <summary>As <see cref="Matching(AppModel, EntityDef, IReadOnlyList{long}, ConditionDef?, IValueConverter)"/> for keys of
+    /// any type; the ids are converted to storage form with <paramref name="values"/>.</summary>
+    public static ResolvedQuery MatchingKeys(AppModel model, EntityDef entity, IReadOnlyList<RecordKey> ids, ConditionDef? condition,
+        IValueConverter values)
+    {
+        var scope = new Scope(Finder(model), entity);
+        var id = scope.Field(entity.Id.Name);
+        var inIds = new RCompare(id, Op.In, ids.Select(k => (object?)StoredKey(entity.Id, entity.Key.Type, k, values)).ToList());
+        RCondition rest = condition is null ? inIds : new RAll([inIds, Condition(condition, scope, values)]);
+        return Build(scope, [id], Live(entity, rest), [new ResolvedSort(id, false)], null, null);
+    }
+
     /// <summary>
     /// The snapshot source values of the live <paramref name="target"/> records <paramref name="ids"/>
     /// (add-reference-snapshot D3): the root <c>id</c>, then each of <paramref name="paths"/> (from the target, through
@@ -202,6 +268,19 @@ public static class QueryResolver
         var select = new List<ResolvedField> { id };
         select.AddRange(paths.Select(scope.Field));
         return Build(scope, select, Live(target, new RCompare(id, Op.In, ids.Cast<object?>().ToList())), [new ResolvedSort(id, false)], null, null);
+    }
+
+    /// <summary>As <see cref="Snapshots(AppModel, EntityDef, IReadOnlyList{long}, IReadOnlyList{string})"/> for keys of any
+    /// type, converted to storage form with <paramref name="values"/>.</summary>
+    public static ResolvedQuery SnapshotsOfKeys(AppModel model, EntityDef target, IReadOnlyList<RecordKey> ids, IReadOnlyList<string> paths,
+        IValueConverter? values)
+    {
+        var scope = new Scope(Finder(model), target);
+        var id = scope.Field(target.Id.Name);
+        var select = new List<ResolvedField> { id };
+        select.AddRange(paths.Select(scope.Field));
+        var stored = ids.Select(k => (object?)StoredKey(target.Id, target.Key.Type, k, values)).ToList();
+        return Build(scope, select, Live(target, new RCompare(id, Op.In, stored)), [new ResolvedSort(id, false)], null, null);
     }
 
     /// <summary>
@@ -219,6 +298,22 @@ public static class QueryResolver
         var fk = new RCompare(scope.Field(reference.Name), Op.Eq, id);
         RCondition rest = reference.Target!.QualifiedName == referencing.QualifiedName
             ? new RAll([fk, new RCompare(idField, Op.Ne, id)])
+            : fk;
+        return Build(scope, [idField], Live(referencing, rest), [], null, null);
+    }
+
+    /// <summary>As <see cref="ReferencedBy(EntityDef, FieldDef, long)"/> for a key of any type (the reference's target key);
+    /// a uuid or string key needs <paramref name="values"/>.</summary>
+    public static ResolvedQuery ReferencedByKey(EntityDef referencing, FieldDef reference, RecordKey id, IValueConverter? values = null)
+    {
+        if (reference.Type != FieldType.Ref || referencing.Field(reference.Name) != reference)
+            throw new ArgumentException($"{reference.Name} is not a reference field of {referencing.Name}.", nameof(reference));
+        var scope = new Scope(NoFinder, referencing);
+        var idField = scope.Field(referencing.Id.Name);
+        var refField = scope.Field(reference.Name);
+        var fk = new RCompare(refField, Op.Eq, StoredKey(reference, reference.Target!.KeyType, id, values));
+        RCondition rest = reference.Target!.QualifiedName == referencing.QualifiedName
+            ? new RAll([fk, new RCompare(idField, Op.Ne, StoredKey(referencing.Id, referencing.Key.Type, id, values))])
             : fk;
         return Build(scope, [idField], Live(referencing, rest), [], null, null);
     }
@@ -244,7 +339,7 @@ public static class QueryResolver
         return new QueryResolution(Build(scope, select, Live(entity, null, RowFilter(rowFilter, scope, values)), sort, size, (page - 1) * size), page, size, []);
     }
 
-    private static ResolvedQuery ById(Func<string, EntityDef> find, EntityDef entity, long id, ConditionDef? rowFilter,
+    private static ResolvedQuery ById(Func<string, EntityDef> find, EntityDef entity, object id, ConditionDef? rowFilter,
         IValueConverter? values)
     {
         var scope = new Scope(find, entity);

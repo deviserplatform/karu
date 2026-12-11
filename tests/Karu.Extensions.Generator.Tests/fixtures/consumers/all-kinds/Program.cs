@@ -52,6 +52,6 @@ public sealed class Data(EntityRecord row) : IHandlerData
         Asked = parameters;
         return query == "Catalogue.Expensive" ? new([row], 1) : new([], 0);
     }
-    public long Create(string entity, IReadOnlyDictionary<string, object?> values) { if (entity == "Catalogue.PriceChange") Created = values; return 1; }
-    public void Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null) { }
+    public RecordKey Create(string entity, IReadOnlyDictionary<string, object?> values) { if (entity == "Catalogue.PriceChange") Created = values; return 1; }
+    public void Run(string command, RecordKey id, IReadOnlyDictionary<string, object?>? input = null) { }
 }

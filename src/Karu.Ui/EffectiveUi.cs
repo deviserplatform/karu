@@ -414,6 +414,9 @@ public static class EffectiveUi
     private static List<UiSection> Sections(EntityDef entity, FormDef? form, string pageName)
     {
         var shown = entity.Fields.Where(f => !f.IsPlatform).Select(f => f.Name).ToList();
+        // An assigned key is typed in by the user, so it is the first form field (add-record-keys D14).
+        var assigned = entity.Key.Assigned && entity.Owner is null ? entity.Id.Name : null;
+        if (assigned is not null) shown.Insert(0, assigned);
         var result = new List<UiSection>();
         var used = new HashSet<string>();
         foreach (var (section, i) in (form?.Sections ?? []).Select((s, i) => (s, i)))
@@ -425,6 +428,11 @@ public static class EffectiveUi
                 used.Add(name);
             }
             result.Add(new UiSection(new UiLabel($"{entity.Feature}.pages.{pageName}.sections.{i + 1}", section.Title), section.Fields, section.Layout));
+        }
+        if (assigned is not null && !used.Contains(assigned) && result.Count > 0)
+        {
+            result[0] = result[0] with { Fields = [assigned, .. result[0].Fields] };
+            used.Add(assigned);
         }
         var rest = shown.Where(n => !used.Contains(n)).ToList();
         if (rest.Count > 0) result.Add(new UiSection(null, rest));
@@ -563,6 +571,8 @@ public static class EffectiveUi
             FieldType.Ref => "ref",
             // Value fields carry their parts as form fields (add-children-and-value-objects group 9).
             FieldType.Value => "value",
+            // Only the assigned key is ever a form field (add-record-keys D14): text, or a whole number.
+            FieldType.Id => f.KeyType == KeyType.Int ? "int" : "string",
             _ => throw new ArgumentException($"Field {f.Name} has type {f.Type}, which has no UI type"),
         };
         var values = f.Type == FieldType.Enum
@@ -598,6 +608,10 @@ public static class EffectiveUi
     {
         return f.Type switch
         {
+            // The assigned key (add-record-keys D14): required; a string key has its length, an integer key starts at 1.
+            FieldType.Id => f.KeyType == KeyType.Int
+                ? field with { Required = true, Min = 1L, Key = true }
+                : field with { Required = true, MaxLength = f.Max is { } max ? (int)max : null, Key = true },
             FieldType.String => field with
             {
                 Required = f.Required ? true : null,

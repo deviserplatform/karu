@@ -1,4 +1,5 @@
 using Dapper;
+using Karu.Extensions.Sdk;
 using Karu.Data.Platform;
 using Karu.Data.Query;
 using Karu.Model.Scenarios;
@@ -83,8 +84,8 @@ public class ScenarioSetupRegressionTests
         var id = Insert("within");
         var selector = new ScenarioScalar(new YScalar { File = "selector.yaml", Line = 7, Col = 9, Value = "within" }, ScenarioScalarKind.String);
         var resolver = new ScenarioRecordResolver(context.Provider, context.Model);
-        Assert.Equal(id, resolver.Resolve(entity, selector, connection, transaction));
-        Assert.Equal(id, Assert.Single(resolver.Find(entity, selector, connection, transaction)));
+        Assert.Equal(RecordKey.Of(id), resolver.Resolve(entity, selector, connection, transaction));
+        Assert.Equal(RecordKey.Of(id), Assert.Single(resolver.Find(entity, selector, connection, transaction)));
         Insert("still-active");
         Assert.Equal(2, resolver.Rows(entity, connection, transaction).Count);
         using (var observer = context.Provider.Connections.Open())

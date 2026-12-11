@@ -47,7 +47,7 @@ public sealed class ScenarioSampleCompatibilityTests
         var refs = await SampleApi.Refs(manager);
         var published = await SampleApi.CreateProduct(manager, refs, "COMP-P", "Publication");
         var result = await SampleApprovalSupport.Publish(manager, published, "Publish reviewed");
-        Assert.Equal(1, h.Count($"SELECT count(*) FROM karu_audit_entry a JOIN karu_entity_type e ON e.id = a.entity_type_id JOIN karu_user u ON u.id = a.actor_id WHERE e.qualified_name = 'Catalogue.Product' AND a.record_id = {published} AND a.action = 'Created' AND a.actor_kind = 'User' AND u.subject = 'dev:manager.dev'"));
+        Assert.Equal(1, h.Count($"SELECT count(*) FROM karu_audit_entry a JOIN karu_entity_type e ON e.id = a.entity_type_id JOIN karu_user u ON u.id = a.actor_id WHERE e.qualified_name = 'Catalogue.Product' AND a.record_key = '{published}' AND a.action = 'Created' AND a.actor_kind = 'User' AND u.subject = 'dev:manager.dev'"));
         Assert.Equal(two ? "dev:finance.dev" : "dev:manager.dev", result.DecidingSubject);
         Assert.Equal(two ? 2 : 1, h.Count($"SELECT count(*) FROM karu_approval_audit WHERE request_id = {result.RequestId} AND action = 'Decided'"));
         Assert.Equal(1, h.Count($"SELECT count(*) FROM karu_approval_audit a JOIN karu_user u ON u.id = a.actor_id WHERE a.request_id = {result.RequestId} AND a.action = 'CommandExecuted' AND a.actor_kind = 'System' AND u.subject = '{result.DecidingSubject}'"));

@@ -80,6 +80,8 @@ export interface MetadataOptions {
   params?: ParamMeta[];
   /** true: the report page BrandSummaryReport (`reportPage`) and a `Brand summary report` navigation item. Default false. */
   report?: boolean | ReportPageOptions;
+  /** true: a Sales feature with string-keyed `Territory` pages (list, create, detail; `id` has `key: true`) and a uuid-keyed Shipper lookup. */
+  territories?: boolean;
 }
 
 /** A parameter as `params` carries it: the FieldMeta shape (`field` is the name). */
@@ -314,6 +316,26 @@ const customerFields = () => [
   ] },
 ];
 
+/** Territory fields: the assigned string key `id` (`key: true`), a description and a reference to a uuid-keyed Shipper. */
+const territoryFields = () => [
+  { field: 'id', label: L('sales.Territory.id', 'Code'), type: 'string', required: true, maxLength: 20, key: true },
+  { field: 'description', label: L('sales.Territory.description', 'Description'), type: 'string', required: true, maxLength: 100 },
+  { field: 'shipper', label: L('sales.Territory.shipper', 'Shipper'), type: 'ref', lookup: '/api/lookup/sales/Shipper' },
+];
+const territoryPages = () => [
+  {
+    name: 'TerritoryList', template: 'list', route: 'sales/territory', title: L('sales.pages.TerritoryList', 'Territories'),
+    isDefault: true, entity: 'sales/Territory', dataEndpoint: '/api/data/sales/Territory', defaultSort: { field: 'id', dir: 'asc' },
+    detailPage: 'TerritoryDetail', actions: [{ name: 'create', label: L('sales.actions.create', 'New territory'), page: 'TerritoryCreate' }],
+    columns: [
+      { field: 'id', label: L('sales.Territory.id', 'Code'), type: 'string', sortable: true },
+      { field: 'description', label: L('sales.Territory.description', 'Description'), type: 'string', sortable: true },
+    ],
+  },
+  { name: 'TerritoryCreate', template: 'form', route: 'sales/territory/new', title: L('sales.pages.TerritoryCreate', 'New territory'), isDefault: true, entity: 'sales/Territory', dataEndpoint: '/api/data/sales/Territory', fields: territoryFields() },
+  { name: 'TerritoryDetail', template: 'detail', route: 'sales/territory/:id', title: L('sales.pages.TerritoryDetail', 'Territory'), isDefault: false, entity: 'sales/Territory', dataEndpoint: '/api/data/sales/Territory', listPage: 'TerritoryList', fields: territoryFields() },
+];
+
 export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
   app: { name: 'backoffice', label: L('app.label', 'Backoffice') },
   modelCommit,
@@ -328,6 +350,7 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
     ],
   }, ...(o.orders ? [{ label: L('orders.label', 'Orders'), items: [{ label: L('orders.pages.OrderList', 'Orders'), page: 'OrderList' }] }] : []),
   ...(o.customers ? [{ label: L('customers.label', 'Customers'), items: [{ label: L('customers.pages.CustomerList', 'Customers'), page: 'CustomerList' }] }] : []),
+  ...(o.territories ? [{ label: L('sales.label', 'Sales'), items: [{ label: L('sales.pages.TerritoryList', 'Territories'), page: 'TerritoryList' }] }] : []),
   ...(o.approvals ? [APPROVALS_NAV_GROUP] : [])].map((g) => {
     const icon = o.icons?.[g.label.key];
     return icon === undefined ? g : { ...g, icon };
@@ -369,6 +392,7 @@ export const metadata = (modelCommit = COMMIT, o: MetadataOptions = {}) => ({
       { name: 'CustomerDetail', template: 'detail', route: 'customers/customer/:id', title: L('customers.pages.CustomerDetail', 'Customer'), isDefault: false, entity: 'customers/Customer', dataEndpoint: '/api/data/customers/Customer', listPage: 'CustomerList', fields: customerFields(), ...(o.customerChildren === false ? {} : { children: customerChildren() }) },
     ] : []),
     ...(o.brands ? [brandList(o)] : []),
+    ...(o.territories ? territoryPages() : []),
     ...(o.report ? [reportPage(o.report === true ? {} : o.report)] : []),
     ...(o.orders ? [orderList(o)] : []),
     {
@@ -889,12 +913,12 @@ export async function decide(request: APIRequestContext, id: number, decision: '
 }
 
 /** One item of GET /api/approvals/pending, for Product `recordId` on the sample's ProductApproval unless overridden. */
-export const pendingItem = (assignmentId: number, recordId: number, display: string, o: Partial<PendingItemBody> = {}): PendingItemBody => ({
+export const pendingItem = (assignmentId: number, recordId: number | string, display: string, o: Partial<PendingItemBody> = {}): PendingItemBody => ({
   assignmentId, requestId: 100 + assignmentId, definition: 'Catalogue.ProductApproval', entity: 'Catalogue.Product', recordId,
   stepName: 'ManagerReview', requestedAt: '2026-11-08T10:00:00.000Z', modelCommit: COMMIT, display, ...o,
 });
 export interface PendingItemBody {
-  assignmentId: number; requestId: number; definition: string; entity: string; recordId: number;
+  assignmentId: number; requestId: number; definition: string; entity: string; recordId: number | string; recordKey?: string;
   stepName: string; requestedAt: string; modelCommit: string; display: string;
 }
 export interface PendingMock {
@@ -1067,3 +1091,59 @@ export async function publishSampleProduct(request: APIRequestContext, id: numbe
   expect(result.status).toBe('Approved');
   return result;
 }
+
+/** A Sales territory: string key, description and a reference to a uuid-keyed shipper. */
+export interface UuidRef { id: string; display: string }
+export interface Territory { id: string; description: string; shipper: UuidRef | null }
+export const SHIPPERS: UuidRef[] = [
+  { id: '0b8e6f5a-3c1d-4e7a-9a52-6d1f0c2b7e41', display: 'Acme Freight' },
+  { id: '5d2a9c44-8e17-4f3b-b6a0-91c7e3d58f02', display: 'Blue Line' },
+];
+export const territory = (id: string, description: string, shipper: UuidRef | null = null): Territory => ({ id, description, shipper });
+
+export interface TerritoryMock {
+  territories: Territory[];
+  /** Raw request paths (`/api/data/sales/Territory/<segment>`) of GET by key, in order. */
+  reads: string[];
+  puts: { path: string; body: Record<string, unknown> }[];
+  posts: Record<string, unknown>[];
+}
+
+/** Mocks /api/data/sales/Territory and /api/lookup/sales/Shipper; register after `mockApi` (`territories` option). */
+export async function mockTerritories(page: Page, initial: Territory[]): Promise<TerritoryMock> {
+  const mock: TerritoryMock = { territories: [...initial], reads: [], puts: [], posts: [] };
+  await page.route('**/api/data/sales/Territory**', (r) => {
+    const req = r.request(), url = new URL(req.url());
+    const byKey = url.pathname.match(/^\/api\/data\/sales\/Territory\/([^/]+)$/);
+    if (byKey) {
+      const key = decodeURIComponent(byKey[1]);
+      const at = mock.territories.findIndex((t) => t.id === key);
+      if (req.method() === 'PUT') {
+        const body = req.postDataJSON() as Record<string, unknown>;
+        mock.puts.push({ path: url.pathname, body });
+        if (at < 0) return r.fulfill(err404(key));
+        mock.territories[at] = { ...mock.territories[at], ...(body as object), id: key } as Territory;
+        return r.fulfill({ json: mock.territories[at] });
+      }
+      mock.reads.push(url.pathname);
+      return at < 0 ? r.fulfill(err404(key)) : r.fulfill({ json: mock.territories[at] });
+    }
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      mock.posts.push(body);
+      const shipper = SHIPPERS.find((s) => s.id === body['shipper']) ?? null;
+      const rec: Territory = { id: String(body['id']), description: String(body['description']), shipper };
+      mock.territories.push(rec);
+      return r.fulfill({ status: 201, json: rec });
+    }
+    const items = [...mock.territories].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return r.fulfill({ json: { items, total: items.length, page: 1, size: 20 } });
+  });
+  await page.route('**/api/lookup/sales/Shipper**', (r) => {
+    const q = (new URL(r.request().url()).searchParams.get('q') ?? '').toLowerCase();
+    const items = SHIPPERS.filter((s) => s.display.toLowerCase().includes(q));
+    return r.fulfill({ json: { items, total: items.length } });
+  });
+  return mock;
+}
+const err404 = (key: string) => ({ status: 404, json: { errors: [{ field: null, code: 'notFound', message: `sales/Territory ${key} was not found.` }] } });

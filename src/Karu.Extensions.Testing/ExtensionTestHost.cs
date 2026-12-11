@@ -291,6 +291,39 @@ public sealed class ExtensionTestHost
         return EventRecord.Create(SchemaMap.Event(def), sourceEntity, sourceId, values);
     }
 
+    /// <summary>As the <see cref="long"/> overload, for an int source id.</summary>
+    public EventRecord Event(string @event, int sourceId, Dictionary<string, object?> values, string? sourceEntity = null) =>
+        Event(@event, (long)sourceId, values, sourceEntity);
+
+    /// <summary>As <see cref="Event(string, long, Dictionary{string, object?}, string?)"/>, from the source record's key (an
+    /// integer, uuid or string key): <c>host.Event("Territories.TerritoryRenamed", RecordKey.Of("EU/WEST"), values)</c>.</summary>
+    public EventRecord Event(string @event, RecordKey sourceKey, Dictionary<string, object?> values, string? sourceEntity = null)
+    {
+        ArgumentNullException.ThrowIfNull(sourceKey);
+        if (sourceKey.Types is [RecordKeyPartType.Integer]) return Event(@event, (long)sourceKey.Parts[0], values, sourceEntity);
+        ArgumentNullException.ThrowIfNull(@event);
+        ArgumentNullException.ThrowIfNull(values);
+        var def = _model.FindEvent(@event) ?? throw new ExtensionTestException(
+            $"The model declares no event '{@event}'.{Hint(@event, _model.Events.Select(e => e.QualifiedName))}");
+        sourceEntity = SourceEntity(def, sourceEntity);
+        return EventRecord.Create(SchemaMap.Event(def), sourceEntity, sourceKey, values);
+    }
+
+    string SourceEntity(EventDef def, string? sourceEntity)
+    {
+        if (sourceEntity is null)
+        {
+            var emitters = _model.Commands.Where(c => c.Emits.Contains(def.QualifiedName)).Select(c => c.Entity).Distinct().ToArray();
+            return emitters.Length == 1 ? emitters[0] : throw new ExtensionTestException(emitters.Length == 0
+                ? $"No command emits event '{def.QualifiedName}'; pass its sourceEntity."
+                : $"Event '{def.QualifiedName}' is emitted on {string.Join(", ", emitters)}; pass its sourceEntity.");
+        }
+        if (_model.FindEntity(sourceEntity) is null)
+            throw new ExtensionTestException(
+                $"The model has no entity '{sourceEntity}'.{Hint(sourceEntity, _model.Entities.Select(e => e.QualifiedName))}");
+        return sourceEntity;
+    }
+
     /// <summary>Runs event handler <paramref name="contract"/> on <paramref name="event"/> (built with
     /// <see cref="Event"/>), as the engine dispatches it. An event the contract does not handle, a contract of another
     /// kind, and a failure throw <see cref="ExtensionTestException"/> (a failure with its text).</summary>
@@ -306,7 +339,7 @@ public sealed class ExtensionTestHost
         var writes = result.Writes.Select(w => w switch
         {
             WriteRequest.Create c => (SubscriberWrite)new CreateWrite(c.Entity, Typed(targets.FindEntity(c.Entity)!, c.Values)),
-            WriteRequest.Run r => new RunWrite(r.Command, r.Id, Typed(targets.FindCommand(r.Command)!.Input, r.Input)),
+            WriteRequest.Run r => new RunWrite(r.Command, r.Key, Typed(targets.FindCommand(r.Command)!.Input, r.Input)),
             _ => throw new ExtensionTestException($"Contract '{contract}' returned an unknown write {w.GetType().Name}."),
         }).ToArray();
         return new SubscriberOutcome(result.Valid!.Value, writes, result.Refusal);

@@ -1,5 +1,6 @@
 using Karu.Data.Notifications;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using Karu.Metamodel.Ui;
 using Karu.Ui;
@@ -67,7 +68,7 @@ public sealed class NotificationDeliveryWorker : BackgroundService, INotificatio
 
     /// <summary>The record link of a delivery: <c>/</c> + the route of the entity's detail page in the unrestricted effective UI with
     /// <c>:id</c> replaced (for example <c>/catalogue/product/7</c>); null when the entity is unknown or has no detail page.</summary>
-    public static Func<string, long, string?> LinkBuilder(AppModel model, UiOverrides ui)
+    public static Func<string, RecordKey, string?> LinkBuilder(AppModel model, UiOverrides ui)
     {
         var details = EffectiveUi.Compute(model, ui, Caller.Unrestricted).Pages
             .Where(p => p.Template == "detail" && p.Entity is not null)
@@ -77,7 +78,7 @@ public sealed class NotificationDeliveryWorker : BackgroundService, INotificatio
         {
             if (model.FindEntity(qualified) is not { } entity) return null;
             return details.TryGetValue($"{entity.Feature}/{entity.Name}", out var page)
-                ? "/" + page.Route.Replace(":id", id.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                ? "/" + page.Route.Replace(":id", Uri.EscapeDataString(id.Text), StringComparison.Ordinal)
                 : null;
         };
     }

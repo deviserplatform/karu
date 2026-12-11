@@ -1,3 +1,4 @@
+using Karu.Extensions.Sdk;
 using System.Data.Common;
 using Dapper;
 using Karu.Data.Notifications;
@@ -115,7 +116,7 @@ public sealed class NotificationStoreTests
         var id = f.Run((c, t) => f.Notifications.Insert(c, t, f.Notification(f.UserId, precise, 9223372036854770000), []));
         Assert.Equal(4294967297L, id);
         var row = f.Run((c, t) => f.Notifications.Find(c, t, id, f.UserId))!;
-        Assert.Equal(9223372036854770000L, row.RecordId);
+        Assert.Equal(RecordKey.Of(9223372036854770000L), row.RecordId);
         Assert.Equal(T0, row.CreatedAt);
         Assert.Equal(DateTimeKind.Utc, row.CreatedAt.Kind);
         var read = f.Run((c, t) => f.Notifications.MarkRead(c, t, id, f.UserId, new DateTime(2026, 11, 11, 11, 0, 0, 999, DateTimeKind.Utc)))!;
@@ -156,5 +157,16 @@ public sealed class NotificationStoreTests
         Assert.ThrowsAny<DbException>(() => f.Run((c, t) => f.Notifications.Insert(c, t, f.Notification(f.UserId),
             [new NewDelivery(f.LogId, DeliveryStatus.Pending, 0, null, null)])));
         Assert.Equal(0, f.Run((c, t) => f.Notifications.Count(c, t, f.UserId)));
+    }
+
+    [PostgresFact]
+    public void String_and_uuid_record_keys_round_trip_through_a_notification()
+    {
+        using var f = new NotificationFixture();
+        foreach (var key in new[] { RecordKey.Of("EU/WEST"), RecordKey.Of(Guid.NewGuid()), RecordKey.Of(7L) })
+        {
+            var id = f.Run((c, t) => f.Notifications.Insert(c, t, f.Notification(f.UserId) with { RecordId = key }, []));
+            Assert.Equal(key, f.Run((c, t) => f.Notifications.Find(c, t, id, f.UserId))!.RecordId);
+        }
     }
 }

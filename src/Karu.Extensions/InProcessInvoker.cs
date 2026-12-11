@@ -236,7 +236,7 @@ public sealed class InProcessInvoker : IExtensionInvoker
                         return Failure(schema, Unknown($"the subscriber ran '{name}', which is not a custom command of feature '{targets.Feature}'",
                             name, targets.Commands.Select(x => x.Command), "Custom commands"));
                     if (Values(command.Input, run.Input, out var values) is { } problem) return Failure(schema, problem);
-                    writes.Add(new WriteRequest.Run(name, run.Id, values));
+                    writes.Add(new WriteRequest.Run(name, run.Key, values));
                     break;
                 }
                 default:

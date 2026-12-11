@@ -1,5 +1,10 @@
 entities:
+  Countries:
+    id: { type: string, assigned: true, max: 2 }
+    fields: {}
+
   Regions:
+    id: { type: int, assigned: true }
     fields:
       name: string
 

@@ -75,7 +75,7 @@ public static class ApprovalEndpoints
                 foreach (var key in context.Request.Query.Keys)
                     return ApiEndpoints.Errors(StatusCodes.Status400BadRequest,
                         [new FieldError(key, "unknownParameter", $"Unknown approval query parameter '{key}'.")]);
-                if (ApiEndpoints.ParseId(id) is not { } recordId || approvals.For(caller, def, recordId) is not { } result)
+                if (!RecordKeyRoute.TryRead(context, 1, def, out var recordKey) || approvals.For(caller, def, recordKey) is not { } result)
                     return ApiEndpoints.RecordNotFound(feature, entity, id);
                 return Results.Json(result);
             }

@@ -31,7 +31,7 @@ public class StorageRuleTests
     [InlineData("storage-rule-type-without-dialect", "infra/storage/sales.yaml", 24, 63, Codes.StorageDialect, "physical types need the file's 'dialect'")]
     [InlineData("storage-rule-sequence-with-sqlite", "infra/storage/sales.yaml", 6, 53, Codes.StorageDialect, "sequences need PostgreSQL")]
     [InlineData("storage-rule-undeclared-dialect", "infra/storage/sales.yaml", 1, 10, Codes.StorageDialect, "'oracle' is not a dialect that infra/datasources.yaml declares")]
-    [InlineData("storage-rule-assigned-id", "infra/storage/sales.yaml", 6, 41, Codes.KeyGeneration, "the application model's id is generated; 'generate: none' needs an assigned id")]
+    [InlineData("storage-rule-assigned-id", "infra/storage/sales.yaml", 6, 41, Codes.KeyGeneration, "generate: none means the application assigns the key; declare id: { type: int, assigned: true } on Customer.")]
     [InlineData("storage-rule-hard-with-soft-delete", "infra/storage/sales.yaml", 26, 13, Codes.DeleteStrategy, "hard delete needs soft delete none")]
     [InlineData("storage-rule-hard-root-soft-child", "infra/storage/sales.yaml", 26, 3, Codes.DeleteStrategy, "the members of the 'Order' aggregate must share one delete behaviour")]
     [InlineData("storage-rule-mixed-managed-child", "infra/storage/sales.yaml", 18, 3, Codes.DeleteStrategy, "an aggregate must be all managed or all mapped")]

@@ -43,9 +43,10 @@ check replacing `record_id > 0` SHALL hold on the key.
 - **THEN** migration 7 runs in that schema, the rows keep their keys, and no table outside the platform schema changes
 
 ### Requirement: Platform migrations with foreign keys off on SQLite
-On SQLite, the platform migration run SHALL turn foreign keys off before its transaction, check every foreign key
-before commit and fail without committing when a check finds a row, and turn foreign keys back on afterwards, also when
-a script fails.
+On SQLite, the platform migration run SHALL turn foreign keys off before its transaction, check the foreign keys of the
+platform tables before commit and fail without committing when a check finds a row, and turn foreign keys back on
+afterwards, also when a script fails. A dangling foreign key in a business or legacy table of the same database SHALL NOT
+stop the run.
 
 #### Scenario: Failing script leaves foreign keys on
 - **GIVEN** a SQLite database at platform version 6 and a platform migration 7 that fails after rebuilding one table
@@ -56,3 +57,8 @@ a script fails.
 - **GIVEN** a platform script that leaves a row whose foreign key points at no row
 - **WHEN** the runtime starts on SQLite
 - **THEN** it exits 3 naming the script and the table, and nothing of the script is committed
+
+#### Scenario: Legacy table with a dangling reference
+- **GIVEN** a SQLite database whose business table holds a row whose foreign key points at no row
+- **WHEN** the runtime starts
+- **THEN** the platform migration run commits as usual and does not report that table

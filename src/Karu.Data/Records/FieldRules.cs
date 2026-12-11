@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Records;
@@ -13,7 +14,10 @@ public sealed record ValidationResult(IReadOnlyDictionary<string, object?> Value
 /// <summary>
 /// Server-side field rules (design §8). Collects all errors; messages use field label text, codes are stable:
 /// required, type, minLength, maxLength, min, max, enum, scale, precision, unknownField, readOnly (and unique, from the
-/// database, and reference, from RecordService). A reference value is a JSON integer, returned as a long.
+/// database, and reference, from RecordService). A reference value is the target's key in JSON form: a JSON integer returned as a long for an integer key, a JSON string
+/// returned as its canonical text for a uuid or string key (add-record-keys D3, D8). The assigned <c>id</c> of a create body is checked as a
+/// key of its type (D6): required, a JSON integer from 1 within the width of its column, a canonical lowercase uuid as a JSON string, or a
+/// non-empty JSON string no longer than <c>max</c> code points; it is returned as a <see cref="long"/> or as the text.
 /// </summary>
 public static class FieldRules
 {
@@ -95,7 +99,8 @@ public static class FieldRules
         $"{snapshot.Label.Text} is copied from {reference?.Label.Text ?? snapshot.Snapshot!.Reference} and cannot be set.";
 
     private static bool IsBlankString(FieldDef f, JsonElement j) =>
-        f.Type == FieldType.String && j.ValueKind == JsonValueKind.String && j.GetString()!.Length == 0;
+        (f.Type == FieldType.String || (f.Type == FieldType.Id && f.KeyType == KeyType.String))
+        && j.ValueKind == JsonValueKind.String && j.GetString()!.Length == 0;
 
     private static object? Check(FieldDef f, JsonElement j, List<FieldError> errors)
     {
@@ -161,8 +166,17 @@ public static class FieldRules
                     errors.Add(new(f.Name, "enum", $"{label} must be one of: {string.Join(", ", f.EnumValues)}."));
                 return s;
             }
+            case FieldType.Id:
+                return CheckKey(f, j, errors);
             case FieldType.Ref:
                 // The target id; that it names a live record is checked by RecordService inside the insert transaction.
+                if (f.Target is { KeyType: not KeyType.Int } target)
+                {
+                    if (KeyValues.TryRead(j, target.KeyType, out var key)) return key.Text;
+                    return Type(f, target.KeyType == KeyType.Uuid
+                        ? "the id of a record (a lowercase uuid as text)"
+                        : "the id of a record (text)", errors);
+                }
                 if (j.ValueKind != JsonValueKind.Number || !j.TryGetInt64(out var id))
                     return Type(f, "the id of a record (a whole number)", errors);
                 WithinWidth(f, id, errors);
@@ -171,6 +185,37 @@ public static class FieldRules
                 return CheckValue(f, j, errors);
             default:
                 throw new NotSupportedException(f.Type.ToString());
+        }
+    }
+
+    /// <summary>The assigned id of a create body (add-record-keys D6): a <see cref="long"/> (integer key) or the canonical text.
+    /// A length counts code points, as the <c>length()</c> of the column check does on both providers.</summary>
+    private static object? CheckKey(FieldDef f, JsonElement j, List<FieldError> errors)
+    {
+        var label = f.Label.Text;
+        switch (f.KeyType)
+        {
+            case KeyType.Int:
+            {
+                if (j.ValueKind != JsonValueKind.Number || !j.TryGetInt64(out var n)) return Type(f, "a whole number", errors);
+                var max = f.IntegerWidth >= 64 ? long.MaxValue : (1L << (f.IntegerWidth - 1)) - 1;
+                if (n >= 1 && n <= max) return n;
+                errors.Add(new(f.Name, "outOfRange", $"{label} must be between 1 and {max.ToString(Inv)}."));
+                return null;
+            }
+            case KeyType.Uuid:
+                return KeyValues.TryRead(j, KeyType.Uuid, out var uuid) ? uuid.Text : Type(f, "a lowercase uuid as text", errors);
+            default:
+            {
+                if (j.ValueKind != JsonValueKind.String) return Type(f, "text", errors);
+                var s = j.GetString()!;
+                if (f.Max is { } mx && s.EnumerateRunes().Count() > mx)
+                {
+                    errors.Add(new(f.Name, "maxLength", $"{label} must be at most {Fmt(mx)} characters."));
+                    return null;
+                }
+                return s;
+            }
         }
     }
 

@@ -32,7 +32,7 @@ public class ScenarioReferenceTests
         foreach (var row in rows)
         {
             var target = (string)row["name"]! == "Child" ? "Parent" : (string)row["name"]! == "Parent" ? "Child" : "Self";
-            Assert.Equal(resolver.Resolve(entity, Scalar(target), connection), row["parent"]);
+            Assert.Equal(resolver.Resolve(entity, Scalar(target), connection).AsInt64(), row["parent"]);
         }
         Assert.Equal(1L, connection.ExecuteScalar<long>("PRAGMA foreign_keys"));
         Assert.Empty(connection.Query("PRAGMA foreign_key_check"));

@@ -9,7 +9,7 @@ using static Karu.Data.Approvals.ApprovalStorage;
 namespace Karu.Data.Approvals;
 
 public sealed record ApprovalPendingItem(long AssignmentId, long RequestId, string Definition, string Entity,
-    long RecordId, string StepName, DateTime RequestedAt, string ModelCommit, string Display);
+    object RecordId, string RecordKey, string StepName, DateTime RequestedAt, string ModelCommit, string Display);
 public sealed record ApprovalPendingResult(IReadOnlyList<ApprovalPendingItem> Items, long Total, int Page, int Size);
 
 /// <summary>Read-only owned-assignment snapshots. Never provisions identities or executes old model code. Status,
@@ -36,9 +36,9 @@ public sealed class ApprovalPendingService(IDialectProvider dialect, AppModel mo
         var items = rows.Select(row =>
         {
             var entity = model.FindEntity(Text(row, "entity"))!;
-            var recordId = Id(row, "record_id");
+            var recordId = Typed(entity, Key(row, "record_key"));
             return new ApprovalPendingItem(Id(row, "assignment_id"), Id(row, "request_id"),
-                Text(row, "definition"), Text(row, "entity"), recordId, Text(row, "step_name"),
+                Text(row, "definition"), Text(row, "entity"), KeyValues.ToJson(recordId), recordId.Text, Text(row, "step_name"),
                 Utc(row["requested_at"]!), Text(row, "model_commit"),
                 reader.Display(scope.Connection, scope.Transaction, entity, recordId));
         }).ToArray();

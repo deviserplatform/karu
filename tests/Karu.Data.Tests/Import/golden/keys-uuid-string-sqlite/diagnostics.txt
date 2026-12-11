@@ -1,0 +1,2 @@
+warning: shippers.shipper_id: review max of the string key shipper_id
+warning: snapshots.taken_at: timestamp key 'taken_at' (type 'TIMESTAMP') cannot be mapped; the table is left out

@@ -116,7 +116,10 @@ public static class MappedSchemaCheck
                 Error(field.Column, $"{entity.QualifiedName}: column {field.Column} of {entity.Table} (field {field.Name}) does not exist");
                 return;
             }
-            CheckType(field.Name, field.Type, column, field.PhysicalType);
+            var keyType = field.Type == FieldType.Ref ? field.Target!.KeyType : field.KeyType;
+            CheckType(field.Name, field.Type, column, field.PhysicalType, keyType: keyType);
+            if (field.Type == FieldType.Id && entity.Key is { Type: KeyType.String, MaxLength: { } keyMax } && column.Length is { } keyLength && keyLength < keyMax)
+                Error(column.Name, $"{entity.QualifiedName}: key column {column.Name} of {entity.Table} holds at most {keyLength} characters but the key allows {keyMax}");
             if (field is { Type: FieldType.String, Max: { } max } && column.Length is { } length && length < max)
                 Warning(column.Name, $"{entity.QualifiedName}: field {field.Name} allows {max:0} characters but column {column.Name} of {entity.Table} holds {length}; values longer than {length} characters cannot be stored");
             if (field.Type == FieldType.Decimal && column.Precision is { } precision && column.Family == TypeFamily.Decimal
@@ -131,10 +134,18 @@ public static class MappedSchemaCheck
         }
 
         /// <summary>The type family, the declared physical type and the PostgreSQL timestamp rule of one column.</summary>
-        private void CheckType(string what, FieldType type, SchemaColumn column, string? physicalType, string? kindName = null)
+        private void CheckType(string what, FieldType type, SchemaColumn column, string? physicalType, string? kindName = null, KeyType keyType = KeyType.Int)
         {
-            if (!FamilyFits(type, column.Family))
+            if (!FamilyFits(type, column.Family, keyType))
             {
+                if (keyType != KeyType.Int)
+                {
+                    var need = KeyColumn(keyType);
+                    Error(column.Name, type == FieldType.Ref
+                        ? $"{entity.QualifiedName}: reference {what} targets a {Lower(keyType)} key and needs a {need} column but column {column.Name} of {entity.Table} is {Lower(column.Family)}"
+                        : $"{entity.QualifiedName}: a {Lower(keyType)} key needs a {need} column but column {column.Name} of {entity.Table} is {Lower(column.Family)}");
+                    return;
+                }
                 var role = kindName ?? $"field {what}";
                 var expected = type == FieldType.Bool && kindName != null ? "boolean" : Lower(type);
                 Error(column.Name, kindName != null
@@ -235,10 +246,15 @@ public static class MappedSchemaCheck
             }
         }
 
-        private bool FamilyFits(FieldType type, TypeFamily family)
+        /// <summary>The column the key type needs: <c>integer</c>, <c>uuid</c> on PostgreSQL and <c>text</c> on SQLite, <c>text</c>.</summary>
+        private string KeyColumn(KeyType keyType) => keyType == KeyType.Uuid && postgres ? "uuid" : keyType == KeyType.Int ? "integer" : "text";
+
+        private bool FamilyFits(FieldType type, TypeFamily family, KeyType keyType = KeyType.Int)
         {
             // A SQLite column without a declared type (a view expression) has no family to compare.
             if (!postgres && family == TypeFamily.Other) return true;
+            if (type is FieldType.Id or FieldType.Ref && keyType != KeyType.Int)
+                return keyType == KeyType.Uuid && postgres ? family == TypeFamily.Uuid : family == TypeFamily.Text;
             return type switch
             {
                 FieldType.Id or FieldType.Ref or FieldType.Int => family == TypeFamily.Integer,
@@ -254,6 +270,7 @@ public static class MappedSchemaCheck
     }
 
     private static string Lower(FieldType type) => type.ToString().ToLowerInvariant();
+    private static string Lower(KeyType type) => type.ToString().ToLowerInvariant();
     private static string Lower(TypeFamily family) => family.ToString().ToLowerInvariant();
 
     private static readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal)

@@ -92,3 +92,62 @@ test('hard delete of an order item the test created itself', async ({ page }, ti
   await page.goto('/sales/order-item');
   await expect(rows(page, ti)).toHaveCount(8);
 });
+
+// add-record-keys 16.3: the string-keyed Territory and the uuid-keyed Shipper on the real runtime. Both viewport projects
+// share the database, so a test that creates or edits a record puts it back.
+const lastSegment = (page: Page) => decodeURIComponent(new URL(page.url()).pathname.split('/').pop()!);
+const UNITED_PACKAGE = '5e8c7a12-94d3-4b6f-8f20-a3b1c4d5e602';
+
+test('open the territory EU/WEST,2 from the list and see it and its shipper', async ({ page }, ti) => {
+  await signIn(page);
+  await page.goto('/sales/territory');
+  await expect(rows(page, ti)).toHaveCount(3);
+  await expect(rows(page, ti).filter({ hasText: 'plus and a percent sign' })).toHaveCount(1);
+  await rows(page, ti).filter({ hasText: 'Western Europe' }).click();
+  await expect(page.getByTestId('field-description')).toHaveValue('Western Europe');
+  await expect(page.getByTestId('field-id')).toHaveValue('EU/WEST,2');
+  await expect(page.getByTestId('field-shipper')).toHaveValue('Speedy Express');
+  expect(lastSegment(page)).toBe('EU/WEST,2');
+});
+
+test('create a territory with the code N/1,X and open it', async ({ page }, ti) => {
+  await signIn(page);
+  try {
+    await page.goto('/sales/territory/new');
+    await page.getByTestId('field-id').fill('N/1,X');
+    await page.getByTestId('field-description').fill('North one');
+    await page.getByTestId('field-shipper').fill('United');
+    await page.getByTestId('options-shipper').getByRole('option', { name: 'United Package', exact: true }).click();
+    await page.getByTestId('save').click();
+    // Saving a new record opens it; the address bar carries the escaped key.
+    await expect(page).toHaveURL(/\/sales\/territory\/N%2F1,X$/);
+    await page.goto('/sales/territory');
+    await expect(rows(page, ti)).toHaveCount(4);
+    await rows(page, ti).filter({ hasText: 'North one' }).click();
+    await expect(page.getByTestId('field-id')).toHaveValue('N/1,X');
+    await expect(page.getByTestId('field-description')).toHaveValue('North one');
+    await expect(page.getByTestId('field-shipper')).toHaveValue('United Package');
+    expect(lastSegment(page)).toBe('N/1,X');
+  } finally {
+    await page.request.delete(`/api/data/sales/Territory/${encodeURIComponent('N/1,X')}`);
+  }
+});
+
+test('edit a shipper', async ({ page }, ti) => {
+  await signIn(page);
+  const phone = ti.project.name === 'phone' ? '+44 20 555 0111' : '+44 20 555 0112';
+  try {
+    await page.goto('/sales/shipper');
+    await expect(rows(page, ti)).toHaveCount(3);
+    await rows(page, ti).filter({ hasText: 'United Package' }).click();
+    await expect(page).toHaveURL(new RegExp(`/sales/shipper/${UNITED_PACKAGE}$`));
+    await expect(page.getByTestId('field-companyName')).toHaveValue('United Package');
+    await page.getByTestId('field-phone').fill(phone);
+    await page.getByTestId('save').click();
+    await expect.poll(async () => (await (await page.request.get(`/api/data/sales/Shipper/${UNITED_PACKAGE}`)).json()).phone).toBe(phone);
+    await page.goto(`/sales/shipper/${UNITED_PACKAGE}`);
+    await expect(page.getByTestId('field-phone')).toHaveValue(phone);
+  } finally {
+    await page.request.put(`/api/data/sales/Shipper/${UNITED_PACKAGE}`, { data: { companyName: 'United Package', phone: null } });
+  }
+});

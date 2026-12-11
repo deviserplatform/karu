@@ -42,6 +42,9 @@ public sealed record UiField
     public bool? ReadOnly { get; init; }
     /// <summary>Value-object form fields: the scalar part fields in declaration order.</summary>
     public IReadOnlyList<UiField>? Fields { get; init; }
+    /// <summary>True on the form field of an assigned record key (add-record-keys D14): an input when the record is
+    /// created, read-only once it exists. Absent otherwise.</summary>
+    public bool? Key { get; init; }
 }
 
 /// <summary>A child collection rendered as a nested form grid.</summary>
