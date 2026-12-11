@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Karu.Data.Dialect;
 using Karu.Data.Platform;
+using Karu.Extensions.Sdk;
 using C = Karu.Data.Platform.PlatformColumn;
 using T = Karu.Data.Platform.PlatformTable;
 using static Karu.Data.Approvals.ApprovalStorage;
@@ -9,7 +10,7 @@ namespace Karu.Data.Approvals;
 
 /// <summary>Only explicitly scoped audit facts; never accepts credential, full-record or unrestricted input payloads.</summary>
 public sealed record ApprovalAuditEntry(long RequestId, long? AssignmentId, string Action, long? ActorId, string ActorKind,
-    string? CommandName, long? TargetEntityTypeId, long? TargetRecordId, string? Comment, string RequestModelCommit,
+    string? CommandName, long? TargetEntityTypeId, RecordKey? TargetRecordId, string? Comment, string RequestModelCommit,
     string ExecutionModelCommit, DateTime OccurredAt);
 public sealed record ApprovalAuditRecord(long Id, ApprovalAuditEntry Entry);
 
@@ -45,7 +46,7 @@ public sealed class ApprovalAuditWriter(IDialectProvider provider)
         {
             ["request_id"] = entry.RequestId, ["assignment_id"] = entry.AssignmentId, ["action"] = entry.Action,
             ["actor_id"] = entry.ActorId, ["actor_kind"] = entry.ActorKind, ["command_name"] = entry.CommandName,
-            ["target_entity_type_id"] = entry.TargetEntityTypeId, ["target_record_id"] = entry.TargetRecordId,
+            ["target_entity_type_id"] = entry.TargetEntityTypeId, ["target_record_key"] = entry.TargetRecordId is { } target ? KeyText(target) : null,
             ["comment"] = entry.Comment, ["request_model_commit"] = entry.RequestModelCommit,
             ["execution_model_commit"] = entry.ExecutionModelCommit, ["occurred_at"] = Timestamp(provider, entry.OccurredAt)
         });
@@ -57,7 +58,7 @@ public sealed class ApprovalAuditWriter(IDialectProvider provider)
             C.RequestId, requestId, [(C.Id, false)]));
         return Array.AsReadOnly(rows.Select(row => new ApprovalAuditRecord(Id(row), new ApprovalAuditEntry(
             Id(row, "request_id"), OptionalId(row, "assignment_id"), Text(row, "action"), OptionalId(row, "actor_id"), Text(row, "actor_kind"),
-            row["command_name"] as string, OptionalId(row, "target_entity_type_id"), OptionalId(row, "target_record_id"), row["comment"] as string,
+            row["command_name"] as string, OptionalId(row, "target_entity_type_id"), row["target_record_key"] is null ? null : Key(row, "target_record_key"), row["comment"] as string,
             Text(row, "request_model_commit"), Text(row, "execution_model_commit"), Utc(row["occurred_at"]!)))).ToArray());
     }
 

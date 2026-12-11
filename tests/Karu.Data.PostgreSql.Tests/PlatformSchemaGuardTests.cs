@@ -48,8 +48,8 @@ public sealed class PlatformSchemaGuardTests
             c.Execute(Plain.Journal.Create);
             c.Execute(Plain.Journal.Insert, new { name = "0001_create_product.sql", checksum = "abc", appliedAt = "2026-10-28T08:05:00Z" });
             c.Execute("INSERT INTO karu_entity_type(qualified_name) VALUES ('Catalogue.Product')");
-            c.Execute("INSERT INTO karu_audit_entry(entity_type_id, record_id, action, actor_kind, model_commit, occurred_at) " +
-                      "SELECT id, 7, 'Created', 'System', 'abc', now() FROM karu_entity_type");
+            c.Execute("INSERT INTO karu_audit_entry(entity_type_id, record_key, action, actor_kind, model_commit, occurred_at) " +
+                      "SELECT id, '7', 'Created', 'System', 'abc', now() FROM karu_entity_type");
         }
 
         public IReadOnlyList<string> Check(string? dataSource = "postgres")
@@ -137,7 +137,7 @@ public sealed class PlatformSchemaGuardTests
         Assert.Equal(platformRows, Rows(PlatformNames.PlatformJournal));
         Assert.Equal(journalRows, Rows(PlatformNames.Journal));
         using var read = f.Schema.Open();
-        Assert.Equal(7L, read.QuerySingle<long>($"SELECT record_id FROM {f.Configured.PlatformNames.Quoted(PlatformTable.AuditEntry)}"));
+        Assert.Equal("7", read.QuerySingle<string>($"SELECT record_key FROM {f.Configured.PlatformNames.Quoted(PlatformTable.AuditEntry)}"));
         Assert.Equal("0001_create_product.sql", read.QuerySingle<string>(f.Configured.Journal.SelectApplied));
     }
 

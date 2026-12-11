@@ -62,3 +62,17 @@ entities:
       unitPrice: unit_price
       discontinued: discontinued
       isDeleted: is_deleted
+  Shippers:
+    mode: mapped
+    table: shippers
+    id: { column: shipper_id }
+    columns:
+      companyName: company_name
+      phone: phone
+  Territories:
+    mode: mapped
+    table: territories
+    id: { column: TerritoryCode }
+    columns:
+      description: description
+      shipper: shipper_id

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Query;
@@ -35,7 +36,8 @@ public static partial class QueryParams
     /// <param name="model">Optional: gives the <c>ref</c> message the label of the target entity (lower-cased). Without
     /// it the entity's own name (the part after the last dot of the target's qualified name) is used.</param>
     /// <returns><c>Values</c>: the supplied parameters by name, typed as long (int, ref), decimal, string, bool,
-    /// <see cref="DateOnly"/> (date) and a UTC <see cref="DateTime"/> (datetime); <c>Errors</c>: empty when valid.</returns>
+    /// <see cref="DateOnly"/> (date) and a UTC <see cref="DateTime"/> (datetime); a ref to a uuid or string key is its canonical
+    /// text as a string; <c>Errors</c>: empty when valid.</returns>
     public static (IReadOnlyDictionary<string, object> Values, IReadOnlyList<QueryError> Errors) Parse(
         string queryName, IReadOnlyList<QueryParamDef> defs, IReadOnlyDictionary<string, IReadOnlyList<string>> raw,
         AppModel? model = null)
@@ -123,6 +125,12 @@ public static partial class QueryParams
                 // Storage keeps milliseconds: a finer threshold would silently change which rows compare (D9).
                 if (dto.UtcDateTime.Ticks % TimeSpan.TicksPerMillisecond != 0) return false;
                 value = dto.UtcDateTime;
+                return true;
+            case FieldType.Ref when field.Target is { KeyType: not KeyType.Int } target:
+                // A uuid or string key: only the canonical text (add-record-keys D9).
+                var part = target.KeyType == KeyType.Uuid ? RecordKeyPartType.Uuid : RecordKeyPartType.String;
+                if (!RecordKey.TryParse(text, part, out var key)) return false;
+                value = key.Text;
                 return true;
             case FieldType.Ref:
                 if (!IdPattern().IsMatch(text) || !long.TryParse(text, NumberStyles.None, Inv, out var id) || id < 1) return false;

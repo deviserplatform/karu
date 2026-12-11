@@ -95,6 +95,18 @@
               }
             },
             "additionalProperties": false
+          },
+          "id": {
+            "type": ["string", "object"],
+            "pattern": "^(int|uuid|string)$",
+            "description": "The key of the entity: int (the default), uuid or string, or { type: int|uuid|string, assigned: <true|false>, max: <length of a string id> }.",
+            "properties": {
+              "type": { "enum": ["int", "uuid", "string"] },
+              "assigned": { "type": "boolean", "description": "True when the application gives the id on create; false (default) when the database generates it." },
+              "max": { "type": "integer", "minimum": 1, "description": "The maximum length of a string id." }
+            },
+            "required": ["type"],
+            "additionalProperties": false
           }
         },
         "required": ["fields"],

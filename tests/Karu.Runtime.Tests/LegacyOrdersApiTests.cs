@@ -203,4 +203,64 @@ public sealed class LegacyOrdersApiTests
         Assert.Equal(JsonValueKind.Null, desc.GetProperty("items")[3].GetProperty("shipCity").ValueKind);
         Assert.Equal("Mexico City", desc.GetProperty("items")[0].GetProperty("shipCity").GetString());
     });
+
+    private const string SpeedyExpress = "0b9d2f4e-3c1a-4e7b-9a55-6c1f0d2a7b01";
+    private const string UnitedPackage = "5e8c7a12-94d3-4b6f-8f20-a3b1c4d5e602";
+
+    private static string Route(string entity, string key) => $"/api/data/sales/{entity}/{Uri.EscapeDataString(key)}";
+
+    [Fact]
+    public Task Territory_with_a_slash_and_a_comma_is_read_created_updated_and_deleted() => Run(async (client, root) =>
+    {
+        // The list is in byte order; a key with a slash, a comma, a plus and a percent sign is an ordinary record.
+        var list = await Body(await client.GetAsync("/api/data/sales/Territory?sort=id"), HttpStatusCode.OK);
+        Assert.Equal(["A+B %", "EU/WEST,2", "NA-EAST"], list.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()));
+
+        var west = await Body(await client.GetAsync(Route("Territory", "EU/WEST,2")), HttpStatusCode.OK);
+        Assert.Equal("EU/WEST,2", west.GetProperty("id").GetString());
+        Assert.Equal("Western Europe", west.GetProperty("description").GetString());
+        Assert.Equal(SpeedyExpress, west.GetProperty("shipper").GetProperty("id").GetString());
+        Assert.Equal("Speedy Express", west.GetProperty("shipper").GetProperty("display").GetString());
+        Assert.Equal("A+B %", (await Body(await client.GetAsync(Route("Territory", "A+B %")), HttpStatusCode.OK)).GetProperty("id").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Route("Territory", "eu/west,2"))).StatusCode);
+
+        var created = await Body(await client.PostAsJsonAsync("/api/data/sales/Territory",
+            new { id = "N/1,X", description = "North one", shipper = UnitedPackage }), HttpStatusCode.Created);
+        Assert.Equal("N/1,X", created.GetProperty("id").GetString());
+        Assert.Equal("N/1,X", Scalar(root, """SELECT "TerritoryCode" FROM territories WHERE description = 'North one'"""));
+        var again = await Body(await client.PostAsJsonAsync("/api/data/sales/Territory", new { id = "N/1,X", description = "Again" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("unique", again.GetProperty("errors")[0].GetProperty("code").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(Route("Territory", "N/1,X"),
+            new { description = "North one, renamed", shipper = SpeedyExpress })).StatusCode);
+        var updated = await Body(await client.GetAsync(Route("Territory", "N/1,X")), HttpStatusCode.OK);
+        Assert.Equal("North one, renamed", updated.GetProperty("description").GetString());
+        Assert.Equal("Speedy Express", updated.GetProperty("shipper").GetProperty("display").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(Route("Territory", "N/1,X"))).StatusCode);
+        Assert.Equal("3", Scalar(root, "SELECT count(*) FROM territories"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Route("Territory", "N/1,X"))).StatusCode);
+    });
+
+    [Fact]
+    public Task Shipper_gets_a_uuid_from_the_database_default_and_is_edited() => Run(async (client, root) =>
+    {
+        var created = await Body(await client.PostAsJsonAsync("/api/data/sales/Shipper",
+            new { companyName = "Cargo Co", phone = "+31 20 555 0100" }), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetString()!;
+        Assert.True(Guid.TryParse(id, out var guid));
+        Assert.Equal(guid.ToString("D"), id);
+        Assert.Equal(id, Scalar(root, "SELECT shipper_id FROM shippers WHERE company_name = 'Cargo Co'"));
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/data/sales/Shipper/{UnitedPackage}",
+            new { companyName = "United Package Ltd", phone = "+44 20 555 0101" })).StatusCode);
+        var edited = await Body(await client.GetAsync($"/api/data/sales/Shipper/{UnitedPackage}"), HttpStatusCode.OK);
+        Assert.Equal("United Package Ltd", edited.GetProperty("companyName").GetString());
+        Assert.Equal(UnitedPackage, edited.GetProperty("id").GetString());
+
+        // A shipper a territory refers to cannot be deleted; an unreferenced one can.
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/data/sales/Shipper/{SpeedyExpress}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/data/sales/Shipper/{id}")).StatusCode);
+        Assert.Equal("3", Scalar(root, "SELECT count(*) FROM shippers"));
+    });
 }

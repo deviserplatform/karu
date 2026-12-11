@@ -2,6 +2,7 @@ using Karu.Metamodel;
 using Karu.Metamodel.Infra;
 using Karu.Metamodel.Ui;
 using Karu.Model.Diagnostics;
+using Karu.Model.Rules;
 using Karu.Model.Yaml;
 
 namespace Karu.Model;
@@ -374,9 +375,9 @@ public static partial class MetamodelBuilder
             ownerField = map == null ? FieldDef.ForOwner(feature, entity, rootName, rootTarget)
                 : FieldDef.ForOwner(feature, entity, rootName, rootTarget, map.Owner ?? Naming.ReferenceColumn(char.ToLowerInvariant(rootName[0]) + rootName[1..]));
         }
+        var (idKey, mappedId) = BuildKey(KeyDeclaration.Read(node), map);
         return new EntityDef(feature, entity, defs, Bool(node["aggregate"]), children, owner?.Owner, ownerField,
-            map?.Storage, map == null ? null : map.Table ?? Naming.Table(feature, entity),
-            map == null ? null : FieldDef.ForMappedId(map.IdColumn ?? "id", map.IdType))
+            map?.Storage, map == null ? null : map.Table ?? Naming.Table(feature, entity), mappedId, idKey)
         {
             RenamedFrom = OptionalText(node["renamedFrom"]) is { } old ? Qualify(feature, old) : null,
             StateMachines = machines,
@@ -839,7 +840,7 @@ public static partial class MetamodelBuilder
                 return part != null ? new Rules.Terminal(part.Type, part.EnumValues)
                     : throw new InvalidOperationException($"Unvalidated path '{path}': a value field is followed by one part");
             }
-            if (i == segs.Length - 1) return new Rules.Terminal(field.Type, field.EnumValues, Target: field.Target?.QualifiedName);
+            if (i == segs.Length - 1) return new Rules.Terminal(field.Type, field.EnumValues, Target: field.Target?.QualifiedName, KeyType: field.KeyType);
             entity = entities[field.Target?.QualifiedName ?? throw new InvalidOperationException($"Unvalidated path '{path}'")];
         }
     }

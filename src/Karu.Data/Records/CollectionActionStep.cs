@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Records;
@@ -33,7 +34,7 @@ internal sealed class CollectionActionStep(SavePipeline pipeline)
     /// <paramref name="plan"/> to write and the child rule errors in <paramref name="ruleErrors"/> (already at the inputs),
     /// which join the root's rule errors.
     /// </summary>
-    public WriteOutcome? Run(SaveScope scope, CommandDef command, EntityDef root, long rootId, IReadOnlyDictionary<string, object?> input,
+    public WriteOutcome? Run(SaveScope scope, CommandDef command, EntityDef root, RecordKey rootId, IReadOnlyDictionary<string, object?> input,
         out AggregatePlan plan, out List<FieldError> ruleErrors)
     {
         plan = AggregatePlan.Empty;
@@ -172,7 +173,7 @@ internal sealed class CollectionActionStep(SavePipeline pipeline)
     /// (a reference as its id).</summary>
     private static JsonObject ItemJson(EntityDef child, Record record)
     {
-        var item = new JsonObject { [IdKey] = Convert.ToInt64(record[child.Id.Name], Inv) };
+        var item = new JsonObject { [IdKey] = KeyValues.ToJsonNode(KeyValues.KeyOf(child.Key, record[child.Id.Name]!)) };
         foreach (var field in Writable(child))
             item[field.Name] = Node(field, record.GetValueOrDefault(field.Name));
         return item;
@@ -205,8 +206,8 @@ internal sealed class CollectionActionStep(SavePipeline pipeline)
     private static JsonNode? Node(FieldDef field, object? value) => value switch
     {
         null => null,
-        RefValue r => JsonValue.Create(r.Id),
-        _ when field.Type == FieldType.Ref => JsonValue.Create(Convert.ToInt64(value, Inv)),
+        RefValue r => KeyValues.ToJsonNode(r.Id),
+        _ when field.Type == FieldType.Ref && SavePipeline.RefKey(field, value) is { } key => KeyValues.ToJsonNode(key),
         decimal d => JsonValue.Create(d.ToString(Inv)),
         _ => JsonSerializer.SerializeToNode(RecordJson.Format(field, value)),
     };

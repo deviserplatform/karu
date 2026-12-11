@@ -1,6 +1,7 @@
 using System.Reflection;
 using Karu.Extensions.Sdk;
 using Karu.Metamodel;
+using Karu.Model.Diagnostics;
 using Microsoft.CodeAnalysis;
 
 namespace Karu.Extensions.Generator.Tests;
@@ -107,5 +108,102 @@ public class ProjectionParityTests
         var (driver, _) = GeneratorTest.Run("entities: {Product: {}}\ncommands: {Change: {on: Product, input: {" + field + ": {type: string}}}}");
         Assert.Contains(driver.GetRunResult().Diagnostics, d => d.Id == "KARUG003");
         Assert.DoesNotContain(driver.GetRunResult().Diagnostics, d => d.Id == "CS8785");
+    }
+
+    // --- parity with the model builder (task 10.2, design D7 and D13) ---
+
+    const string AllForms = """
+        entities:
+          Plain:
+            fields:
+              name: { type: string, max: 40 }
+          IntId:
+            id: int
+            fields:
+              name: { type: string, max: 40 }
+          IntMap:
+            id: { type: int }
+            fields:
+              name: { type: string, max: 40 }
+          Shipper:
+            id: uuid
+            fields:
+              name: { type: string, max: 40 }
+          UuidMap:
+            id: { type: uuid }
+            fields:
+              name: { type: string, max: 40 }
+          Voucher:
+            id: { type: uuid, assigned: true }
+            fields:
+              name: { type: string, max: 40 }
+          Region:
+            id: { type: int, assigned: true }
+            fields:
+              name: { type: string, max: 40 }
+          Territory:
+            id: { type: string, assigned: true, max: 20 }
+            fields:
+              name: { type: string, max: 40 }
+          Order:
+            fields:
+              plain: { ref: Plain }
+              intId: { ref: IntId }
+              shipper: { ref: Shipper }
+              voucher: { ref: Voucher }
+              region: { ref: Region }
+              territory: { ref: Territory }
+        contracts:
+          Work:
+            kind: commandHandler
+            input: Plain
+            data: { creates: [Plain, IntId, IntMap, Shipper, UuidMap, Voucher, Region, Territory, Order] }
+        commands:
+          Go: { on: Plain, handler: Work }
+        """;
+
+    [Fact]
+    public void The_projection_and_the_model_builder_give_every_id_form_the_same_key_type_and_assignment()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "karu-gen-keys-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "infra"));
+        Directory.CreateDirectory(Path.Combine(root, "features", "shop"));
+        AppModel model;
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "app.yaml"), "schemaVersion: 1\nname: shop\nfeatures: [shop]\n");
+            File.WriteAllText(Path.Combine(root, "infra/datasources.yaml"), "default: { dialect: sqlite, file: data/shop.db }\n");
+            File.WriteAllText(Path.Combine(root, "features/shop/shop.app.yaml"), AllForms);
+            var built = Karu.Model.MetamodelBuilder.Build(root);
+            Assert.True(built.Model != null, string.Join("\n", built.Diagnostics));
+            Assert.DoesNotContain(built.Diagnostics, d => d.Severity == Severity.Error);
+            model = built.Model!;
+        }
+        finally { Directory.Delete(root, true); }
+
+        var assembly = RecordKeyGenerationTests.Compile(AllForms, "");
+        var data = RecordKeyGenerationTests.View(assembly, "Shop", "ShopData");
+        Assert.Equal(9, model.Entities.Count());
+        foreach (var entity in model.Entities)
+        {
+            var name = entity.Name;
+            var view = RecordKeyGenerationTests.View(assembly, "Shop", name);
+            var values = RecordKeyGenerationTests.View(assembly, "Shop", name + "Values");
+            var expectedKey = entity.Key.Type == KeyType.Int ? "System.Int64" : RecordKeyGenerationTests.RecordKeyName;
+            // Same key type: Id exists for int keys only, and typed Create and references use the matching id type.
+            Assert.Equal(entity.Key.Type == KeyType.Int, view.GetProperty("Id") != null);
+            Assert.Equal(expectedKey, RecordKeyGenerationTests.Show(data.GetMethod("Create" + name)!.ReturnType));
+            foreach (var other in model.Entities.SelectMany(e => e.Fields).Where(f => f.Type == FieldType.Ref && f.Target!.QualifiedName == entity.QualifiedName))
+            {
+                Assert.Equal(entity.Key.Type, other.Target!.KeyType);
+                var owner = model.Entities.Single(e => e.Fields.Contains(other));
+                Assert.Equal(expectedKey, RecordKeyGenerationTests.Show(RecordKeyGenerationTests.View(assembly, "Shop", owner.Name + "Values").GetProperty(char.ToUpperInvariant(other.Name[0]) + other.Name[1..])!.PropertyType));
+            }
+            // Same assignment: an assigned key is a required Id of the write, a generated one is not accepted.
+            var id = values.GetProperty("Id");
+            Assert.Equal(entity.Key.Assigned, id != null);
+            if (id != null) Assert.Equal(expectedKey, RecordKeyGenerationTests.Show(id.PropertyType));
+        }
+        Assert.Equal(["Region", "Territory", "Voucher"], model.Entities.Where(e => e.Key.Assigned).Select(e => e.Name).OrderBy(n => n, StringComparer.Ordinal));
     }
 }

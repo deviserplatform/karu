@@ -20,7 +20,7 @@ public sealed class PostgreSqlPlatformMigrationProvider(IConnectionFactory conne
     /// <summary>Quotes a PostgreSQL identifier.</summary>
     internal static string QuoteIdentifier(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
 
-    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", Resource("0001_approvals.sql")), new(2, "0002_audit.sql", Resource("0002_audit.sql")), new(3, "0003_notifications.sql", Resource("0003_notifications.sql")), new(4, "0004_jobs_and_escalation.sql", Resource("0004_jobs_and_escalation.sql")), new(5, "0005_user_roles.sql", Resource("0005_user_roles.sql")), new(6, "0006_command_requests.sql", Resource("0006_command_requests.sql"))];
+    public IReadOnlyList<PlatformScript> Scripts { get; } = [new(1, "0001_approvals.sql", Resource("0001_approvals.sql")), new(2, "0002_audit.sql", Resource("0002_audit.sql")), new(3, "0003_notifications.sql", Resource("0003_notifications.sql")), new(4, "0004_jobs_and_escalation.sql", Resource("0004_jobs_and_escalation.sql")), new(5, "0005_user_roles.sql", Resource("0005_user_roles.sql")), new(6, "0006_command_requests.sql", Resource("0006_command_requests.sql")), new(7, "0007_record_keys.sql", Resource("0007_record_keys.sql"))];
     public string CreateJournal => $"CREATE TABLE IF NOT EXISTS {Names.Quoted(PlatformNames.PlatformJournal)} (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());";
     public string ReadJournal => $"SELECT version,name,checksum FROM {Names.Quoted(PlatformNames.PlatformJournal)} ORDER BY version;";
     public string InsertJournal => $"INSERT INTO {Names.Quoted(PlatformNames.PlatformJournal)}(version,name,checksum) VALUES(@version,@name,@checksum);";

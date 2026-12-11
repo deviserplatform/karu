@@ -18,7 +18,7 @@ internal static class AuditApiCases
 
     // Entry ids are shown as their position (1-based) so the lines hold on either provider.
     internal const string EntriesSql =
-        "SELECT t.qualified_name || '#' || CAST(e.record_id AS TEXT) || ' ' || e.action || ' ' || COALESCE(e.command_name, '-') || ' ' || e.actor_kind || ' cause=' || " +
+        "SELECT t.qualified_name || '#' || CAST(e.record_key AS TEXT) || ' ' || e.action || ' ' || COALESCE(e.command_name, '-') || ' ' || e.actor_kind || ' cause=' || " +
         "CASE WHEN e.cause_entry_id IS NULL THEN '-' ELSE CAST((SELECT count(*) FROM karu_audit_entry x WHERE x.id <= e.cause_entry_id) AS TEXT) END " +
         "FROM karu_audit_entry e JOIN karu_entity_type t ON t.id = e.entity_type_id ORDER BY e.id";
 

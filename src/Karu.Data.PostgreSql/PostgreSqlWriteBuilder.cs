@@ -1,4 +1,6 @@
 using Karu.Data.Dialect;
+using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.PostgreSql;
@@ -14,26 +16,34 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
         foreach (var (name, value) in values)
         {
             var field = entity.Field(name) ?? throw new ArgumentException($"{entity.Name} has no field '{name}'.", nameof(values));
-            if (field.Name == entity.Id.Name) throw new ArgumentException("The id is generated and cannot be supplied.", nameof(values));
+            if (field.Name == entity.Id.Name && !entity.Key.Assigned) throw new ArgumentException("The id is generated and cannot be supplied.", nameof(values));
             var p = "p" + parameters.Count;
             columns.Add(Quote(field.Column));
             placeholders.Add("@" + p);
             parameters[p] = value;
         }
-        switch (entity.Storage.KeyGeneration)
+        if (entity.Key.Assigned)
         {
-            case KeyGeneration.Identity or KeyGeneration.Default:
-                break;
-            case KeyGeneration.Sequence:
-                if (entity.Storage.Sequence is not { } sequence) throw new InvalidOperationException($"{entity.Name} generates its key from a sequence but names none.");
-                columns.Insert(0, Quote(entity.Id.Column));
-                placeholders.Insert(0, "nextval(CAST(@seq AS regclass))");
-                parameters["seq"] = sequence;
-                break;
-            case KeyGeneration.None:
-                throw new NotSupportedException($"{entity.Name} does not generate its key, so Karu cannot insert it.");
-            default:
-                throw new NotSupportedException(entity.Storage.KeyGeneration.ToString());
+            // An assigned key is written like any column (add-record-keys D6); it must have been given.
+            if (!values.ContainsKey(entity.Id.Name)) throw new NotSupportedException($"{entity.Name} does not generate its key, so Karu cannot insert it.");
+        }
+        else
+        {
+            switch (entity.Storage.KeyGeneration)
+            {
+                case KeyGeneration.Identity or KeyGeneration.Default:
+                    break;
+                case KeyGeneration.Sequence:
+                    if (entity.Storage.Sequence is not { } sequence) throw new InvalidOperationException($"{entity.Name} generates its key from a sequence but names none.");
+                    columns.Insert(0, Quote(entity.Id.Column));
+                    placeholders.Insert(0, "nextval(CAST(@seq AS regclass))");
+                    parameters["seq"] = sequence;
+                    break;
+                case KeyGeneration.None:
+                    throw new NotSupportedException($"{entity.Name} does not generate its key, so Karu cannot insert it.");
+                default:
+                    throw new NotSupportedException(entity.Storage.KeyGeneration.ToString());
+            }
         }
 
         var table = TableName(entity);
@@ -43,7 +53,7 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
         return new CompiledSql(sql, parameters);
     }
 
-    public CompiledSql Update(EntityDef entity, long id, IReadOnlyDictionary<string, object?> values, UpdateGuard? guard = null)
+    public CompiledSql Update(EntityDef entity, RecordKey id, IReadOnlyDictionary<string, object?> values, UpdateGuard? guard = null)
     {
         var assignments = new List<string>();
         var parameters = new Dictionary<string, object?>();
@@ -57,7 +67,7 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
             parameters[p] = value;
         }
         if (assignments.Count == 0) throw new ArgumentException($"An update of {entity.Name} needs at least one field.", nameof(values));
-        parameters["id"] = id;
+        parameters["id"] = KeyParameter(entity, id);
 
         var sql = $"UPDATE {TableName(entity)} SET {string.Join(", ", assignments)} " +
                   $"WHERE {Quote(entity.Id.Column)} = @id{LiveCondition(entity)}";
@@ -80,7 +90,7 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
         return new CompiledSql(sql, parameters);
     }
 
-    public CompiledSql SoftDelete(EntityDef entity, long id, object deletedAtStored)
+    public CompiledSql SoftDelete(EntityDef entity, RecordKey id, object deletedAtStored)
     {
         var soft = entity.SoftDelete;
         var parameters = new Dictionary<string, object?>();
@@ -106,13 +116,19 @@ public sealed class PostgreSqlWriteBuilder : IWriteBuilder
             default:
                 throw new NotSupportedException(soft.Kind.ToString());
         }
-        parameters["id"] = id;
+        parameters["id"] = KeyParameter(entity, id);
         var sql = $"UPDATE {TableName(entity)} SET {assignment} WHERE {Quote(entity.Id.Column)} = @id{LiveCondition(entity)}";
         return new CompiledSql(sql, parameters);
     }
 
-    public CompiledSql HardDelete(EntityDef entity, long id) =>
-        new($"DELETE FROM {TableName(entity)} WHERE {Quote(entity.Id.Column)} = @id", new Dictionary<string, object?> { ["id"] = id });
+    public CompiledSql HardDelete(EntityDef entity, RecordKey id) =>
+        new($"DELETE FROM {TableName(entity)} WHERE {Quote(entity.Id.Column)} = @id", new Dictionary<string, object?> { ["id"] = KeyParameter(entity, id) });
+
+    public CompiledSql KeyExists(EntityDef entity, RecordKey id) =>
+        new($"SELECT 1 FROM {TableName(entity)} WHERE {Quote(entity.Id.Column)} = @id", new Dictionary<string, object?> { ["id"] = KeyParameter(entity, id) });
+
+    /// <summary>The key as its column binds it (<see cref="KeyValues.Raw(KeyDef, RecordKey)"/>: a long for an integer key, else the canonical text, bound as a <see cref="Guid"/> for a uuid column).</summary>
+    private static object KeyParameter(EntityDef entity, RecordKey id) => KeyValues.Raw(entity.Key, id) is string text && entity.Key.Type == KeyType.Uuid ? Guid.Parse(text) : KeyValues.Raw(entity.Key, id);
 
     private static string TableName(EntityDef entity) => SqlIdentifiers.Table(entity.Schema, entity.Table);
 

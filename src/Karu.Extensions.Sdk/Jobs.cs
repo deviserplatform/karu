@@ -50,6 +50,19 @@ public abstract class JobContext
     /// exception.</summary>
     public abstract JobCommandResult Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null);
 
+    /// <summary>As <see cref="Run(string, long, IReadOnlyDictionary{string, object?})"/>, for an int id (an overload of its own, so that
+    /// an int argument is not ambiguous between the <see cref="long"/> and <see cref="RecordKey"/> overloads).</summary>
+    public JobCommandResult Run(string command, int id, IReadOnlyDictionary<string, object?>? input = null) => Run(command, (long)id, input);
+
+    /// <summary>As <see cref="Run(string, long, IReadOnlyDictionary{string, object?})"/>, on the record with this key (an
+    /// integer, uuid or string key). The default runs an integer key through the <see cref="long"/> overload and throws
+    /// <see cref="InvalidCastException"/> for another; a host that serves non-integer keys overrides it.</summary>
+    public virtual JobCommandResult Run(string command, RecordKey key, IReadOnlyDictionary<string, object?>? input = null)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return Run(command, key.AsInt64(), input);
+    }
+
     /// <summary>For implementations: throws <see cref="JobUsageException"/> unless the page and size are in range
     /// (<c>Page size must be from 1 to 100.</c>).</summary>
     protected static void CheckPaging(int page, int size)
@@ -60,12 +73,13 @@ public abstract class JobContext
 }
 
 /// <summary>
-/// One row of a query page: the record id and the selected values in select order, keyed by path (<c>price</c>,
+/// One row of a query page: the record key and the selected values in select order, keyed by path (<c>price</c>,
 /// <c>brand.name</c>). Values follow the wire format's CLR types: string (string and enum), int, decimal (exact),
 /// bool, <see cref="DateOnly"/>, <see cref="DateTime"/> (UTC), long (ids and references as the target id) or null.
 /// <para>JSON (<see cref="ToJson"/>/<see cref="FromJson"/>): <c>{"id":7,"values":[{"path":"price","type":"decimal","value":1299.00},
 /// {"path":"note","value":null}]}</c>; <c>type</c> is string, int, decimal, bool, date, datetime or long, and is left out
-/// for null.</para>
+/// for null. The row's <c>id</c> is a JSON number for an integer key and a string for a uuid or string key
+/// (<c>"id":"EU/WEST"</c>); read back, a string that is a canonical uuid is a uuid key and any other string a string key.</para>
 /// </summary>
 public sealed class JobRow
 {
@@ -76,9 +90,19 @@ public sealed class JobRow
     /// type than the wire format's throws <see cref="FieldTypeException"/>; a path twice throws
     /// <see cref="ArgumentException"/>. A <see cref="DateTimeOffset"/> or non-UTC <see cref="DateTime"/> becomes UTC.</summary>
     public JobRow(long id, IEnumerable<KeyValuePair<string, object?>> values)
+        : this(RecordKey.Of(id), values) { }
+
+    /// <summary>As the <see cref="long"/> constructor, for an int id.</summary>
+    public JobRow(int id, IEnumerable<KeyValuePair<string, object?>> values)
+        : this(RecordKey.Of((long)id), values) { }
+
+    /// <summary>A row of the record with this key (an integer, uuid or string key) with <paramref name="values"/> in
+    /// select order; otherwise as the <see cref="long"/> constructor.</summary>
+    public JobRow(RecordKey key, IEnumerable<KeyValuePair<string, object?>> values)
     {
+        ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(values);
-        Id = id;
+        Key = key;
         var paths = new List<string>();
         var list = new List<object?>();
         foreach (var (path, value) in values)
@@ -97,8 +121,20 @@ public sealed class JobRow
     public JobRow(long id, params (string Path, object? Value)[] values)
         : this(id, values.Select(v => new KeyValuePair<string, object?>(v.Path, v.Value))) { }
 
-    /// <summary>The record id.</summary>
-    public long Id { get; }
+    /// <summary>The same with (path, value) pairs, for an int id.</summary>
+    public JobRow(int id, params (string Path, object? Value)[] values)
+        : this(RecordKey.Of((long)id), values.Select(v => new KeyValuePair<string, object?>(v.Path, v.Value))) { }
+
+    /// <summary>The same with (path, value) pairs, for the record with this key.</summary>
+    public JobRow(RecordKey key, params (string Path, object? Value)[] values)
+        : this(key, values.Select(v => new KeyValuePair<string, object?>(v.Path, v.Value))) { }
+
+    /// <summary>The record key.</summary>
+    public RecordKey Key { get; }
+
+    /// <summary>The record id of an integer-keyed row; throws <see cref="InvalidOperationException"/> naming
+    /// <see cref="Key"/> for a uuid or string key.</summary>
+    public long Id => KeyText.AsLong(Key, "row " + Key.Text);
 
     /// <summary>The selected paths in select order.</summary>
     public IReadOnlyList<string> Paths { get; }
@@ -130,14 +166,14 @@ public sealed class JobRow
         return (T)value;
     }
 
-    string Owner => "row " + Id.ToString(CultureInfo.InvariantCulture);
+    string Owner => "row " + Key.Text;
 
     int IndexOf(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         return _index.TryGetValue(path, out var i)
             ? i
-            : throw new UnknownFieldException(Id.ToString(CultureInfo.InvariantCulture), path, Paths, "Job row");
+            : throw new UnknownFieldException(Key.Text, path, Paths, "Job row");
     }
 
     static object? Normalise(string path, object? value) => value switch
@@ -187,7 +223,7 @@ public sealed class JobRow
         using (var writer = new Utf8JsonWriter(buffer, WireFormat.WriterOptions))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("id", Id);
+            KeyText.WriteKey(writer, "id", Key);
             writer.WriteStartArray("values");
             for (var i = 0; i < Paths.Count; i++)
             {
@@ -218,15 +254,15 @@ public sealed class JobRow
     public static JobRow FromJson(JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object) throw new WireFormatException($"a job row must be a JSON object, not {json.ValueKind}");
-        long? id = null;
+        RecordKey? id = null;
         JsonElement? values = null;
         foreach (var p in json.EnumerateObject())
         {
-            if (p.Name == "id" && p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var l)) id = l;
+            if (p.Name == "id" && id is null && KeyText.ReadKey(p.Value) is { } key) id = key;
             else if (p.Name == "values" && p.Value.ValueKind == JsonValueKind.Array) values = p.Value;
-            else throw new WireFormatException($"a job row is {{ \"id\": <integer>, \"values\": [...] }}; property '{p.Name}' is not accepted here");
+            else throw new WireFormatException($"a job row is {{ \"id\": <integer or string>, \"values\": [...] }}; property '{p.Name}' is not accepted here");
         }
-        if (id is null || values is null) throw new WireFormatException("a job row needs an integer 'id' and a 'values' array");
+        if (id is null || values is null) throw new WireFormatException("a job row needs an integer or string 'id' and a 'values' array");
         var pairs = new List<KeyValuePair<string, object?>>();
         foreach (var item in values.Value.EnumerateArray())
         {
@@ -259,7 +295,7 @@ public sealed class JobRow
         }
         try
         {
-            return new JobRow(id.Value, pairs);
+            return new JobRow(id, pairs);
         }
         catch (ArgumentException e)
         {
@@ -267,7 +303,7 @@ public sealed class JobRow
         }
     }
 
-    public override string ToString() => $"row {Id.ToString(CultureInfo.InvariantCulture)}";
+    public override string ToString() => $"row {Key.Text}";
 }
 
 /// <summary>One page of a query: its rows, the total row count, and the page number and size asked for.</summary>

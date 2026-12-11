@@ -1,0 +1,21 @@
+entities:
+  Countries:
+    id: { type: string, assigned: true, max: 2 }
+    fields: {}
+
+  Regions:
+    id: { type: int, assigned: true }
+    fields:
+      name: string?
+
+  Shippers:
+    id: { type: string, assigned: true, max: 255 }
+    fields:
+      companyName: string
+      phone: string?
+
+  Territories:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      description: string
+      shipper: Shippers?

@@ -5,8 +5,22 @@ namespace Karu.Extensions.Sdk;
 public interface IHandlerData
 {
     HandlerQueryResult Query(string query, IReadOnlyDictionary<string, object?>? parameters = null, int page = 1, int size = 100);
-    long Create(string entity, IReadOnlyDictionary<string, object?> values);
-    void Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null);
+    /// <summary>Creates a record and returns its key. <c>long id = data.Create(...)</c> still compiles for an
+    /// integer-keyed entity (the key converts implicitly to <see cref="long"/>); for a uuid or string key, read it as a
+    /// <see cref="RecordKey"/>. An entity with an assigned key takes it as the <c>id</c> value.</summary>
+    RecordKey Create(string entity, IReadOnlyDictionary<string, object?> values);
+
+    /// <summary>Runs a custom command on the record with this key (an integer, uuid or string key).</summary>
+    void Run(string command, RecordKey key, IReadOnlyDictionary<string, object?>? input = null);
+
+    /// <summary>Runs a custom command on an integer-keyed record; forwards to the <see cref="RecordKey"/> overload.</summary>
+    void Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null) =>
+        Run(command, RecordKey.Of(id), input);
+
+    /// <summary>As the <see cref="long"/> overload, for an int id (an overload of its own, so that an int argument is not
+    /// ambiguous between the <see cref="long"/> and <see cref="RecordKey"/> overloads).</summary>
+    void Run(string command, int id, IReadOnlyDictionary<string, object?>? input = null) =>
+        Run(command, RecordKey.Of((long)id), input);
 }
 
 /// <summary>Helpers over <see cref="IHandlerData"/>; the generated typed handler data methods use them (ADR-0038).</summary>

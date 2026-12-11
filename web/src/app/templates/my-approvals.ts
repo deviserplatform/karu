@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink, UrlTree } from '@angular/router';
 import { ApprovalsClient, PendingItem, PendingPage } from '../core/approvals';
 import { displayValue } from '../core/format';
 import { ApprovalDefinitionMeta, FieldError, FieldMeta, MetadataService, PageMeta, RecordActionMeta } from '../core/metadata';
@@ -125,6 +125,14 @@ export const APPROVALS_PAGE_SIZE = 25;
 export class MyApprovalsTemplate implements OnInit {
   private client = inject(ApprovalsClient);
   private md = inject(MetadataService);
+  private router = inject(Router);
+  /** Parsed link targets, kept stable between change detections. A string `routerLink` would escape the key's `%` again. */
+  private links = new Map<string, UrlTree>();
+  private link(url: string): UrlTree {
+    let t = this.links.get(url);
+    if (!t) this.links.set(url, (t = this.router.parseUrl(url)));
+    return t;
+  }
 
   readonly page = input.required<PageMeta>();
   protected readonly pageSize = APPROVALS_PAGE_SIZE;
@@ -207,9 +215,9 @@ export class MyApprovalsTemplate implements OnInit {
   }
 
   /** The detail page route with the record id, when the item's definition names a detail page metadata has. */
-  protected recordUrl(i: PendingItem): string | null {
+  protected recordUrl(i: PendingItem): UrlTree | null {
     const name = this.definition(i)?.detailPage;
     const target = name ? this.md.page(name) : undefined;
-    return target ? '/' + target.route.replace(':id', encodeURIComponent(String(i.recordId))) : null;
+    return target ? this.link('/' + target.route.replace(':id', encodeURIComponent(i.recordKey ?? String(i.recordId)))) : null;
   }
 }

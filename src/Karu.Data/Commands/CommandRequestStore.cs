@@ -3,9 +3,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Dapper;
+using Karu.Data.Approvals;
 using Karu.Data.Dialect;
 using Karu.Data.Platform;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using C = Karu.Data.Platform.PlatformColumn;
 using T = Karu.Data.Platform.PlatformTable;
@@ -15,11 +17,11 @@ namespace Karu.Data.Commands;
 
 /// <summary>A request to an idempotent command (add-idempotent-commands D2): the record, the command, the key, the
 /// caller as a persisted user (null for none) and the hash of the other inputs.</summary>
-internal sealed record CommandRequest(string Entity, long RecordId, string Command, string Key, long? ActorId, string InputHash)
+internal sealed record CommandRequest(string Entity, RecordKey RecordId, string Command, string Key, long? ActorId, string InputHash)
 {
     /// <summary>The request of <paramref name="command"/> on record <paramref name="id"/> with the validated
     /// <paramref name="input"/>; null when the command is not idempotent or the key is missing.</summary>
-    public static CommandRequest? Of(CommandDef command, long id, IReadOnlyDictionary<string, object?> input, long? actorId)
+    public static CommandRequest? Of(CommandDef command, RecordKey id, IReadOnlyDictionary<string, object?> input, long? actorId)
     {
         if (command.Idempotent is not { } name || !input.TryGetValue(name, out var value) || value is not string { Length: > 0 } key) return null;
         var others = new JsonObject();
@@ -40,7 +42,7 @@ internal sealed class CommandRequestStore(IDialectProvider provider)
     public RequestMatch Find(DbConnection connection, DbTransaction transaction, CommandRequest request)
     {
         var query = provider.QueryCompiler.Compile(new PlatformQuery(T.CommandRequest, [C.ActorId, C.InputHash], Limit: 1, Conditions:
-            [(C.EntityTypeId, EntityType(connection, transaction, request.Entity)), (C.RecordId, request.RecordId),
+            [(C.EntityTypeId, EntityType(connection, transaction, request.Entity)), (C.RecordId, ApprovalStorage.KeyText(request.RecordId)),
              (C.CommandName, request.Command), (C.RequestKey, request.Key)]));
         var row = connection.Query(query.Sql, query.Parameters, transaction).Cast<IDictionary<string, object?>>().FirstOrDefault();
         if (row is null) return RequestMatch.New;
@@ -52,7 +54,7 @@ internal sealed class CommandRequestStore(IDialectProvider provider)
     public void Record(DbConnection connection, DbTransaction transaction, CommandRequest request, DateTime utcNow) =>
         Insert(provider, connection, transaction, T.CommandRequest, new Dictionary<string, object?>
         {
-            ["entity_type_id"] = EntityType(connection, transaction, request.Entity), ["record_id"] = request.RecordId,
+            ["entity_type_id"] = EntityType(connection, transaction, request.Entity), ["record_key"] = ApprovalStorage.KeyText(request.RecordId),
             ["command_name"] = request.Command, ["request_key"] = request.Key, ["actor_id"] = request.ActorId,
             ["input_hash"] = request.InputHash, ["created_at"] = Timestamp(provider, utcNow),
         });

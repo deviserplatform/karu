@@ -82,6 +82,39 @@ public sealed class ModelImporterTests : IDisposable
             Table("sales_view", [Int("sale_id", "INTEGER", nullable: true), Text("label", "TEXT", null)], view: true, triggers: true, schema: "main"),
         ]), Opts(Lite));
 
+        // --- add-record-keys 11.1/11.2: uuid and string keys, references to them
+        cases["keys-uuid-string-postgresql"] = (new DatabaseSchema([
+            Table("shippers", [Of("shipper_id", "uuid", TypeFamily.Uuid, nullable: false, def: "gen_random_uuid()"),
+                Text("company_name", "text", null, nullable: false), Text("phone", "character varying(24)", 24)], ["shipper_id"]),
+            Table("territories", [Text("TerritoryCode", "character varying(20)", 20, nullable: false),
+                Text("description", "text", null, nullable: false), Of("shipper_id", "uuid", TypeFamily.Uuid)], ["TerritoryCode"],
+                fks: [Fk(["shipper_id"], "shippers", ["shipper_id"], "territories_shipper_id_fkey")]),
+            Table("tokens", [Of("token", "uuid", TypeFamily.Uuid, nullable: false), Text("label", "text", null)], ["token"]),
+            Table("countries", [Text("code", "character(2)", 2, nullable: false), Text("name", "text", null, nullable: false)], ["code"]),
+            Table("cities", [Text("city_id", "character varying(12)", 12, nullable: false), Text("country", "character(2)", 2, nullable: false)],
+                ["city_id"], fks: [Fk(["country"], "countries", ["code"], "cities_country_fkey")]),
+            Table("notes", [Text("note_key", "text", null, nullable: false), Text("body", "text", null)], ["note_key"]),
+            Table("regions", [Int("region_id"), Text("name", "text", null)], ["region_id"]),
+            Table("codes", [Int("code_id", def: "0"), Text("label", "text", null)], ["code_id"]),
+            Table("snapshots", [Of("taken_at", "timestamp without time zone", TypeFamily.DateTime, nullable: false), Text("label", "text", null)], ["taken_at"]),
+            Table("order_details", [Int("order_id"), Int("product_id")], ["order_id", "product_id"]),
+            Table("vaults", [Of("vault_id", "uuid", TypeFamily.Uuid, nullable: false, def: "gen_random_uuid()"),
+                Of("secret", "bytea", TypeFamily.Binary, nullable: false)], ["vault_id"]),
+            Table("mixed", [Serial("mixed_id"), Of("shipper_id", "uuid", TypeFamily.Uuid, nullable: true), Int("country", nullable: true)], ["mixed_id"],
+                fks: [Fk(["shipper_id"], "shippers", ["shipper_id"], "mixed_shipper_fkey"), Fk(["country"], "countries", ["code"], "mixed_country_fkey")]),
+        ]), Opts(Pg));
+
+        cases["keys-uuid-string-sqlite"] = (new DatabaseSchema([
+            Table("shippers", [Text("shipper_id", "TEXT", null, nullable: false, def: "(lower(hex(randomblob(16))))"),
+                Text("company_name", "TEXT", null, nullable: false), Text("phone", "TEXT", null)], ["shipper_id"], schema: "main"),
+            Table("territories", [Text("TerritoryCode", "VARCHAR(20)", 20, nullable: false), Text("description", "TEXT", null, nullable: false),
+                Text("shipper_id", "TEXT", null)], ["TerritoryCode"], schema: "main",
+                fks: [Fk(["shipper_id"], "shippers", ["shipper_id"], null, "main")]),
+            Table("countries", [Text("code", "CHAR(2)", 2, nullable: false)], ["code"], schema: "main"),
+            Table("regions", [Int("region_id", "INT"), Text("name", "TEXT", null)], ["region_id"], schema: "main"),
+            Table("snapshots", [Of("taken_at", "TIMESTAMP", TypeFamily.DateTime, nullable: false)], ["taken_at"], schema: "main"),
+        ]), Opts(Lite));
+
         // --- 2.2 legacy-orders, both dialects
         cases["legacy-orders-postgresql"] = (LegacyOrders(true), Opts(Pg));
         cases["legacy-orders-sqlite"] = (LegacyOrders(false), Opts(Lite));
@@ -93,7 +126,7 @@ public sealed class ModelImporterTests : IDisposable
         cases["references"] = (new DatabaseSchema([
             Table("parents", [Serial("parent_id"), Text("code", "character varying(10)", 10, nullable: false)], ["parent_id"],
                 indexes: [Unique("parents_code_key", "code")]),
-            Table("left_out", [Text("code", "character(2)", 2, nullable: false)], ["code"]),
+            Table("left_out", [Of("code", "timestamp without time zone", TypeFamily.DateTime, nullable: false)], ["code"]),
             Table("children", [
                 Serial("child_id"),
                 Int("parent_id"),
@@ -295,8 +328,9 @@ public sealed class ModelImporterTests : IDisposable
         var regions = Section(r.StorageText, "Regions");
         Assert.Contains("id: { column: region_id, type: integer }", regions);
         Assert.DoesNotContain("generate", regions);
-        Assert.Contains("readOnly: true", regions);
-        Assert.Contains(Lines(r), l => l.StartsWith("warning: regions.region_id:") && l.Contains("add-record-keys"));
+        Assert.DoesNotContain("readOnly", regions);
+        Assert.Contains("  Regions:\n    id: { type: int, assigned: true }\n    fields:\n", r.AppText);
+        Assert.DoesNotContain(Lines(r), l => l.StartsWith("warning: regions.region_id:"));
     }
 
     // Review finding 4: a constant default gives every created row the same key, so the key counts as assigned.
@@ -304,14 +338,15 @@ public sealed class ModelImporterTests : IDisposable
     [InlineData("0")]
     [InlineData("'7'::integer")]
     [InlineData("(-1)")]
-    public void A_key_with_a_constant_default_is_assigned_and_read_only(string def)
+    public void A_key_with_a_constant_default_is_assigned_and_writable(string def)
     {
         var schema = new DatabaseSchema([Table("codes", [Int("code_id", def: def), Text("label", "text", null)], ["code_id"])]);
         var r = ModelImporter.Import(schema, Opts("postgresql"));
         Assert.Contains("    id: { column: code_id, type: integer }\n", r.StorageText);
-        Assert.Contains("    readOnly: true\n", r.StorageText);
+        Assert.DoesNotContain("readOnly", r.StorageText);
         Assert.DoesNotContain("generate", r.StorageText);
-        Assert.Contains(Lines(r), l => l.StartsWith("warning: codes.code_id:") && l.Contains("add-record-keys"));
+        Assert.Contains("  Codes:\n    id: { type: int, assigned: true }\n    fields:\n", r.AppText);
+        Assert.Empty(r.Diagnostics);
     }
 
     [Theory]
@@ -351,18 +386,96 @@ public sealed class ModelImporterTests : IDisposable
     }
 
     [Fact]
-    public void Uuid_string_composite_and_keyless_tables_are_left_out_with_their_change_named()
+    public void Uuid_and_string_keys_are_imported_and_composite_and_keyless_tables_are_left_out()
     {
         var r = Run("keys-postgresql");
-        Assert.DoesNotContain("Documents", r.Entities);
-        Assert.DoesNotContain("Countries", r.Entities);
+        Assert.Contains("Documents", r.Entities);
+        Assert.Contains("Countries", r.Entities);
         Assert.DoesNotContain("OrderDetails", r.Entities);
         Assert.DoesNotContain("AuditLog", r.Entities);
         var lines = Lines(r).ToList();
-        Assert.Contains(lines, l => l.StartsWith("warning: documents.doc_id:") && l.Contains("add-record-keys") && l.Contains("uuid key"));
-        Assert.Contains(lines, l => l.StartsWith("warning: countries.code:") && l.Contains("add-record-keys") && l.Contains("string key"));
+        Assert.DoesNotContain(lines, l => l.Contains("add-record-keys"));
         Assert.Contains(lines, l => l.StartsWith("warning: order_details:") && l.Contains("add-composite-keys") && l.Contains("composite"));
         Assert.Contains(lines, l => l.StartsWith("warning: audit_log:") && l.Contains("no column identifies one row"));
+    }
+
+    private static string AppSection(ImportResult r, string entity) => Section(r.AppText, entity);
+
+    // Scenarios "Uuid key with a default" and the uuid key without one.
+    [Fact]
+    public void A_uuid_key_with_a_function_default_is_generated_by_default_and_one_without_is_assigned()
+    {
+        var r = Run("keys-uuid-string-postgresql");
+        Assert.StartsWith("  Shippers:\n    id: uuid\n    fields:", AppSection(r, "Shippers"));
+        Assert.Contains("    id: { column: shipper_id, generate: default }\n", Section(r.StorageText, "Shippers"));
+        Assert.StartsWith("  Tokens:\n    id: { type: uuid, assigned: true }\n    fields:", AppSection(r, "Tokens"));
+        var tokens = Section(r.StorageText, "Tokens");
+        Assert.Contains("    id: { column: token }\n", tokens);
+        Assert.DoesNotContain("readOnly", tokens);
+        Assert.DoesNotContain("generate", tokens);
+    }
+
+    // Scenario "String key": char(2), varchar(20), text (max 255 plus the warning).
+    [Fact]
+    public void String_keys_carry_their_length_and_text_keys_get_max_255_and_a_warning()
+    {
+        var r = Run("keys-uuid-string-postgresql");
+        Assert.StartsWith("  Countries:\n    id: { type: string, assigned: true, max: 2 }\n", AppSection(r, "Countries"));
+        Assert.Contains("    id: { column: code, type: character(2) }\n", Section(r.StorageText, "Countries"));
+        Assert.StartsWith("  Territories:\n    id: { type: string, assigned: true, max: 20 }\n", AppSection(r, "Territories"));
+        Assert.Contains("    id: { column: TerritoryCode }\n", Section(r.StorageText, "Territories"));
+        Assert.StartsWith("  Notes:\n    id: { type: string, assigned: true, max: 255 }\n", AppSection(r, "Notes"));
+        Assert.Contains("warning: notes.note_key: review max of the string key note_key", Lines(r));
+        Assert.DoesNotContain(Lines(r), l => l.StartsWith("warning: countries.") || l.StartsWith("warning: territories.") || l.StartsWith("warning: cities."));
+
+        var lite = Run("keys-uuid-string-sqlite");
+        Assert.StartsWith("  Countries:\n    id: { type: string, assigned: true, max: 2 }\n", AppSection(lite, "Countries"));
+        Assert.Contains("    id: { column: code, type: CHAR(2) }", Section(lite.StorageText, "Countries"));
+        Assert.StartsWith("  Territories:\n    id: { type: string, assigned: true, max: 20 }\n", AppSection(lite, "Territories"));
+        Assert.Contains("    id: { column: TerritoryCode }\n", Section(lite.StorageText, "Territories"));
+        Assert.StartsWith("  Shippers:\n    id: { type: string, assigned: true, max: 255 }\n", AppSection(lite, "Shippers"));
+        Assert.Contains("warning: shippers.shipper_id: review max of the string key shipper_id", Lines(lite));
+    }
+
+    // Scenario "Key of an unsupported type".
+    [Fact]
+    public void A_timestamp_key_is_left_out_with_a_warning_on_both_dialects()
+    {
+        var r = Run("keys-uuid-string-postgresql");
+        Assert.DoesNotContain("Snapshots", r.Entities);
+        Assert.Contains("warning: snapshots.taken_at: timestamp key 'taken_at' (type 'timestamp without time zone') cannot be mapped; the table is left out", Lines(r));
+        var lite = Run("keys-uuid-string-sqlite");
+        Assert.DoesNotContain("Snapshots", lite.Entities);
+        Assert.Contains("warning: snapshots.taken_at: timestamp key 'taken_at' (type 'TIMESTAMP') cannot be mapped; the table is left out", Lines(lite));
+    }
+
+    // Scenario "Territory references a shipper", and a reference to a string key; a column of another type is not one.
+    [Fact]
+    public void A_foreign_key_to_a_uuid_or_string_keyed_table_becomes_a_reference()
+    {
+        var r = Run("keys-uuid-string-postgresql");
+        Assert.Contains("      shipper: Shippers?\n", AppSection(r, "Territories"));
+        Assert.Contains("      shipper: shipper_id", Section(r.StorageText, "Territories"));
+        Assert.Contains("      country: Countries\n", AppSection(r, "Cities"));
+        Assert.Contains("      country: { column: country, type: character(2) }", Section(r.StorageText, "Cities"));
+        Assert.Contains("      shipper: Shippers?\n", AppSection(r, "Mixed"));
+        Assert.Contains("      country: int?\n", AppSection(r, "Mixed"));
+        Assert.Contains("warning: mixed.country: foreign key is not a reference: column 'country' is not a string", Lines(r));
+
+        var lite = Run("keys-uuid-string-sqlite");
+        Assert.Contains("      shipper: Shippers?\n", AppSection(lite, "Territories"));
+        Assert.Contains("      shipper: shipper_id", Section(lite.StorageText, "Territories"));
+    }
+
+    // The uuid key of a read-only entity still reads as a uuid.
+    [Fact]
+    public void A_read_only_entity_keeps_its_uuid_key()
+    {
+        var r = Run("keys-uuid-string-postgresql");
+        Assert.StartsWith("  Vaults:\n    id: uuid\n", AppSection(r, "Vaults"));
+        var vaults = Section(r.StorageText, "Vaults");
+        Assert.Contains("    id: { column: vault_id }\n", vaults);
+        Assert.Contains("readOnly: true", vaults);
     }
 
     [Fact]

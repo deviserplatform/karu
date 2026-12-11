@@ -16,7 +16,7 @@ namespace Karu.Data.Records;
 /// <para>With computed fields (add-extension-sdk D8, D9) the <paramref name="extensions"/> invoker calculates stored
 /// fields on every save, in the save's transaction, and fields that are not stored on every read (get, list and the
 /// read-backs of create and update). An entity with computed fields and no invoker throws
-/// <see cref="InvalidOperationException"/> from <see cref="List"/>, <see cref="Get(EntityDef, long)"/>,
+/// <see cref="InvalidOperationException"/> from <see cref="List"/>, <see cref="Get(EntityDef, RecordKey)"/>,
 /// <see cref="Create"/> and <see cref="Update"/>. A failing calculation throws <see cref="ExtensionFailedException"/>
 /// and nothing is written.</para>
 /// <para>With rules (D8 step 4), create and update then run the entity's rules and those of its explicit
@@ -98,23 +98,21 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
 
     private LookupResult LookupCore(EntityDef entity, string? q, string? size, Caller? caller)
     {
-        var resolution = caller is null
-            ? QueryResolver.Lookup(entity, q, size)
-            : QueryResolver.Lookup(model, entity, q, size, _rowFilters.For(entity, caller), dialect.Values);
+        var resolution = QueryResolver.Lookup(model, entity, q, size, caller is null ? null : _rowFilters.For(entity, caller), dialect.Values);
         if (!resolution.IsValid) return new LookupResult([], 0, Errors(resolution));
 
         var (rows, total, compiled) = Run(resolution.Query!);
         var items = new List<RefValue>();
         foreach (var row in rows)
         {
-            long id = 0;
+            RecordKey? id = null;
             string? display = null;
             foreach (var (field, stored) in compiled.Values(row))
             {
-                if (field.DisplayOf is null) id = (long)dialect.Values.FromDb(field.Field, stored)!;
+                if (field.DisplayOf is null) id = KeyValues.KeyOf(entity.Key, dialect.Values.FromDb(field.Field, stored)!);
                 else display = Text(dialect.Values.FromDb(field.Field, stored));
             }
-            items.Add(new RefValue(id, display ?? Text(id)!));
+            items.Add(new RefValue(id!, display ?? id!.Text));
         }
         return new LookupResult(items, total, []);
     }
@@ -129,37 +127,41 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
             scope => _pipeline.Create(scope, entity, body), (connection, outcome) =>
             {
                 if (!outcome.IsOk) return new CreateResult(null, outcome.Errors);
-                var newId = outcome.Id!.Value;
+                var newId = outcome.Id!;
                 var record = Get(connection, entity, newId) ?? throw new InvalidOperationException($"Created {entity.Name} {newId} could not be read back.");
                 return new CreateResult(record, []);
             }, BeforeGate, AfterGate);
 
     /// <summary>The live record <paramref name="id"/> of <paramref name="entity"/>, or null when it is missing or soft-deleted.
     /// NOT narrowed by a row filter (platform code, tests and the read-back of a write); the API uses
-    /// <see cref="Get(EntityDef, long, Caller)"/>.</summary>
-    public Record? Get(EntityDef entity, long id)
+    /// <see cref="Get(EntityDef, RecordKey, Caller)"/>.</summary>
+    public Record? Get(EntityDef entity, RecordKey id)
     {
         Calculations.Require(entity);
+        if (SavePipeline.NormalizeKey(entity, id) is not { } key) return null;
         using var connection = dialect.Connections.Open();
-        return Get(connection, entity, id);
+        return Get(connection, entity, key);
     }
 
-    /// <summary>As <see cref="Get(EntityDef, long)"/>, but null also when <paramref name="caller"/>'s row filter hides the record.</summary>
+    /// <summary>As <see cref="Get(EntityDef, RecordKey)"/>, but null also when <paramref name="caller"/>'s row filter hides the record.</summary>
     /// <exception cref="ExtensionFailedException">The entity's row filter failed.</exception>
-    public Record? Get(EntityDef entity, long id, Caller caller)
+    public Record? Get(EntityDef entity, RecordKey id, Caller caller)
     {
         Calculations.Require(entity);
         var rowFilter = _rowFilters.For(entity, caller);
+        if (SavePipeline.NormalizeKey(entity, id) is not { } key) return null;
         using var connection = dialect.Connections.Open();
-        if (rowFilter is not null && !Visible(connection, null, entity, id, rowFilter)) return null;
-        return Get(connection, entity, id);
+        if (rowFilter is not null && !Visible(connection, null, entity, key, rowFilter)) return null;
+        return Get(connection, entity, key);
     }
 
     /// <summary>True when the live record <paramref name="id"/> matches <paramref name="rowFilter"/> (a count through the
     /// filtered by-id query).</summary>
-    private bool Visible(DbConnection connection, DbTransaction? tx, EntityDef entity, long id, ConditionDef rowFilter)
+    private bool Visible(DbConnection connection, DbTransaction? tx, EntityDef entity, RecordKey id, ConditionDef rowFilter)
     {
-        var count = dialect.QueryCompiler.Compile(QueryResolver.ById(model, entity, id, rowFilter, dialect.Values)).Count;
+        if (SavePipeline.NormalizeKey(entity, id) is not { } key) return false;
+        id = key;
+        var count = dialect.QueryCompiler.Compile(QueryResolver.ByKey(model, entity, id, rowFilter, dialect.Values)).Count;
         return Convert.ToInt64(connection.ExecuteScalar(count.Sql, Params(count), tx), CultureInfo.InvariantCulture) > 0;
     }
 
@@ -168,7 +170,7 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// <paramref name="entity"/> that does not show the live record <paramref name="id"/> (also when it is missing). The
     /// write then answers as for a missing record and writes nothing, not even an audit entry.
     /// </summary>
-    internal bool Hidden(SaveScope scope, EntityDef entity, long id) =>
+    internal bool Hidden(SaveScope scope, EntityDef entity, RecordKey id) =>
         _rowFilters.For(entity, scope.Caller) is { } rowFilter && !Visible(scope.Connection, scope.Transaction, entity, id, rowFilter);
 
     /// <summary>
@@ -181,9 +183,12 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// </summary>
     /// <param name="caller">The request's caller, for nested writes and its row filter (a record the filter hides is
     /// <see cref="UpdateResult.Missing"/>, before anything is written); <see cref="Caller.Unrestricted"/> when null.</param>
-    public UpdateResult Update(EntityDef entity, long id, JsonElement body, Caller? caller = null)
-        => RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
-            scope => Hidden(scope, entity, id) ? WriteOutcome.Failed(WriteStatus.NotFound, []) : _pipeline.Update(scope, entity, id, body), (connection, outcome) =>
+    public UpdateResult Update(EntityDef entity, RecordKey id, JsonElement body, Caller? caller = null)
+    {
+        // A key from the wire is typed by guessing; the entity's own key type decides (a key that does not parse is a missing record).
+        if (SavePipeline.NormalizeKey(entity, id) is not { } key) return UpdateResult.Missing;
+        return RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
+            scope => Hidden(scope, entity, key) ? WriteOutcome.Failed(WriteStatus.NotFound, []) : _pipeline.Update(scope, entity, key, body), (connection, outcome) =>
             {
                 if (!outcome.IsOk) return outcome.Status switch
                 {
@@ -191,9 +196,10 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
                     WriteStatus.NotAvailable => UpdateResult.Refused(outcome.Errors[0]),
                     _ => new UpdateResult(null, outcome.Errors, false),
                 };
-                var record = Get(connection, entity, id) ?? throw new InvalidOperationException($"Updated {entity.Name} {id} could not be read back.");
+                var record = Get(connection, entity, key) ?? throw new InvalidOperationException($"Updated {entity.Name} {key} could not be read back.");
                 return new UpdateResult(record, [], false);
             }, BeforeGate, AfterGate);
+    }
 
     /// <summary>
     /// Soft-delete the live record <paramref name="id"/> (design D6), in one transaction: the live check
@@ -206,9 +212,11 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
     /// </summary>
     /// <param name="caller">The request's caller, for nested writes and its row filter (a record the filter hides is
     /// <see cref="DeleteStatus.Missing"/>, before anything is written); <see cref="Caller.Unrestricted"/> when null.</param>
-    public DeleteResult Delete(EntityDef entity, long id, Caller? caller = null)
-        => RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
-            scope => Hidden(scope, entity, id) ? WriteOutcome.Failed(WriteStatus.NotFound, []) : _pipeline.Delete(scope, entity, id), (_, outcome) => outcome.Status switch
+    public DeleteResult Delete(EntityDef entity, RecordKey id, Caller? caller = null)
+    {
+        if (SavePipeline.NormalizeKey(entity, id) is not { } key) return DeleteResult.Missing;
+        return RootSave.Execute(dialect, _pipeline, approvals, caller ?? Caller.Unrestricted,
+            scope => Hidden(scope, entity, key) ? WriteOutcome.Failed(WriteStatus.NotFound, []) : _pipeline.Delete(scope, entity, key), (_, outcome) => outcome.Status switch
             {
                 WriteStatus.Ok => DeleteResult.Deleted,
                 WriteStatus.NotFound => DeleteResult.Missing,
@@ -218,10 +226,11 @@ public sealed class RecordService(IDialectProvider dialect, AppModel model, IExt
                 WriteStatus.Disabled => new DeleteResult(DeleteStatus.Disabled, outcome.Errors),
                 _ => throw new InvalidOperationException($"A delete ended as {outcome.Status}."),
             }, BeforeGate, AfterGate);
+    }
 
     /// <summary>The live record with, for an aggregate root, each child collection (its live children ordered by id) under
     /// the collection's name as <see cref="ChildRecords"/>.</summary>
-    private Record? Get(DbConnection connection, EntityDef entity, long id)
+    private Record? Get(DbConnection connection, EntityDef entity, RecordKey id)
     {
         if (_pipeline.Reader.Read(connection, null, entity, id) is not { } record) return null;
         Calculated(entity, record);

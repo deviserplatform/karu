@@ -29,12 +29,13 @@ public sealed class SqliteDdlGenerator(ITypeMapper types) : IDdlGenerator
     }
 
     /// <summary>A mapped table for scenario fixtures (add-storage-mapping D9, D14): the key is <c>INTEGER PRIMARY KEY</c>
-    /// whatever its declared type, the soft-delete column is <c>INTEGER NOT NULL DEFAULT 0</c> (flag) or a nullable
+    /// whatever its declared type (<c>TEXT NOT NULL PRIMARY KEY</c> for a uuid or string key), the soft-delete column is <c>INTEGER NOT NULL DEFAULT 0</c> (flag) or a nullable
     /// <c>TEXT</c> (timestamp), and there is no <c>deleted_at</c> and no index. SQLite has one schema, so none is written.</summary>
     private string RenderMappedCreateTable(EntityDef entity)
     {
         var columns = entity.Columns.Select(f => f.Type == FieldType.Id
-            ? $"  {Q(f.Column)} INTEGER PRIMARY KEY"
+            ? f.KeyType == KeyType.Int ? $"  {Q(f.Column)} INTEGER PRIMARY KEY"
+                : $"  {Q(f.Column)} TEXT NOT NULL PRIMARY KEY" + (f.KeyType == KeyType.Uuid && entity.Storage.KeyGeneration == KeyGeneration.Default ? " DEFAULT " + SqliteTypeMapper.UuidDefault : "")
             : $"  {Q(f.Column)} {types.ColumnType(f)}").ToList();
         var soft = entity.SoftDelete;
         if (soft.Column is { } column && entity.Columns.All(f => f.Column != column))

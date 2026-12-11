@@ -2,6 +2,7 @@ using System.Data.Common;
 using Karu.Data.Dialect;
 using Karu.Data.Platform;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using static Karu.Data.Approvals.ApprovalStorage;
 
@@ -27,7 +28,7 @@ public sealed class ApprovalRecordService(IDialectProvider dialect, AppModel mod
 
     /// <summary>The record's approval runs, or null when the record is missing or soft-deleted. The caller's read
     /// permission on <paramref name="entity"/> is checked by the endpoint before this is called.</summary>
-    public ApprovalRecordResult? For(Caller caller, EntityDef entity, long id) => Read(caller, scope =>
+    public ApprovalRecordResult? For(Caller caller, EntityDef entity, RecordKey id) => Read(caller, scope =>
     {
         var (connection, transaction) = (scope.Connection, scope.Transaction);
         if (new RecordReader(dialect, model).Read(connection, transaction, entity, id) is null) return null;

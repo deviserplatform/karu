@@ -77,8 +77,8 @@ public sealed class PlatformSchemaStartupTests : IDisposable
         using (Build()) { }
         using var provider = new PostgreSqlProvider(_schema.ConnectionString);
         using var c = provider.Connections.Open();
-        c.Execute("INSERT INTO karu_audit_entry(entity_type_id, record_id, action, actor_kind, model_commit, occurred_at) " +
-                  "SELECT id, 7, 'Created', 'System', 'abc', now() FROM karu_entity_type ORDER BY id LIMIT 1");
+        c.Execute("INSERT INTO karu_audit_entry(entity_type_id, record_key, action, actor_kind, model_commit, occurred_at) " +
+                  "SELECT id, '7', 'Created', 'System', 'abc', now() FROM karu_entity_type ORDER BY id LIMIT 1");
     }
 
     [PostgresFact]
@@ -118,7 +118,7 @@ public sealed class PlatformSchemaStartupTests : IDisposable
         Assert.Equal(PlatformNames.All.Count, (int)Relations(_platform));
         Assert.Equal(platformRows, Scalar($"SELECT count(*) FROM \"{_platform}\".\"{PlatformNames.PlatformJournal}\""));
         Assert.Equal(journalRows, Scalar($"SELECT count(*) FROM \"{_platform}\".\"{PlatformNames.Journal}\""));
-        Assert.Equal(7L, Scalar($"SELECT record_id FROM \"{_platform}\".\"karu_audit_entry\""));
+        Assert.Equal("7", Scalar<string>($"SELECT record_key FROM \"{_platform}\".\"karu_audit_entry\""));
     }
 
     [PostgresFact]

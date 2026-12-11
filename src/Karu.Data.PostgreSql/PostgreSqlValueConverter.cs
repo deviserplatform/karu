@@ -1,4 +1,5 @@
 using Karu.Data.Dialect;
+using Karu.Data.Records;
 using Karu.Metamodel;
 using static Karu.Data.Dialect.StorageValues;
 
@@ -6,7 +7,7 @@ namespace Karu.Data.PostgreSql;
 
 /// <summary>
 /// Converts between field values and PostgreSQL storage (design D3): id/ref bigint as long, int integer as int, decimal
-/// numeric as decimal, bool boolean, string/enum text, date as DateOnly, datetime timestamptz as a DateTimeOffset at
+/// numeric as decimal, uuid keys (and references to them) as Guid read back as lowercase text, string keys as text, bool boolean, string/enum text, date as DateOnly, datetime timestamptz as a DateTimeOffset at
 /// offset 0 (never DateTime, so a process-wide Dapper DateTime handler cannot rewrite it).
 /// </summary>
 public sealed class PostgreSqlValueConverter : IValueConverter
@@ -27,6 +28,8 @@ public sealed class PostgreSqlValueConverter : IValueConverter
         {
             return field.Type switch
             {
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.Uuid => ToUuid(value),
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.String => ToKeyString(value),
                 FieldType.Id or FieldType.Ref => ToLong(value),
                 FieldType.Int => checked((int)ToLong(value)),
                 FieldType.Decimal => CheckDecimal(field, ToDecimal(value)),
@@ -53,6 +56,9 @@ public sealed class PostgreSqlValueConverter : IValueConverter
         {
             return field.Type switch
             {
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.Uuid => FromStoredUuid(stored),
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.String =>
+                    stored is string key ? (field.FixedLength ? key.TrimEnd(' ') : key) : throw Unexpected(stored),
                 FieldType.Id or FieldType.Ref => stored switch { long l => l, int i => (long)i, short sh => (long)sh, _ => throw Unexpected(stored) },
                 FieldType.Int => stored switch { int i => i, short sh => (int)sh, long l => checked((int)l), _ => throw Unexpected(stored) },
                 FieldType.Decimal => stored is decimal d ? AtScale(d, field.Scale) : throw Unexpected(stored),

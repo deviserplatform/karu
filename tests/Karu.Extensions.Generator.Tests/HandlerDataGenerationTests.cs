@@ -22,8 +22,8 @@ public sealed class HandlerDataGenerationTests
             var rows = Rows.TryGetValue(query, out var all) ? all : [];
             return new(rows.Skip((page - 1) * size).Take(size).ToArray(), rows.Count);
         }
-        public long Create(string entity, IReadOnlyDictionary<string, object?> values) { Creates.Add((entity, values)); return 41 + Creates.Count; }
-        public void Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null) => Runs.Add((command, id, input));
+        public RecordKey Create(string entity, IReadOnlyDictionary<string, object?> values) { Creates.Add((entity, values)); return 41 + Creates.Count; }
+        public void Run(string command, RecordKey id, IReadOnlyDictionary<string, object?>? input = null) => Runs.Add((command, id, input));
     }
 
     const string Items = """

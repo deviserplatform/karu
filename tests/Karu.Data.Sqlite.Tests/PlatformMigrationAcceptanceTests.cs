@@ -32,7 +32,7 @@ public sealed class PlatformMigrationAcceptanceTests
         using var check = fixture.Provider.OpenConnection();
         Assert.Equal(0, fixture.TableCount(check));
         runner.Initialize();
-        Assert.Equal(6, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(7, check.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         Assert.Equal(0, check.QuerySingle<int>("SELECT count(*) FROM karu_entity_type"));
     }
 
@@ -41,7 +41,7 @@ public sealed class PlatformMigrationAcceptanceTests
     {
         using var fixture = new Fixture();
         new PlatformMigrationRunner(fixture.Provider).Initialize();
-        Assert.Equal([1, 2, 3, 4, 5, 6], fixture.Provider.Scripts.Select(item => item.Version));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], fixture.Provider.Scripts.Select(item => item.Version));
         // Every applied script (approvals 1, audit 2, notifications 3) refuses a changed name or checksum.
         foreach (var script in fixture.Provider.Scripts)
         foreach (var modified in new[] { script with { Name = "renamed.sql" }, script with { Sql = script.Sql + "\n-- modified" } })
@@ -70,7 +70,7 @@ public sealed class PlatformMigrationAcceptanceTests
             new PlatformMigrationRunner(fixture.Provider).Initialize((_, _) => called = true));
         Assert.Contains("future", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(called);
-        Assert.Equal(7, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
+        Assert.Equal(8, db.QuerySingle<int>("SELECT count(*) FROM karu_platform_migrations"));
         Assert.Equal("future-checksum", db.QuerySingle<string>("SELECT checksum FROM karu_platform_migrations WHERE version=99"));
     }
 
@@ -78,7 +78,7 @@ public sealed class PlatformMigrationAcceptanceTests
     public void Later_script_failure_rolls_back_every_new_version_and_journal_row()
     {
         using var fixture = new Fixture();
-        var scripts = fixture.Provider.Scripts.Concat([new PlatformScript(7, "0007_broken.sql", "INVALID_SECOND_SCRIPT;")]).ToArray();
+        var scripts = fixture.Provider.Scripts.Concat([new PlatformScript(8, "0008_broken.sql", "INVALID_SECOND_SCRIPT;")]).ToArray();
         Assert.ThrowsAny<DbException>(() => new PlatformMigrationRunner(new Override(fixture.Provider, scripts)).Initialize());
         using var db = fixture.Provider.OpenConnection();
         Assert.Equal(0, fixture.TableCount(db));
@@ -164,8 +164,8 @@ public sealed class PlatformMigrationAcceptanceTests
     {
         using var fixture = Initialized();
         using var db = fixture.Provider.OpenConnection();
-        Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
-        Assert.Equal(["0001_approvals.sql", "0002_audit.sql", "0003_notifications.sql", "0004_jobs_and_escalation.sql", "0005_user_roles.sql", "0006_command_requests.sql"], db.Query<string>("SELECT name FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal(["0001_approvals.sql", "0002_audit.sql", "0003_notifications.sql", "0004_jobs_and_escalation.sql", "0005_user_roles.sql", "0006_command_requests.sql", "0007_record_keys.sql"], db.Query<string>("SELECT name FROM karu_platform_migrations ORDER BY version"));
         Assert.Equal(["karu_audit_change", "karu_audit_entry"], db.Query<string>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'karu_audit_%' ORDER BY name"));
         Assert.Equal(["ix_karu_audit_entry_actor", "ix_karu_audit_entry_cause", "ix_karu_audit_entry_record"], db.Query<string>("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ix_karu_audit_%' ORDER BY name"));
         Assert.Equal(["karu_notification", "karu_notification_channel", "karu_notification_definition", "karu_notification_delivery"], db.Query<string>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'karu_notification%' ORDER BY name"));
@@ -183,13 +183,13 @@ public sealed class PlatformMigrationAcceptanceTests
         Assert.Empty(db.Query<string>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'karu_audit_%' ORDER BY name"));
         var before = db.Query<string>("SELECT version || ':' || checksum FROM karu_platform_migrations").Single();
         var counts = new[] { "karu_user", "karu_entity_type", "karu_approval_definition", "karu_approval_request" }.Select(table => db.QuerySingle<int>($"SELECT count(*) FROM {table}")).ToArray();
-        var requested = db.QuerySingle<string>("SELECT status || record_id FROM karu_approval_request");
+        var requested = db.QuerySingle<string>($"SELECT status || {RecordColumn(db)} FROM karu_approval_request");
         new PlatformMigrationRunner(fixture.Provider).Initialize();
-        Assert.Equal([1, 2, 3, 4, 5, 6], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], db.Query<int>("SELECT version FROM karu_platform_migrations ORDER BY version"));
         Assert.Equal(before, db.Query<string>("SELECT version || ':' || checksum FROM karu_platform_migrations WHERE version=1").Single());
         Assert.Equal(["karu_audit_change", "karu_audit_entry"], db.Query<string>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'karu_audit_%' ORDER BY name"));
         Assert.Equal(counts, new[] { "karu_user", "karu_entity_type", "karu_approval_definition", "karu_approval_request" }.Select(table => db.QuerySingle<int>($"SELECT count(*) FROM {table}")).ToArray());
-        Assert.Equal(requested, db.QuerySingle<string>("SELECT status || record_id FROM karu_approval_request"));
+        Assert.Equal(requested, db.QuerySingle<string>($"SELECT status || {RecordColumn(db)} FROM karu_approval_request"));
     }
 
     [Fact]
@@ -203,17 +203,18 @@ public sealed class PlatformMigrationAcceptanceTests
         Assert.Empty(db.Query<string>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'karu_notification%' ORDER BY name"));
         var journal = db.Query<string>("SELECT version || ':' || name || ':' || checksum FROM karu_platform_migrations ORDER BY version").ToArray();
         Assert.Equal(2, journal.Length);
-        var requested = db.QuerySingle<string>("SELECT status || record_id FROM karu_approval_request");
+        var requested = db.QuerySingle<string>($"SELECT status || {RecordColumn(db)} FROM karu_approval_request");
         new PlatformMigrationRunner(fixture.Provider).Initialize();
         var after = db.Query<string>("SELECT version || ':' || name || ':' || checksum FROM karu_platform_migrations ORDER BY version").ToArray();
-        Assert.Equal(6, after.Length);
+        Assert.Equal(7, after.Length);
         Assert.Equal(journal, after.Take(2));
         Assert.StartsWith("4:0004_jobs_and_escalation.sql:", after[3]);
         Assert.StartsWith("5:0005_user_roles.sql:", after[4]);
         Assert.StartsWith("6:0006_command_requests.sql:", after[5]);
+        Assert.StartsWith("7:0007_record_keys.sql:", after[6]);
         Assert.StartsWith("3:0003_notifications.sql:", after[2]);
         Assert.Equal(4, db.Query<string>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'karu_notification%' ORDER BY name").Count());
-        Assert.Equal(requested, db.QuerySingle<string>("SELECT status || record_id FROM karu_approval_request"));
+        Assert.Equal(requested, db.QuerySingle<string>($"SELECT status || {RecordColumn(db)} FROM karu_approval_request"));
         Assert.Equal(1, db.QuerySingle<int>("SELECT count(*) FROM karu_user"));
     }
 
@@ -223,14 +224,14 @@ public sealed class PlatformMigrationAcceptanceTests
         using var fixture = Initialized();
         using var db = fixture.Provider.OpenConnection();
         Seed(db);
-        const string insert = "INSERT INTO karu_command_request(entity_type_id,record_id,command_name,request_key,actor_id,input_hash,created_at) VALUES(1,@record,@command,@key,1,@hash,'2026-01-01 00:00:00.123')";
+        const string insert = "INSERT INTO karu_command_request(entity_type_id,record_key,command_name,request_key,actor_id,input_hash,created_at) VALUES(1,@record,@command,@key,1,@hash,'2026-01-01 00:00:00.123')";
         var hash = new string('a', 64);
-        db.Execute(insert, new { record = 7L, command = "Sales.Checkout", key = "k1", hash });
-        db.Execute(insert, new { record = 8L, command = "Sales.Checkout", key = "k1", hash });
-        db.Execute(insert, new { record = 7L, command = "Sales.PayOrder", key = "k1", hash });
-        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = 7L, command = "Sales.Checkout", key = "k1", hash }));
-        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = 9L, command = "Sales.Checkout", key = "", hash }));
-        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = 9L, command = "Sales.Checkout", key = "k1", hash = "short" }));
+        db.Execute(insert, new { record = "7", command = "Sales.Checkout", key = "k1", hash });
+        db.Execute(insert, new { record = "8", command = "Sales.Checkout", key = "k1", hash });
+        db.Execute(insert, new { record = "7", command = "Sales.PayOrder", key = "k1", hash });
+        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = "7", command = "Sales.Checkout", key = "k1", hash }));
+        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = "9", command = "Sales.Checkout", key = "", hash }));
+        Assert.ThrowsAny<DbException>(() => db.Execute(insert, new { record = "9", command = "Sales.Checkout", key = "k1", hash = "short" }));
         Assert.Equal(3, db.QuerySingle<int>("SELECT count(*) FROM karu_command_request"));
     }
 
@@ -245,12 +246,12 @@ public sealed class PlatformMigrationAcceptanceTests
         db.Execute("INSERT INTO karu_notification_channel(name) VALUES('log')");
         Assert.ThrowsAny<DbException>(() => db.Execute("INSERT INTO karu_notification_channel(name) VALUES('inApp')"));
         Assert.ThrowsAny<DbException>(() => db.Execute("INSERT INTO karu_notification_definition(qualified_name) VALUES('Catalogue.ProductAwaitsApproval')"));
-        const string notification = "INSERT INTO karu_notification(definition_id,recipient_id,entity_type_id,record_id,message_key,message_text,created_at) VALUES(1,1,@type,@record,'k','t','2026-01-01 00:00:00.123')";
-        db.Execute(notification, new { type = (long?)null, record = (long?)null });
-        db.Execute(notification, new { type = (long?)1, record = (long?)9223372036854770000 });
+        const string notification = "INSERT INTO karu_notification(definition_id,recipient_id,entity_type_id,record_key,message_key,message_text,created_at) VALUES(1,1,@type,@record,'k','t','2026-01-01 00:00:00.123')";
+        db.Execute(notification, new { type = (long?)null, record = (string?)null });
+        db.Execute(notification, new { type = (long?)1, record = (string?)"9223372036854770000" });
         // The record link is both set or both empty.
-        Assert.ThrowsAny<DbException>(() => db.Execute(notification, new { type = (long?)1, record = (long?)null }));
-        Assert.ThrowsAny<DbException>(() => db.Execute(notification, new { type = (long?)null, record = (long?)5 }));
+        Assert.ThrowsAny<DbException>(() => db.Execute(notification, new { type = (long?)1, record = (string?)null }));
+        Assert.ThrowsAny<DbException>(() => db.Execute(notification, new { type = (long?)null, record = (string?)"5" }));
         // Foreign keys: definition, recipient, entity type.
         Assert.ThrowsAny<DbException>(() => db.Execute("INSERT INTO karu_notification(definition_id,recipient_id,message_key,message_text,created_at) VALUES(99,1,'k','t','2026-01-01 00:00:00.123')"));
         Assert.ThrowsAny<DbException>(() => db.Execute("INSERT INTO karu_notification(definition_id,recipient_id,message_key,message_text,created_at) VALUES(1,99,'k','t','2026-01-01 00:00:00.123')"));
@@ -297,7 +298,9 @@ public sealed class PlatformMigrationAcceptanceTests
         db.Execute("INSERT INTO karu_approval_definition(qualified_name,entity_type_id) VALUES('Catalogue.Review',1)");
         InsertRequest(db);
     }
-    static void InsertRequest(DbConnection db) => db.Execute("INSERT INTO karu_approval_request(definition_id,record_id,status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,9223372036854770000,'Pending','commit',1,'2026-01-01 00:00:00.123','status','Draft')");
+    /// <summary>The record column of the approval request: <c>record_id</c> below platform migration 7, <c>record_key</c> from it on.</summary>
+    static string RecordColumn(DbConnection db) => db.QuerySingle<int>("SELECT count(*) FROM pragma_table_info('karu_approval_request') WHERE name='record_key'") > 0 ? "record_key" : "record_id";
+    static void InsertRequest(DbConnection db) => db.Execute($"INSERT INTO karu_approval_request(definition_id,{RecordColumn(db)},status,model_commit,requested_by,requested_at,trigger_field,trigger_state) VALUES(1,'9223372036854770000','Pending','commit',1,'2026-01-01 00:00:00.123','status','Draft')");
 
     sealed class Override(IPlatformMigrationProvider inner, IReadOnlyList<PlatformScript> scripts) : IPlatformMigrationProvider
     {

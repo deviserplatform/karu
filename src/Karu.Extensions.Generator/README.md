@@ -109,6 +109,13 @@ record (no value copies), and expose `Record`, qualified `EntityName`, nullable 
 typed read-only properties and nested `Fields` constants such as
 `Product.Fields.WarrantyMonths`. The hidden `deletedAt` platform field is not exposed;
 the implicit id is read through `record.Id`, not treated as a declared field.
+Every view also has `Key` (a nullable `RecordKey`); `Id` exists only for an int-keyed
+entity, so a view of an entity with `id: uuid` or an assigned string id has `Key` alone.
+An entity with a field named `key` keeps its own property and gets no generated `Key`.
+Typed handler data follows the key type of the target: `Create` and the `Run` id are
+`RecordKey` for a uuid or string entity and `long` for an int one, a `ref` write value or
+query parameter is a `RecordKey` for a non-int target, and an assigned key is the
+required `Id` of the entity's `...Values`.
 
 ## Types and nulls
 
@@ -187,7 +194,7 @@ public sealed class Subscriber : RecordChangeEventSubscriber
 ```
 
 The event view's `Record` is the exact original EventRecord, `Event` is the qualified
-event name, `SourceEntity`/`SourceId` retain source metadata, and `EventName` is a
+event name, `SourceEntity`/`SourceId`/`SourceKey` retain source metadata, and `EventName` is a
 qualified constant. Its checked constructor/`Wrap` rejects the wrong event. Field
 properties are nullable for all six scalar types because event fields can be absent;
 events have no required flag, enum/ref fields or implicit id. `Fields` contains the

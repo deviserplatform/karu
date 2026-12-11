@@ -4,6 +4,7 @@ using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
 using Karu.Data.Records;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using Karu.Model;
 
@@ -309,5 +310,105 @@ internal sealed class MappedBehaviourScenarios
         using (var c = db.Open())
             c.Execute("""UPDATE "Customers" SET "City" = 'Berlin  ' WHERE "CustomerID" = 1""");
         Assert.Equal("""{"id":1,"companyName":"Alfreds Futterkiste","contactName":"Maria Anders","place":{"city":"Berlin  ","country":"Germany"},"customerCode":"ALFKI"}""", Row("Customer", 1));
+    }
+
+    const string SpeedyExpress = "0b9d2f4e-3c1a-4e7b-9a55-6c1f0d2a7b01";
+    const string UnitedPackage = "5e8c7a12-94d3-4b6f-8f20-a3b1c4d5e602";
+    const string FederalShipping = "c4a1e9d0-7b2f-4c38-b6e4-12f8a9d0c303";
+
+    string RowOf(string entity, RecordKey key) => records.Get(E(entity), key) is { } r ? Dump(RecordJson.ToJson(E(entity), r)) : "missing";
+
+    static string CreatedKey(CreateResult r)
+    {
+        Assert.True(r.IsValid, string.Join("; ", r.Errors.Select(e => $"{e.Field}:{e.Code}:{e.Message}")));
+        return Assert.IsType<string>(r.Record!["id"]);
+    }
+
+    /// <summary>"Fixture with uuid and string keys", "String key with a slash and a comma", "Territory references a shipper":
+    /// a list of text keys is in byte order (an uppercase key sorts before a lowercase one), a key with a slash, a comma,
+    /// a plus or a percent sign is got by its text, and a territory shows the shipper it references.</summary>
+    public void Territories_list_in_byte_order_and_get_by_their_text_key()
+    {
+        var territories = Page("Territory", "id");
+        Assert.Equal(3, territories.Total);
+        Assert.Equal(["A+B %", "EU/WEST,2", "NA-EAST"], Names("Territory", "id", territories));
+        Assert.Equal(["NA-EAST", "EU/WEST,2", "A+B %"], Names("Territory", "id", Page("Territory", "id", "desc")));
+
+        Created(records.Create(E("Territory"), Json(new { id = "a/1", description = "Lowercase key" })), expectKey: "a/1");
+        Created(records.Create(E("Territory"), Json(new { id = "Z-9", description = "Last uppercase key" })), expectKey: "Z-9");
+        Assert.Equal(["A+B %", "EU/WEST,2", "NA-EAST", "Z-9", "a/1"], Names("Territory", "id", Page("Territory", "id")));
+
+        Assert.Equal($$$"""{"id":"EU/WEST,2","description":"Western Europe","shipper":{"id":"{{{SpeedyExpress}}}","display":"Speedy Express"}}""",
+            RowOf("Territory", RecordKey.Of("EU/WEST,2")));
+        Assert.Equal($$$"""{"id":"A\u002BB %","description":"Test territory with a plus and a percent sign","shipper":{"id":"{{{FederalShipping}}}","display":"Federal Shipping"}}""",
+            RowOf("Territory", RecordKey.Of("A+B %")));
+        Assert.Equal("missing", RowOf("Territory", RecordKey.Of("eu/west,2")));
+    }
+
+    static string Created(CreateResult r, string expectKey)
+    {
+        var key = CreatedKey(r);
+        Assert.Equal(expectKey, key);
+        return key;
+    }
+
+    /// <summary>"String key with a slash and a comma": create with an assigned key, a duplicate is refused, update changes
+    /// the description and the shipper but not the key, and delete removes the row; a territory without a shipper is allowed.</summary>
+    public void Territory_create_update_and_delete_by_an_assigned_text_key()
+    {
+        var key = RecordKey.Of("N/1,X");
+        Created(records.Create(E("Territory"), Json(new { id = "N/1,X", description = "North one", shipper = UnitedPackage })), "N/1,X");
+        Assert.Equal($$$"""{"id":"N/1,X","description":"North one","shipper":{"id":"{{{UnitedPackage}}}","display":"United Package"}}""", RowOf("Territory", key));
+        Assert.Equal(4, Scalar<int>("SELECT COUNT(*) FROM territories"));
+        Assert.Equal("N/1,X", Scalar<string>("""SELECT "TerritoryCode" FROM territories WHERE shipper_id = '""" + UnitedPackage + "' AND description = 'North one'"));
+
+        var again = records.Create(E("Territory"), Json(new { id = "N/1,X", description = "Again" }));
+        var error = Assert.Single(again.Errors);
+        Assert.Equal(("id", "unique"), (error.Field, error.Code));
+        Assert.Equal(4, Scalar<int>("SELECT COUNT(*) FROM territories"));
+
+        var tooLong = records.Create(E("Territory"), Json(new { id = new string('x', 21), description = "Too long" }));
+        Assert.Equal(("id", "maxLength"), (Assert.Single(tooLong.Errors).Field, Assert.Single(tooLong.Errors).Code));
+
+        Assert.True(records.Update(E("Territory"), key, Json(new { description = "North one, renamed", shipper = SpeedyExpress })).IsValid);
+        Assert.Equal($$$"""{"id":"N/1,X","description":"North one, renamed","shipper":{"id":"{{{SpeedyExpress}}}","display":"Speedy Express"}}""", RowOf("Territory", key));
+        var otherKey = records.Update(E("Territory"), key, Json(new { id = "N/2,X", description = "x" }));
+        Assert.Equal(("id", "readOnly"), (Assert.Single(otherKey.Errors).Field, Assert.Single(otherKey.Errors).Code));
+
+        Assert.Equal(DeleteStatus.Deleted, records.Delete(E("Territory"), key).Status);
+        Assert.Equal("missing", RowOf("Territory", key));
+        Assert.Equal(3, Scalar<int>("SELECT COUNT(*) FROM territories"));
+        Assert.Equal(DeleteStatus.Missing, records.Delete(E("Territory"), key).Status);
+        Assert.Equal(DeleteStatus.Deleted, records.Delete(E("Territory"), RecordKey.Of("A+B %")).Status);
+        Assert.Equal(2, Scalar<int>("SELECT COUNT(*) FROM territories"));
+    }
+
+    /// <summary>"Uuid key with a database default": the three shippers list in lowercase uuid order, a created shipper gets
+    /// its key from the database default (a lowercase uuid), it can be updated, and a shipper a territory references is
+    /// refused on delete while an unreferenced one is removed.</summary>
+    public void A_shipper_gets_a_generated_uuid_key()
+    {
+        var shippers = Page("Shipper", "id");
+        Assert.Equal(3, shippers.Total);
+        Assert.Equal([SpeedyExpress, UnitedPackage, FederalShipping], Names("Shipper", "id", shippers));
+        Assert.Equal($$$"""{"id":"{{{UnitedPackage}}}","companyName":"United Package","phone":null}""", RowOf("Shipper", RecordKey.Of(Guid.Parse(UnitedPackage))));
+
+        var created = CreatedKey(records.Create(E("Shipper"), Json(new { companyName = "Cargo Co", phone = "+31 20 555 0100" })));
+        Assert.True(Guid.TryParse(created, out var guid));
+        Assert.Equal(guid.ToString("D"), created);
+        Assert.Equal(4, Scalar<int>("SELECT COUNT(*) FROM shippers"));
+        var key = RecordKey.Of(guid);
+        Assert.Equal($$$"""{"id":"{{{created}}}","companyName":"Cargo Co","phone":"\u002B31 20 555 0100"}""", RowOf("Shipper", key));
+
+        var sent = records.Create(E("Shipper"), Json(new { id = Guid.NewGuid().ToString("D"), companyName = "Mine" }));
+        Assert.Equal(("id", "readOnly"), (Assert.Single(sent.Errors).Field, Assert.Single(sent.Errors).Code));
+
+        Assert.True(records.Update(E("Shipper"), key, Json(new { companyName = "Cargo Company", phone = (string?)null })).IsValid);
+        Assert.Equal($$$"""{"id":"{{{created}}}","companyName":"Cargo Company","phone":null}""", RowOf("Shipper", key));
+
+        Assert.Equal(DeleteStatus.Referenced, records.Delete(E("Shipper"), RecordKey.Of(Guid.Parse(SpeedyExpress))).Status);
+        Assert.Equal(DeleteStatus.Deleted, records.Delete(E("Shipper"), key).Status);
+        Assert.Equal("missing", RowOf("Shipper", key));
+        Assert.Equal(3, Scalar<int>("SELECT COUNT(*) FROM shippers"));
     }
 }

@@ -16,6 +16,7 @@ internal static class EventEmission
             .AppendLine("    public global::System.String Event => Record.Event;")
             .AppendLine("    public global::System.String SourceEntity => Record.SourceEntity;")
             .AppendLine("    public global::System.Int64 SourceId => Record.SourceId;")
+            .Append(declaration.Fields.Any(f => Projection.Property(f.Name) == "SourceKey") ? "" : "    public global::Karu.Extensions.Sdk.RecordKey SourceKey => Record.SourceKey;\n")
             .Append("    public ").Append(name).AppendLine("(global::Karu.Extensions.Sdk.EventRecord record) {")
             .AppendLine("        global::System.ArgumentNullException.ThrowIfNull(record);")
             .Append("        if (record.Event != EventName) throw new global::System.ArgumentException(")

@@ -12,8 +12,8 @@ Tick each line when its change is archived and merged.
 
 - [x] C1 `add-storage-mapping` — mapped entities, name overrides, schema reader, `karu db verify`
 - [x] C2 `add-platform-schema` — `karu_` tables in their own PostgreSQL schema
-- [ ] C3 `add-db-import` — `karu db import`, `char(n)` trimming
-- [ ] C4 `add-record-keys` — `RecordKey`, int, uuid and string ids, platform `record_key`
+- [x] C3 `add-db-import` — `karu db import`, `char(n)` trimming
+- [x] C4 `add-record-keys` — `RecordKey`, int, uuid and string ids, platform `record_key`
 - [ ] C5 `add-composite-keys` — `key: [...]` on entities nothing references
 
 Run them in this order. C4 may come before C3 if a uuid- or string-keyed database is waiting. Hermes runs one child at a time on

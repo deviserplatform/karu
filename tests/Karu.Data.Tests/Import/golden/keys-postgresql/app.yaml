@@ -1,4 +1,14 @@
 entities:
+  Countries:
+    id: { type: string, assigned: true, max: 2 }
+    fields:
+      name: string?
+
+  Documents:
+    id: uuid
+    fields:
+      title: string?
+
   Gadgets:
     fields:
       label: string?
@@ -13,6 +23,7 @@ entities:
       unitsSold: int?
 
   Regions:
+    id: { type: int, assigned: true }
     fields:
       name: { type: string, required: true, max: 40 }
 

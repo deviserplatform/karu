@@ -55,9 +55,14 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
         data.Select(rq.Select.Select(f => $"{Col(f)} as {f.OutputName}").ToArray());
         foreach (var s in rq.OrderBy)
         {
+            // A string key sorts in byte order on PostgreSQL whatever collation its column has (add-record-keys D9); SQLite's
+            // default text order is already byte order, and int and uuid keys sort natively.
+            var collate = _dialect == KataDialect.PostgreSql && IsStringKey(s.Field.Field) ? " COLLATE \"C\"" : "";
             // SQLite sorts NULL first ascending and last descending; PostgreSQL does the opposite, so say it explicitly.
             if (_dialect == KataDialect.PostgreSql && s.Field.Field.Type != Karu.Metamodel.FieldType.Id)
-                data.OrderByRaw($"[{s.Field.TableAlias}].[{s.Field.Column}] {(s.Descending ? "DESC NULLS LAST" : "NULLS FIRST")}");
+                data.OrderByRaw($"[{s.Field.TableAlias}].[{s.Field.Column}]{collate} {(s.Descending ? "DESC NULLS LAST" : "NULLS FIRST")}");
+            else if (collate.Length > 0)
+                data.OrderByRaw($"[{s.Field.TableAlias}].[{s.Field.Column}]{collate}{(s.Descending ? " DESC" : "")}");
             else if (s.Descending) data.OrderByDesc(Col(s.Field));
             else data.OrderBy(Col(s.Field));
         }
@@ -79,6 +84,14 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
         KataDialect.Sqlite => $"[{alias}].[{column}] IS NOT 1",
         KataDialect.SqlServer => $"([{alias}].[{column}] IS NULL OR [{alias}].[{column}] <> 1)",
         _ => throw new NotSupportedException(dialect.ToString()),
+    };
+
+    /// <summary>True for the id field of a string key and for a reference to one.</summary>
+    private static bool IsStringKey(Karu.Metamodel.FieldDef field) => field.Type switch
+    {
+        Karu.Metamodel.FieldType.Id => field.KeyType == Karu.Metamodel.KeyType.String,
+        Karu.Metamodel.FieldType.Ref => field.Target?.KeyType == Karu.Metamodel.KeyType.String,
+        _ => false,
     };
 
     private static string Col(ResolvedField f) => $"{f.TableAlias}.{f.Column}";

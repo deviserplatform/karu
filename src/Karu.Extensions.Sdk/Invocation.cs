@@ -459,21 +459,37 @@ public abstract class WriteRequest
         }
     }
 
-    /// <summary>Run the custom command <see cref="Command"/> on record <see cref="Id"/> with this input in order.</summary>
+    /// <summary>Run the custom command <see cref="Command"/> on the record with key <see cref="Key"/> with this input in
+    /// order. The id is a JSON number for an integer key and a string otherwise. Read from JSON without the target
+    /// entity's schema, a string that is a canonical uuid gives a uuid key and any other string a string key; a consumer
+    /// that knows the target's key type parses <c>Key.Text</c> with it.</summary>
     public sealed class Run : WriteRequest
     {
         /// <exception cref="ArgumentException">An unqualified command, or an input name that is empty or repeated.</exception>
-        public Run(string command, long id, IReadOnlyList<KeyValuePair<string, JsonElement>> input)
+        public Run(string command, RecordKey key, IReadOnlyList<KeyValuePair<string, JsonElement>> input)
         {
             Command = Qualified(command, nameof(command));
+            ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(input);
-            Id = id;
+            Key = key;
             Input = CopyValues(input, "input", nameof(input));
         }
 
+        /// <exception cref="ArgumentException">An unqualified command, or an input name that is empty or repeated.</exception>
+        public Run(string command, long id, IReadOnlyList<KeyValuePair<string, JsonElement>> input)
+            : this(command, RecordKey.Of(id), input) { }
+
+        /// <summary>As the <see cref="long"/> constructor, for an int id.</summary>
+        public Run(string command, int id, IReadOnlyList<KeyValuePair<string, JsonElement>> input)
+            : this(command, RecordKey.Of((long)id), input) { }
+
         /// <summary>The command's qualified name, e.g. <c>Inventory.AdjustStock</c>.</summary>
         public string Command { get; }
-        public long Id { get; }
+        /// <summary>The key of the record the command runs on.</summary>
+        public RecordKey Key { get; }
+        /// <summary>The key as a <see cref="long"/> for an integer key; throws <see cref="InvalidOperationException"/>
+        /// naming <see cref="Key"/> otherwise.</summary>
+        public long Id => KeyText.AsLong(Key, Command);
         public IReadOnlyList<KeyValuePair<string, JsonElement>> Input { get; }
 
         public override void WriteTo(Utf8JsonWriter writer)
@@ -481,7 +497,7 @@ public abstract class WriteRequest
             ArgumentNullException.ThrowIfNull(writer);
             writer.WriteStartObject();
             writer.WriteString("run", Command);
-            writer.WriteNumber("id", Id);
+            KeyText.WriteKey(writer, "id", Key);
             writer.WritePropertyName("input");
             WriteValues(writer, Input);
             writer.WriteEndObject();
@@ -496,7 +512,7 @@ public abstract class WriteRequest
     {
         if (json.ValueKind != JsonValueKind.Object) throw Bad($"must be a JSON object, not {json.ValueKind}");
         string? create = null, run = null;
-        long? id = null;
+        RecordKey? id = null;
         IReadOnlyList<KeyValuePair<string, JsonElement>>? values = null, input = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in json.EnumerateObject())
@@ -507,7 +523,7 @@ public abstract class WriteRequest
                 case "create": create = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : throw Bad("has a create that is not a string"); break;
                 case "run": run = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : throw Bad("has a run that is not a string"); break;
                 case "id":
-                    id = p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var l) ? l : throw Bad("has an id that is not a JSON integer");
+                    id = KeyText.ReadKey(p.Value) ?? throw Bad("has an id that is not a JSON integer or string");
                     break;
                 case "values": values = ReadValues(p.Value, "a write's values"); break;
                 case "input": input = ReadValues(p.Value, "a write's input"); break;

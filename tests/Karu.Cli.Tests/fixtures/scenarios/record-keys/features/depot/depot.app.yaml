@@ -1,0 +1,32 @@
+# add-record-keys 13.2: a uuid key (Shipper), an assigned string key (Territory, which references Shipper) and an assigned
+# integer key (Region). Territory and Region are chosen by the scenario, so their rows state `id`.
+entities:
+  Shipper:
+    id: uuid
+    fields:
+      name: { type: string, required: true, unique: true, max: 100 }
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      name: { type: string, required: true, max: 100 }
+      shipper: { ref: Shipper }
+      parent: { ref: Territory }
+  Region:
+    id: { type: int, assigned: true }
+    fields:
+      name: { type: string, required: true, max: 100 }
+commands:
+  Rename:
+    on: Territory
+    input: { name: { type: string, required: true, max: 100 } }
+    sets: { name: $input.name }
+  RenameShipper:
+    on: Shipper
+    input: { name: { type: string, required: true, max: 100 } }
+    sets: { name: $input.name }
+permissions:
+  Shipper: { read: [Manager], create: [Manager], update: [Manager], delete: [Manager] }
+  Territory: { read: [Manager], create: [Manager], update: [Manager], delete: [Manager] }
+  Region: { read: [Manager], create: [Manager], update: [Manager], delete: [Manager] }
+  Rename: [Manager]
+  RenameShipper: [Manager]

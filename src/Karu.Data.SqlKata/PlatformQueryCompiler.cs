@@ -75,7 +75,7 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
         });
         if (query.Count) return CompileQuery(q.AsCount());
         q.Select("a.id as assignment_id", "r.id as request_id", "d.qualified_name as definition", "e.qualified_name as entity",
-            "r.record_id", "s.step_name", "r.requested_at", "r.model_commit");
+            "r.record_key", "s.step_name", "r.requested_at", "r.model_commit");
         q.OrderBy("r.requested_at", "a.id");
         var offset = ((long)query.Page - 1) * query.Size;
         // SqlKata's offset is Int32. A valid far-away page is empty, not an overflowing/negative offset or a 500.
@@ -84,12 +84,12 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
         return CompileQuery(q.Limit(query.Size));
     }
 
-    /// <summary>The live target record of an approval request: the key column equals <c>r.record_id</c> and the target's live
+    /// <summary>The live target record of an approval request: the key column, as text, equals <c>r.record_key</c> and the target's live
     /// condition holds (managed: <c>deleted_at IS NULL</c>; mapped: its timestamp or flag column, or none).</summary>
     private global::SqlKata.Query Exists(Karu.Metamodel.EntityDef entity)
     {
         var exists = new global::SqlKata.Query(SqlKataQueryCompiler.Qualified(entity.Schema, entity.Table) + " as b")
-            .Select("b." + entity.Id.Column).WhereColumns("b." + entity.Id.Column, "=", "r.record_id");
+            .Select("b." + entity.Id.Column).WhereRaw(KeyEqualsSql(dialect, entity.Id.Column));
         if (entity.HasDeletedAt) return exists.WhereNull("b.deleted_at");
         var soft = entity.SoftDelete;
         switch (soft.Kind)
@@ -100,6 +100,17 @@ public sealed class PlatformQueryCompiler(KataDialect dialect = KataDialect.Sqli
             default: throw new NotSupportedException(soft.Kind.ToString());
         }
     }
+
+    /// <summary>The key comparison of the pending-approval <c>EXISTS</c> (design D12): the target's key as canonical text equals the
+    /// stored key text. PostgreSQL names the collation so a mapped column of another collation cannot fail; its <c>text</c> cast drops
+    /// the padding of <c>char(n)</c>.</summary>
+    private static string KeyEqualsSql(KataDialect dialect, string column) => dialect switch
+    {
+        KataDialect.PostgreSql => $"CAST([b].[{column}] AS text) COLLATE \"C\" = [r].[record_key]",
+        KataDialect.Sqlite => $"CAST([b].[{column}] AS TEXT) = [r].[record_key]",
+        KataDialect.SqlServer => $"CAST([b].[{column}] AS nvarchar(450)) = [r].[record_key]",
+        _ => throw new NotSupportedException(dialect.ToString()),
+    };
 
     private static void Filter(global::SqlKata.Query query, PlatformTable table, IReadOnlyList<(PlatformColumn Column, object? Value)> conditions)
     {

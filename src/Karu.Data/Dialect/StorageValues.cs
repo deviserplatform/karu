@@ -1,4 +1,5 @@
 using System.Globalization;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Dialect;
@@ -33,8 +34,42 @@ public static class StorageValues
     public static long ToLong(object value) => value switch
     {
         long l => l, int i => i, short s => s,
+        RecordKey k => k.AsInt64(),
         string s => long.Parse(s, NumberStyles.Integer, Inv),
         _ => throw new InvalidCastException($"expected an integer, got {value.GetType().Name}"),
+    };
+
+    /// <summary>A uuid key value as its canonical text (lowercase, hyphenated): a <see cref="Guid"/>, a uuid
+    /// <see cref="RecordKey"/>, or text that is
+    /// already canonical (an uppercase or unhyphenated uuid is refused, so one key has one text).</summary>
+    public static string ToUuidText(object value) => value switch
+    {
+        RecordKey k => ToUuidText(k.AsGuid()),
+        Guid g => g.ToString("D", Inv),
+        string s when Guid.TryParseExact(s, "D", out var g) && g.ToString("D", Inv) == s => s,
+        string s => throw new FormatException($"'{s}' is not a lowercase hyphenated uuid"),
+        _ => throw new InvalidCastException($"expected a uuid, got {value.GetType().Name}"),
+    };
+
+    /// <summary>A uuid key value as a <see cref="Guid"/> (see <see cref="ToUuidText"/> for the accepted forms).</summary>
+    public static Guid ToUuid(object value) => value is Guid g ? g : Guid.ParseExact(ToUuidText(value), "D");
+
+    /// <summary>A string key value: a non-empty string, taken as is.</summary>
+    public static string ToKeyString(object value) => value switch
+    {
+        RecordKey k => k.AsString(),
+        string { Length: > 0 } s => s,
+        string => throw new FormatException("a string key cannot be empty"),
+        _ => throw new InvalidCastException($"expected a string key, got {value.GetType().Name}"),
+    };
+
+    /// <summary>A uuid read from storage as its canonical lowercase text: a <see cref="Guid"/>, or stored text in any case
+    /// (SQLite keeps what was written; the read is lowercase).</summary>
+    public static string FromStoredUuid(object stored) => stored switch
+    {
+        Guid g => g.ToString("D", Inv),
+        string s when Guid.TryParse(s, out var g) => g.ToString("D", Inv),
+        _ => throw new FormatException($"'{stored}' is not a uuid"),
     };
 
     public static decimal ToDecimal(object value) => value switch

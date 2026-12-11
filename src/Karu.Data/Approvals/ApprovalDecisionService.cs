@@ -74,7 +74,7 @@ public sealed class ApprovalDecisionService(IDialectProvider dialect, AppModel m
                 if (comment is null || comment.Length > 2000) throw new ApprovalDecisionException(ApprovalDecisionError.InvalidComment);
                 if (assignment.Status != "Pending" || step.Status != "Active" || request.Status != "Pending")
                     throw new ApprovalDecisionException(ApprovalDecisionError.Conflict);
-                var target = pipeline.Reader.Read(connection, transaction, entity, request.RecordId);
+                var target = pipeline.Reader.Read(connection, transaction, entity, ApprovalStorage.Typed(entity, request.RecordId));
                 if (target is null) throw new ApprovalDecisionException(ApprovalDecisionError.Conflict);
                 var trigger = entity.Field(request.TriggerField);
                 if (trigger is not null && (!target.TryGetValue(trigger.Name, out var state) ||

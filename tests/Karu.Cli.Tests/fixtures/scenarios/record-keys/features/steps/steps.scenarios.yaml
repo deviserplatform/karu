@@ -1,0 +1,31 @@
+# add-record-keys 13.2: update, command, create and delete steps on uuid- and string-keyed records, selected by a unique field
+# (the uuid Shipper) or by the assigned key (Territory). A reference expectation names the target by its unique field or key.
+scenarios:
+  - name: Steps update and command uuid and string keyed records
+    given:
+      Depot.Shipper: [{ name: Speedy }, { name: Slow }]
+      Depot.Territory:
+        - { id: EU/WEST, name: Western Europe, shipper: Speedy }
+        - { id: EU/EAST, name: Eastern Europe, parent: EU/WEST }
+    when:
+      - { update: EU/EAST, entity: Depot.Territory, set: { name: Eastern, shipper: Slow, parent: EU/WEST }, as: { user: manager.dev } }
+      - { command: Depot.Rename, on: EU/WEST, input: { name: Western }, as: { user: manager.dev } }
+      - { command: Depot.RenameShipper, on: Slow, input: { name: Slower }, as: { user: manager.dev } }
+    expect:
+      Depot.Territory:
+        - { id: EU/WEST, name: Western, shipper: Speedy }
+        - { id: EU/EAST, name: Eastern, shipper: Slower, parent: EU/WEST }
+      Depot.Shipper: [{ name: Speedy }, { name: Slower }]
+      count: { Depot.Shipper: 2, Depot.Territory: 2 }
+
+  - name: Steps create and delete uuid and string keyed records
+    given:
+      Depot.Shipper: [{ name: Speedy }]
+    when:
+      - { create: { entity: Depot.Territory, set: { id: EU/NORTH, name: Northern Europe, shipper: Speedy } }, as: { user: manager.dev } }
+      - { create: { entity: Depot.Shipper, set: { name: Fresh } }, as: { user: manager.dev } }
+      - { delete: Fresh, entity: Depot.Shipper, as: { user: manager.dev } }
+    expect:
+      Depot.Territory: [{ id: EU/NORTH, name: Northern Europe, shipper: Speedy }]
+      Depot.Shipper: [{ name: Speedy }]
+      count: { Depot.Shipper: 1, Depot.Territory: 1 }

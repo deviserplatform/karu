@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Karu.Data.Dialect;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Query;
@@ -79,7 +80,7 @@ public static partial class UserFilters
     }
 
     /// <summary>The value typed as <see cref="CondCompare"/> documents: string (string, enum), long (int, ref),
-    /// decimal, bool, DateOnly (date), DateTime (datetime, UTC).</summary>
+    /// decimal, bool, DateOnly (date), DateTime (datetime, UTC); a ref to a uuid or string key is its canonical text.</summary>
     private static bool TryValue(FieldDef field, string text, out object? value, out string expected)
     {
         value = null;
@@ -123,6 +124,13 @@ public static partial class UserFilters
                 expected = "true or false";
                 if (text is not ("true" or "false")) return false;
                 value = text == "true";
+                return true;
+            case FieldType.Ref when field.Target is { KeyType: not KeyType.Int } target:
+                expected = target.KeyType == KeyType.Uuid
+                    ? "a record id, a lowercase hyphenated uuid"
+                    : "a record id, the key text of the record";
+                if (!RecordKey.TryParse(text, target.KeyType == KeyType.Uuid ? RecordKeyPartType.Uuid : RecordKeyPartType.String, out var key)) return false;
+                value = key.Text;
                 return true;
             case FieldType.Ref:
                 expected = "a record id, a whole number of 1 or more";

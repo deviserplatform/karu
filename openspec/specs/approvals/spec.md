@@ -222,6 +222,11 @@ GET /api/approvals/record/{feature}/{entity}/{id} SHALL return {items}: every ap
 - **WHEN** a signed-in caller calls GET /api/approvals/record/catalogue/Brand/<id>
 - **THEN** the response is 200 with `items: []`
 
+#### Scenario: Record with a string key
+- **GIVEN** an approval declared on `Sales.Territory` and a Pending request on territory `EU/WEST`
+- **WHEN** a signed-in caller calls GET /api/approvals/record/sales/Territory/EU%2FWEST
+- **THEN** the response lists that request
+
 ### Requirement: Decidable assignments in the record approvals API
 An assignment's canDecide SHALL be true exactly when GET /api/approvals/pending would list it for the caller: owned, Pending, on an Active step of a Pending request, and currently eligible. Every other assignment, including another user's, MUST have canDecide false.
 
@@ -397,3 +402,17 @@ from their stored roles.
 - **GIVEN** the sample with `--identity oidc`, persisted provider users with Manager and Finance roles, and another provider Manager who creates a product
 - **WHEN** the Manager lists and approves ManagerReview, and the Finance user then lists and approves FinanceReview
 - **THEN** both assignments are listed for their respective users, the product stays Draft after Manager and publishes after Finance, and each decision's audit names its persisted actor with publication attributed to the deciding Finance user
+
+### Requirement: Record keys in My pending approvals
+Each item of GET /api/approvals/pending SHALL carry `recordKey`, the canonical key text of its record, and `recordId`,
+the record's key in its entity's JSON id form (a number for an integer key, a string otherwise).
+
+#### Scenario: Integer key
+- **GIVEN** a pending assignment on Product 7
+- **WHEN** the approver lists pending approvals
+- **THEN** the item has `recordId` 7 (a JSON number) and `recordKey` `"7"`
+
+#### Scenario: String key
+- **GIVEN** a pending assignment on territory `EU/WEST`
+- **WHEN** the approver lists pending approvals
+- **THEN** the item has `recordId` `"EU/WEST"` and `recordKey` `"EU/WEST"`

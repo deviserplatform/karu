@@ -41,15 +41,15 @@ public static class RecordJson
         return result;
     }
 
-    /// <summary><c>{ "id": n, "display": "..." }</c>.</summary>
-    public static Dictionary<string, object?> ToJson(RefValue value) => new() { ["id"] = value.Id, ["display"] = value.Display };
+    /// <summary><c>{ "id": n, "display": "..." }</c>; the id is a number for an integer key and a string otherwise.</summary>
+    public static Dictionary<string, object?> ToJson(RefValue value) => new() { ["id"] = KeyValues.ToJson(value.Id), ["display"] = value.Display };
 
     public static object? Format(FieldDef field, object? value)
     {
         if (value is null) return null;
         return field.Type switch
         {
-            FieldType.Id => Convert.ToInt64(value, Inv),
+            FieldType.Id => field.KeyType == KeyType.Int ? Convert.ToInt64(value, Inv) : Convert.ToString(value, Inv)!,
             FieldType.Int => Convert.ToInt32(value, Inv),
             FieldType.Decimal => ((decimal)value).ToString("F" + field.Scale, Inv),
             FieldType.Bool => (bool)value,

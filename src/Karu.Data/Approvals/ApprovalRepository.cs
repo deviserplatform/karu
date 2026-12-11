@@ -1,15 +1,16 @@
 using System.Data.Common;
 using Karu.Data.Dialect;
 using Karu.Data.Platform;
+using Karu.Extensions.Sdk;
 using C = Karu.Data.Platform.PlatformColumn;
 using T = Karu.Data.Platform.PlatformTable;
 using static Karu.Data.Approvals.ApprovalStorage;
 
 namespace Karu.Data.Approvals;
 
-public sealed record ApprovalRequestCreate(long DefinitionId, long RecordId, string Status, string ModelCommit, long RequestedBy, DateTime RequestedAt, string TriggerField, string TriggerState);
+public sealed record ApprovalRequestCreate(long DefinitionId, RecordKey RecordId, string Status, string ModelCommit, long RequestedBy, DateTime RequestedAt, string TriggerField, string TriggerState);
 public sealed record ApprovalStepCreate(int StepNo, string StepName, string Rule, string ApproverKind, string? ApproverRole);
-public sealed record ApprovalRequest(long Id, long DefinitionId, long RecordId, string Status, string ModelCommit, long RequestedBy, DateTime RequestedAt, DateTime? CompletedAt, string TriggerField, string TriggerState);
+public sealed record ApprovalRequest(long Id, long DefinitionId, RecordKey RecordId, string Status, string ModelCommit, long RequestedBy, DateTime RequestedAt, DateTime? CompletedAt, string TriggerField, string TriggerState);
 public sealed record ApprovalStep(long Id, long RequestId, int StepNo, string StepName, string Rule, string Status, DateTime? ActivatedAt, DateTime? CompletedAt, string ApproverKind, string? ApproverRole,
     string? EscalateAfter = null, string? EscalateRole = null, DateTime? EscalateAt = null, DateTime? EscalatedAt = null);
 public sealed record ApprovalAssignment(long Id, long StepId, long ApproverId, string Status, string? Comment, DateTime? DecidedAt, string Source = "Approver");
@@ -32,7 +33,7 @@ public sealed class ApprovalRepository(IDialectProvider provider)
         var timestamp = Timestamp(provider, request.RequestedAt);
         var id = Insert(provider, connection, transaction, T.ApprovalRequest, new Dictionary<string, object?>
         {
-            ["definition_id"] = request.DefinitionId, ["record_id"] = request.RecordId, ["status"] = "Pending",
+            ["definition_id"] = request.DefinitionId, ["record_key"] = KeyText(request.RecordId), ["status"] = "Pending",
             ["model_commit"] = request.ModelCommit, ["requested_by"] = request.RequestedBy, ["requested_at"] = timestamp,
             ["trigger_field"] = request.TriggerField, ["trigger_state"] = request.TriggerState
         });
@@ -49,11 +50,11 @@ public sealed class ApprovalRepository(IDialectProvider provider)
         One(connection, transaction, T.ApprovalRequest, id) is { } row ? Request(row) : null;
 
     public IReadOnlyList<ApprovalRequest> Requests(DbConnection connection, DbTransaction transaction,
-        long? definitionId = null, long? recordId = null, string? status = null)
+        long? definitionId = null, RecordKey? recordId = null, string? status = null)
     {
         var conditions = new List<(C Column, object? Value)>();
         if (definitionId is not null) conditions.Add((C.DefinitionId, definitionId));
-        if (recordId is not null) conditions.Add((C.RecordId, recordId));
+        if (recordId is not null) conditions.Add((C.RecordId, KeyText(recordId)));
         if (status is not null) conditions.Add((C.Status, status));
         return Array.AsReadOnly(Rows(connection, transaction, T.ApprovalRequest, conditions, [(C.RequestedAt, false), (C.Id, false)]).Select(Request).ToArray());
     }
@@ -185,7 +186,7 @@ public sealed class ApprovalRepository(IDialectProvider provider)
         IReadOnlyList<(C Column, object? Value)> conditions, IReadOnlyList<(C Column, bool Descending)>? order) =>
         Read(provider, connection, transaction, new PlatformQuery(table, PlatformSchema.ColumnsFor(table), OrderBy: order, Conditions: conditions));
 
-    private static ApprovalRequest Request(IDictionary<string, object?> row) => new(Id(row), Id(row, "definition_id"), Id(row, "record_id"),
+    private static ApprovalRequest Request(IDictionary<string, object?> row) => new(Id(row), Id(row, "definition_id"), Key(row, "record_key"),
         Text(row, "status"), Text(row, "model_commit"), Id(row, "requested_by"), Utc(row["requested_at"]!), OptionalTime(row, "completed_at"), Text(row, "trigger_field"), Text(row, "trigger_state"));
     private static ApprovalStep Step(IDictionary<string, object?> row) => new(Id(row), Id(row, "request_id"), checked((int)Id(row, "step_no")),
         Text(row, "step_name"), Text(row, "rule"), Text(row, "status"), OptionalTime(row, "activated_at"), OptionalTime(row, "completed_at"), Text(row, "approver_kind"), row["approver_role"] as string,

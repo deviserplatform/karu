@@ -25,7 +25,7 @@ public sealed class NotificationDocsTests
         }
         foreach (var index in db.Query<string>("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ix_karu_notification%'"))
             Assert.Contains($"`{index} ", section);
-        foreach (var check in new[] { "(entity_type_id IS NULL) = (record_id IS NULL)", "status IN ('Pending','Sent','Failed')", "attempts >= 0",
+        foreach (var check in new[] { "(entity_type_id IS NULL) = (record_key IS NULL)", "status IN ('Pending','Sent','Failed')", "attempts >= 0",
                      "(status = 'Sent') = (sent_at IS NOT NULL)", "status <> 'Pending' OR next_attempt_at IS NOT NULL", "UNIQUE `(notification_id, channel_id)`" })
             Assert.Contains(check, section);
         Assert.Contains("next_attempt_at", section);

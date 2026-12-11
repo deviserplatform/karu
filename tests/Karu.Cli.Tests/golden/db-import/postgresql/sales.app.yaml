@@ -45,3 +45,15 @@ entities:
       unitPrice: { type: decimal, precision: 10, scale: 2 }
       discontinued: bool?
       isDeleted: bool?
+
+  Shippers:
+    id: uuid
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      phone: { type: string, max: 24 }
+
+  Territories:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      description: { type: string, required: true, max: 60 }
+      shipper: Shippers?

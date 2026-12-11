@@ -1,0 +1,51 @@
+entities:
+  Cities:
+    id: { type: string, assigned: true, max: 12 }
+    fields:
+      country: Countries
+
+  Codes:
+    id: { type: int, assigned: true }
+    fields:
+      label: string?
+
+  Countries:
+    id: { type: string, assigned: true, max: 2 }
+    fields:
+      name: string
+
+  Mixed:
+    fields:
+      shipper: Shippers?
+      country: int?
+
+  Notes:
+    id: { type: string, assigned: true, max: 255 }
+    fields:
+      body: string?
+
+  Regions:
+    id: { type: int, assigned: true }
+    fields:
+      name: string?
+
+  Shippers:
+    id: uuid
+    fields:
+      companyName: string
+      phone: { type: string, max: 24 }
+
+  Territories:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      description: string
+      shipper: Shippers?
+
+  Tokens:
+    id: { type: uuid, assigned: true }
+    fields:
+      label: string?
+
+  Vaults:
+    id: uuid
+    fields: {}

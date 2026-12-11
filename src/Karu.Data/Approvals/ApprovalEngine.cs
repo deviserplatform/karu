@@ -17,7 +17,7 @@ internal sealed class ApprovalEngine(ApprovalRepository repository, ApprovalAudi
     /// <summary>Create Pending request and ordered Waiting snapshots, skip false conditions, then activate at most one
     /// step. Starting requires a persisted initiating actor and the exact resolved model commit. Resolver invocation
     /// reads this target through the same transaction, fills readable calculations, and uses the existing extension channel.</summary>
-    public long Activate(SaveScope scope, ApprovalDef definition, EntityDef entity, long recordId,
+    public long Activate(SaveScope scope, ApprovalDef definition, EntityDef entity, RecordKey recordId,
         Action<SaveScope, ApprovalRequest, ApprovalCompletionDef, string?> completion)
     {
         var actor = scope.InitiatingActor ?? throw new ApprovalUnavailableException(null, null, missingInitiator: true);
@@ -76,7 +76,7 @@ internal sealed class ApprovalEngine(ApprovalRepository repository, ApprovalAudi
         if (!repository.DecideAssignment(scope.Connection, scope.Transaction, assignment.Id, decision, comment, at))
             throw new InvalidOperationException("Approval assignment is no longer pending.");
         Append(scope, request.Id, assignment.Id, "Decided", assignment.ApproverId, "User", comment);
-        Notify(scope, definition, entity, request.RecordId, ApprovalNotificationEvent.Decided, active.StepName, null, request.RequestedBy);
+        Notify(scope, definition, entity, ApprovalStorage.Typed(entity, request.RecordId), ApprovalNotificationEvent.Decided, active.StepName, null, request.RequestedBy);
         if (decision == "Rejected")
         {
             if (!repository.TransitionStep(scope.Connection, scope.Transaction, active.Id, "Active", "Cancelled", at) ||
@@ -105,21 +105,21 @@ internal sealed class ApprovalEngine(ApprovalRepository repository, ApprovalAudi
         {
             if (!passedActive) { if (next.Id == active.Id) passedActive = true; continue; }
             var defStep = definition.Steps[next.StepNo - 1];
-            if (defStep.When is not null && !Matches(scope, entity, request.RecordId, defStep.When))
+            if (defStep.When is not null && !Matches(scope, entity, ApprovalStorage.Typed(entity, request.RecordId), defStep.When))
             {
                 if (!repository.TransitionStep(scope.Connection, scope.Transaction, next.Id, "Waiting", "Skipped", at))
                     throw new InvalidOperationException("Approval step transition conflicted during progression.");
                 Append(scope, request.Id, null, "StepSkipped", scope.InitiatingActor?.Id, "System", null);
                 continue;
             }
-            var users = ResolveUsers(scope, defStep, entity, request.RecordId);
+            var users = ResolveUsers(scope, defStep, entity, ApprovalStorage.Typed(entity, request.RecordId));
             var needed = Required(defStep.Rule, users.Count);
             if (users.Count == 0 || needed > users.Count)
                 throw new ApprovalUnavailableException(definition.QualifiedName, defStep.Name);
             ActivateStep(scope, next.Id, defStep, at);
             foreach (var user in users) repository.AddAssignment(scope.Connection, scope.Transaction, next.Id, user.Id);
             Append(scope, request.Id, null, "StepActivated", scope.InitiatingActor?.Id, "System", null);
-            Notify(scope, definition, entity, request.RecordId, ApprovalNotificationEvent.Requested, defStep.Name, users, request.RequestedBy);
+            Notify(scope, definition, entity, ApprovalStorage.Typed(entity, request.RecordId), ApprovalNotificationEvent.Requested, defStep.Name, users, request.RequestedBy);
             return;
         }
         if (!repository.TransitionRequest(scope.Connection, scope.Transaction, request.Id, "Pending", "Approved", at))
@@ -178,7 +178,7 @@ internal sealed class ApprovalEngine(ApprovalRepository repository, ApprovalAudi
         _ => throw new ArgumentOutOfRangeException(nameof(rule))
     };
 
-    private IReadOnlyList<PlatformUser> ResolveUsers(SaveScope scope, ApprovalStepDef step, EntityDef entity, long recordId)
+    private IReadOnlyList<PlatformUser> ResolveUsers(SaveScope scope, ApprovalStepDef step, EntityDef entity, RecordKey recordId)
     {
         if (step.Approver.Kind == ApprovalApproverKind.Role)
             return FindRoleUsers(scope, step.Approver.Name);
@@ -208,9 +208,9 @@ internal sealed class ApprovalEngine(ApprovalRepository repository, ApprovalAudi
     private static IReadOnlyList<PlatformUser> FindRoleUsers(SaveScope scope, string role) =>
         scope.Pipeline.ApprovalUsers?.ForRole(role, scope.Pipeline.ApproverDirectory!, scope.Connection, scope.Transaction) ?? [];
 
-    private bool Matches(SaveScope scope, EntityDef entity, long id, ConditionDef condition)
+    private bool Matches(SaveScope scope, EntityDef entity, RecordKey id, ConditionDef condition)
     {
-        var q = scope.Pipeline.Dialect.QueryCompiler.Compile(QueryResolver.Matching(scope.Pipeline.Model, entity, [id], condition, scope.Pipeline.Dialect.Values));
+        var q = scope.Pipeline.Dialect.QueryCompiler.Compile(QueryResolver.MatchingKeys(scope.Pipeline.Model, entity, [id], condition, scope.Pipeline.Dialect.Values));
         return scope.Connection.ExecuteScalar<long>(q.Count.Sql, q.Count.Parameters, scope.Transaction) != 0;
     }
 
@@ -221,13 +221,13 @@ internal sealed class ApprovalEngine(ApprovalRepository repository, ApprovalAudi
         var request = repository.GetRequest(scope.Connection, scope.Transaction, requestId)!;
         callback(scope.AsTrustedPlatform(requestId), request, approved ? definition.OnApproved : definition.OnRejected, comment);
         Append(scope, requestId, null, "Completed", scope.InitiatingActor?.Id, "System", comment);
-        Notify(scope, definition, entity, request.RecordId, ApprovalNotificationEvent.Completed, null, null, request.RequestedBy);
+        Notify(scope, definition, entity, ApprovalStorage.Typed(entity, request.RecordId), ApprovalNotificationEvent.Completed, null, null, request.RequestedBy);
     }
 
     /// <summary>add-notifications D7: fires the rules of <paramref name="definition"/> for <paramref name="notificationEvent"/>
     /// whose step filter is empty or equals <paramref name="step"/> (null for <c>completed</c>, which takes none). The record
     /// is read in this transaction now (stored values only); a standalone service (no notification service) fires nothing.</summary>
-    internal static void Notify(SaveScope scope, ApprovalDef definition, EntityDef entity, long recordId,
+    internal static void Notify(SaveScope scope, ApprovalDef definition, EntityDef entity, RecordKey recordId,
         ApprovalNotificationEvent notificationEvent, string? step, IReadOnlyList<PlatformUser>? approvers, long requesterId)
     {
         if (scope.Pipeline.Notifications is not { } notifications) return;

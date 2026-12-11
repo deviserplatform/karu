@@ -54,10 +54,10 @@ another feature.
 - **THEN** loading fails with an error at `AllProducts` saying a reference must name an entity, and `AllProducts` is a query
 
 ### Requirement: Reference storage
-A reference field SHALL be stored in the column `<field in snake_case>_id`, holding the target's id, with a
-foreign key to the target table's `id`. The column MUST be nullable unless the field is required. A declared
-field whose column name equals a reference column MUST be a storage-collision error. A reference to the entity
-itself MUST be allowed.
+A reference field SHALL be stored in the column `<field in snake_case>_id`, holding the target's key, with a
+foreign key to the target table's key column. The column type MUST follow the target's key type. The column MUST be
+nullable unless the field is required. A declared field whose column name equals a reference column MUST be a
+storage-collision error. A reference to the entity itself MUST be allowed.
 
 #### Scenario: Brand column
 - **WHEN** the metamodel is built for the pilot model
@@ -73,10 +73,16 @@ itself MUST be allowed.
 - **WHEN** the model is loaded and migrated
 - **THEN** loading succeeds and a category can reference another category
 
+#### Scenario: Reference to a uuid key
+- **GIVEN** a managed entity `Parcel` with `shipper: { ref: Shipper }` and `Shipper` declaring `id: uuid`
+- **WHEN** the migration is generated
+- **THEN** column `shipper_id` is `uuid` on PostgreSQL and `TEXT` on SQLite, referencing the `Shipper` table
+
 ### Requirement: Reference values on write
-A create request SHALL give a reference as the target's id, a JSON integer. The server MUST check that the id
-belongs to a live record of the target entity and otherwise report a 422 error on the field with code
-`reference`, collected together with all other field errors.
+A create request SHALL give a reference as the target's key: a JSON integer for an integer key, a JSON string in
+canonical form for a uuid or string key. The server MUST check that the key belongs to a live record of the target
+entity and otherwise report a 422 error on the field with code `reference`, collected together with all other field
+errors.
 
 #### Scenario: Unknown brand
 - **GIVEN** no brand with id 999
@@ -92,9 +98,15 @@ belongs to a live record of the target entity and otherwise report a 422 error o
 - **WHEN** a client posts a product with `brand` `"Lumina"`
 - **THEN** the response is 422 with code `type` on `brand`
 
+#### Scenario: Reference to a uuid key
+- **GIVEN** a shipper with uuid key `<u>` and entity `Territory` with `shipper: { ref: Shipper }`
+- **WHEN** a client posts a territory with `shipper` `"<u>"`, and another with `shipper` 5
+- **THEN** the first is created with that shipper, and the second is 422 with code `type` on `shipper`
+
 ### Requirement: Reference values on read
-Every response that returns a reference field directly SHALL encode it as `{ "id": <number>, "display": <string> }`,
-where `display` is the display text of the target record, or as `null` when no record is referenced.
+Every response that returns a reference field directly SHALL encode it as `{ "id": <key>, "display": <string> }`, where
+`id` is the target's key in its JSON form (a number for an integer key, a string otherwise) and `display` is the display
+text of the target record, or as `null` when no record is referenced.
 
 #### Scenario: Product with brand
 - **GIVEN** a product whose brand is the brand `Lumina` with id 3
@@ -105,6 +117,11 @@ where `display` is the display text of the target record, or as `null` when no r
 - **GIVEN** a category `Televisions` with no parent
 - **WHEN** categories are listed
 - **THEN** its `parent` is `null`
+
+#### Scenario: Territory with a uuid shipper
+- **GIVEN** a territory whose shipper `Speedy Express` has uuid key `<u>`
+- **WHEN** the territory is read
+- **THEN** its `shipper` is `{ "id": "<u>", "display": "Speedy Express" }`
 
 ### Requirement: Display text convention
 The display text of a record SHALL be the value of its field `name` when the entity declares a string field

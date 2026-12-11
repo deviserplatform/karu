@@ -1,7 +1,9 @@
 using System.Data.Common;
 using Dapper;
+using Karu.Data.Approvals;
 using Karu.Data.Dialect;
 using Karu.Data.Platform;
+using Karu.Extensions.Sdk;
 using C = Karu.Data.Platform.PlatformColumn;
 using T = Karu.Data.Platform.PlatformTable;
 using static Karu.Data.Approvals.ApprovalStorage;
@@ -27,7 +29,7 @@ public static class AuditActorKinds
 
 /// <summary>One audited write of one record. <c>Entity</c> is the qualified entity name registered in <c>karu_entity_type</c>;
 /// <c>Command</c> is the qualified command name snapshot (required for <c>Command</c>); <c>OccurredAt</c> must be UTC.</summary>
-public sealed record AuditEntry(string Entity, long RecordId, string Action, string? Command, string ActorKind, long? ActorId,
+public sealed record AuditEntry(string Entity, RecordKey RecordId, string Action, string? Command, string ActorKind, long? ActorId,
     long? CauseEntryId, string ModelCommit, DateTime OccurredAt);
 
 /// <summary>One changed field; values are the API JSON text (null for empty). Field names of value objects are per part (<c>billing.city</c>).</summary>
@@ -51,7 +53,7 @@ public sealed class AuditTrailWriter(IDialectProvider provider)
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(changes);
         if (string.IsNullOrEmpty(entry.Entity)) throw new ArgumentException("Audit entity is required.", nameof(entry));
-        if (entry.RecordId < 1) throw new ArgumentException("Audit record id must be positive.", nameof(entry));
+        if (entry.RecordId is null) throw new ArgumentException("Audit record key is required.", nameof(entry));
         if (!Actions.Contains(entry.Action)) throw new ArgumentException("Unknown audit action.", nameof(entry));
         if (entry.Action == AuditActions.Command && string.IsNullOrEmpty(entry.Command))
             throw new ArgumentException("Command audit entries require a command name.", nameof(entry));
@@ -81,7 +83,7 @@ public sealed class AuditTrailWriter(IDialectProvider provider)
         var entityTypeId = ResolveEntityType(connection, transaction, entry.Entity);
         var entryId = Insert(provider, connection, transaction, T.AuditEntry, new Dictionary<string, object?>
         {
-            ["entity_type_id"] = entityTypeId, ["record_id"] = entry.RecordId, ["action"] = entry.Action,
+            ["entity_type_id"] = entityTypeId, ["record_key"] = ApprovalStorage.KeyText(entry.RecordId), ["action"] = entry.Action,
             ["command_name"] = entry.Command, ["actor_kind"] = entry.ActorKind, ["actor_id"] = entry.ActorId,
             ["cause_entry_id"] = entry.CauseEntryId, ["model_commit"] = entry.ModelCommit, ["occurred_at"] = occurredAt
         });
@@ -95,21 +97,21 @@ public sealed class AuditTrailWriter(IDialectProvider provider)
 
     /// <summary>Entries of one record oldest first (by id), each with its changes in insertion order. Throws
     /// <see cref="InvalidOperationException"/> when the entity type is not registered.</summary>
-    public IReadOnlyList<AuditRecord> ReadForRecord(DbConnection connection, DbTransaction? transaction, string entity, long recordId)
+    public IReadOnlyList<AuditRecord> ReadForRecord(DbConnection connection, DbTransaction? transaction, string entity, RecordKey recordId)
     {
         ArgumentNullException.ThrowIfNull(connection);
         if (transaction is not null) CheckScope(connection, transaction);
         if (string.IsNullOrEmpty(entity)) throw new ArgumentException("Audit entity is required.", nameof(entity));
         var entityTypeId = ResolveEntityType(connection, transaction, entity);
         var entries = Query(connection, transaction, new PlatformQuery(T.AuditEntry, PlatformSchema.ColumnsFor(T.AuditEntry), null, null,
-            [(C.Id, false)], null, [(C.EntityTypeId, entityTypeId), (C.RecordId, recordId)]));
+            [(C.Id, false)], null, [(C.EntityTypeId, entityTypeId), (C.RecordId, ApprovalStorage.KeyText(recordId))]));
         var result = new List<AuditRecord>(entries.Count);
         foreach (var row in entries)
         {
             var id = Id(row);
             var changes = Query(connection, transaction, new PlatformQuery(T.AuditChange, PlatformSchema.ColumnsFor(T.AuditChange), C.EntryId, id, [(C.Id, false)]))
                 .Select(change => new AuditChange(Text(change, "field_name"), change["old_value"] as string, change["new_value"] as string)).ToArray();
-            result.Add(new AuditRecord(id, new AuditEntry(entity, Id(row, "record_id"), Text(row, "action"), row["command_name"] as string,
+            result.Add(new AuditRecord(id, new AuditEntry(entity, recordId, Text(row, "action"), row["command_name"] as string,
                 Text(row, "actor_kind"), Optional(row, "actor_id"), Optional(row, "cause_entry_id"), Text(row, "model_commit"), Utc(row["occurred_at"]!)),
                 Array.AsReadOnly(changes)));
         }

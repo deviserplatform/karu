@@ -108,6 +108,7 @@ public sealed class RecordByIdApiTests : IDisposable
     [InlineData("0")]
     [InlineData("-1")]
     [InlineData("1.5")]
+    [InlineData("007")]
     public async Task Id_that_is_not_a_positive_number_is_404(string id)
     {
         var (status, body) = await Get($"/api/data/catalogue/Product/{id}");

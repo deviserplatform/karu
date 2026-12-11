@@ -182,9 +182,9 @@ export class DetailTemplate {
    * PUT body); `_readOnly` also names read-only collections, which are no field. A record without it changes nothing.
    */
   private fieldsOf(r: Rec | null): FieldMeta[] {
-    const fields = this.page().fields ?? [];
     const names = r?._readOnly;
-    return names?.length ? fields.map((f) => (names.includes(f.field) && !f.readOnly ? { ...f, readOnly: true } : f)) : fields;
+    // An assigned key (`key: true`) is an input only on create; on an existing record it is read-only.
+    return (this.page().fields ?? []).map((f) => (f.key || names?.includes(f.field)) && !f.readOnly ? { ...f, readOnly: true } : f);
   }
 
   private url = (id: string) => `${this.page().dataEndpoint}/${encodeURIComponent(id)}`;

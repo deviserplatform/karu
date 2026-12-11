@@ -75,14 +75,25 @@ export class FormTemplate {
       fg.markAllAsTouched();
       return;
     }
-    this.http.post(this.page().dataEndpoint, { ...createPayload(this.page().fields ?? [], fg), ...childPayload(this.children(), fg) }).subscribe({
-      next: () => this.back(),
+    const body = { ...createPayload(this.page().fields ?? [], fg), ...childPayload(this.children(), fg) };
+    this.http.post(this.page().dataEndpoint, body).subscribe({
+      next: () => this.afterCreate(body),
       error: (e: HttpErrorResponse) => {
         const { byCollection, rest } = splitCollectionErrors(this.children(), e.error?.errors ?? [{ field: null, message: e.message }]);
         this.collectionErrors.set(byCollection);
         this.formErrors.set(applyServerErrors(fg, rest));
       },
     });
+  }
+
+  /** A form with an assigned key (`key: true`) opens the new record's detail page; any other form returns to the list. */
+  private afterCreate(body: Record<string, unknown>) {
+    const keyField = (this.page().fields ?? []).find((f) => f.key);
+    const entity = this.page().entity;
+    const detail = keyField && entity ? this.md.meta()?.pages.find((p) => p.template === 'detail' && p.entity === entity) : undefined;
+    const key = keyField ? body[keyField.field] : undefined;
+    if (detail && key !== undefined && key !== null) this.router.navigateByUrl('/' + detail.route.replace(':id', encodeURIComponent(String(key))));
+    else this.back();
   }
 
   protected back() {

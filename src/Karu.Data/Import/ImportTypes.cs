@@ -134,8 +134,25 @@ public static partial class ImportTypes
         }
     }
 
+    /// <summary>Largest length given to a string key whose column declares none (add-record-keys design D15).</summary>
+    public const int DefaultStringKeyMax = 255;
+
+    /// <summary>True when <paramref name="column"/> can hold a key of <paramref name="keyType"/> (<c>int</c>, <c>uuid</c> or
+    /// <c>string</c>): an integer column, a uuid column or a text column.</summary>
+    internal static bool HoldsKey(SchemaColumn column, string keyType, string dialect) => keyType switch
+    {
+        ImportKeyTypes.Uuid => column.Family == TypeFamily.Uuid,
+        ImportKeyTypes.String => column.Family == TypeFamily.Text,
+        _ => IsInteger(column, dialect),
+    };
+
     /// <summary>The physical <c>type:</c> of an id or reference column: the native integer type (<c>smallint</c>,
-    /// <c>integer</c>, <c>bigint</c>) on PostgreSQL, null on SQLite (D5).</summary>
-    public static string? KeyPhysicalType(SchemaColumn column, string dialect) =>
-        dialect == PostgreSql ? column.NativeType.Trim() : null;
+    /// <c>integer</c>, <c>bigint</c>) on PostgreSQL and null on SQLite (D5); null for a uuid column; the declared text of a
+    /// fixed-length character column (<c>char(2)</c>) on both dialects, null for other text columns.</summary>
+    public static string? KeyPhysicalType(SchemaColumn column, string dialect) => column.Family switch
+    {
+        TypeFamily.Uuid => null,
+        TypeFamily.Text => FixedCharRegex().IsMatch(column.NativeType.Trim()) ? column.NativeType.Trim() : null,
+        _ => dialect == PostgreSql ? column.NativeType.Trim() : null,
+    };
 }

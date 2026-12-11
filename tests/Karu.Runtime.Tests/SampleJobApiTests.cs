@@ -133,7 +133,7 @@ internal static class SampleJobCases
         // "Job command": one entry per Active product, action Command, actor kind System, no user.
         Assert.Equal(2, h.Count($"SELECT count(*) {Audit}"));
         Assert.Equal(2, h.Count($"SELECT count(*) {Audit} AND e.action = 'Command' AND e.actor_kind = 'System' AND e.actor_id IS NULL"));
-        Assert.Equal(2, h.Count($"SELECT count(DISTINCT e.record_id) {Audit} AND e.record_id IN ({a}, {b})"));
-        Assert.Equal(0, h.Count($"SELECT count(*) {Audit} AND e.record_id = {c}"));
+        Assert.Equal(2, h.Count($"SELECT count(DISTINCT e.record_key) {Audit} AND e.record_key IN ('{a}', '{b}')"));
+        Assert.Equal(0, h.Count($"SELECT count(*) {Audit} AND e.record_key = '{c}'"));
     }
 }

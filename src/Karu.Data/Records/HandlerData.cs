@@ -45,9 +45,11 @@ internal sealed class HandlerData(SaveScope scope, ContractDef contract) : IHand
 
     public HandlerQueryResult Query(string query, IReadOnlyDictionary<string, object?>? parameters = null, int page = 1, int size = 100)
         => Guard(() => QueryCore(query, parameters, page, size));
-    public long Create(string entity, IReadOnlyDictionary<string, object?> values) => Guard(() => CreateCore(entity, values));
+    public RecordKey Create(string entity, IReadOnlyDictionary<string, object?> values) => Guard(() => CreateCore(entity, values));
+    public void Run(string command, RecordKey key, IReadOnlyDictionary<string, object?>? input = null)
+        => Guard(() => { RunCore(command, key, input); return true; });
     public void Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null)
-        => Guard(() => { RunCore(command, id, input); return true; });
+        => Run(command, RecordKey.Of(id), input);
 
     HandlerQueryResult QueryCore(string query, IReadOnlyDictionary<string, object?>? parameters = null, int page = 1, int size = 100)
     {
@@ -69,12 +71,12 @@ internal sealed class HandlerData(SaveScope scope, ContractDef contract) : IHand
         {
             var values = Pipeline.Reader.ToQueryRow(compiled, row);
             if (!values.TryGetValue("id", out var id)) { Fail("Handler data queries must select id."); return null!; }
-            var rowId = Convert.ToInt64(id, CultureInfo.InvariantCulture);
-            var record = Pipeline.Reader.Read(scope.Connection, scope.Transaction, entity, rowId)!;
+            var rowKey = KeyValues.KeyOf(entity.Key, id!);
+            var record = Pipeline.Reader.Read(scope.Connection, scope.Transaction, entity, rowKey)!;
             // An aggregate root's row carries its live children (add-handler-child-collections).
             foreach (var collection in entity.Children)
                 record[collection.Name] = new ChildRecords(Pipeline.Aggregates.ChildOf(collection),
-                    Pipeline.Aggregates.Read(scope.Connection, scope.Transaction, collection, rowId));
+                    Pipeline.Aggregates.Read(scope.Connection, scope.Transaction, collection, rowKey));
             rows.Add(Pipeline.Calculations.ForRules(entity, record, new Dictionary<string, object?>()));
         }
         return new(rows, total);
@@ -84,13 +86,17 @@ internal sealed class HandlerData(SaveScope scope, ContractDef contract) : IHand
     {
         DateTime date => date.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
         DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        RecordRef reference => reference.Id.ToString(CultureInfo.InvariantCulture),
+        RecordRef reference => reference.Key.Text,
+        RecordKey key => key.Text,
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
     };
 
     static object? Normalize(object? value) => value switch
     {
-        RecordRef reference => reference.Id,
+        RecordRef reference => Normalize(reference.Key),
+        // An integer key stays a JSON number; any other key is its text.
+        RecordKey { Types: [RecordKeyPartType.Integer] } key => (long)key.Parts[0],
+        RecordKey key => key.Text,
         Karu.Extensions.Sdk.ValueRecord parts => Normalize(parts.ToDictionary()),
         IReadOnlyDictionary<string, object?> map => map.ToDictionary(pair => pair.Key, pair => Normalize(pair.Value)),
         string => value,
@@ -99,22 +105,23 @@ internal sealed class HandlerData(SaveScope scope, ContractDef contract) : IHand
         _ => value
     };
 
-    long CreateCore(string entity, IReadOnlyDictionary<string, object?> values)
+    RecordKey CreateCore(string entity, IReadOnlyDictionary<string, object?> values)
     {
         var name = Require(entity, contract.Data?.Creates);
         var definition = Pipeline.Model.FindEntity(name);
-        if (definition is null || definition.OwnerField is not null) { Fail($"'{name}' is not a root entity."); return 0; }
+        if (definition is null || definition.OwnerField is not null) { Fail($"'{name}' is not a root entity."); return null!; }
         var result = Pipeline.Create(Nested(), definition, JsonSerializer.SerializeToElement(Normalize(values)));
         Check(result);
-        return result.Id!.Value;
+        return result.Id!;
     }
 
-    void RunCore(string command, long id, IReadOnlyDictionary<string, object?>? input = null)
+    void RunCore(string command, RecordKey key, IReadOnlyDictionary<string, object?>? input = null)
     {
         var name = Require(command, contract.Data?.Commands);
         var definition = Pipeline.Model.Commands.FirstOrDefault(c => c.QualifiedName == name);
         if (definition is null || definition.Kind != CommandKind.Custom) { Fail($"'{name}' is not a custom command."); return; }
-        Check(Pipeline.Run(Nested(), definition, id, JsonSerializer.SerializeToElement(Normalize(input ?? new Dictionary<string, object?>()))));
+        // The pipeline parses the key again as the command entity's key type: a key from the wire is typed by guessing.
+        Check(Pipeline.Run(Nested(), definition, key, JsonSerializer.SerializeToElement(Normalize(input ?? new Dictionary<string, object?>()))));
     }
 
     void Check(WriteOutcome result)

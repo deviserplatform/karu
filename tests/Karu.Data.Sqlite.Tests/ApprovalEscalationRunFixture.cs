@@ -170,7 +170,7 @@ internal sealed class ApprovalEscalationRunFixture : IDisposable, IApproverDirec
     public void InstallInsertFailure(long recordId)
     {
         using var c = Open();
-        c.Execute($"CREATE TRIGGER fail_notification BEFORE INSERT ON karu_notification WHEN NEW.record_id = {recordId} BEGIN SELECT RAISE(ABORT,'private injected notification'); END;");
+        c.Execute($"CREATE TRIGGER fail_notification BEFORE INSERT ON karu_notification WHEN NEW.record_key = '{recordId}' BEGIN SELECT RAISE(ABORT,'private injected notification'); END;");
     }
 
     public void RemoveInsertFailure()

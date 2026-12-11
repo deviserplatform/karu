@@ -1,4 +1,5 @@
 using System.Globalization;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 using Karu.Model.Diagnostics;
 using Karu.Model.Yaml;
@@ -7,7 +8,8 @@ namespace Karu.Model.Rules;
 
 /// <summary>The field a path ends in: its type, for enums its values, and whether the field is required (filled by
 /// <see cref="QueryRules.ResolvePath"/>; the view rules read it to know whether <c>isNull</c> is offered).</summary>
-readonly record struct Terminal(FieldType Type, IReadOnlyList<string> Values, bool Required = false, string? Target = null);
+readonly record struct Terminal(FieldType Type, IReadOnlyList<string> Values, bool Required = false, string? Target = null,
+    KeyType KeyType = KeyType.Int);
 
 /// <summary>A declared query parameter as the conditions see it: the name, its type (<c>null</c> for <c>ref</c> or for a
 /// declaration that is itself invalid), the qualified entity a <c>ref</c> parameter takes, whether it is required and the
@@ -130,7 +132,7 @@ static class QueryRules
             var fields = current.Fields;
             if (seg == "id" && fields?.KeyOf("id") == null)
             {
-                if (last) return new Terminal(FieldType.Id, []);
+                if (last) return new Terminal(FieldType.Id, [], KeyType: KeyDeclaration.Read(current.Body)?.Type ?? KeyType.Int);
                 diags.Add(Diagnostic.Error(node, code ?? Codes.PathNotReference,
                     $"{ctx} uses '{node.Value}', but 'id' is not a reference, so it has no field '{segs[i + 1]}'"));
                 return null;
@@ -345,7 +347,7 @@ static class QueryRules
             }
             return new CondCompare(path, op, new ParamRef(p.Name));
         }
-        var fits = p.Type is { } pt && t.Type == pt || p is { Type: FieldType.Int } && t.Type == FieldType.Id;
+        var fits = p.Type is { } pt && t.Type == pt || p is { Type: FieldType.Int } && t.Type == FieldType.Id && t.KeyType == KeyType.Int;
         if (!fits)
         {
             var shown = t.Type == FieldType.Ref ? $"refers to {t.Target}" : $"is of type {TypeName(t.Type)}";
@@ -389,6 +391,11 @@ static class QueryRules
         {
             case FieldType.String when isText: return v.Value;
             case FieldType.Enum when isText && t.Values.Contains(v.Value): return v.Value;
+            case FieldType.Id when t.KeyType != KeyType.Int:
+                // A uuid or string id takes its canonical text (RecordKey), put in quotes in YAML.
+                if (isText && RecordKey.TryParse(v.Value, t.KeyType == KeyType.Uuid ? RecordKeyPartType.Uuid : RecordKeyPartType.String, out _))
+                    return v.Value;
+                break;
             case FieldType.Int or FieldType.Id when j.Type == Newtonsoft.Json.Linq.JTokenType.Integer: return (long)j;
             case FieldType.Decimal when j.Type is Newtonsoft.Json.Linq.JTokenType.Integer or Newtonsoft.Json.Linq.JTokenType.Float
                 && decimal.TryParse(v.Value, NumberStyles.Float, inv, out var d): return d;
@@ -405,7 +412,7 @@ static class QueryRules
                   (s != null ? $"; did you mean '{s}'?" : "");
         }
         else
-            msg = $"{ctx} compares '{path}' with {shown}, but '{path}' is of type {TypeName(t.Type)} and needs {Expected(t.Type)}";
+            msg = $"{ctx} compares '{path}' with {shown}, but '{path}' is of type {TypeName(t.Type)} and needs {Expected(t)}";
         Report(diags, v, Codes.ConditionValue, msg);
         return null;
     }
@@ -416,8 +423,10 @@ static class QueryRules
         _ => t.ToString().ToLowerInvariant(),
     };
 
-    static string Expected(FieldType t) => t switch
+    static string Expected(Terminal terminal) => terminal.Type switch
     {
+        FieldType.Id when terminal.KeyType == KeyType.Uuid => "a uuid in lowercase, such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301 (in quotes)",
+        FieldType.Id when terminal.KeyType == KeyType.String => "text (put numbers in quotes)",
         FieldType.String => "text (put numbers and true/false in quotes)",
         FieldType.Int or FieldType.Id => "a whole number",
         FieldType.Decimal => "a number",

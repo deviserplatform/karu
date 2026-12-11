@@ -171,7 +171,7 @@ internal sealed class ApprovalEscalationRunFixture : IDisposable, IApproverDirec
     public void InstallInsertFailure(long recordId)
     {
         using var c = Open();
-        c.Execute($"CREATE FUNCTION fail_notification_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.record_id = {recordId} THEN RAISE EXCEPTION 'private injected notification'; END IF; RETURN NEW; END; $$; " +
+        c.Execute($"CREATE FUNCTION fail_notification_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.record_key = '{recordId}' THEN RAISE EXCEPTION 'private injected notification'; END IF; RETURN NEW; END; $$; " +
             "CREATE TRIGGER fail_notification BEFORE INSERT ON karu_notification FOR EACH ROW EXECUTE FUNCTION fail_notification_fn();");
     }
 

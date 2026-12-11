@@ -44,3 +44,12 @@ A request with a stored key and other inputs or another caller MUST answer 409 `
 - **GIVEN** a `Checkout` with `requestKey: k1` refused because the cart is empty
 - **WHEN** the owner adds a line and runs `Checkout` with `requestKey: k1`
 - **THEN** the checkout runs and creates the order
+
+### Requirement: Requests keyed by the record key
+A stored command request SHALL identify its record by the record's canonical key, so idempotent commands work on
+records with integer, uuid and string keys alike.
+
+#### Scenario: Idempotent command on a string-keyed record
+- **GIVEN** an idempotent command `Close` on `Sales.Territory` with input `requestKey`
+- **WHEN** its caller runs `Close` on territory `EU/WEST` with `requestKey: k1` twice
+- **THEN** both answers are 200, the handler ran once, and one command request holds record key `EU/WEST`

@@ -20,8 +20,9 @@ public sealed class FakeJobContext : JobContext
     readonly IReadOnlyList<string> _queries;
     readonly IReadOnlyList<string> _commands;
     readonly Dictionary<string, JobRow[]> _rows = new(StringComparer.Ordinal);
-    readonly Dictionary<string, Func<long, IReadOnlyDictionary<string, object?>?, JobCommandResult>> _answers = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Func<RecordKey, IReadOnlyDictionary<string, object?>?, JobCommandResult>> _answers = new(StringComparer.Ordinal);
     readonly List<(string Command, long Id, IReadOnlyDictionary<string, object?>? Input)> _calls = [];
+    readonly List<(string Command, RecordKey Key, IReadOnlyDictionary<string, object?>? Input)> _keyCalls = [];
     readonly List<(string Query, int Page, int Size)> _queryCalls = [];
     DateTime _clock = DefaultClock;
 
@@ -64,15 +65,21 @@ public sealed class FakeJobContext : JobContext
 
     public override CancellationToken CancellationToken => Cancellation;
 
-    /// <summary>The commands the job ran, in order, with the id and the input it gave (null when none). A command whose
-    /// name is not listed throws before it is recorded.</summary>
+    /// <summary>The commands the job ran on integer-keyed records, in order, with the id and the input it gave (null when
+    /// none). A command whose name is not listed throws before it is recorded. <see cref="KeyCalls"/> holds every run.</summary>
     public IReadOnlyList<(string Command, long Id, IReadOnlyDictionary<string, object?>? Input)> Calls => _calls;
+
+    /// <summary>Every command the job ran, in order, with the key of the record (an integer, uuid or string key) and the
+    /// input it gave (null when none).</summary>
+    public IReadOnlyList<(string Command, RecordKey Key, IReadOnlyDictionary<string, object?>? Input)> KeyCalls => _keyCalls;
 
     /// <summary>The query pages the job read, in order (name, page, size); a refused call (unlisted name, bad paging) is not recorded.</summary>
     public IReadOnlyList<(string Query, int Page, int Size)> QueryCalls => _queryCalls;
 
     /// <summary>Sets the canned rows of a listed query. Each row is a dictionary of path to value; the entry <c>id</c>
-    /// (a <see cref="long"/> or <see cref="int"/>) is the record id (rows without one are numbered from 1), the other
+    /// (a <see cref="long"/>, <see cref="int"/>, <see cref="Guid"/> or <see cref="RecordKey"/>; give a string key as
+    /// <c>RecordKey.Of("EU/WEST")</c>) is the
+    /// record key (rows without one are numbered from 1), the other
     /// entries are the values in the order given (the types of <see cref="JobRow"/>). An unlisted name throws
     /// <see cref="JobUsageException"/>.</summary>
     public FakeJobContext OnQuery(string query, params IReadOnlyDictionary<string, object?>[] rows)
@@ -82,16 +89,18 @@ public sealed class FakeJobContext : JobContext
         for (var i = 0; i < rows.Length; i++)
         {
             var row = rows[i] ?? throw new ArgumentNullException(nameof(rows), $"Row {i} is null.");
-            var id = (long)(i + 1);
+            var id = RecordKey.Of(i + 1);
             var values = new List<KeyValuePair<string, object?>>();
             foreach (var pair in row)
             {
                 if (pair.Key == "id")
                     id = pair.Value switch
                     {
-                        long l => l,
-                        int n => n,
-                        _ => throw new ArgumentException($"The id of row {i} must be a long or an int.", nameof(rows)),
+                        long l => RecordKey.Of(l),
+                        int n => RecordKey.Of(n),
+                        Guid g => RecordKey.Of(g),
+                        RecordKey k => k,
+                        _ => throw new ArgumentException($"The id of row {i} must be a long, an int, a Guid or a RecordKey.", nameof(rows)),
                     };
                 else values.Add(pair);
             }
@@ -112,9 +121,21 @@ public sealed class FakeJobContext : JobContext
 
     /// <summary>Sets the answer of a listed command: called with the id and the input of each run (the result replaces
     /// the default <see cref="JobCommandResult.Success"/>), for example a refusal
-    /// <c>new JobCommandResult(JobCommandStatus.Invalid, [new JobFieldError("price", "min", "...")])</c>. An unlisted
-    /// name throws <see cref="JobUsageException"/>.</summary>
+    /// <c>new JobCommandResult(JobCommandStatus.Invalid, [new JobFieldError("price", "min", "...")])</c>. A run on a record
+    /// whose key is not an integer throws <see cref="InvalidCastException"/>: use the <see cref="RecordKey"/> overload. An
+    /// unlisted name throws <see cref="JobUsageException"/>.</summary>
     public FakeJobContext OnRun(string command, Func<long, IReadOnlyDictionary<string, object?>?, JobCommandResult> answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        RequireListed(command, JobNameKind.Command);
+        _answers[command] = (key, input) => answer(key.AsInt64(), input);
+        return this;
+    }
+
+    /// <summary>As <see cref="OnRun(string, Func{long, IReadOnlyDictionary{string, object?}?, JobCommandResult})"/>, with the
+    /// key of the record (an integer, uuid or string key). It has its own name because a lambda would be ambiguous between
+    /// the two <c>OnRun</c> delegate types.</summary>
+    public FakeJobContext OnRunKey(string command, Func<RecordKey, IReadOnlyDictionary<string, object?>?, JobCommandResult> answer)
     {
         ArgumentNullException.ThrowIfNull(answer);
         RequireListed(command, JobNameKind.Command);
@@ -132,11 +153,16 @@ public sealed class FakeJobContext : JobContext
         return new JobQueryPage(slice, all.Length, page, size);
     }
 
-    public override JobCommandResult Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null)
+    public override JobCommandResult Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null) =>
+        Run(command, RecordKey.Of(id), input);
+
+    public override JobCommandResult Run(string command, RecordKey key, IReadOnlyDictionary<string, object?>? input = null)
     {
+        ArgumentNullException.ThrowIfNull(key);
         RequireListed(command, JobNameKind.Command);
-        _calls.Add((command, id, input));
-        return _answers.TryGetValue(command, out var answer) ? answer(id, input) : JobCommandResult.Success();
+        _keyCalls.Add((command, key, input));
+        if (key.Types is [RecordKeyPartType.Integer]) _calls.Add((command, (long)key.Parts[0], input));
+        return _answers.TryGetValue(command, out var answer) ? answer(key, input) : JobCommandResult.Success();
     }
 
     void RequireListed(string name, JobNameKind kind)

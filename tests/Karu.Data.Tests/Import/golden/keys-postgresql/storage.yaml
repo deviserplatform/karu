@@ -1,5 +1,17 @@
 dialect: postgresql
 entities:
+  Countries:
+    mode: mapped
+    table: countries
+    id: { column: code, type: character(2) }
+    columns:
+      name: name
+  Documents:
+    mode: mapped
+    table: documents
+    id: { column: doc_id, generate: default }
+    columns:
+      title: title
   Gadgets:
     mode: mapped
     table: gadgets
@@ -27,7 +39,6 @@ entities:
     id: { column: region_id, type: integer }
     columns:
       name: name
-    readOnly: true
   Stock:
     mode: mapped
     table: stock

@@ -33,6 +33,15 @@ public static class AlterDiff
         var q = entity.QualifiedName;
         var table = entity.Table;
 
+        // add-record-keys D5: a change of the id (type, assignment, max) is never generated.
+        if (old.Columns.FirstOrDefault(c => c.FieldType == "id" && c.Name == entity.Id.Name) is { } oldId)
+        {
+            var key = entity.Key;
+            var (oldKey, newKey) = (Describe(oldId.Key, oldId.Assigned, oldId.Max),
+                Describe(ModelSnapshot.KeyText(key.Type), key.Source == KeySource.Declared && key.Assigned, key.Source == KeySource.Declared ? key.MaxLength : null));
+            if (oldKey != newKey) return new(null, [], [], [IdChange(q, oldKey, newKey)]);
+        }
+
         var oldOwner = old.Columns.FirstOrDefault(c => c.Owner);
         var newOwner = entity.OwnerField;
         if (oldOwner is null && newOwner is not null)
@@ -73,6 +82,12 @@ public static class AlterDiff
             }
         }
         var newNames = newFields.Select(f => f.Name).ToHashSet();
+        var keyRefusals = (from f in newFields
+                           where f.Type == FieldType.Ref
+                           join o in oldFields on f.Name equals o.Name
+                           where o.Type == FieldType.Ref && o.Target!.KeyType != f.Target!.KeyType
+                           select IdChange($"{q}.{f.Name}", ModelSnapshot.KeyText(o.Target!.KeyType), ModelSnapshot.KeyText(f.Target!.KeyType))).ToList();
+        if (keyRefusals.Count > 0) return new(null, [], [], keyRefusals);
 
         // D5 step 1: match by name, then by an applicable renamedFrom hint.
         var match = new Dictionary<FieldDef, FieldDef>(ReferenceEqualityComparer.Instance);
@@ -216,6 +231,20 @@ public static class AlterDiff
         return candidates;
     }
 
+    /// <summary>The key text of a snapshot id column in the D5 refusal: the type, then <c>(assigned, max 20)</c> when the
+    /// key is assigned or has a maximum, e.g. <c>int</c>, <c>uuid</c>, <c>string (assigned, max 20)</c>.</summary>
+    public static string Describe(string? key, bool assigned, int? max)
+    {
+        var modifiers = new List<string>();
+        if (assigned) modifiers.Add("assigned");
+        if (max is { } m) modifiers.Add($"max {m}");
+        return (key ?? "int") + (modifiers.Count == 0 ? "" : $" ({string.Join(", ", modifiers)})");
+    }
+
+    /// <summary>The D5 refusal of a changed id (<paramref name="entity"/> is the entity, or <c>Entity.field</c> for a reference column).</summary>
+    public static string IdChange(string entity, string old, string @new) =>
+        $"Changing the id of {entity} ({old} to {@new}) needs a reviewed data migration; Karu does not generate it.";
+
     /// <summary>The D9 warning for a dropped and an added field of the same storage type without a hint.</summary>
     public static string PossibleRename(string entity, string dropped, string added) =>
         $"{entity}.{dropped} removed and {added} added: if this is a rename, add `renamedFrom: {dropped}` to {added}, " +
@@ -237,11 +266,12 @@ public static class AlterDiff
         ArgumentNullException.ThrowIfNull(snapshot);
         var type = ParseType(column.FieldType);
         var isRef = type == FieldType.Ref;
+        var keyType = ModelSnapshot.ParseKey(column.Key);
         var target = isRef && column.References is { } refTable
             ? (snapshot.Tables.FirstOrDefault(t => t.Table == refTable) is { } inSnapshot
-                ? new ReferenceTarget(inSnapshot.Entity, refTable)
+                ? new ReferenceTarget(inSnapshot.Entity, refTable, KeyType: keyType)
                 // A target that is not in the snapshot is a mapped table: take it from the current model (D14).
-                : currentTargets?.FirstOrDefault(t => t.Table == refTable) ?? new ReferenceTarget(refTable, refTable))
+                : (currentTargets?.FirstOrDefault(t => t.Table == refTable) ?? new ReferenceTarget(refTable, refTable)) with { KeyType = keyType })
             : null;
         var storage = isRef ? Naming.ReferenceColumn(column.Name)
             : string.Join("_", column.Name.Split('.').Select(Naming.Column));

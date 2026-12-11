@@ -15,7 +15,10 @@ export interface PendingItem {
   definition: string;
   /** Qualified entity name, e.g. `Catalogue.Product`. */
   entity: string;
-  recordId: number;
+  /** The record's id as a number or string; an older runtime sends only this. */
+  recordId: number | string;
+  /** The record's key as text, for the detail link; absent on an older runtime (use `recordId`). */
+  recordKey?: string;
   stepName: string;
   requestedAt: string;
   modelCommit: string;

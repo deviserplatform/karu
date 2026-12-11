@@ -42,21 +42,41 @@ public sealed record CreateWrite : SubscriberWrite
     public IReadOnlyDictionary<string, object?> Values { get; }
 }
 
-/// <summary>Run the custom command <see cref="Command"/> on record <see cref="Id"/> of its entity, with these input values
-/// (in order; empty when the command has no input).</summary>
+/// <summary>Run the custom command <see cref="Command"/> on the record with key <see cref="Key"/> of its entity, with these
+/// input values (in order; empty when the command has no input).</summary>
 public sealed record RunWrite : SubscriberWrite
 {
-    public RunWrite(string Command, long Id, IReadOnlyDictionary<string, object?>? Input = null)
+    public RunWrite(string Command, RecordKey Key, IReadOnlyDictionary<string, object?>? Input = null)
     {
+        ArgumentNullException.ThrowIfNull(Key);
         this.Command = Name(Command, "run", nameof(Command));
-        this.Id = Id;
+        this.Key = Key;
         this.Input = Copy(Input, nameof(Input));
     }
 
+    /// <summary>Run on an integer-keyed record (an int id has its own constructor, so it is not ambiguous).</summary>
+    public RunWrite(string Command, int Id, IReadOnlyDictionary<string, object?>? Input = null)
+        : this(Command, RecordKey.Of((long)Id), Input) { }
+
+    /// <summary>Run on an integer-keyed record.</summary>
+    public RunWrite(string Command, long Id, IReadOnlyDictionary<string, object?>? Input = null)
+        : this(Command, RecordKey.Of(Id), Input) { }
+
     /// <summary>The command, e.g. <c>AdjustStock</c> or <c>Inventory.AdjustStock</c>.</summary>
     public string Command { get; }
-    public long Id { get; }
+    /// <summary>The key of the record the command runs on.</summary>
+    public RecordKey Key { get; }
+    /// <summary>The key as a <see cref="long"/> for an integer key; throws <see cref="InvalidOperationException"/> naming
+    /// <see cref="Key"/> for a uuid or string key.</summary>
+    public long Id => KeyText.AsLong(Key, Command);
     public IReadOnlyDictionary<string, object?> Input { get; }
+
+    protected override bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Command = ").Append(Command).Append(", ").Append(Key.Types is [RecordKeyPartType.Integer] ? "Id = " : "Key = ")
+            .Append(Key.Text).Append(", Input = ").Append(Input);
+        return true;
+    }
 }
 
 /// <summary>
@@ -83,6 +103,16 @@ public sealed class SubscriberResult
     /// refusal.</summary>
     public SubscriberResult Run(string command, long id, IReadOnlyDictionary<string, object?>? input = null) =>
         Append(new RunWrite(command, id, input));
+
+    /// <summary>As the <see cref="long"/> overload, for an int id (an overload of its own, so that an int argument is not
+    /// ambiguous between the <see cref="long"/> and <see cref="RecordKey"/> overloads).</summary>
+    public SubscriberResult Run(string command, int id, IReadOnlyDictionary<string, object?>? input = null) =>
+        Append(new RunWrite(command, RecordKey.Of((long)id), input));
+
+    /// <summary>A new valid result with a command run appended on the record with this key (an integer, uuid or string
+    /// key). Throws <see cref="InvalidOperationException"/> on a refusal.</summary>
+    public SubscriberResult Run(string command, RecordKey key, IReadOnlyDictionary<string, object?>? input = null) =>
+        Append(new RunWrite(command, key, input));
 
     /// <summary>A refusal with this message: the whole request is rolled back and answers 422 <c>subscriber</c>.</summary>
     public static SubscriberResult Fail(string message)

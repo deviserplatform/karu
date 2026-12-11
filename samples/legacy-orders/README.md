@@ -1,6 +1,6 @@
 # legacy-orders
 
-A sample of Karu on a database it did not create. Seven entities are mapped to the tables and the view of an existing order system (mixed-case names, narrow keys, a flag and a timestamp for deleted rows, a view). Karu never creates or changes those tables, and the sample has no `migrations/` folder. The guide page is [Existing databases](../../docs/guide/build/existing-databases.md).
+A sample of Karu on a database it did not create. Nine entities are mapped to the tables and the view of an existing order system (mixed-case names, narrow keys, uuid and text keys, a flag and a timestamp for deleted rows, a view). Karu never creates or changes those tables, and the sample has no `migrations/` folder. The guide page is [Existing databases](../../docs/guide/build/existing-databases.md).
 
 | Entity | Table | What it shows |
 |---|---|---|
@@ -10,6 +10,8 @@ A sample of Karu on a database it did not create. Seven entities are mapped to t
 | `Product` | `products` | Flag soft delete (`is_deleted`; a null flag counts as live) |
 | `Order` | `Orders` | Timestamp soft delete (`CancelledAt`, `timestamp` without time zone) |
 | `OrderItem` | `order_items` | A plain root with references to `Order` and `Product`, `delete: hard` |
+| `Shipper` | `shippers` | A uuid key filled by a column default (`id: uuid`, `generate: default`), `delete: hard` |
+| `Territory` | `territories` | A text key the client assigns (`id: { type: string, assigned: true, max: 20 }`; the rows have keys such as `EU/WEST,2` and `A+B %`), a reference to `Shipper`, `delete: hard` |
 | `ProductSales` | `product_sales` | A view, `readOnly`, keyed by `product_id` |
 
 The model is `app.yaml`, `features/sales/sales.app.yaml` and `infra/storage/sales.yaml` (the storage file). `fixtures/sqlite.sql` and `fixtures/postgresql.sql` build the same tables and rows on each dialect; they stand in for the legacy database.
@@ -52,6 +54,16 @@ curl -s -b /tmp/clerk.jar -X POST -H 'Content-Type: application/json' -d '{"firs
 ```
 
 The list shows the three live orders (order 4 is cancelled, so its `CancelledAt` is set), with each customer and employee shown by name. The delete answers `405` (`deleteDisabled`: customers cannot be deleted) and the create answers `{"errors":[{"field":null,"code":"readOnlyEntity","message":"Employee is read-only."}]}`.
+
+A territory is keyed by its code, which the client sends on create and escapes in a URL (`/` is `%2F`, `,` is `%2C`). A shipper's key is a uuid the database makes:
+
+```bash
+curl -s -b /tmp/clerk.jar 'http://localhost:5181/api/data/sales/Territory/EU%2FWEST%2C2'
+curl -s -b /tmp/clerk.jar -X POST -H 'Content-Type: application/json' -d '{"id":"N/1,X","description":"North one"}' http://localhost:5181/api/data/sales/Territory
+curl -s -b /tmp/clerk.jar -X POST -H 'Content-Type: application/json' -d '{"companyName":"Cargo Co"}' http://localhost:5181/api/data/sales/Shipper
+```
+
+The first answers the territory with its shipper's key and name (`{"id":"EU/WEST,2","description":"Western Europe","shipper":{"id":"0b9d2f4e-3c1a-4e7b-9a55-6c1f0d2a7b01","display":"Speedy Express"},...}`); the second creates `N/1,X` (201), and sending it again answers 422 `unique` ("Territory N/1,X already exists."); the third answers 201 with a new lowercase uuid as `id`.
 
 `karu migrate samples/legacy-orders` says `database is up to date` and writes nothing: Karu owns none of these tables.
 

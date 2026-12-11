@@ -41,6 +41,11 @@ export interface FieldMeta {
    * body leaves it out.
    */
   readOnly?: boolean;
+  /**
+   * Form and detail fields: the entity's assigned key (the `id` field). An input when creating a record, read-only when
+   * the record exists. Absent on today's runtime.
+   */
+  key?: boolean;
 }
 /** A user filter of a list page: a field (path) with its operators. */
 export interface FilterMeta extends FieldMeta {
@@ -89,7 +94,7 @@ export interface StateFieldMeta {
  * Absent (today's runtime) means: no action buttons, editing stays enabled.
  */
 export interface RecordBase {
-  id: number;
+  id: number | string;
   _actions?: string[];
   _readOnly?: string[];
 }

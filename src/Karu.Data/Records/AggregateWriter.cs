@@ -6,6 +6,7 @@ using Dapper;
 using Karu.Data.Audit;
 using Karu.Data.Dialect;
 using Karu.Data.Query;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Records;
@@ -21,13 +22,13 @@ internal sealed record AggregateSubmission(JsonElement RootBody, IReadOnlyDictio
 }
 
 /// <summary>One validated item of a submitted collection.</summary>
-internal sealed class ChildItem(int index, long? id, Dictionary<string, object?> values)
+internal sealed class ChildItem(int index, RecordKey? id, Dictionary<string, object?> values)
 {
     /// <summary>Position in the submitted array.</summary>
     public int Index { get; } = index;
 
     /// <summary>The id of the live child this item updates; null for an item that creates one.</summary>
-    public long? Id { get; } = id;
+    public RecordKey? Id { get; } = id;
 
     /// <summary>The validated values by field name (a value field as a <see cref="ValueRecord"/> or null).</summary>
     public Dictionary<string, object?> Values { get; } = values;
@@ -55,10 +56,10 @@ internal sealed class CollectionPlan(ChildCollectionDef collection, EntityDef ch
     public List<ChildItem> Items { get; } = [];
 
     /// <summary>The ids of the live children of the stored root, in id order (empty on create).</summary>
-    public List<long> ExistingIds { get; } = [];
+    public List<RecordKey> ExistingIds { get; } = [];
 
     /// <summary>The live children the submitted array leaves out; they are soft-deleted.</summary>
-    public List<long> Removed { get; } = [];
+    public List<RecordKey> Removed { get; } = [];
 }
 
 /// <summary>The collections a root write carries; <see cref="Empty"/> when it carries none (nothing to do).</summary>
@@ -123,7 +124,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// <remarks>Snapshots (add-reference-snapshot D3): a new item, or one whose reference differs from the stored item's,
     /// gets the snapshot values of that reference (one read per reference and collection), or the values trusted code
     /// sent; a stored item that keeps its reference carries its stored values in <see cref="ChildItem.Kept"/>.</remarks>
-    public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, long? rootId, List<FieldError> errors,
+    public AggregatePlan Validate(SaveScope scope, EntityDef root, AggregateSubmission submission, RecordKey? rootId, List<FieldError> errors,
         IReadOnlySet<string>? optional = null, List<FieldError>? unavailable = null, bool trusted = false)
     {
         trusted |= scope.PlatformOrigin is not null;
@@ -146,9 +147,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             var existing = cp.ExistingIds.ToHashSet();
             // The stored items, to tell which references an item changes (add-reference-snapshot D3, D6).
             var storedItems = rootId is { } r && SavePipeline.NeedsBefore(child)
-                ? Read(scope.Connection, scope.Transaction, collection, r).ToDictionary(x => Convert.ToInt64(x[child.Id.Name], Inv))
+                ? Read(scope.Connection, scope.Transaction, collection, r).ToDictionary(x => KeyValues.KeyOf(child.Key, x[child.Id.Name]!))
                 : null;
-            var seen = new HashSet<long>();
+            var seen = new HashSet<RecordKey>();
             var fields = child.Fields.Where(f => f != child.OwnerField).ToList();
             var keyField = collection.Key is { } keyName ? child.Field(keyName) : null;
             var keys = new Dictionary<object, int>();
@@ -157,7 +158,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             {
                 var path = $"{collection.Name}[{index}]";
                 var itemErrors = new List<FieldError>();
-                long? itemId = null;
+                RecordKey? itemId = null;
                 var body = item;
                 if (item.ValueKind != JsonValueKind.Object)
                 {
@@ -168,13 +169,13 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 if (rootId is not null && item.TryGetProperty(IdKey, out var idJson) && idJson.ValueKind != JsonValueKind.Null)
                 {
                     body = Without(item, IdKey);
-                    if (idJson.ValueKind != JsonValueKind.Number || !idJson.TryGetInt64(out var parsed) || parsed <= 0)
-                        itemErrors.Add(new(IdKey, "type", "Id must be the id of a record (a whole number)."));
+                    if (!KeyValues.TryRead(idJson, child.Key, out var parsed))
+                        itemErrors.Add(new(IdKey, "type", $"Id must be the id of a record ({KindText(child.Key.Type)})."));
                     else if (!existing.Contains(parsed))
                         itemErrors.Add(new(IdKey, "notFound",
-                            $"{child.Label.Text} {parsed.ToString(Inv)} is not one of this {root.Label.Text}'s {collection.Label.Text}."));
+                            $"{child.Label.Text} {parsed.Text} is not one of this {root.Label.Text}'s {collection.Label.Text}."));
                     else if (!seen.Add(parsed))
-                        itemErrors.Add(new(IdKey, "duplicateChild", $"{child.Label.Text} {parsed.ToString(Inv)} is listed twice."));
+                        itemErrors.Add(new(IdKey, "duplicateChild", $"{child.Label.Text} {parsed.Text} is listed twice."));
                     else itemId = parsed;
                 }
                 else if (rootId is not null && item.TryGetProperty(IdKey, out _)) body = Without(item, IdKey);
@@ -262,11 +263,11 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
         foreach (var reference in child.Fields.Where(f => f.Type == FieldType.Ref && cp.Items.Any(i => i.Copy.Contains(f))))
         {
             var items = cp.Items.Where(i => i.Copy.Contains(reference)).ToList();
-            var ids = items.Select(i => SavePipeline.RefId(i.Values.GetValueOrDefault(reference.Name))).OfType<long>().Distinct().ToList();
+            var ids = items.Select(i => SavePipeline.RefKey(reference, i.Values.GetValueOrDefault(reference.Name))).OfType<RecordKey>().Distinct().ToList();
             var read = pipeline.Snapshots.Read(scope.Connection, scope.Transaction, child, reference, ids);
             foreach (var item in items)
             {
-                var copied = SavePipeline.RefId(item.Values.GetValueOrDefault(reference.Name)) is { } id ? read.GetValueOrDefault(id) : null;
+                var copied = SavePipeline.RefKey(reference, item.Values.GetValueOrDefault(reference.Name)) is { } id ? read.GetValueOrDefault(id) : null;
                 foreach (var s in SnapshotReader.Of(child, reference))
                     item.Values[s.Name] = item.Trusted.TryGetValue(s.Name, out var given) ? given : copied?.GetValueOrDefault(s.Name);
             }
@@ -288,11 +289,11 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             item.Stored = pipeline.Expand(child, item.Values);
             if (!RecordCalculations.HasStored(child) && child.Rules.Count == 0) continue;
 
-            var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [child.Id.Name] = item.Id };
+            var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [child.Id.Name] = item.Id is { } itemKey ? KeyValues.Raw(child.Key, itemKey) : null };
             foreach (var (name, value) in item.Values) proposed[name] = value;
             foreach (var (name, value) in item.Kept) proposed[name] = value;
             foreach (var field in child.Fields.Where(f => f.Type == FieldType.Ref && f != child.OwnerField))
-                if (proposed.TryGetValue(field.Name, out var value) && value is long refId)
+                if (proposed.TryGetValue(field.Name, out var value) && value is not RefValue && SavePipeline.RefKey(field, value) is { } refId)
                 {
                     var target = Target(field);
                     proposed[field.Name] = new RefValue(refId, pipeline.Reader.Display(scope.Connection, scope.Transaction, target, refId));
@@ -320,7 +321,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// </summary>
     /// <param name="audit">When not null (audit is on), receives one <see cref="ChildAudit"/> per child written: omitted
     /// children as <c>Deleted</c>, updated ones with changes (an unchanged child gets none), new ones as <c>Created</c>.</param>
-    public IReadOnlyList<FieldError>? Write(SaveScope scope, AggregatePlan plan, long rootId, List<ChildAudit>? audit = null)
+    public IReadOnlyList<FieldError>? Write(SaveScope scope, AggregatePlan plan, RecordKey rootId, List<ChildAudit>? audit = null)
     {
         if (plan.Collections.Count == 0) return null;
         var (connection, tx) = (scope.Connection, scope.Transaction);
@@ -341,12 +342,12 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             foreach (var item in cp.Items.Where(i => i.Id is not null))
             {
                 if (item.Stored.Count == 0) continue;
-                var before = audit is null ? null : pipeline.Reader.Read(connection, tx, child, item.Id!.Value);
-                var update = Dialect.Writes.Update(child, item.Id!.Value, item.Stored);
+                var before = audit is null ? null : pipeline.Reader.Read(connection, tx, child, item.Id!);
+                var update = Dialect.Writes.Update(child, item.Id!, item.Stored);
                 if (!TryWrite(child, () => connection.Execute(update.Sql, RecordReader.Params(update), tx), out _, out var field))
                     return [Unique(cp, item, field!)];
                 if (audit is not null && pipeline.Audits.ForChange(child, before, item.Stored) is { Count: > 0 } changes)
-                    audit.Add(new ChildAudit(child, item.Id!.Value, AuditActions.Updated, changes));
+                    audit.Add(new ChildAudit(child, item.Id!, AuditActions.Updated, changes));
             }
             foreach (var item in cp.Items.Where(i => i.Id is null))
             {
@@ -357,7 +358,8 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 var insert = Dialect.Writes.Insert(child, values);
                 if (!TryWrite(child, () => connection.ExecuteScalar(insert.Sql, RecordReader.Params(insert), tx), out var newId, out var field))
                     return [Unique(cp, item, field!)];
-                audit?.Add(new ChildAudit(child, Convert.ToInt64(newId, Inv), AuditActions.Created, pipeline.Audits.ForCreate(child, item.Stored)));
+                audit?.Add(new ChildAudit(child, KeyValues.KeyOf(child.Key,
+                    child.Key.Type == KeyType.Int ? Convert.ToInt64(newId, Inv) : Dialect.Values.FromDb(child.Id, newId)!), AuditActions.Created, pipeline.Audits.ForCreate(child, item.Stored)));
             }
         }
         return null;
@@ -371,7 +373,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// item or collection error already collected for it (the array cannot be unchanged). A collection absent from the
     /// body is not in the plan and never refused.
     /// </summary>
-    public FieldError? ReadOnlyRefusal(SaveScope scope, EntityDef root, long rootId, AggregatePlan plan,
+    public FieldError? ReadOnlyRefusal(SaveScope scope, EntityDef root, RecordKey rootId, AggregatePlan plan,
         IReadOnlyList<FieldError> errors)
     {
         foreach (var cp in plan.Collections)
@@ -389,19 +391,19 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
         return null;
     }
 
-    private bool ItemsChanged(SaveScope scope, CollectionPlan cp, long rootId)
+    private bool ItemsChanged(SaveScope scope, CollectionPlan cp, RecordKey rootId)
     {
         var stored = Read(scope.Connection, scope.Transaction, cp.Collection, rootId)
-            .ToDictionary(r => Convert.ToInt64(r[cp.Child.Id.Name], Inv));
+            .ToDictionary(r => KeyValues.KeyOf(cp.Child.Key, r[cp.Child.Id.Name]!));
         var writable = cp.Child.Fields.Where(f => !f.IsPlatform && !f.IsComputed && !f.ReadOnly).ToList();
         foreach (var item in cp.Items)
         {
-            if (!stored.TryGetValue(item.Id!.Value, out var record)) return true;
+            if (!stored.TryGetValue(item.Id!, out var record)) return true;
             var was = new Dictionary<string, object?>(StringComparer.Ordinal);
             var now = new Dictionary<string, object?>(StringComparer.Ordinal);
             foreach (var field in writable)
             {
-                was[field.Name] = record.TryGetValue(field.Name, out var v) ? (v is RefValue r ? r.Id : v) : null;
+                was[field.Name] = record.TryGetValue(field.Name, out var v) ? (v is RefValue r ? KeyValues.ToJson(r.Id) : v) : null;
                 now[field.Name] = item.Values.TryGetValue(field.Name, out var w) ? w : null;
             }
             var (a, b) = (pipeline.Expand(cp.Child, was), pipeline.Expand(cp.Child, now));
@@ -412,7 +414,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
 
     /// <summary>Removes one child row by its own delete strategy (add-storage-mapping D10): soft (the platform column, or the
     /// mapped timestamp or flag column) with <paramref name="deletedAt"/>, or a hard DELETE.</summary>
-    private void DeleteRow(SaveScope scope, EntityDef child, long id, DateTime deletedAt)
+    private void DeleteRow(SaveScope scope, EntityDef child, RecordKey id, DateTime deletedAt)
     {
         var sql = child.HasDeletedAt || child.SoftDelete.IsSoft
             ? Dialect.Writes.SoftDelete(child, id, pipeline.SoftDeleteValue(child, deletedAt))
@@ -423,9 +425,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// <summary>The cascade of a root delete (D5): every live child of every collection of <paramref name="root"/> gets
     /// <paramref name="deletedAt"/>, the root's own value, after the root row (a hard delete runs it before the root row);
     /// children already deleted are untouched. Each child uses its own strategy and column.</summary>
-    public List<(EntityDef Entity, long Id)> Cascade(SaveScope scope, EntityDef root, long rootId, DateTime deletedAt)
+    public List<(EntityDef Entity, RecordKey Id)> Cascade(SaveScope scope, EntityDef root, RecordKey rootId, DateTime deletedAt)
     {
-        var deleted = new List<(EntityDef, long)>();
+        var deleted = new List<(EntityDef, RecordKey)>();
         foreach (var collection in root.Children)
         {
             var child = ChildOf(collection);
@@ -441,7 +443,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// <summary>The live children of the root <paramref name="rootId"/> in collection <paramref name="collection"/>,
     /// ordered by id, read in <paramref name="tx"/> when given; each record is as <see cref="RecordReader.Read"/> returns it
     /// but without the owner key. Nothing is calculated here.</summary>
-    public List<Record> Read(DbConnection connection, DbTransaction? tx, ChildCollectionDef collection, long rootId)
+    public List<Record> Read(DbConnection connection, DbTransaction? tx, ChildCollectionDef collection, RecordKey rootId)
     {
         var child = ChildOf(collection);
         var records = new List<Record>();
@@ -463,7 +465,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     /// applied (add-collection-commands D6): merged and changed items with their new values, no removed item, and a new
     /// item without the fields the command leaves to its handler.
     /// </summary>
-    public Dictionary<string, ChildRecords> ForHandler(SaveScope scope, EntityDef root, AggregatePlan plan, long? rootId)
+    public Dictionary<string, ChildRecords> ForHandler(SaveScope scope, EntityDef root, AggregatePlan plan, RecordKey? rootId)
     {
         var result = new Dictionary<string, ChildRecords>(StringComparer.Ordinal);
         foreach (var collection in root.Children)
@@ -474,9 +476,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 var items = new List<Record>();
                 foreach (var item in submitted.Items)
                 {
-                    var record = new Record { [child.Id.Name] = item.Id };
+                    var record = new Record { [child.Id.Name] = item.Id is { } itemKey ? KeyValues.Raw(child.Key, itemKey) : null };
                     foreach (var (name, value) in item.Values)
-                        record[name] = child.Field(name) is { Type: FieldType.Ref } field && value is long refId
+                        record[name] = child.Field(name) is { Type: FieldType.Ref } field && value is not RefValue && SavePipeline.RefKey(field, value) is { } refId
                             ? new RefValue(refId, pipeline.Reader.Display(scope.Connection, scope.Transaction, Target(field), refId))
                             : value;
                     foreach (var (name, value) in item.Kept) record[name] = value;
@@ -505,22 +507,32 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
         Model.FindEntity(collection.Entity)
         ?? throw new InvalidOperationException($"Unknown child entity '{collection.Entity}'.");
 
-    private List<long> LiveIds(SaveScope scope, EntityDef child, long ownerId) =>
+    private List<RecordKey> LiveIds(SaveScope scope, EntityDef child, RecordKey ownerId) =>
         LiveIds(scope.Connection, scope.Transaction, child, ownerId);
 
-    private List<long> LiveIds(DbConnection connection, DbTransaction? tx, EntityDef child, long ownerId)
+    private List<RecordKey> LiveIds(DbConnection connection, DbTransaction? tx, EntityDef child, RecordKey ownerId)
     {
-        var compiled = Dialect.QueryCompiler.Compile(ChildQueries.LiveIds(child, ownerId));
+        var compiled = Dialect.QueryCompiler.Compile(ChildQueries.LiveIdsOfKey(child, ownerId, Dialect.Values));
         return RecordReader.Query(connection, compiled.Data, tx)
-            .Select(row => Convert.ToInt64(row[compiled.Select[0].OutputName], Inv)).ToList();
+            .Select(row => row[compiled.Select[0].OutputName]!)
+            .Select(raw => KeyValues.KeyOf(child.Key, child.Key.Type == KeyType.Int ? Convert.ToInt64(raw, Inv) : Dialect.Values.FromDb(child.Id, raw)!))
+            .ToList();
     }
+
+    /// <summary>The kind of id an item's <c>id</c> must be, as the type message names it.</summary>
+    private static string KindText(KeyType type) => type switch
+    {
+        KeyType.Uuid => "a lowercase uuid as text",
+        KeyType.String => "text",
+        _ => "a whole number",
+    };
 
     private static readonly IReadOnlyDictionary<string, object?> EmptyRecord = new Dictionary<string, object?>();
 
     /// <summary>A key value as a message shows it: a reference by its target's display text, anything else as text.</summary>
     internal string KeyText(SaveScope scope, FieldDef key, object? value) =>
-        key.Type == FieldType.Ref && value is long id ? pipeline.Reader.Display(scope.Connection, scope.Transaction, Target(key), id)
-        : value is RefValue r ? r.Display
+        value is RefValue r ? r.Display
+        : key.Type == FieldType.Ref && SavePipeline.RefKey(key, value) is { } id ? pipeline.Reader.Display(scope.Connection, scope.Transaction, Target(key), id)
         : RecordReader.Text(value) ?? "";
 
     private EntityDef Target(FieldDef reference) =>

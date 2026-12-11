@@ -141,7 +141,7 @@ public sealed class ApprovalEscalationService(IDialectProvider dialect, AppModel
         var scope = runtime.Scope(connection, transaction, PlatformJobContext.JobCaller, _pipeline);
         _audit.Append(connection, transaction, new ApprovalAuditEntry(request.Id, null, ApprovalAuditWriter.Escalated, null, "System",
             null, null, null, null, request.ModelCommit, runtime.ModelCommit, at));
-        ApprovalEngine.Notify(scope, definition, entity, request.RecordId, ApprovalNotificationEvent.Escalated, step.StepName, users, request.RequestedBy);
+        ApprovalEngine.Notify(scope, definition, entity, ApprovalStorage.Typed(entity, request.RecordId), ApprovalNotificationEvent.Escalated, step.StepName, users, request.RequestedBy);
         return Outcome.Escalated;
     }
 }

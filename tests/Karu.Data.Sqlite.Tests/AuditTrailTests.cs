@@ -269,7 +269,7 @@ public sealed class AuditTrailTests
     private static List<string> AllText(System.Data.Common.DbConnection c)
     {
         var text = new List<string>();
-        foreach (var (table, columns) in new[] { ("karu_audit_entry", "command_name,actor_kind,action,model_commit,occurred_at,record_id"), ("karu_audit_change", "field_name,old_value,new_value,erased_at") })
+        foreach (var (table, columns) in new[] { ("karu_audit_entry", "command_name,actor_kind,action,model_commit,occurred_at,record_key"), ("karu_audit_change", "field_name,old_value,new_value,erased_at") })
             foreach (var row in c.Query($"SELECT {columns} FROM {table}"))
                 text.AddRange(((IDictionary<string, object?>)row).Values.Select(v => Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? ""));
         return text;

@@ -156,17 +156,18 @@ Every kind may declare `reads: [<Entity>, ...]`, which is a declaration only. Co
 | Member | Meaning |
 | --- | --- |
 | `Entity` | the qualified entity name, e.g. `Catalogue.Product` |
-| `Id` | the record id (`long?`), null before the first save |
+| `Key` | the record key (`RecordKey?`), null before the first save; an integer, uuid or string key |
+| `Id` | the record id (`long?`) of an integer-keyed entity, null before the first save; for a uuid or string key it throws `InvalidOperationException` ("The key of Logistics.Territory is string, not an integer; use Key.") |
 | `Get<T>(field)` | a typed read; T as in the table below, or its nullable form |
 | `IsNull(field)` | true when the value is null |
-| `Ref(field)` | a reference as `RecordRef(long Id, string Display)`, or null |
+| `Ref(field)` | a reference as `RecordRef(RecordKey Key, string Display)` (with `long Id` for an integer target), or null |
 | `GetValueObject(field)` | a value field as a read-only `ValueRecord`, or null when it has no value |
 
 Field types map to CLR types as follows (D5):
 
 | Model type | `Get<T>` type | Wire format |
 | --- | --- | --- |
-| id | `long` | JSON integer |
+| id | `long` (`RecordKey` for a uuid or string key) | JSON integer (JSON string for a uuid or string key) |
 | string | `string` | JSON string |
 | int | `int` | JSON integer |
 | decimal | `decimal` | JSON number, exact (never through double) |
@@ -174,10 +175,40 @@ Field types map to CLR types as follows (D5):
 | date | `DateOnly` | `"yyyy-MM-dd"` |
 | datetime | `DateTime` (UTC) | `"yyyy-MM-dd'T'HH:mm:ss.fff'Z'"` |
 | enum | `string` (the value name) | JSON string |
-| ref | `RecordRef` via `Ref(field)` | `{ "id": 3, "display": "Lumina" }` |
+| ref | `RecordRef` via `Ref(field)` | `{ "id": 3, "display": "Lumina" }` (`"id"` a string for a uuid or string target) |
 | value | `ValueRecord` via `GetValueObject(field)` | nested object of its parts, see below |
 
 Null is JSON null. A null read as a type that cannot be null fails; read it as the nullable type instead.
+
+### Record keys
+
+A record's key is an integer (the default), a uuid or a string, and `RecordKey` holds any of them (`RecordKey.Of(7)`,
+`RecordKey.Of(guid)`, `RecordKey.Of("EU/WEST")`). It converts implicitly from and to `long`; the conversion to `long`
+throws for a key that is not an integer. The members that carry keys:
+
+| Member | Integer keys | Other keys |
+| --- | --- | --- |
+| `EntityRecord.Key`, `Id` | both work | `Key` works, `Id` throws `InvalidOperationException` naming `Key` |
+| `EventRecord.SourceKey`, `SourceId` | both work | `SourceKey` works, `SourceId` throws |
+| `RecordRef(RecordKey Key, string Display)`, `.Id` | `new RecordRef(3, "Lumina")` and `.Id` work | `.Key` works, `.Id` throws |
+| `JobRow.Key`, `.Id`; `JobContext.Run(string, RecordKey, ...)` | the `long` forms work | `Key` and the `RecordKey` overload |
+| `IHandlerData.Create(...)` returns `RecordKey` | `long id = data.Create(...)` still compiles | read it as `RecordKey` |
+| `IHandlerData.Run(string, RecordKey, ...)` | `Run(string, long, ...)` forwards to it | pass the `RecordKey` |
+| `SubscriberResult.Run(string, RecordKey, ...)`, `RunWrite.Key`, `WriteRequest.Run.Key` | `long` forms work | pass the key |
+
+On the wire an id, a reference id, an event source id and a job row id follow one rule: a JSON number for an integer key,
+a JSON string for a uuid (lowercase) or string key, so messages of integer-keyed records are byte-for-byte what they
+were. Read without the schema of the target (an event's source, a write's id), a string that is a canonical uuid reads
+as a uuid key and any other string as a string key; the key's `Text` is the same either way. The schema an extension
+gets (`EntitySchema.ToJson()`) marks a non-integer key with `"key": "uuid"` or `"key": "string"` on the id field and on
+a reference field, and nothing for an integer key (`FieldSchema.Key`).
+
+An `int` argument to the id overloads (`Run(command, 7)`) binds to its own `int` overload, so `RecordKey`'s conversions
+never make a call ambiguous.
+
+**Rebuild your extensions.** `IHandlerData.Create` now returns `RecordKey`, which changes its binary signature: an extension
+assembly built against an older SDK must be rebuilt (source stays the same). The same holds for code that reads
+`RecordRef.Id`, `EventRecord.SourceId` and `JobRow.Id`, which are still there.
 
 Errors are specific:
 - a misspelt field: `UnknownFieldException`, e.g.
@@ -424,8 +455,8 @@ public sealed class ApplyPriceChange : CommandHandler
   - `HandlerResult.Fail(field, message)` (field null for the whole record) or `HandlerResult.Fail(params RuleError[])`
     refuses. A failed result has no changes, and `Set` on it throws `InvalidOperationException`;
   - `Valid`, `Changes` (in order) and `Errors` read it back.
-- Change values are string, int, decimal, bool, `DateOnly`, `DateTime` (UTC), a reference as `long` or `RecordRef` (its
-  id is used), an enum value as string, or null.
+- Change values are string, int, decimal, bool, `DateOnly`, `DateTime` (UTC), a reference as `long`, `RecordKey` or `RecordRef` (its
+  key is used), an enum value as string, or null.
 
 What the platform does with the result, inside the command's transaction:
 
@@ -700,7 +731,8 @@ field null and no writes:
 {"contract":"Catalogue.RecordPriceChange","kind":"eventHandler","valid":false,"errors":[{"field":null,"message":"Prices are frozen."}]}
 ```
 
-In `changes`, `values` and `input`, a reference is the target's id as a JSON integer, not `{id, display}`; decimals are
+In `changes`, `values` and `input`, a reference is the target's key as a JSON integer (a string for a uuid or string
+key), not `{id, display}`; a run's `"id"` is the same (`{"run":"Logistics.X","id":"EU/WEST","input":{}}`); decimals are
 exact JSON numbers. `InvocationResult.FromJson` rejects `changes` or `writes` on another kind or on an invalid outcome,
 and a valid handler or subscriber outcome without them. The engine reads only this JSON (`InvocationResult.Changes`,
 `InvocationResult.Writes`), never the extension's objects, so an out-of-process host can produce the same results.

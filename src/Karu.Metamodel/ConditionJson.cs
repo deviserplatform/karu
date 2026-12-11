@@ -24,7 +24,8 @@ public sealed record ConditionParseResult(ConditionDef? Condition, IReadOnlyList
 /// design D3): <c>{ "field", "op", "value" }</c> (no <c>value</c> for <c>isNull</c>, an array for <c>in</c>),
 /// <c>{ "all": [...] }</c>, <c>{ "any": [...] }</c>, <c>{ "not": {...} }</c>. No shorthand. It accepts exactly what
 /// <c>Karu.Ui.ViewWhere</c> and the SDK's <c>Condition.ToJson()</c> emit. Values are in API JSON form: string and enum
-/// as strings, int, id and ref as whole numbers, decimal as a string or a number, bool, date <c>yyyy-MM-dd</c>,
+/// as strings, int, id and ref as whole numbers (a uuid or string id or reference as its canonical key text: a JSON string,
+/// never a number), decimal as a string or a number, bool, date <c>yyyy-MM-dd</c>,
 /// datetime ISO 8601 with <c>Z</c> (or a numeric offset), converted to UTC. Never throws for bad input: problems are
 /// returned, all of them where possible.
 /// <para>Checked here per terminal field (given by the caller's <c>fieldOf</c>): the path resolves (<c>fieldOf</c>
@@ -40,6 +41,17 @@ public static class ConditionJson
 
     private static readonly Regex DateTimeText = new(
         @"^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex UuidText = new(
+        "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>The key type held by an id field or a reference field (its target's); null for any other field.</summary>
+    private static KeyType? KeyOf(FieldDef f) => f.Type switch
+    {
+        FieldType.Id => f.KeyType,
+        FieldType.Ref => f.Target?.KeyType,
+        _ => null,
+    };
 
     private static readonly Dictionary<string, CondOp> Ops = new(StringComparer.Ordinal)
     {
@@ -220,6 +232,11 @@ public static class ConditionJson
                 if (f.EnumValues.Contains(v.GetString()!, StringComparer.Ordinal)) return v.GetString();
                 errors.Add(new(at, $"'{v.GetString()}' is not one of the values of '{f.Name}': {string.Join(", ", f.EnumValues)}."));
                 return null;
+            case FieldType.Id or FieldType.Ref when KeyOf(f) is KeyType.Uuid or KeyType.String:
+                // Design D9: a uuid or string key is a JSON string in canonical form; a number is refused.
+                if (v.ValueKind == JsonValueKind.String &&
+                    (KeyOf(f) == KeyType.Uuid ? UuidText.IsMatch(v.GetString()!) : v.GetString()!.Length > 0)) return v.GetString();
+                break;
             case FieldType.Int or FieldType.Id or FieldType.Ref when v.ValueKind == JsonValueKind.Number:
                 if (long.TryParse(v.GetRawText(), NumberStyles.AllowLeadingSign, inv, out var l)) return l;
                 break;
@@ -259,6 +276,10 @@ public static class ConditionJson
     {
         FieldType.String => "needs text",
         FieldType.Enum => $"needs one of: {string.Join(", ", f.EnumValues)}",
+        FieldType.Id when KeyOf(f) is KeyType.Uuid => "needs the uuid as text, lowercase and hyphenated",
+        FieldType.Id when KeyOf(f) is KeyType.String => "needs the key as non-empty text",
+        FieldType.Ref when KeyOf(f) is KeyType.Uuid => "is a reference and needs the id as a uuid in text, lowercase and hyphenated",
+        FieldType.Ref when KeyOf(f) is KeyType.String => "is a reference and needs the id as non-empty text",
         FieldType.Int or FieldType.Id => "needs a whole number",
         FieldType.Ref => "is a reference and needs the whole number id",
         FieldType.Decimal => "needs a number or numeric text such as \"12.50\"",

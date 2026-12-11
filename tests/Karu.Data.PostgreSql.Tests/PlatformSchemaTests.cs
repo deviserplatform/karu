@@ -62,9 +62,9 @@ public sealed class PlatformSchemaTests
         Assert.Equal(17, Count(platform.Provider, platform.Name));
         Assert.Equal(0, Count(platform.Provider, schema.Name));
         using (var c = platform.Provider.Connections.Open())
-            Assert.Equal(6L, c.QuerySingle<long>($"SELECT count(*) FROM \"{platform.Name}\".\"{PlatformNames.PlatformJournal}\""));
+            Assert.Equal(7L, c.QuerySingle<long>($"SELECT count(*) FROM \"{platform.Name}\".\"{PlatformNames.PlatformJournal}\""));
         Assert.Equal(Checksums(plain.Provider, plain.Name), Checksums(platform.Provider, platform.Name));
-        Assert.Equal(6, Checksums(platform.Provider, platform.Name).Count);
+        Assert.Equal(7, Checksums(platform.Provider, platform.Name).Count);
     }
 
     [PostgresFact]

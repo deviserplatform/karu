@@ -48,7 +48,7 @@ public sealed class DeliveryRunner
     private readonly IDialectProvider _provider;
     private readonly NotificationBindingDef _binding;
     private readonly IReadOnlyDictionary<string, INotificationChannel> _channels;
-    private readonly Func<string, long, string?> _link;
+    private readonly Func<string, RecordKey, string?> _link;
     private readonly TimeSpan _timeout;
     private readonly TimeSpan _lease;
     private readonly Action<long, Exception>? _onError;
@@ -58,12 +58,12 @@ public sealed class DeliveryRunner
     /// <param name="binding">The running model's channel binding; a channel it does not declare is unbound.</param>
     /// <param name="channels">Adapter instances by channel name (extension adapters and <c>LogChannel</c>; the in-app channel has
     /// no send and needs none). A declared channel without an instance is treated as unbound.</param>
-    /// <param name="link">The app-relative route of a record (entity qualified name, record id), or null when it has none.</param>
+    /// <param name="link">The app-relative route of a record (entity qualified name, record key), or null when it has none.</param>
     /// <param name="sendTimeout">The send timeout; null is <see cref="ChannelInvoker.DefaultTimeout"/> (30 s). Tests pass their own.</param>
     /// <param name="lease">The claim lease; null is <see cref="Lease"/> (5 min). Tests pass their own.</param>
     /// <param name="onError">Told of a delivery id and the unexpected (database) error that stopped it; the run goes on with the next row.</param>
     public DeliveryRunner(IDialectProvider provider, NotificationBindingDef binding, IReadOnlyDictionary<string, INotificationChannel> channels,
-        Func<string, long, string?> link, TimeSpan? sendTimeout = null, TimeSpan? lease = null, Action<long, Exception>? onError = null)
+        Func<string, RecordKey, string?> link, TimeSpan? sendTimeout = null, TimeSpan? lease = null, Action<long, Exception>? onError = null)
     {
         _provider = provider ?? throw new ArgumentNullException(nameof(provider));
         _binding = binding ?? throw new ArgumentNullException(nameof(binding));

@@ -21,7 +21,7 @@ export const NOTIFICATIONS_POLL_MS = 30_000;
 /** Link of a notification to a record (design D11); `detailPage` is null when the caller may not open it. */
 export interface NotificationRecord {
   entity: string;
-  id: number;
+  id: number | string;
   detailPage: string | null;
 }
 

@@ -91,6 +91,23 @@ Install the new release next to the old one, so that switching back is a matter 
 
 To go back, stop the runtime, point the link at the old folder, restore the backup from step 5, deploy the commit with the old package version and start.
 
+### Platform migration 7: record keys
+
+Platform migration 7 (`0007_record_keys.sql`) changes the record columns of five `karu_*` tables from integer to text, so that approvals, audit entries, notifications and command requests can refer to records with uuid and string keys. It renames `record_id` to `record_key` (and `target_record_id` to `target_record_key`) in `karu_approval_request`, `karu_approval_audit`, `karu_audit_entry`, `karu_notification` and `karu_command_request`. Every existing row keeps its meaning: an integer id `42` becomes the text `'42'`, and the indexes, the pending-approval uniqueness and the both-or-neither checks keep their names. The first start of the new runtime applies it; nothing else is needed. If you read the `karu_*` tables yourself, change `record_id` to `record_key` in your queries.
+
+- **Back up first.** There is no down script. An older runtime does not understand the new columns, so going back means restoring the backup.
+- **PostgreSQL rewrites the tables.** Each `ALTER TABLE ... ALTER COLUMN ... TYPE` rewrites its table and rebuilds its indexes while holding an `ACCESS EXCLUSIVE` lock, and the five run in one transaction, so approvals, audit and notification writes wait until it commits. Stop the old runtime before you start the new one, and plan the start for a quiet time on a large audit trail. Estimate the work with the row counts (the tables are in the platform schema if you set `platformSchema`):
+
+  ```sql
+  SELECT relname, reltuples::bigint AS estimated_rows
+  FROM pg_class
+  WHERE relname IN ('karu_approval_request', 'karu_approval_audit', 'karu_audit_entry', 'karu_notification', 'karu_command_request')
+    AND relnamespace = current_schema()::regnamespace;
+  ```
+
+  Run `ANALYZE` first if the counts look stale. `karu_audit_entry` is normally the largest.
+- **SQLite rebuilds the tables.** The same five tables are copied into new ones inside one transaction, with foreign keys switched off for the run and checked for the platform tables before the commit. If the check or any statement fails, the start exits with code 3, the database stays at version 6 and foreign keys are on again.
+
 ## Moving the platform tables into a schema
 
 A PostgreSQL install that has run without `platformSchema` keeps its platform tables in the connection's current schema, usually `public`. Setting `platformSchema` afterwards does not move them: the runtime would create a second set in the new schema and the application would lose its users, audit trail and approvals. Instead, the runtime (and `karu migrate`) refuses to start, before it writes anything, and prints the steps to move the tables:

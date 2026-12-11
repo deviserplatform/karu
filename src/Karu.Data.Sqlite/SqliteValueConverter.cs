@@ -1,5 +1,6 @@
 using System.Globalization;
 using Karu.Data.Dialect;
+using Karu.Data.Records;
 using Karu.Metamodel;
 using static Karu.Data.Dialect.StorageValues;
 
@@ -7,7 +8,7 @@ namespace Karu.Data.Sqlite;
 
 /// <summary>
 /// Converts between field values and SQLite storage (design §6): id/int/ref INTEGER, decimal REAL (bound as double),
-/// bool 0/1, string/enum TEXT, date 'yyyy-MM-dd', datetime fixed-width UTC text.
+/// bool 0/1, string/enum TEXT, uuid and string keys (and references to them) TEXT both ways (a uuid reads back lowercase), date 'yyyy-MM-dd', datetime fixed-width UTC text.
 /// </summary>
 public sealed class SqliteValueConverter : IValueConverter
 {
@@ -26,6 +27,8 @@ public sealed class SqliteValueConverter : IValueConverter
         {
             return field.Type switch
             {
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.Uuid => ToUuidText(value),
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.String => ToKeyString(value),
                 FieldType.Id or FieldType.Int or FieldType.Ref => ToLong(value),
                 FieldType.Decimal => (double)CheckDecimal(field, ToDecimal(value)),
                 FieldType.Bool => ToBool(value) ? 1L : 0L,
@@ -62,6 +65,8 @@ public sealed class SqliteValueConverter : IValueConverter
         {
             return field.Type switch
             {
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.Uuid => FromStoredUuid(stored),
+                FieldType.Id or FieldType.Ref when KeyValues.KeyTypeOf(field) is KeyType.String => stored as string ?? throw Unexpected(stored),
                 FieldType.Id or FieldType.Ref => stored is long l ? l : throw Unexpected(stored),
                 FieldType.Int => stored is long l ? checked((int)l) : throw Unexpected(stored),
                 FieldType.Decimal => stored switch

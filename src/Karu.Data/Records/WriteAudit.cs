@@ -2,12 +2,13 @@ using System.Text.Json;
 using Dapper;
 using Karu.Data.Platform;
 using Karu.Data.Audit;
+using Karu.Extensions.Sdk;
 using Karu.Metamodel;
 
 namespace Karu.Data.Records;
 
 /// <summary>A child written by a root's save, to be audited after the root's own entry (its cause).</summary>
-internal sealed record ChildAudit(EntityDef Entity, long Id, string Action, IReadOnlyList<AuditChange> Changes);
+internal sealed record ChildAudit(EntityDef Entity, RecordKey Id, string Action, IReadOnlyList<AuditChange> Changes);
 
 /// <summary>
 /// The audit side of the write cores (add-conditions-audit-row-filter D11): builds the changed fields of a write in the
@@ -75,7 +76,7 @@ internal sealed class WriteAudit(SavePipeline pipeline)
     {
         if (value is null) return null;
         object? json = def.Type == FieldType.Ref
-            ? value is RefValue r ? r.Id : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture)
+            ? value is RefValue r ? KeyValues.ToJson(r.Id) : KeyValues.ToJson(KeyValues.KeyOf(KeyValues.KeyTypeOf(def)!.Value, value))
             : RecordJson.Format(def, value);
         return json is null ? null : JsonSerializer.Serialize(json);
     }
@@ -85,7 +86,7 @@ internal sealed class WriteAudit(SavePipeline pipeline)
     /// subscribers (a trusted scope carrying an approval request), and <c>System</c> without a user for a command run by a
     /// scheduled job and its subscribers' writes (a trusted scope carrying a job); otherwise <c>User</c> for a persisted initiating user,
     /// also in subscriber writes, else <c>Unidentified</c>.</summary>
-    public long Append(SaveScope scope, EntityDef entity, long id, string action, string? command, IReadOnlyList<AuditChange> changes, long? cause)
+    public long Append(SaveScope scope, EntityDef entity, RecordKey id, string action, string? command, IReadOnlyList<AuditChange> changes, long? cause)
     {
         var (kind, actor) = scope.PlatformOrigin is { AuditCorrelation: not null } or { Job: not null }
             ? (AuditActorKinds.System, scope.InitiatingActor?.Id)
@@ -95,7 +96,7 @@ internal sealed class WriteAudit(SavePipeline pipeline)
     }
 
     /// <summary>The entry of the root write, then one entry per child it wrote, caused by the root's. Null when audit is off.</summary>
-    public long? Record(SaveScope scope, EntityDef entity, long id, string action, string? command,
+    public long? Record(SaveScope scope, EntityDef entity, RecordKey id, string action, string? command,
         Func<List<AuditChange>> changes, IReadOnlyList<ChildAudit>? children)
     {
         if (!On(scope)) return null;

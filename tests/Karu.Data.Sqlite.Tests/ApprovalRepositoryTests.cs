@@ -1,3 +1,4 @@
+using Karu.Extensions.Sdk;
 using System.Data.Common;
 using Dapper;
 using Karu.Data.Approvals;
@@ -22,7 +23,7 @@ public sealed class ApprovalRepositoryTests
         {
             var id = repo.CreateRequest(connection, tx, Request(db), Steps);
             var request = repo.GetRequest(connection, tx, id)!;
-            Assert.Equal(9876543210123, request.RecordId);
+            Assert.Equal(RecordKey.Of(9876543210123), request.RecordId);
             Assert.Equal(Now, request.RequestedAt);
             Assert.Equal(DateTimeKind.Utc, request.RequestedAt.Kind);
             Assert.Equal("commit-A", request.ModelCommit);
@@ -190,6 +191,26 @@ public sealed class ApprovalRepositoryTests
         Assert.Null(repo.FindDefinition(connection, tx, "catalogue.Review"));
         Assert.Equal("Catalogue.Product", repo.GetEntityType(connection, tx, db.EntityId)!.QualifiedName);
         Assert.Equal(id, Assert.Single(repo.Requests(connection, tx)).Id);
+        tx.Rollback();
+    }
+
+    [Fact]
+    public void String_and_uuid_record_keys_round_trip_through_a_request_and_its_audit_entry()
+    {
+        using var db = new ApprovalRepositoryFixture();
+        using var connection = db.Open();
+        var repo = new ApprovalRepository(db.Provider);
+        var writer = new ApprovalAuditWriter(db.Provider);
+        using var tx = connection.BeginTransaction();
+        var uuid = Guid.NewGuid();
+        foreach (var key in new[] { RecordKey.Of("EU/WEST"), RecordKey.Of("Zürich 50%"), RecordKey.Of(uuid), RecordKey.Of(7L) })
+        {
+            var id = repo.CreateRequest(connection, tx, Request(db) with { RecordId = key }, Steps);
+            Assert.Equal(key, repo.GetRequest(connection, tx, id)!.RecordId);
+            writer.Append(connection, tx, new ApprovalAuditEntry(id, null, "RecordUpdated", db.UserId, "System", "Catalogue.Complete", db.EntityId, key, null,
+                "starting-commit", "running-commit", new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)));
+            Assert.Equal(key, Assert.Single(writer.ReadForRequest(connection, tx, id)).Entry.TargetRecordId);
+        }
         tx.Rollback();
     }
 }

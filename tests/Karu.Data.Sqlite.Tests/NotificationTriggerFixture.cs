@@ -233,7 +233,7 @@ internal sealed class NotificationTriggerFixture : IDisposable, IExtensionInvoke
     {
         using var c = Open();
         return c.Query<(long Id, string Definition, string Recipient, string? Entity, long? RecordId, string Key, string Text)>(
-            "SELECT n.id, d.qualified_name AS Definition, u.subject AS Recipient, e.qualified_name AS Entity, n.record_id AS RecordId, " +
+            "SELECT n.id, d.qualified_name AS Definition, u.subject AS Recipient, e.qualified_name AS Entity, n.record_key AS RecordId, " +
             "n.message_key AS Key, n.message_text AS Text FROM karu_notification n " +
             "JOIN karu_notification_definition d ON d.id = n.definition_id JOIN karu_user u ON u.id = n.recipient_id " +
             "LEFT JOIN karu_entity_type e ON e.id = n.entity_type_id ORDER BY n.id")

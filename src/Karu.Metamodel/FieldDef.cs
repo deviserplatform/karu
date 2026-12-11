@@ -4,7 +4,10 @@ namespace Karu.Metamodel;
 /// table. Strings instead of an <see cref="EntityDef"/>, so self references do not create object cycles. A mapped target
 /// also carries its <paramref name="Schema"/> (null: the current schema) and <paramref name="KeyColumn"/>, so DDL and joins
 /// never assume <c>id</c>; <paramref name="Mapped"/> says the names come from a storage file (their letter case is kept).</summary>
-public sealed record ReferenceTarget(string QualifiedName, string Table, string? Schema = null, string KeyColumn = "id", bool Mapped = false);
+/// <param name="KeyType">The key type of the target entity; omitted from the JSON when it is the default (<see cref="Metamodel.KeyType.Int"/>).</param>
+public sealed record ReferenceTarget(string QualifiedName, string Table, string? Schema = null, string KeyColumn = "id", bool Mapped = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    KeyType KeyType = KeyType.Int);
 
 /// <summary>Where a snapshot field copies its value from (ADR-0034).</summary>
 /// <param name="Path">The declared path, e.g. <c>product.category.taxClass</c>.</param>
@@ -34,6 +37,8 @@ public sealed partial record FieldDef
     /// or null; it sets <see cref="IntegerWidth"/>.</param>
     /// <param name="mapped">True for a field of a mapped entity: names follow <see cref="Naming.EnsureMappedName"/> and the
     /// columns of value-object parts need no common prefix.</param>
+    /// <param name="keyType">The key type of an <see cref="FieldType.Id"/> field (default <see cref="Metamodel.KeyType.Int"/>);
+    /// no other field can have another one.</param>
     public FieldDef(
         string name, FieldType type, string column, Label label,
         bool required = false, bool unique = false, decimal? min = null, decimal? max = null,
@@ -41,7 +46,7 @@ public sealed partial record FieldDef
         int precision = DefaultPrecision, int scale = DefaultScale, bool readOnly = false,
         ReferenceTarget? target = null, string? defaultValue = null, string? renamedFrom = null,
         string? computed = null, bool stored = false, string? valueObject = null,
-        IReadOnlyList<FieldDef>? parts = null, bool platform = false, string? physicalType = null, bool mapped = false)
+        IReadOnlyList<FieldDef>? parts = null, bool platform = false, string? physicalType = null, bool mapped = false, KeyType keyType = KeyType.Int)
     {
         if (mapped) Naming.EnsureMappedName(column, "column");
         else Naming.EnsureStorageName(column, "column");
@@ -78,8 +83,11 @@ public sealed partial record FieldDef
             throw new ArgumentException($"Field '{name}' of type {type} cannot have value-object parts");
         if (platform && type != FieldType.Ref)
             throw new ArgumentException($"Field '{name}': only an owner reference can be a declared platform field", nameof(platform));
+        if (keyType != KeyType.Int && type != FieldType.Id)
+            throw new ArgumentException($"Field '{name}' of type {type} cannot have the key type {keyType}", nameof(keyType));
         Name = name;
         Type = type;
+        KeyType = keyType;
         Column = column;
         Label = label;
         Required = required;
@@ -104,6 +112,8 @@ public sealed partial record FieldDef
 
     public string Name { get; }
     public FieldType Type { get; }
+    /// <summary>The key type of an id field; <see cref="Metamodel.KeyType.Int"/> for every other field. Not serialized.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public KeyType KeyType { get; }
     public string Column { get; }
     public Label Label { get; }
     public bool Required { get; }
@@ -219,9 +229,18 @@ public sealed partial record FieldDef
 
     /// <summary>The key of a mapped entity: a required, read-only field named <c>id</c> on the mapped key
     /// <paramref name="column"/> (a per-entity field, unlike the managed <see cref="PlatformId"/>).</summary>
-    public static FieldDef ForMappedId(string column, string? physicalType = null) =>
+    public static FieldDef ForMappedId(string column, string? physicalType = null, KeyType keyType = KeyType.Int) =>
         new("id", FieldType.Id, column, new Label("id", "Id"), required: true, unique: true, readOnly: true,
-            physicalType: physicalType, mapped: true);
+            physicalType: physicalType, mapped: true, keyType: keyType);
+
+    /// <summary>The id of an entity whose application model declares <c>id:</c>: a required, unique field named <c>id</c>
+    /// of <paramref name="keyType"/>. It is read-only unless <paramref name="assigned"/> (the application gives the key on
+    /// create; the write path refuses a change after create). <paramref name="max"/> is a string id's maximum length and
+    /// is kept in <see cref="Max"/>.</summary>
+    /// <param name="column">The key column; a column other than <c>id</c> follows the mapped naming rules.</param>
+    public static FieldDef ForDeclaredId(KeyType keyType, bool assigned, int? max, string column = "id", string? physicalType = null) =>
+        new("id", FieldType.Id, column, new Label("id", "Id"), required: true, unique: true, max: max, readOnly: !assigned,
+            physicalType: physicalType, mapped: column != "id", keyType: keyType);
 
     /// <summary>Platform-provided id: 64-bit integer generated by the database, read-only.</summary>
     public static FieldDef PlatformId { get; } =
