@@ -1,0 +1,41 @@
+entities:
+  Documents:
+    id: uuid
+    fields: {}
+
+  Memberships:
+    key: [line, region, doc]
+    fields:
+      region: { type: string, required: true, max: 2 }
+      doc: Documents
+      line: int
+      note: string?
+
+  OrderDetails:
+    key: [order, product]
+    fields:
+      order: Orders
+      product: Products
+      quantity: int
+
+  Orders:
+    fields: {}
+
+  Products:
+    fields: {}
+
+  StockLevels:
+    key: [warehouse, sku]
+    fields:
+      warehouse: Warehouses
+      sku: { type: string, required: true, max: 12 }
+      onHand: int
+
+  StockNotes:
+    fields:
+      warehouseId: int
+      sku: { type: string, required: true, max: 12 }
+      body: string?
+
+  Warehouses:
+    fields: {}

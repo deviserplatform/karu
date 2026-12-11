@@ -15,6 +15,8 @@ public static partial class ModelImporter
     {
         public required SchemaTable Table;
         public SchemaColumn? Key;
+        /// <summary>The key columns, in key order, of a composite primary key; null for a single key.</summary>
+        public List<SchemaColumn>? KeyColumns;
         public string? Generate;
         public string KeyType = ImportKeyTypes.Int;
         public bool Assigned;
@@ -59,6 +61,28 @@ public static partial class ModelImporter
         foreach (var p in pendings)
         {
             if (Decide(p, dialect)) imported.Add(p);
+        }
+
+        // A uuid has no plain field type, so a uuid key part must be a reference to an imported uuid-keyed table.
+        foreach (var p in imported.Where(x => x.KeyColumns is not null).ToList())
+        {
+            var bad = p.KeyColumns!.FirstOrDefault(c => c.Family == TypeFamily.Uuid && !IsUuidReference(p, c, imported));
+            if (bad is null) continue;
+            p.Warn(bad, $"composite key column '{bad.Name}' is a uuid that does not reference an imported uuid-keyed table, so it cannot be a key part; the table is left out");
+            imported.Remove(p);
+        }
+
+        // A composite key that another imported table's foreign key points at cannot be referenced yet: read-only.
+        foreach (var p in imported.Where(x => x.KeyColumns is not null))
+        {
+            var referencing = imported
+                .Where(q => q.Table.ForeignKeys.Any(f => string.Equals(f.TargetTable, p.Table.Name, StringComparison.Ordinal)
+                    && string.Equals(f.TargetSchema, p.Table.Schema, StringComparison.Ordinal)))
+                .Select(q => q.Table.Name).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            if (referencing.Count == 0) continue;
+            p.ReadOnly = true;
+            p.Warn($"composite key ({string.Join(", ", p.KeyColumns!.Select(c => c.Name))}) cannot be referenced yet and is referenced by "
+                + $"{string.Join(", ", referencing)}; the entity is read-only");
         }
 
         // Pass 2: entity names.
@@ -166,8 +190,24 @@ public static partial class ModelImporter
         }
         else if (t.PrimaryKey.Count > 1)
         {
-            p.Warn($"composite primary key ({string.Join(", ", t.PrimaryKey)}) needs add-composite-keys; the table is left out");
-            return false;
+            var parts = new List<SchemaColumn>();
+            foreach (var name in t.PrimaryKey)
+            {
+                var part = t.Columns.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+                if (part is null)
+                {
+                    p.Warn($"primary key column '{name}' is not a column of the table; it is left out, no column identifies one row");
+                    return false;
+                }
+                if (!(ImportTypes.IsInteger(part, dialect) || part.Family is TypeFamily.Uuid or TypeFamily.Text))
+                {
+                    p.Warn(part, $"composite key column '{part.Name}' has type '{part.NativeType.Trim()}', which cannot be a key part; the table is left out");
+                    return false;
+                }
+                if (KeyNameProblem(p, part)) return false;
+                parts.Add(part);
+            }
+            p.KeyColumns = parts;
         }
         else
         {
@@ -192,6 +232,14 @@ public static partial class ModelImporter
         return true;
     }
 
+    private static bool IsUuidReference(Pending p, SchemaColumn column, List<Pending> imported) =>
+        p.Table.ForeignKeys.Any(f => f.Columns.Count == 1 && string.Equals(f.Columns[0], column.Name, StringComparison.Ordinal)
+            && f.TargetColumns.Count == 1
+            && imported.Any(x => x.KeyColumns is null && x.Key is not null && x.KeyType == ImportKeyTypes.Uuid
+                && string.Equals(x.Table.Name, f.TargetTable, StringComparison.Ordinal)
+                && string.Equals(x.Table.Schema, f.TargetSchema, StringComparison.Ordinal)
+                && string.Equals(x.Key.Name, f.TargetColumns[0], StringComparison.Ordinal)));
+
     private static bool KeyNameProblem(Pending p, SchemaColumn key)
     {
         if (ImportNames.MappedNameProblem(key.Name) is not { } problem) return false;
@@ -202,10 +250,11 @@ public static partial class ModelImporter
     private static ImportEntityEntry BuildEntity(Pending p, List<Pending> imported, string dialect)
     {
         var t = p.Table;
-        var key = p.Key!;
+        var key = p.Key;
         var fields = new List<ImportFieldEntry>();
         var ignore = new List<string>();
         var scope = ImportNameScope.ForFields();
+        var fieldOf = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // Qualifying references per column: first by (target table, name) wins.
         var fks = t.ForeignKeys
@@ -222,8 +271,10 @@ public static partial class ModelImporter
             var target = imported.FirstOrDefault(x => string.Equals(x.Table.Name, fk.TargetTable, StringComparison.Ordinal)
                 && string.Equals(x.Table.Schema, fk.TargetSchema, StringComparison.Ordinal));
             string? reason = null;
-            if (fk.Columns.Count > 1) reason = $"it has {fk.Columns.Count} columns";
-            else if (columns.Count == 1 && ReferenceEquals(columns[0], key)) reason = "the column is the key of this entity";
+            if (target?.KeyColumns is { } targetKey)
+                reason = $"target `{targetName}` has the composite key ({string.Join(", ", targetKey.Select(c => c.Name))}), which cannot be referenced yet";
+            else if (fk.Columns.Count > 1) reason = $"it has {fk.Columns.Count} columns";
+            else if (columns.Count == 1 && key is not null && ReferenceEquals(columns[0], key)) reason = "the column is the key of this entity";
             else if (target is null) reason = $"target `{targetName}` is not imported";
             else if (fk.TargetColumns.Count != 1 || !string.Equals(fk.TargetColumns[0], target.Key!.Name, StringComparison.Ordinal))
                 reason = $"it targets column `{(fk.TargetColumns.Count == 0 ? "" : fk.TargetColumns[0])}`, not the key of `{targetName}`";
@@ -250,8 +301,8 @@ public static partial class ModelImporter
 
         foreach (var col in t.Columns)
         {
-            if (ReferenceEquals(col, key)) continue;
-            var idx = p.IndexOf(col);
+            if (key is not null && ReferenceEquals(col, key)) continue;
+            var isKeyPart = p.KeyColumns?.Contains(col) == true;
             void RequireWritable()
             {
                 if (p.ReadOnly || !ImportTypes.IsRequired(col)) return;
@@ -270,8 +321,25 @@ public static partial class ModelImporter
             {
                 var name = ImportNames.Reference(col.Name);
                 var field = Claim(p, scope, name, col);
-                fields.Add(new ImportFieldEntry(field, reference.Target.EntityName, ImportTypes.IsRequired(col), false, null, null, null,
+                fieldOf[col.Name] = field;
+                fields.Add(new ImportFieldEntry(field, reference.Target.EntityName, isKeyPart || ImportTypes.IsRequired(col), false, null, null, null,
                     col.Name, ImportTypes.KeyPhysicalType(col, dialect)));
+                continue;
+            }
+
+            if (isKeyPart)
+            {
+                // A composite key part is always a required, caller-given field of type int, string or uuid.
+                var partName = Claim(p, scope, ImportNames.Field(col.Name), col);
+                fieldOf[col.Name] = partName;
+                {
+                    var part = ImportTypes.Map(col, dialect);
+                    if (part.Warning is not null) p.Warn(col, part.Warning);
+                    var isText = col.Family == TypeFamily.Text;
+                    var max = isText ? part.Shape!.Max ?? ImportTypes.DefaultStringKeyMax : (int?)null;
+                    if (isText && part.Shape!.Max is null) p.Warn(col, $"review max of the string key part {col.Name}");
+                    fields.Add(new ImportFieldEntry(partName, part.Shape!.TypeName, true, false, max, null, null, col.Name, part.Shape.PhysicalType));
+                }
                 continue;
             }
 
@@ -288,7 +356,10 @@ public static partial class ModelImporter
                 shape.Max, shape.Precision, shape.Scale, col.Name, shape.PhysicalType));
         }
 
-        return new ImportEntityEntry(p.EntityName, t.Name, key.Name, p.ReadOnly ? null : p.Generate,
+        if (p.KeyColumns is { } keyColumns)
+            return new ImportEntityEntry(p.EntityName, t.Name, "", null, null, fields, ignore, p.ReadOnly,
+                KeyFields: keyColumns.Select(c => fieldOf[c.Name]).ToList());
+        return new ImportEntityEntry(p.EntityName, t.Name, key!.Name, p.ReadOnly ? null : p.Generate,
             ImportTypes.KeyPhysicalType(key, dialect), fields, ignore, p.ReadOnly, p.KeyType, p.Assigned, p.KeyMax);
     }
 

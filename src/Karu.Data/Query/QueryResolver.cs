@@ -40,16 +40,16 @@ public static class QueryResolver
     /// <remarks>With a <paramref name="rowFilter"/> (and the <paramref name="values"/> converter it needs) the record is
     /// also required to satisfy it: <c>RAll([live, id = @id, filter])</c>; a hidden record yields no row.</remarks>
     public static ResolvedQuery ById(AppModel model, EntityDef entity, long id, ConditionDef? rowFilter = null,
-        IValueConverter? values = null) => ById(Finder(model), entity, id, rowFilter, values);
+        IValueConverter? values = null) => ById(Finder(model), entity, RecordKey.Of(id), rowFilter, values);
 
     /// <summary>As <see cref="ById(AppModel, EntityDef, long, ConditionDef?, IValueConverter?)"/> for an entity without references.</summary>
-    public static ResolvedQuery ById(EntityDef entity, long id) => ById(NoFinder, entity, id, null, null);
+    public static ResolvedQuery ById(EntityDef entity, long id) => ById(NoFinder, entity, RecordKey.Of(id), null, null);
 
     /// <summary>One live record by key, with the same columns as the entity list. A uuid or string key is converted to
     /// storage form with <paramref name="values"/>, which is then required (an integer key needs no converter).</summary>
     /// <exception cref="InvalidCastException"><paramref name="id"/> is not a key of the entity's key type.</exception>
     public static ResolvedQuery ByKey(AppModel model, EntityDef entity, RecordKey id, ConditionDef? rowFilter = null,
-        IValueConverter? values = null) => ById(Finder(model), entity, StoredKey(entity.Id, entity.Key.Type, id, values), rowFilter, values);
+        IValueConverter? values = null) => ById(Finder(model), entity, id, rowFilter, values);
 
     /// <summary>
     /// A named query: root <c>id</c> (first, unless selected), the <c>select</c> paths in order, and a display
@@ -194,8 +194,8 @@ public static class QueryResolver
     public static ResolvedQuery ExistsKey(EntityDef target, RecordKey id, IValueConverter? values = null)
     {
         var scope = new Scope(NoFinder, target);
-        var idField = scope.Field(target.Id.Name);
-        return Build(scope, [idField], Live(target, new RCompare(idField, Op.Eq, StoredKey(target.Id, target.Key.Type, id, values))), [], null, null);
+        var idField = scope.Field(target.Key.Parts[0].Name);
+        return Build(scope, [idField], Live(target, KeyMatch.Match(Columns(scope), target, id, values)), [], null, null);
     }
 
     /// <summary>Live rows of <paramref name="entity"/> whose <paramref name="field"/> holds <paramref name="stored"/> (storage
@@ -215,10 +215,12 @@ public static class QueryResolver
     public static ResolvedQuery UniqueCountKey(EntityDef entity, FieldDef field, object stored, RecordKey? excludeId, IValueConverter? values = null)
     {
         var scope = new Scope(NoFinder, entity);
-        var idField = scope.Field(entity.Id.Name);
+        var idField = scope.Field(entity.Key.Parts[0].Name);
         RCondition rest = new RCompare(scope.Field(field.Name), Op.Eq, stored);
         if (excludeId is { } self)
-            rest = new RAll([rest, new RCompare(idField, Op.Ne, StoredKey(entity.Id, entity.Key.Type, self, values))]);
+            rest = new RAll([rest, entity.Key.Parts.Count == 1
+                ? new RCompare(idField, Op.Ne, StoredKey(entity.Id, entity.Key.Type, self, values))
+                : new RNot(KeyMatch.Match(Columns(scope), entity, self, values))]);
         return Build(scope, [idField], Live(entity, rest), [], null, null);
     }
 
@@ -248,10 +250,14 @@ public static class QueryResolver
         IValueConverter values)
     {
         var scope = new Scope(Finder(model), entity);
-        var id = scope.Field(entity.Id.Name);
-        var inIds = new RCompare(id, Op.In, ids.Select(k => (object?)StoredKey(entity.Id, entity.Key.Type, k, values)).ToList());
+        var id = scope.Field(entity.Key.Parts[0].Name);
+        var select = entity.Key.Parts.Select(p => scope.Field(p.Name)).ToList();
+        // A composite key has no portable IN tuple: an OR of per-key AND groups (add-composite-keys D3).
+        RCondition inIds = entity.Key.Parts.Count == 1
+            ? new RCompare(id, Op.In, ids.Select(k => (object?)StoredKey(entity.Id, entity.Key.Type, k, values)).ToList())
+            : AnyKey(scope, entity, ids, values);
         RCondition rest = condition is null ? inIds : new RAll([inIds, Condition(condition, scope, values)]);
-        return Build(scope, [id], Live(entity, rest), [new ResolvedSort(id, false)], null, null);
+        return Build(scope, select, Live(entity, rest), KeySort(scope, entity), null, null);
     }
 
     /// <summary>
@@ -276,11 +282,13 @@ public static class QueryResolver
         IValueConverter? values)
     {
         var scope = new Scope(Finder(model), target);
-        var id = scope.Field(target.Id.Name);
-        var select = new List<ResolvedField> { id };
+        var id = scope.Field(target.Key.Parts[0].Name);
+        var select = target.Key.Parts.Select(p => scope.Field(p.Name)).ToList();
         select.AddRange(paths.Select(scope.Field));
-        var stored = ids.Select(k => (object?)StoredKey(target.Id, target.Key.Type, k, values)).ToList();
-        return Build(scope, select, Live(target, new RCompare(id, Op.In, stored)), [new ResolvedSort(id, false)], null, null);
+        RCondition match = target.Key.Parts.Count == 1
+            ? new RCompare(id, Op.In, ids.Select(k => (object?)StoredKey(target.Id, target.Key.Type, k, values)).ToList())
+            : AnyKey(scope, target, ids, values);
+        return Build(scope, select, Live(target, match), KeySort(scope, target), null, null);
     }
 
     /// <summary>
@@ -309,9 +317,10 @@ public static class QueryResolver
         if (reference.Type != FieldType.Ref || referencing.Field(reference.Name) != reference)
             throw new ArgumentException($"{reference.Name} is not a reference field of {referencing.Name}.", nameof(reference));
         var scope = new Scope(NoFinder, referencing);
-        var idField = scope.Field(referencing.Id.Name);
+        var idField = scope.Field(referencing.Key.Parts[0].Name);
         var refField = scope.Field(reference.Name);
         var fk = new RCompare(refField, Op.Eq, StoredKey(reference, reference.Target!.KeyType, id, values));
+        // A self reference never has a composite key (references to composite entities are refused), so this branch keeps one part.
         RCondition rest = reference.Target!.QualifiedName == referencing.QualifiedName
             ? new RAll([fk, new RCompare(idField, Op.Ne, StoredKey(referencing.Id, referencing.Key.Type, id, values))])
             : fk;
@@ -324,7 +333,7 @@ public static class QueryResolver
         var errors = new List<QueryError>();
         var (page, size) = Paging(request, errors);
 
-        var sortName = request.Sort ?? entity.Id.Name;
+        var sortName = request.Sort ?? entity.Key.Parts[0].Name;
         var sortField = entity.HasDeletedAt && sortName == entity.DeletedAt.Name ? null : entity.Field(sortName);
         if (sortField is { HasColumn: false }) sortField = null; // calculated on read: no column to sort by (D9)
         if (sortField is null)
@@ -339,12 +348,12 @@ public static class QueryResolver
         return new QueryResolution(Build(scope, select, Live(entity, null, RowFilter(rowFilter, scope, values)), sort, size, (page - 1) * size), page, size, []);
     }
 
-    private static ResolvedQuery ById(Func<string, EntityDef> find, EntityDef entity, object id, ConditionDef? rowFilter,
+    private static ResolvedQuery ById(Func<string, EntityDef> find, EntityDef entity, RecordKey id, ConditionDef? rowFilter,
         IValueConverter? values)
     {
         var scope = new Scope(find, entity);
         var select = EntityColumns(scope, entity);
-        var where = Live(entity, new RCompare(scope.Field(entity.Id.Name), Op.Eq, id), RowFilter(rowFilter, scope, values));
+        var where = Live(entity, KeyMatch.Match(Columns(scope), entity, id, values), RowFilter(rowFilter, scope, values));
         return Build(scope, select, where, [], 1, null);
     }
 
@@ -383,11 +392,25 @@ public static class QueryResolver
     /// <summary>A reference sorts by its display text; anything else by itself.</summary>
     private static ResolvedField SortKey(Scope scope, ResolvedField field) => Display(scope, field) ?? field;
 
+    /// <summary>Appends every key column not already sorted, in key order (one entry for a single-part key).</summary>
     private static void AddIdTieBreak(Scope scope, List<ResolvedSort> sort)
     {
-        if (!sort.Any(s => s.Field.TableAlias == RootAlias && s.Field.Field == scope.Root.Id))
-            sort.Add(new ResolvedSort(scope.Field(scope.Root.Id.Name), false));
+        foreach (var part in scope.Root.Key.Parts)
+            if (!sort.Any(s => s.Field.TableAlias == RootAlias && s.Field.Field == part))
+                sort.Add(new ResolvedSort(scope.Field(part.Name), false));
     }
+
+    /// <summary>Ascending by every key column, in key order.</summary>
+    private static List<ResolvedSort> KeySort(Scope scope, EntityDef entity) =>
+        entity.Key.Parts.Select(p => new ResolvedSort(scope.Field(p.Name), false)).ToList();
+
+    /// <summary>An OR of per-key AND groups; no key matches nothing (an empty IN, as for a single-part key).</summary>
+    private static RCondition AnyKey(Scope scope, EntityDef entity, IReadOnlyList<RecordKey> ids, IValueConverter? values) =>
+        ids.Count == 0
+            ? new RCompare(scope.Field(entity.Key.Parts[0].Name), Op.In, new List<object?>())
+            : new RAny(ids.Select(k => KeyMatch.Match(Columns(scope), entity, k, values)).ToList());
+
+    private static Func<FieldDef, ResolvedField> Columns(Scope scope) => f => scope.Field(f.Name);
 
     /// <summary>ADR-0022: the root's live condition (<see cref="LiveCondition"/>) comes before any other condition; a
     /// mapped table without soft delete has none.</summary>

@@ -148,7 +148,7 @@ public sealed class DbImportFixtureTests : IDisposable
         AssertGolden("sqlite", "app.yaml", Read(root, "app.yaml"));
         Assert.Equal(StarterDataSources, Read(root, "infra/datasources.yaml"));
         Assert.EndsWith("wrote features/sales/sales.app.yaml\nwrote infra/storage/sales.yaml\nwrote app.yaml\n" +
-            "imported 9 of 9 tables and views into feature sales\n", r.Out);
+            "imported 10 of 10 tables and views into feature sales\n", r.Out);
 
         AssertFixedPoint(root);
         var verify = Cli(null, "db", "verify", root);
@@ -215,7 +215,7 @@ public sealed class DbImportFixtureTests : IDisposable
         Assert.Contains("default: { dialect: postgresql, connectionEnv: KARU_IMPORT_PG, platformSchema: karu_platform }",
             Read(root, "infra/datasources.yaml"));
         Assert.EndsWith("wrote features/sales/sales.app.yaml\nwrote infra/storage/sales.yaml\nwrote app.yaml\n" +
-            "wrote infra/datasources.yaml\nimported 9 of 9 tables and views into feature sales\n", r.Out);
+            "wrote infra/datasources.yaml\nimported 10 of 10 tables and views into feature sales\n", r.Out);
 
         AssertFixedPoint(root);
         var verify = Cli(env, "db", "verify", root, "--datasource", "default");
@@ -267,8 +267,10 @@ public sealed class DbImportFixtureTests : IDisposable
     /// <summary>The columns an entity lists: key, fields (value object parts one by one), soft-delete column, ignore.</summary>
     private static Dictionary<string, FieldDef?> ColumnsOf(EntityDef e)
     {
-        var columns = new Dictionary<string, FieldDef?>(StringComparer.Ordinal) { [e.Id.Column] = e.Id };
-        foreach (var f in e.Fields.Where(f => f != e.Id && f.HasColumn && !f.IsPlatform))
+        // A composite key has no id field: its parts are ordinary fields and are listed with the others.
+        var columns = new Dictionary<string, FieldDef?>(StringComparer.Ordinal);
+        if (e.Key.Parts.Count == 1) columns[e.Id.Column] = e.Id;
+        foreach (var f in e.Fields.Where(f => !(e.Key.Parts.Count == 1 && f == e.Id) && f.HasColumn && !f.IsPlatform))
         {
             if (f.Type == FieldType.Value) foreach (var part in f.Parts) columns[part.Column] = part;
             else columns[f.Column] = f;
@@ -292,7 +294,7 @@ public sealed class DbImportFixtureTests : IDisposable
         foreach (var s in sample.Entities.OrderBy(e => e.Table, StringComparer.Ordinal))
         {
             var i = EntityOn(imported, s.Table);
-            Assert.Equal(s.Id.Column, i.Id.Column);                                  // same table and id column
+            Assert.Equal(s.Key.Parts.Select(p => p.Column), i.Key.Parts.Select(p => p.Column));   // same table and key columns, in order
             var sampleColumns = ColumnsOf(s);
             var importColumns = ColumnsOf(i);
             foreach (var (column, field) in sampleColumns)
@@ -310,10 +312,14 @@ public sealed class DbImportFixtureTests : IDisposable
             }
             if (s.ReadOnly != i.ReadOnly) diffs.Add($"{s.Table}: readOnly {s.ReadOnly} -> {i.ReadOnly}");
             if (s.SoftDelete.Kind != i.SoftDelete.Kind) diffs.Add($"{s.Table}: softDelete {s.SoftDelete.Kind} -> {i.SoftDelete.Kind}");
+            if (s.Key.Parts.Count != i.Key.Parts.Count) diffs.Add($"{s.Table}: key parts {s.Key.Parts.Count} -> {i.Key.Parts.Count}");
+            if (s.Key.Parts.Count == 1 && i.Key.Parts.Count == 1)
+            {
             if (s.Key.Type != i.Key.Type) diffs.Add($"{s.Table}: key type {s.Key.Type} -> {i.Key.Type}");
             if (s.Key.Assigned != i.Key.Assigned) diffs.Add($"{s.Table}: assigned key {s.Key.Assigned} -> {i.Key.Assigned}");
             if (s.Storage.KeyGeneration != i.Storage.KeyGeneration) diffs.Add($"{s.Table}: key {s.Storage.KeyGeneration} -> {i.Storage.KeyGeneration}");
             if (s.Id.PhysicalType != i.Id.PhysicalType) diffs.Add($"{s.Table}: id type {s.Id.PhysicalType ?? "-"} -> {i.Id.PhysicalType ?? "-"}");
+            }
             if (s.Storage.DeleteMode != i.Storage.DeleteMode) diffs.Add($"{s.Table}: delete {s.Storage.DeleteMode} -> {i.Storage.DeleteMode}");
         }
         return diffs;
@@ -328,7 +334,7 @@ public sealed class DbImportFixtureTests : IDisposable
         var imported = Load(root);
         Assert.Equal(sample.Entities.Count(), imported.Entities.Count());
         Assert.All(imported.Entities, e => Assert.Null(e.Schema));
-        Assert.Equal(["Categories", "Customers", "Employees", "OrderItems", "Orders", "ProductSales", "Products", "Shippers", "Territories"],
+        Assert.Equal(["Categories", "Customers", "Employees", "OrderDetails", "OrderItems", "Orders", "ProductSales", "Products", "Shippers", "Territories"],
             imported.Entities.Select(e => e.Name).Order(StringComparer.Ordinal));
         Assert.Equal(SqliteDifferences, Differences(sample, imported));
         AssertNamedDifferences(sample, imported);
@@ -424,6 +430,9 @@ public sealed class DbImportFixtureTests : IDisposable
         "categories.category_id: Id unique <smallint> -> Id unique",
         "categories: id type smallint -> -",
         "employees: readOnly True -> False",
+        "order_details.removed_at: (not a field) -> DateTime?",
+        "order_details: softDelete Timestamp -> None",
+        "order_details: delete Soft -> Disabled",
         "order_items: delete Hard -> Disabled",
         "product_sales.product_name: String[40] -> String?[40]",
         "product_sales.units_sold: Int -> (not a field)",
@@ -456,6 +465,11 @@ public sealed class DbImportFixtureTests : IDisposable
         "employees.employee_id: Id unique -> Id unique <integer>",
         "employees: readOnly True -> False",
         "employees: id type - -> integer",
+        "order_details.order_id: Ref -> Ref <integer>",
+        "order_details.product_id: Ref -> Ref <bigint>",
+        "order_details.removed_at: (not a field) -> DateTime? <timestamp>",
+        "order_details: softDelete Timestamp -> None",
+        "order_details: delete Soft -> Disabled",
         "order_items.order_item_id: Id unique -> Id unique <integer>",
         "order_items.order_id: Ref -> Ref <integer>",
         "order_items.product_id: Ref -> Ref <bigint>",

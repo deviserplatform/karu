@@ -173,7 +173,9 @@ internal sealed class CollectionActionStep(SavePipeline pipeline)
     /// (a reference as its id).</summary>
     private static JsonObject ItemJson(EntityDef child, Record record)
     {
-        var item = new JsonObject { [IdKey] = KeyValues.ToJsonNode(KeyValues.KeyOf(child.Key, record[child.Id.Name]!)) };
+        // A composite child has no id: its key parts are among its writable fields, and the item is found by them (add-composite-keys D5).
+        var item = new JsonObject();
+        if (child.Key.Parts.Count == 1) item[IdKey] = KeyValues.ToJsonNode(KeyValues.KeyOf(child.Key, record[child.Id.Name]!));
         foreach (var field in Writable(child))
             item[field.Name] = Node(field, record.GetValueOrDefault(field.Name));
         return item;

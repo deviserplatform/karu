@@ -1,0 +1,13 @@
+# Runtime test fixture: composite keys (add-composite-keys group 6). OrderLine is keyed by [order, product] (a
+# reference to Order, then a string) and is not referenced, so it has its own routes. Its migrations are committed.
+entities:
+  Order:
+    fields:
+      customer: { type: string, required: true, max: 40 }
+
+  OrderLine:
+    key: [order, product]
+    fields:
+      order: Order
+      product: { type: string, required: true, max: 40 }
+      quantity: { type: int, required: true, min: 1 }

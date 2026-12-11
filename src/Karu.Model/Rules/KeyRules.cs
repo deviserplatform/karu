@@ -57,10 +57,72 @@ internal sealed record KeyDeclaration(YScalar Key, KeyType Type, bool Assigned, 
 }
 
 /// <summary>The rules of <c>id:</c> that JSON Schema cannot express (add-record-keys design D7), all KARU341: a string id
-/// declares <c>max</c> and is assigned, <c>max</c> belongs to a string id only, and a child entity has no assigned id. A
-/// feature whose application file has YAML or schema errors is skipped.</summary>
+/// declares <c>max</c> and is assigned, <c>max</c> belongs to a string id only, and a child entity has no assigned id. The
+/// rules of <c>key:</c> (add-composite-keys design D6), all KARU342: the allowed part types, <c>id</c> and <c>key</c> not
+/// together, no reference to, approval on or children of a composite-keyed entity. A feature whose application file has YAML
+/// or schema errors is skipped.</summary>
 static class KeyRules
 {
+    /// <summary>True when the entity declares <c>key:</c>, a composite key.</summary>
+    public static bool IsComposite(EntitySymbol entity) => entity.Body?.KeyOf("key") != null;
+
+    /// <summary>True when the child entity is composite-keyed and one part of its key is the reference to its root: that part
+    /// is the owner, so the child has no separate owner column.</summary>
+    public static bool OwnerIsKeyPart(EntitySymbol? child, ChildInfo owner) =>
+        child?.Body is { } body && (body["key"] as YSeq)?.Items.OfType<YScalar>().Any(k => k.Value == AggregateRules.OwnerField(owner.Root)) == true
+        && (child.Fields?[AggregateRules.OwnerField(owner.Root)] as YMap)?["ref"] is YScalar r && r.Value.Split('.')[^1] == owner.Root;
+
+    /// <summary>KARU342 at <paramref name="at"/> when <paramref name="target"/> declares a composite key; true when it did.
+    /// <paramref name="refusal"/> finishes the sentence "'Entity' has a composite key" (for example "and cannot be referenced").</summary>
+    public static bool Refuse(EntitySymbol target, YNode at, string shown, string refusal, List<Diagnostic> diags)
+    {
+        if (!IsComposite(target)) return false;
+        diags.Add(Diagnostic.Error(at, Codes.CompositeKeyDeclaration, $"'{shown}' has a composite key {refusal}"));
+        return true;
+    }
+
+    /// <summary>The rules of one entity's <c>key:</c> list.</summary>
+    static void CheckComposite(SymbolTable table, FeatureSymbols feature, EntitySymbol entity, List<Diagnostic> diags)
+    {
+        var body = entity.Body!;
+        var keyNode = body.KeyOf("key")!;
+        if (body.KeyOf("id") != null)
+            diags.Add(Diagnostic.Error(keyNode, Codes.CompositeKeyDeclaration,
+                $"entity '{entity.Name}' declares both id and key; an entity declares either id or key, not both"));
+        if (body.KeyOf("children") is { } children)
+            diags.Add(Diagnostic.Error(children, Codes.CompositeKeyDeclaration,
+                $"'{entity.Name}' has a composite key; a composite-keyed entity cannot own children"));
+        if (body["key"] is not YSeq parts) return;
+        const string allowed = "a key part is an int, a string with max, a uuid, or a reference to an entity with a single-part key";
+        foreach (var item in parts.Items.OfType<YScalar>())
+        {
+            if (entity.Fields?[item.Value] is not YMap field)
+            {
+                diags.Add(Diagnostic.Error(item, Codes.CompositeKeyDeclaration,
+                    $"key part '{item.Value}' is not a field of '{entity.Name}'; {allowed}"));
+                continue;
+            }
+            if (field["ref"] is YScalar) { }
+            else if (field["value"] is YScalar)
+                diags.Add(Diagnostic.Error(item, Codes.CompositeKeyDeclaration, $"key part '{item.Value}' is a value field; {allowed}"));
+            else if (field["type"] is YScalar type)
+            {
+                if (type.Value is not ("int" or "string"))
+                    diags.Add(Diagnostic.Error(item, Codes.CompositeKeyDeclaration,
+                        $"key part '{item.Value}' has type {type.Value}; {allowed}"));
+                else if (type.Value == "string" && field.KeyOf("max") == null)
+                    diags.Add(Diagnostic.Error(item, Codes.CompositeKeyDeclaration,
+                        $"key part '{item.Value}' is a string without max; a string key part needs max"));
+            }
+            else
+                diags.Add(Diagnostic.Error(item, Codes.CompositeKeyDeclaration, $"key part '{item.Value}' is not a stored field; {allowed}"));
+            if (field["computed"] != null || SnapshotRules.IsSnapshot(field))
+                diags.Add(Diagnostic.Error(item, Codes.CompositeKeyDeclaration, $"key part '{item.Value}' is computed; a key part is a stored, given value"));
+            if (!(field["required"] is YScalar required && YamlTreeLoader.ScalarToJson(required).Value is true))
+                diags.Add(Diagnostic.Error(item, Codes.CompositeKeyDeclaration, $"key part '{item.Value}' must be required: true"));
+        }
+    }
+
     public static void Check(LoadedModel model, List<Diagnostic> diags)
     {
         var table = CommandRules.Symbols(model);
@@ -70,6 +132,7 @@ static class KeyRules
             if (feature.Incomplete || CommandRules.HasStructuralErrors(model.Features[i].App!.Path, diags)) continue;
             foreach (var entity in feature.Entities.Values)
             {
+                if (IsComposite(entity)) CheckComposite(table, feature, entity, diags);
                 if (KeyDeclaration.Read(entity.Body) is not { } id) continue;
                 if (id.Type == KeyType.String)
                 {

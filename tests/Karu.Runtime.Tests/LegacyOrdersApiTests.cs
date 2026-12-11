@@ -141,10 +141,11 @@ public sealed class LegacyOrdersApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/data/sales/Product/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/data/sales/Product/{id}")).StatusCode);
 
-        // A product with live order items is refused, not flagged.
+        // A product with live order items and order details is refused, not flagged: one error per referencing entity.
         var referenced = await client.DeleteAsync("/api/data/sales/Product/1");
-        var error = (await Body(referenced, HttpStatusCode.Conflict)).GetProperty("errors").EnumerateArray().Single();
-        Assert.Equal("referenced", error.GetProperty("code").GetString());
+        var errors = (await Body(referenced, HttpStatusCode.Conflict)).GetProperty("errors").EnumerateArray().ToList();
+        Assert.Equal(2, errors.Count);
+        Assert.All(errors, e => Assert.Equal("referenced", e.GetProperty("code").GetString()));
         Assert.Equal("0", Scalar(root, "SELECT is_deleted FROM products WHERE product_id = 1"));
     });
 
@@ -172,6 +173,30 @@ public sealed class LegacyOrdersApiTests
         Assert.Equal("7", Scalar(root, "SELECT count(*) FROM order_items"));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/data/sales/OrderItem/3")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync("/api/data/sales/OrderItem/3")).StatusCode);
+    });
+
+    [Fact]
+    public Task Order_details_are_saved_through_their_order_by_both_key_columns() => Run(async (client, root) =>
+    {
+        var order = await Body(await client.GetAsync("/api/data/sales/Order/1"), HttpStatusCode.OK);
+        var details = order.GetProperty("details").EnumerateArray().ToList();
+        Assert.Equal([1, 2], details.Select(d => d.GetProperty("product").GetProperty("id").GetInt32()));
+
+        // Keep product 1 with a new quantity, leave product 2 out, add product 3.
+        var put = await client.PutAsJsonAsync("/api/data/sales/Order/1", new
+        {
+            customer = 1, employee = 1, orderDate = "2024-03-01T09:30:00.000Z", shipCity = "Berlin",
+            details = new[] { new { product = 1, quantity = 9 }, new { product = 3, quantity = 4 } },
+        });
+        await Body(put, HttpStatusCode.OK);
+        Assert.Equal("9", Scalar(root, "SELECT quantity FROM order_details WHERE order_id = 1 AND product_id = 1"));
+        Assert.Equal("4", Scalar(root, "SELECT quantity FROM order_details WHERE order_id = 1 AND product_id = 3"));
+        Assert.NotEqual("", Scalar(root, "SELECT removed_at FROM order_details WHERE order_id = 1 AND product_id = 2"));
+        // Every line of another order is untouched, including the same product.
+        Assert.Equal("3", Scalar(root, "SELECT quantity FROM order_details WHERE order_id = 2 AND product_id = 1"));
+        Assert.Equal("8", Scalar(root, "SELECT count(*) FROM order_details WHERE removed_at IS NULL"));
+        var after = await Body(await client.GetAsync("/api/data/sales/Order/1"), HttpStatusCode.OK);
+        Assert.Equal([1, 3], after.GetProperty("details").EnumerateArray().Select(d => d.GetProperty("product").GetProperty("id").GetInt32()));
     });
 
     [Fact]

@@ -27,7 +27,8 @@ internal sealed class ChildItem(int index, RecordKey? id, Dictionary<string, obj
     /// <summary>Position in the submitted array.</summary>
     public int Index { get; } = index;
 
-    /// <summary>The id of the live child this item updates; null for an item that creates one.</summary>
+    /// <summary>The key of the live child this item updates; null for an item that creates one. A composite child's key has one
+    /// part per key field, the owner's included (add-composite-keys D5).</summary>
     public RecordKey? Id { get; } = id;
 
     /// <summary>The validated values by field name (a value field as a <see cref="ValueRecord"/> or null).</summary>
@@ -147,9 +148,11 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             var existing = cp.ExistingIds.ToHashSet();
             // The stored items, to tell which references an item changes (add-reference-snapshot D3, D6).
             var storedItems = rootId is { } r && SavePipeline.NeedsBefore(child)
-                ? Read(scope.Connection, scope.Transaction, collection, r).ToDictionary(x => KeyValues.KeyOf(child.Key, x[child.Id.Name]!))
+                ? Read(scope.Connection, scope.Transaction, collection, r).ToDictionary(x => ChildKey(child, x, r))
                 : null;
             var seen = new HashSet<RecordKey>();
+            var seenParts = new HashSet<string>(StringComparer.Ordinal);
+            var composite = child.Key.Parts.Count > 1;
             var fields = child.Fields.Where(f => f != child.OwnerField).ToList();
             var keyField = collection.Key is { } keyName ? child.Field(keyName) : null;
             var keys = new Dictionary<object, int>();
@@ -166,7 +169,9 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                     index++;
                     continue;
                 }
-                if (rootId is not null && item.TryGetProperty(IdKey, out var idJson) && idJson.ValueKind != JsonValueKind.Null)
+                // A composite child has no id: it is found by its full key below, after its fields are validated.
+                if (composite) { }
+                else if (rootId is not null && item.TryGetProperty(IdKey, out var idJson) && idJson.ValueKind != JsonValueKind.Null)
                 {
                     body = Without(item, IdKey);
                     if (!KeyValues.TryRead(idJson, child.Key, out var parsed))
@@ -183,6 +188,8 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 var trustedErrors = new List<FieldError>();
                 var sent = trusted ? pipeline.TakeSnapshots(child, ref body, trustedErrors) : new Dictionary<string, object?>();
                 var validation = FieldRules.ValidateFields(fields, body, child.Label.Text);
+                if (composite && rootId is { } keyOwner && CompositeItemKey(child, validation.Values, keyOwner, validation.Errors) is { } fullKey && existing.Contains(fullKey))
+                    itemId = fullKey;
                 if (itemId is null) validation = SavePipeline.WithDefaults(child, body, validation);
                 var fieldErrors = validation.Errors.Where(e => !(e.Code == "required" && e.Field is { } f && optional?.Contains(f) == true)).ToList();
                 fieldErrors.AddRange(trustedErrors);
@@ -194,6 +201,10 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 unavailable?.AddRange(refused!.Select(e => e with { Field = $"{path}.{e.Field}" }));
                 var copy = Snapshots(child, itemId is null ? null : before ?? (IReadOnlyDictionary<string, object?>)EmptyRecord, validation.Values, sent,
                     out var kept, fieldErrors);
+                // The same key twice in one array (a composite child's key is the owner plus the other parts).
+                if (composite && fieldErrors.Count == 0 && OtherPartsText(child, validation.Values) is { } partsText && !seenParts.Add(partsText))
+                    fieldErrors.Add(new FieldError(child.Key.Parts[^1].Name, "duplicateChild", $"{child.Label.Text} {partsText} is listed twice."));
+                if (composite && itemId is { } listed) seen.Add(listed);
                 // The collection key (add-collection-commands D2): the later of two items with one key value is refused.
                 if (keyField is not null && fieldErrors.Count == 0 && validation.Values.TryGetValue(keyField.Name, out var key)
                     && Dialect.Values.ToDb(keyField, key) is { } stored && !keys.TryAdd(stored, index))
@@ -289,7 +300,8 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             item.Stored = pipeline.Expand(child, item.Values);
             if (!RecordCalculations.HasStored(child) && child.Rules.Count == 0) continue;
 
-            var proposed = new Dictionary<string, object?>(StringComparer.Ordinal) { [child.Id.Name] = item.Id is { } itemKey ? KeyValues.Raw(child.Key, itemKey) : null };
+            var proposed = new Dictionary<string, object?>(StringComparer.Ordinal);
+            if (child.Key.Parts.Count == 1) proposed[child.Id.Name] = item.Id is { } itemKey ? KeyValues.Raw(child.Key, itemKey) : null;
             foreach (var (name, value) in item.Values) proposed[name] = value;
             foreach (var (name, value) in item.Kept) proposed[name] = value;
             foreach (var field in child.Fields.Where(f => f.Type == FieldType.Ref && f != child.OwnerField))
@@ -341,12 +353,15 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
             }
             foreach (var item in cp.Items.Where(i => i.Id is not null))
             {
-                if (item.Stored.Count == 0) continue;
+                // A composite child's key parts are in its values but never written again (the key is its identity).
+                var written = child.Key.Parts.Count == 1 ? item.Stored
+                    : item.Stored.Where(kv => !child.Key.Parts.Any(p => p.Column == kv.Key || p.Name == kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+                if (written.Count == 0) continue;
                 var before = audit is null ? null : pipeline.Reader.Read(connection, tx, child, item.Id!);
-                var update = Dialect.Writes.Update(child, item.Id!, item.Stored);
+                var update = Dialect.Writes.Update(child, item.Id!, written);
                 if (!TryWrite(child, () => connection.Execute(update.Sql, RecordReader.Params(update), tx), out _, out var field))
                     return [Unique(cp, item, field!)];
-                if (audit is not null && pipeline.Audits.ForChange(child, before, item.Stored) is { Count: > 0 } changes)
+                if (audit is not null && pipeline.Audits.ForChange(child, before, written) is { Count: > 0 } changes)
                     audit.Add(new ChildAudit(child, item.Id!, AuditActions.Updated, changes));
             }
             foreach (var item in cp.Items.Where(i => i.Id is null))
@@ -358,8 +373,10 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 var insert = Dialect.Writes.Insert(child, values);
                 if (!TryWrite(child, () => connection.ExecuteScalar(insert.Sql, RecordReader.Params(insert), tx), out var newId, out var field))
                     return [Unique(cp, item, field!)];
-                audit?.Add(new ChildAudit(child, KeyValues.KeyOf(child.Key,
-                    child.Key.Type == KeyType.Int ? Convert.ToInt64(newId, Inv) : Dialect.Values.FromDb(child.Id, newId)!), AuditActions.Created, pipeline.Audits.ForCreate(child, item.Stored)));
+                var createdKey = child.Key.Parts.Count > 1
+                    ? CompositeItemKey(child, item.Values, rootId, null) ?? throw new InvalidOperationException($"{child.QualifiedName}: an item has no full key.")
+                    : KeyValues.KeyOf(child.Key, child.Key.Type == KeyType.Int ? Convert.ToInt64(newId, Inv) : Dialect.Values.FromDb(child.Id, newId)!);
+                audit?.Add(new ChildAudit(child, createdKey, AuditActions.Created, pipeline.Audits.ForCreate(child, item.Stored)));
             }
         }
         return null;
@@ -394,7 +411,7 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     private bool ItemsChanged(SaveScope scope, CollectionPlan cp, RecordKey rootId)
     {
         var stored = Read(scope.Connection, scope.Transaction, cp.Collection, rootId)
-            .ToDictionary(r => KeyValues.KeyOf(cp.Child.Key, r[cp.Child.Id.Name]!));
+            .ToDictionary(r => ChildKey(cp.Child, r, rootId));
         var writable = cp.Child.Fields.Where(f => !f.IsPlatform && !f.IsComputed && !f.ReadOnly).ToList();
         foreach (var item in cp.Items)
         {
@@ -476,7 +493,8 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
                 var items = new List<Record>();
                 foreach (var item in submitted.Items)
                 {
-                    var record = new Record { [child.Id.Name] = item.Id is { } itemKey ? KeyValues.Raw(child.Key, itemKey) : null };
+                    var record = new Record();
+                    if (child.Key.Parts.Count == 1) record[child.Id.Name] = item.Id is { } itemKey ? KeyValues.Raw(child.Key, itemKey) : null;
                     foreach (var (name, value) in item.Values)
                         record[name] = child.Field(name) is { Type: FieldType.Ref } field && value is not RefValue && SavePipeline.RefKey(field, value) is { } refId
                             ? new RefValue(refId, pipeline.Reader.Display(scope.Connection, scope.Transaction, Target(field), refId))
@@ -513,10 +531,58 @@ internal sealed class AggregateWriter(SavePipeline pipeline)
     private List<RecordKey> LiveIds(DbConnection connection, DbTransaction? tx, EntityDef child, RecordKey ownerId)
     {
         var compiled = Dialect.QueryCompiler.Compile(ChildQueries.LiveIdsOfKey(child, ownerId, Dialect.Values));
-        return RecordReader.Query(connection, compiled.Data, tx)
+        var rows = RecordReader.Query(connection, compiled.Data, tx);
+        if (child.Key.Parts.Count > 1)
+            return rows.Select(row => KeyValues.KeyOf(child.Key, child.Key.Parts
+                .Select((part, i) => (part.Name, Value: (object?)PartValue(part, child.Key.PartTypes[i], row[compiled.Select[i].OutputName]!)))
+                .ToDictionary(x => x.Name, x => x.Value, StringComparer.Ordinal))).ToList();
+        return rows
             .Select(row => row[compiled.Select[0].OutputName]!)
             .Select(raw => KeyValues.KeyOf(child.Key, child.Key.Type == KeyType.Int ? Convert.ToInt64(raw, Inv) : Dialect.Values.FromDb(child.Id, raw)!))
             .ToList();
+    }
+
+    /// <summary>A key part read from a row as the raw value <see cref="KeyValues"/> takes: a whole number for an integer part, else the canonical text.</summary>
+    private object PartValue(FieldDef part, KeyType type, object raw) =>
+        type == KeyType.Int ? Convert.ToInt64(raw, Inv) : Dialect.Values.FromDb(part, raw)!;
+
+    /// <summary>The key of a stored child <paramref name="record"/> (as <see cref="Read"/> returns it, owner removed): its id, or for a
+    /// composite child every key part, the owner's from <paramref name="ownerId"/>.</summary>
+    private static RecordKey ChildKey(EntityDef child, Record record, RecordKey ownerId)
+    {
+        if (child.Key.Parts.Count == 1) return KeyValues.KeyOf(child.Key, record[child.Id.Name]!);
+        var owner = child.OwnerField!;
+        var values = new Dictionary<string, object?>(record, StringComparer.Ordinal) { [owner.Name] = KeyValues.Raw(owner.Target!.KeyType, ownerId) };
+        return SavePipeline.CompositeKey(child, values);
+    }
+
+    /// <summary>The full key of a submitted item of a composite child: the owner part from <paramref name="ownerId"/>, every other
+    /// part from <paramref name="values"/>. Null when a part has no value or has <paramref name="errors"/>.</summary>
+    private static RecordKey? CompositeItemKey(EntityDef child, IReadOnlyDictionary<string, object?> values, RecordKey ownerId, IReadOnlyList<FieldError>? errors)
+    {
+        var owner = child.OwnerField!;
+        var row = new Dictionary<string, object?>(values, StringComparer.Ordinal) { [owner.Name] = KeyValues.Raw(owner.Target!.KeyType, ownerId) };
+        foreach (var part in child.Key.Parts)
+            if (!row.TryGetValue(part.Name, out var v) || v is null || errors?.Any(e => e.Field == part.Name) == true) return null;
+        try { return SavePipeline.CompositeKey(child, row); }
+        catch (ArgumentException) { return null; }
+    }
+
+    /// <summary>The text of a composite item's key parts other than the owner, for finding one listed twice; null without a full set.</summary>
+    private static string? OtherPartsText(EntityDef child, IReadOnlyDictionary<string, object?> values)
+    {
+        var texts = new List<string>();
+        for (var i = 0; i < child.Key.Parts.Count; i++)
+        {
+            var part = child.Key.Parts[i];
+            if (part.Name == child.OwnerField!.Name) continue;
+            if (!values.TryGetValue(part.Name, out var v) || v is null) return null;
+            var raw = part.Type == FieldType.Ref ? SavePipeline.RefKey(part, v) is { } k ? KeyValues.Raw(part.Target!.KeyType, k) : null : v;
+            if (raw is null) return null;
+            try { texts.Add(KeyValues.KeyOf(child.Key.PartTypes[i], raw).Text); }
+            catch (ArgumentException) { return null; }
+        }
+        return string.Join(",", texts);
     }
 
     /// <summary>The kind of id an item's <c>id</c> must be, as the type message names it.</summary>

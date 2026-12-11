@@ -196,13 +196,15 @@ public class ScenarioContextTests
         var model = Karu.Model.MetamodelBuilder.Build(LegacyOrders());
         Assert.Empty(model.Diagnostics);
         var order = Karu.Data.Migrations.MappedFixture.InReferenceOrder(model.Model!).Select(e => e.Table).ToList();
-        Assert.Equal(9, order.Count);
+        Assert.Equal(10, order.Count);
         void Before(string first, string second) => Assert.True(order.IndexOf(first) < order.IndexOf(second), $"{first} before {second}: {string.Join(',', order)}");
         Before("categories", "products");
         Before("Customers", "Orders");
         Before("employees", "Orders");
         Before("Orders", "order_items");
         Before("products", "order_items");
+        Before("Orders", "order_details");
+        Before("products", "order_details");
         Before("shippers", "territories");
         var provider = new SqliteProvider(Path.Combine(Path.GetTempPath(), "karu-fixture-" + Guid.NewGuid().ToString("N") + ".db"));
         var statements = Karu.Data.Migrations.MappedFixture.Statements(model.Model!, provider);

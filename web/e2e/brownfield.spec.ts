@@ -151,3 +151,54 @@ test('edit a shipper', async ({ page }, ti) => {
     await page.request.put(`/api/data/sales/Shipper/${UNITED_PACKAGE}`, { data: { companyName: 'United Package', phone: null } });
   }
 });
+
+// add-composite-keys 6.3: the composite-keyed OrderDetail ([order, product], mapped table order_details) on the real
+// runtime. It is a child of Order: no route of its own, no id in its JSON, its owner (key part 0) left out; the lines are
+// read and saved through the order's detail page. A key part with a comma and a slash is covered over HTTP by the
+// runtime tests (the sample's product key is an integer), and the composite URL round trip by CompositeKeyRouteTests.
+test('open an order and see its order_details lines, each keyed by order and product', async ({ page }, ti) => {
+  await signIn(page);
+  const order = await (await page.request.get('/api/data/sales/Order/1')).json();
+  expect(order.details).toEqual([
+    { product: { id: 1, display: 'Chai' }, quantity: 2 },
+    { product: { id: 2, display: 'Chang' }, quantity: 1 },
+  ]);
+  // No direct route for a composite-keyed child.
+  expect((await page.request.get('/api/data/sales/OrderDetail/1,1')).status()).toBe(404);
+  await page.goto('/sales/order/1');
+  await expect(page.getByTestId('child-grid-details')).toBeVisible();
+  const lines = page.getByTestId(ti.project.name === 'phone' ? 'child-card' : 'child-row');
+  await expect(lines).toHaveCount(2);
+  await expect(page.getByTestId('field-product').nth(0)).toHaveValue('Chai');
+  await expect(page.getByTestId('field-product').nth(1)).toHaveValue('Chang');
+  await expect(page.getByTestId('field-quantity').nth(0)).toHaveValue('2');
+  await expect(page.getByTestId('field-quantity').nth(1)).toHaveValue('1');
+});
+
+test('add an order_details line on the order page and remove it again', async ({ page }, ti) => {
+  await signIn(page);
+  // Order 3 has the products 4 and 5 (Gumbo Mix, Dried Pears); each project adds a different product, the line is soft-deleted again at the end.
+  const [productId, product, quantity] = ti.project.name === 'phone' ? [3, 'Aniseed Syrup', 7] : [1, 'Chai', 8];
+  const details = async () => (await (await page.request.get('/api/data/sales/Order/3')).json()).details as { product: { id: number }; quantity: number }[];
+  const before = await (await page.request.get('/api/data/sales/Order/3')).json();
+  const original = (before.details as { product: { id: number }; quantity: number }[]).map((d) => ({ product: d.product.id, quantity: d.quantity }));
+  try {
+    await page.goto('/sales/order/3');
+    const lines = page.getByTestId(ti.project.name === 'phone' ? 'child-card' : 'child-row');
+    await expect(lines).toHaveCount(original.length);
+    await page.getByTestId('child-add-details').click();
+    await expect(lines).toHaveCount(original.length + 1);
+    await page.getByTestId('field-product').last().fill(product.slice(0, 4));
+    await page.getByTestId('options-product').getByRole('option', { name: product, exact: true }).click();
+    await page.getByTestId('field-quantity').last().fill(String(quantity));
+    await page.getByTestId('save').click();
+    await expect.poll(async () => (await details()).find((d) => d.product.id === productId)?.quantity).toBe(quantity);
+    expect((await details()).length).toBe(original.length + 1);
+  } finally {
+    const restored = await page.request.put('/api/data/sales/Order/3', {
+      data: { customer: before.customer.id, employee: before.employee?.id ?? null, orderDate: before.orderDate, shipCity: before.shipCity, details: original },
+    });
+    expect(restored.status(), await restored.text()).toBe(200);
+  }
+  expect((await details()).map((d) => d.product.id).sort()).toEqual(original.map((d) => d.product).sort());
+});

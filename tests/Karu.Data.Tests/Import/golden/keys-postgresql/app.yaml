@@ -17,6 +17,13 @@ entities:
     fields:
       note: string?
 
+  OrderDetails:
+    key: [orderId, productId]
+    fields:
+      orderId: int
+      productId: int
+      quantity: int
+
   ProductSales:
     fields:
       productName: string?

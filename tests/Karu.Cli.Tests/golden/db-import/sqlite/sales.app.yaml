@@ -27,6 +27,14 @@ entities:
       lastName: { type: string, required: true, max: 30 }
       hiredOn: date?
 
+  OrderDetails:
+    key: [order, product]
+    fields:
+      order: Orders
+      product: Products
+      quantity: int
+      removedAt: datetime?
+
   OrderItems:
     fields:
       order: Orders

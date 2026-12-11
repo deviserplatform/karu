@@ -290,7 +290,7 @@ public static class ApiEndpoints
         Errors(StatusCodes.Status403Forbidden, [new FieldError(null, "forbidden", ForbiddenMessage(action, entity))]);
 
     /// <summary>The key of a record or row: the root <c>id</c> value in the entity's key type.</summary>
-    private static RecordKey IdOf(EntityDef entity, IReadOnlyDictionary<string, object?> row) => KeyValues.KeyOf(entity.Key, row[IdKey]!);
+    private static RecordKey IdOf(EntityDef entity, IReadOnlyDictionary<string, object?> row) => entity.Key.Parts.Count > 1 ? KeyValues.KeyOf(entity.Key, row) : KeyValues.KeyOf(entity.Key, row[IdKey]!);
 
     private static Dictionary<string, object?> RecordWithActions(EntityDef entity, Record record, RecordKeyActions actions, Caller caller)
     {

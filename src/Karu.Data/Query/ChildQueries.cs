@@ -41,24 +41,31 @@ public static class ChildQueries
     /// uuid or string key).</summary>
     public static ResolvedQuery LiveIdsOfKey(EntityDef child, RecordKey ownerId, IValueConverter? values)
     {
-        var id = Column(child, child.Id);
-        return Build(child, [id], All(child, Owned(child, Stored(child.OwnerField, ownerId, values))), [new ResolvedSort(id, false)]);
+        var keys = KeyColumns(child);
+        return Build(child, keys, All(child, Owned(child, Stored(child.OwnerField, ownerId, values))), [.. keys.Select(k => new ResolvedSort(k, false))]);
     }
 
     /// <summary>As <see cref="OwnedBy(EntityDef, long, long)"/> for keys of any type.</summary>
     public static ResolvedQuery OwnedByKey(EntityDef child, RecordKey ownerId, RecordKey childId, IValueConverter? values)
     {
+        // A composite child's owner is one of its key parts (design D5): one multi-column match binds it from the owner.
+        if (child.Key.Parts.Count > 1)
+            return Build(child, KeyColumns(child), All(child, KeyMatch.Match(f => Column(child, f), child,
+                child.OwnerField ?? throw new ArgumentException($"{child.QualifiedName} is not a child entity.", nameof(child)),
+                Stored(child.OwnerField, ownerId, values), childId, values)), []);
         var id = Column(child, child.Id);
         return Build(child, [id], All(child, Owned(child, Stored(child.OwnerField, ownerId, values)),
-            new RCompare(id, Op.Eq, Stored(child.Id, childId, values))), []);
+            KeyMatch.Match(f => Column(child, f), child, childId, values)), []);
     }
 
     /// <summary>As <see cref="CountOf(EntityDef, long)"/> for an owner key of any type.</summary>
     public static ResolvedQuery CountOfKey(EntityDef child, RecordKey ownerId, IValueConverter? values)
     {
-        var id = Column(child, child.Id);
-        return Build(child, [id], All(child, Owned(child, Stored(child.OwnerField, ownerId, values))), []);
+        return Build(child, KeyColumns(child), All(child, Owned(child, Stored(child.OwnerField, ownerId, values))), []);
     }
+
+    /// <summary>The key columns of the child, in key order (the id column for a single-part key).</summary>
+    private static List<ResolvedField> KeyColumns(EntityDef child) => child.Key.Parts.Select(p => Column(child, p)).ToList();
 
     /// <summary>The storage form of a key held by <paramref name="field"/> (an id or a reference): the raw
     /// <see cref="long"/> of an integer key, else the converter's value.</summary>

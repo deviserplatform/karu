@@ -19,6 +19,7 @@ public sealed class MappedBehaviourTests : IDisposable
     [Fact] public void Territories_list_in_byte_order_and_get_by_their_text_key() => Scenarios().Territories_list_in_byte_order_and_get_by_their_text_key();
     [Fact] public void Territory_create_update_and_delete_by_an_assigned_text_key() => Scenarios().Territory_create_update_and_delete_by_an_assigned_text_key();
     [Fact] public void A_shipper_gets_a_generated_uuid_key() => Scenarios().A_shipper_gets_a_generated_uuid_key();
+    [Fact] public void Order_details_are_listed_read_created_updated_and_deleted_by_their_composite_key() => Scenarios().Order_details_are_listed_read_created_updated_and_deleted_by_their_composite_key();
     [Fact] public void Varying_text_keeps_its_spaces() => Scenarios().Varying_text_keeps_its_spaces();
     [Fact] public void A_null_flag_counts_as_live() =>
         Scenarios(s => s.Replace("is_deleted   BOOLEAN NOT NULL DEFAULT 0", "is_deleted   BOOLEAN", StringComparison.Ordinal)).A_null_flag_counts_as_live();

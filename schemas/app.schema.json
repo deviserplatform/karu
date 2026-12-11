@@ -107,6 +107,13 @@
             },
             "required": ["type"],
             "additionalProperties": false
+          },
+          "key": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+            "description": "A composite key: two or more of the entity's own fields, in key order, each required and an int, a string with max, or a reference to an entity with a single-part key. Instead of id (an entity declares either id or key, not both: KARU342)."
           }
         },
         "required": ["fields"],

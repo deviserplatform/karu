@@ -1,6 +1,6 @@
 # legacy-orders
 
-A sample of Karu on a database it did not create. Nine entities are mapped to the tables and the view of an existing order system (mixed-case names, narrow keys, uuid and text keys, a flag and a timestamp for deleted rows, a view). Karu never creates or changes those tables, and the sample has no `migrations/` folder. The guide page is [Existing databases](../../docs/guide/build/existing-databases.md).
+A sample of Karu on a database it did not create. Ten entities are mapped to the tables and the view of an existing order system (mixed-case names, narrow keys, uuid, text and composite keys, a flag and a timestamp for deleted rows, a view). Karu never creates or changes those tables, and the sample has no `migrations/` folder. The guide page is [Existing databases](../../docs/guide/build/existing-databases.md).
 
 | Entity | Table | What it shows |
 |---|---|---|
@@ -8,8 +8,9 @@ A sample of Karu on a database it did not create. Nine entities are mapped to th
 | `Customer` | `Customers` | Mixed-case names, a value object `place` spread over `City` and `Country`, an `ignore`d column, a `char(8)` column (`customerCode`, padded by PostgreSQL and trimmed on read), deletes disabled |
 | `Employee` | `employees` | `readOnly`: reference data that can be read and referenced, never written |
 | `Product` | `products` | Flag soft delete (`is_deleted`; a null flag counts as live) |
-| `Order` | `Orders` | Timestamp soft delete (`CancelledAt`, `timestamp` without time zone) |
+| `Order` | `Orders` | Timestamp soft delete (`CancelledAt`, `timestamp` without time zone); an aggregate root whose `details` are its `OrderDetail` lines |
 | `OrderItem` | `order_items` | A plain root with references to `Order` and `Product`, `delete: hard` |
+| `OrderDetail` | `order_details` | A composite key (`key: [order, product]`, primary key `(order_id, product_id)`, no `id:` in the storage file), a child of `Order`, a timestamp soft delete (`removed_at`) |
 | `Shipper` | `shippers` | A uuid key filled by a column default (`id: uuid`, `generate: default`), `delete: hard` |
 | `Territory` | `territories` | A text key the client assigns (`id: { type: string, assigned: true, max: 20 }`; the rows have keys such as `EU/WEST,2` and `A+B %`), a reference to `Shipper`, `delete: hard` |
 | `ProductSales` | `product_sales` | A view, `readOnly`, keyed by `product_id` |
@@ -64,6 +65,15 @@ curl -s -b /tmp/clerk.jar -X POST -H 'Content-Type: application/json' -d '{"comp
 ```
 
 The first answers the territory with its shipper's key and name (`{"id":"EU/WEST,2","description":"Western Europe","shipper":{"id":"0b9d2f4e-3c1a-4e7b-9a55-6c1f0d2a7b01","display":"Speedy Express"},...}`); the second creates `N/1,X` (201), and sending it again answers 422 `unique` ("Territory N/1,X already exists."); the third answers 201 with a new lowercase uuid as `id`.
+
+An order line has no `id`: it is the pair of its order and its product. It is read and saved through its order, each line matched by both key columns:
+
+```bash
+curl -s -b /tmp/clerk.jar 'http://localhost:5181/api/data/sales/Order/1'
+curl -s -b /tmp/clerk.jar -X PUT -H 'Content-Type: application/json' -d '{"customer":1,"employee":1,"orderDate":"2024-03-01T09:30:00.000Z","shipCity":"Berlin","details":[{"product":1,"quantity":9},{"product":3,"quantity":4}]}' http://localhost:5181/api/data/sales/Order/1
+```
+
+The first answers the order with `"details":[{"product":{"id":1,"display":"Chai"},"quantity":2},{"product":{"id":2,"display":"Chang"},"quantity":1}]`. The second keeps product 1 with quantity 9, adds product 3 and leaves product 2 out, so that line gets its `removed_at` set; the answer lists the two live lines. A line without `quantity` answers 422 `required` at `details[0].quantity`. Asking for `/api/data/sales/OrderDetail/1,2` directly answers 404: a child is read through its root.
 
 `karu migrate samples/legacy-orders` says `database is up to date` and writes nothing: Karu owns none of these tables.
 

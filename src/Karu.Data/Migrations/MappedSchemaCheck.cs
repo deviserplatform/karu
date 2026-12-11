@@ -180,8 +180,40 @@ public static class MappedSchemaCheck
                 CheckType("", FieldType.DateTime, column, soft.PhysicalType, "timestamp");
         }
 
+        /// <summary>The key columns of a composite key, in key order, against the table's primary key or a unique index that
+        /// covers exactly those columns in that order (add-composite-keys design D6).</summary>
+        private void CheckCompositeKey()
+        {
+            var columns = entity.Key.Parts.Select(p => p.Column).ToArray();
+            if (Table.IsView || columns.Any(c => Column(c) == null)) return;   // a missing column is reported by its field
+
+            bool SameOrder(IReadOnlyList<string> other) => other.Count == columns.Length && columns.Zip(other).All(p => names.Equals(p.First, p.Second));
+            bool SameSet(IReadOnlyList<string> other) => other.Count == columns.Length && columns.All(c => other.Any(o => names.Equals(o, c)));
+            static string List(IEnumerable<string> list) => "(" + string.Join(", ", list) + ")";
+
+            var expected = List(columns);
+            var primary = SameOrder(Table.PrimaryKey);
+            var unique = Table.Indexes.Any(i => i.Unique && i.Predicate == null && SameOrder(i.Columns));
+            if (primary) return;
+            if (unique)
+            {
+                if (Table.PrimaryKey.Count == 0)
+                    Warning(columns[0], $"{entity.QualifiedName}: {entity.Table} has no primary key; key columns {expected} are covered by a unique index only");
+                return;
+            }
+            var actual = Table.PrimaryKey.Count > 0 ? $"the primary key is {List(Table.PrimaryKey)}"
+                : Table.Indexes.Where(i => i.Unique && i.Predicate == null).Select(i => List(i.Columns)).ToArray() is { Length: > 0 } uniques
+                    ? $"the table has no primary key and its unique indexes are {string.Join(", ", uniques)}"
+                    : "the table has no primary key and no unique index";
+            var order = Table.PrimaryKey.Count > 0 && SameSet(Table.PrimaryKey) || Table.Indexes.Any(i => i.Unique && i.Predicate == null && SameSet(i.Columns));
+            Error(columns[0], order
+                ? $"{entity.QualifiedName}: the key order {expected} does not match the order of the table's key of {entity.Table}; {actual}"
+                : $"{entity.QualifiedName}: key columns {expected} of {entity.Table} do not identify one row; they are neither the primary key nor covered by a unique index in that order; {actual}");
+        }
+
         private void CheckKey(bool writable)
         {
+            if (entity.Key.Parts.Count > 1) { CheckCompositeKey(); return; }
             var key = entity.Id.Column;
             var column = Column(key);
             if (column == null || Table.IsView) return;

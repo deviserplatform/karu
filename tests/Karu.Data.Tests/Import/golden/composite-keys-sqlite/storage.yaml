@@ -1,0 +1,43 @@
+dialect: sqlite
+entities:
+  Memberships:
+    mode: mapped
+    table: memberships
+    columns:
+      region: { column: region, type: CHAR(2) }
+      line: line
+      note: note
+  OrderDetails:
+    mode: mapped
+    table: order_details
+    columns:
+      order: order_id
+      product: product_id
+      quantity: quantity
+  Orders:
+    mode: mapped
+    table: orders
+    id: { column: order_id, generate: identity }
+  Products:
+    mode: mapped
+    table: products
+    id: { column: product_id, generate: identity }
+  StockLevels:
+    mode: mapped
+    table: stock_levels
+    columns:
+      warehouse: warehouse_id
+      sku: sku
+      onHand: on_hand
+    readOnly: true
+  StockNotes:
+    mode: mapped
+    table: stock_notes
+    id: { column: note_id, generate: identity }
+    columns:
+      warehouseId: warehouse_id
+      sku: sku
+  Warehouses:
+    mode: mapped
+    table: warehouses
+    id: { column: warehouse_id, generate: identity }

@@ -40,6 +40,15 @@ entities:
       firstName: first_name
       lastName: last_name
       hiredOn: hired_on
+  OrderDetails:
+    mode: mapped
+    schema: TEST_SCHEMA
+    table: order_details
+    columns:
+      order: { column: order_id, type: integer }
+      product: { column: product_id, type: bigint }
+      quantity: quantity
+      removedAt: { column: removed_at, type: timestamp }
   OrderItems:
     mode: mapped
     schema: TEST_SCHEMA

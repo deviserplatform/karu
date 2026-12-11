@@ -1,0 +1,5 @@
+-- data
+SELECT "t0"."order_id" AS "c0" FROM "order_lines" AS "t0" WHERE "t0"."quantity" = @p0
+
+-- count
+SELECT COUNT(*) AS "count" FROM "order_lines" AS "t0" WHERE "t0"."quantity" = @p0

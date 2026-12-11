@@ -14,6 +14,9 @@ public static class RecordJson
     public static Dictionary<string, object?> ToJson(EntityDef entity, IReadOnlyDictionary<string, object?> record)
     {
         var result = new Dictionary<string, object?>();
+        // A composite-keyed record that is read on its own carries its composite text as its id, first (add-composite-keys D7).
+        if (entity.Key.Parts.Count > 1 && entity.Owner is null && entity.Key.Parts.All(p => record.TryGetValue(p.Name, out var part) && part is not null))
+            result["id"] = KeyValues.ToJson(KeyValues.KeyOf(entity.Key, record));
         // A child's owner field is platform: it is never part of the record JSON (aggregates D3).
         foreach (var f in entity.Fields.Where(f => (!entity.HasDeletedAt || f.Name != entity.DeletedAt.Name) && f != entity.OwnerField))
             result[f.Name] = record.TryGetValue(f.Name, out var v) ? Format(f, v) : null;

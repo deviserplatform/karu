@@ -200,7 +200,8 @@ static class CommandRules
             var name = key.Value;
             var ctx = $"command '{name}'";
             var entity = c["on"] is YScalar on ? ReferenceRules.Resolve(table, f, on, ctx, diags) : null;
-            if (entity != null) AggregateRules.Misuse(entity, (YScalar)c["on"]!, ((YScalar)c["on"]!).Value, diags);
+            if (entity != null && !AggregateRules.Misuse(entity, (YScalar)c["on"]!, ((YScalar)c["on"]!).Value, diags))
+                KeyRules.Refuse(entity, (YScalar)c["on"]!, ((YScalar)c["on"]!).Value, "and cannot be the target of a command", diags);
             var kind = (c["kind"] as YScalar)?.Value;
             var transitionKey = c.KeyOf("transition");
 
@@ -254,7 +255,10 @@ static class CommandRules
                 FieldRules.Check(inputKey, input, limits, diags);
                 if (input["ref"] is YScalar r
                     && ReferenceRules.Resolve(table, f, r, $"input '{inputKey.Value}' of {ctx}", diags) is { } inputTarget)
-                    AggregateRules.Misuse(inputTarget, r, r.Value, diags);
+                {
+                    if (!AggregateRules.Misuse(inputTarget, r, r.Value, diags))
+                        KeyRules.Refuse(inputTarget, r, r.Value, "and cannot be referenced", diags);
+                }
             }
 
             if (entity == null) { complete = false; continue; }
