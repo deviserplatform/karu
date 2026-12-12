@@ -56,7 +56,7 @@ Chosen option: "YAML scenario tests, C# unit tests, Playwright smoke tests". A g
   positioned KARU328 validation, `karu test <folder> [feature]`, real engine execution in private
   migrated SQLite databases, fixed business clocks and explicit persisted users. Developers build
   extension projects before running; the runner does not build them. See the
-  [format](../design/scenario-test-format.md) and [commands](../../README.md#model-scenarios).
+  [format](../design/scenario-test-format.md) and [commands](../../CONTRIBUTING.md#model-scenarios).
 * The executable backoffice sample covers catalogue and customers, including ManagerReview then
   FinanceReview. The full design pilot has only schema/context projection checks for order examples;
   its missing business contracts are not built or executed. Assertions do not cover counts, absence,
