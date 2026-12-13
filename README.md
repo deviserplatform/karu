@@ -41,13 +41,11 @@ With Karu, you write down that specific part and the platform supplies the rest.
 - **Stay in control of your database.** Schema changes are plain SQL scripts that you review and apply yourself. Karu can also work on tables that already exist, without altering them.
 - **Run it yourself.** Karu is MIT-licensed, uses only open-source dependencies and runs as a single process on your own server.
 
-### Is it right for your project?
+### Where Karu fits well
 
-| Karu fits well | Look elsewhere |
-| --- | --- |
-| Internal tools and back-office applications | Public websites and consumer apps |
-| Processes with states, roles and approvals | Applications that need a highly custom UI |
-| A web app and API for an existing SQLite or PostgreSQL database | Applications on other databases, such as SQL Server or MySQL |
+- Internal tools and back-office applications
+- Processes with states, roles and approvals
+- A web app and API for an existing SQLite or PostgreSQL database
 
 ## Features
 
@@ -208,7 +206,7 @@ The repository has two sample applications:
 Karu is at version 0.1 and under active development. The model format and the SDK may still change before 1.0, so pin the version you use and read [Upgrading](docs/guide/host/upgrading.md) before you move to a new one.
 
 - **Platforms:** Linux, macOS and Windows, on x64 and arm64.
-- **Databases:** SQLite and PostgreSQL.
+- **Databases:** SQLite and PostgreSQL today. Other databases, such as SQL Server and MySQL, are being considered for a later stage.
 - **Scaling:** run one runtime instance per application. Sessions are held in memory and are not shared between instances.
 
 ## Contributing
