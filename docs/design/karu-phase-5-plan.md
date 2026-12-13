@@ -222,7 +222,7 @@ Then open the pull request into `main` on GitHub and merge it.
 with a fresh migrated SQLite database, fixed clock, persisted dev/synthetic identities, real engines and
 partial entity/approval/notification checks. The executable backoffice sample has eleven independent
 cases and ManagerReview followed by FinanceReview. See the [format](scenario-test-format.md) and
-[run instructions](../../README.md#model-scenarios). The full pilot is design-only; its order examples
+[run instructions](../../CONTRIBUTING.md#model-scenarios). The full pilot is design-only; its order examples
 are checked through a declaration projection, without building or executing its missing extensions.
 Phase 5.3 CI/app-kit work and external notification channels remain separate. The workflow below is
 retained as the original implementation plan; this change is not archived by implementation.

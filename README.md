@@ -1,110 +1,219 @@
 # Karu
 
-Model-driven application platform: a YAML model (`samples/backoffice`) becomes a database, an HTTP API and a
-web UI. See `docs/design/karu-design-plan.md` and `docs/adr/`.
+**Build internal business applications from a YAML model.** Karu turns the model into a database, an HTTP API and a web app, with no generated code to maintain.
 
-**Using Karu to build or host an application?** Read the [user guide](docs/guide/README.md): install a release bundle
-(or only the CLI, with `dotnet tool install --global Karu.Cli`), follow the tutorial, then the build and hosting guides. The rest of this README is for working on Karu itself.
+[![CI](https://github.com/deviserplatform/karu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/deviserplatform/karu/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/deviserplatform/karu)](https://github.com/deviserplatform/karu/releases/latest)
+[![NuGet](https://img.shields.io/nuget/v/Karu.Cli)](https://www.nuget.org/packages/Karu.Cli)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-## Prerequisites
+[User guide](docs/guide/README.md) · [Tutorial](docs/guide/tutorial.md) · [Releases](https://github.com/deviserplatform/karu/releases) · [Contributing](CONTRIBUTING.md)
 
-- .NET SDK (version in `global.json`), installed in `$HOME/.dotnet`: `export PATH=$HOME/.dotnet:$PATH`
-- Node.js and npm (for `web/`)
-- Frontend tests only: Chromium and its system libraries for Playwright. Install them once with sudo:
-  `cd web && npx playwright install --with-deps chromium`
+## Overview
 
-## Quickstart
+Karu is a model-driven application platform for .NET. You describe an application in small YAML files: its data, commands, permissions, approvals and pages. The Karu runtime reads those files at startup and serves the working application.
 
-Run from the repository root.
+YAML holds structure and configuration only. When something needs real logic, such as a price calculation or a call to another system, you write a small C# class and refer to it by name in the model. Everything lives in one Git repository.
 
-```bash
-export PATH=$HOME/.dotnet:$PATH
-# Builds Karu and the sample's extension project (samples/backoffice/extensions/Catalogue.Extensions). Karu never
-# builds extensions: validate and the runtime load its bin/ output, and report KARU912 when it is not built.
-dotnet build Karu.slnx
-
-# 1. Validate the model and match the built extension against its contracts
-dotnet run --project src/Karu.Cli -- validate samples/backoffice
-
-# 2. Write a migration after changing the model (the pilot already has 0001_create_catalogue.sql and 0002_add_premium.sql)
-dotnet run --project src/Karu.Cli -- migrations add samples/backoffice
-
-# 2b. Check that the model, its snapshot and the migration scripts agree (exit 1 names each difference, writes nothing)
-dotnet run --project src/Karu.Cli -- migrations check samples/backoffice
-
-# 3. Create/update the database (samples/backoffice/data/backoffice.db, git-ignored)
-dotnet run --project src/Karu.Cli -- migrate samples/backoffice
-
-# 4. Build the web app, then run the runtime serving API and web app on http://localhost:5180
-(cd web && npm ci && npm run build)
-dotnet run --project src/Karu.Runtime -- --model "$PWD/samples/backoffice" --web-root "$PWD/web/dist/karu-web/browser" --urls http://localhost:5180
+```mermaid
+flowchart LR
+    Y["YAML model<br/>data, commands, permissions, pages"] --> K["Karu runtime"]
+    C["C# extensions<br/>calculations, rules, integrations"] --> K
+    K --> W["Web app"]
+    K --> A["HTTP API"]
+    K --> D[("SQLite or PostgreSQL")]
 ```
 
-Use absolute paths for the runtime (`dotnet run --project` starts it in the project folder). Open <http://localhost:5180>. For web development run the runtime as above (without `--web-root` if you like) and,
-in a second terminal, `cd web && npx ng serve` (<http://localhost:4200>, `/api` is proxied to port 5180).
+The name comes from the Tamil word கரு, "core".
 
-## Tests
+## Why Karu?
 
-```bash
-export PATH=$HOME/.dotnet:$PATH
-dotnet build Karu.slnx && dotnet test Karu.slnx
-(cd web && npm ci && npm run build && npx playwright test)   # starts the real runtime via web/e2e/serve.sh
-```
+Most internal applications need the same things: tables, forms, search, roles, approvals, notifications and an audit trail. Teams usually build them again for every application, then keep the database, the API and the UI in step by hand. The part that is specific to the business is often the smallest part of the code.
 
-`web/e2e/serve.sh` builds the sample's extension project, copies `samples/backoffice` to a temp directory, migrates
-it, and serves it on port 5180. PostgreSQL tests run when `KARU_TEST_POSTGRES` is set (see `AGENTS.md`) and are
-reported as skipped otherwise.
+With Karu, you write down that specific part and the platform supplies the rest.
 
-| Project | Covers |
+- **Spend your time on the business process.** Karu computes the API, list pages, forms, navigation and action buttons from the model. Add a field to an entity and it appears in the UI without any UI work.
+- **Keep no generated code.** The runtime interprets the model directly, so there is no scaffolding to regenerate, merge or patch.
+- **Let analysts and developers share one source.** Analysts can read and change the YAML, and write tests in it. Developers write C# only where logic is needed.
+- **Enforce the rules in one place.** The server checks permissions, state changes and business rules on every API call, whichever client makes it.
+- **Trace every change.** Models, migrations and tests are Git commits. Each API response and audit record carries the commit of the model that produced it.
+- **Find mistakes before users do.** `karu validate` reports model errors by file and line, and `karu test` runs scenarios against the real engine. The runtime refuses to start when the database is behind the model.
+- **Stay in control of your database.** Schema changes are plain SQL scripts that you review and apply yourself. Karu can also work on tables that already exist, without altering them.
+- **Run it yourself.** Karu is MIT-licensed, uses only open-source dependencies and runs as a single process on your own server.
+
+### Is it right for your project?
+
+| Karu fits well | Look elsewhere |
 | --- | --- |
-| `tests/Karu.Metamodel.Tests` | the immutable metamodel types |
-| `tests/Karu.Model.Tests` | YAML loading, schema and rule diagnostics, the pilot model |
-| `tests/Karu.Ui.Tests` | default and effective UI metadata |
-| `tests/Karu.Data.Tests` | query resolution, user filters, views, migration diffs |
-| `tests/Karu.Data.Providers.Tests` | data-source selection and multi-dialect script plans |
-| `tests/Karu.Data.Sqlite.Tests` | the SQLite provider: records, commands, computed fields, rules, migrations |
-| `tests/Karu.Data.PostgreSql.Tests` | the PostgreSQL provider, the same scenarios (needs `KARU_TEST_POSTGRES`) |
-| `tests/Karu.Extensions.Tests` | the Extension SDK record API, wire format, invoker, discovery and contract matching |
-| `tests/Karu.Extensions.Testing.Tests` | the extension test helpers (`ExtensionTestHost`) |
-| `tests/Karu.Cli.Tests` | `karu validate`, `test`, `ui`, `migrations add` and `migrate` |
-| `tests/Karu.Runtime.Tests` | the HTTP API, startup checks and the sample over HTTP on SQLite and PostgreSQL |
-| `tests/Karu.Tools.Tests` | the `tools/` checks (licence check, agent trailer check, release smoke test) and the CI and release workflows |
-| `samples/backoffice/extensions/Catalogue.Extensions.Tests` | the sample's calculation and rule, through the test helpers |
-| `web/e2e` (Playwright) | the web app against the real runtime, desktop and phone viewports |
+| Internal tools and back-office applications | Public websites and consumer apps |
+| Processes with states, roles and approvals | Applications that need a highly custom UI |
+| A web app and API for an existing SQLite or PostgreSQL database | Applications on other databases, such as SQL Server or MySQL |
 
-## Licences
+## Features
 
-Dependencies must have open-source licences: `dotnet run tools/licence-check.cs` (after `dotnet restore Karu.slnx` and `npm ci` in `web/`) fails on any other. Agent commits must carry a `Requested-by:` trailer: `dotnet run tools/agent-trailer-check.cs -- main HEAD`. Both are described in [tools/README.md](tools/README.md).
+| Area | What you get |
+| --- | --- |
+| [Data model](docs/guide/build/entities-and-fields.md) | Entities, references, child records, value objects and computed fields |
+| [Commands and states](docs/guide/build/commands-and-states.md) | State machines, custom commands and business rules |
+| [Access control](docs/guide/build/commands-and-states.md#access-control) | Permissions by role, and row filters that limit which records a user sees |
+| [Approvals](docs/guide/build/approvals.md) | Approvals in several steps, with escalation |
+| [Events, notifications and audit](docs/guide/build/events-and-notifications.md) | Domain events, in-app notifications and an automatic audit trail |
+| [Queries and reports](docs/guide/build/queries-and-reports.md) | Queries in YAML, or in SQL when you need it |
+| [UI](docs/guide/build/ui.md) and [themes](docs/guide/build/themes.md) | A responsive web app computed from the model, with overrides and your own branding |
+| [C# extensions](docs/guide/build/extensions.md) | A typed SDK on NuGet for calculations, rules and handlers, with test helpers |
+| [Connectors and jobs](docs/guide/build/connectors-and-jobs.md) | Calls to external systems, and scheduled jobs |
+| [Sign-in](docs/guide/host/identity.md) | Any OpenID Connect provider in production, and test users in development |
+| [Migrations](docs/guide/build/migrations.md) | SQL scripts generated from model changes, ready for review |
+| [Existing databases](docs/guide/build/existing-databases.md) | A model imported from a live schema, and tables mapped without changing them |
+| [Scenario tests](docs/guide/build/scenario-tests.md) | Business behaviour tested in YAML, with a private database for each case |
 
-## Releases
+## Installation
 
-Releases are made on GitHub by `.github/workflows/release.yml` (ADR-0029, ADR-0041), never by pushing a tag. Open **Actions > Release > Run workflow**, keep the branch `main`, type the version (`0.1.3`, or `0.2.0-rc.1` for a prerelease) and run it. The workflow:
-1. refuses a version that is not SemVer, a run on another branch, and a version whose tag `v<version>` already exists;
-2. builds and smoke-tests everything from the commit `main` was at when the run started;
-3. only if every smoke test passed, creates the tag `v<version>` on that commit together with the GitHub Release;
-4. pushes the packages to nuget.org.
+### Release bundle (recommended)
 
-The GitHub Release holds:
-- one self-contained bundle per platform (`karu-<version>-<rid>.zip` or `.tar.gz`, with `bin/karu`, `bin/karu-runtime`, `web/` and `schemas/`);
-- seven NuGet packages: the six extension SDK packages (`Karu.Extensions.*`, `Karu.Model`, `Karu.Metamodel`) and the CLI as a .NET tool, `Karu.Cli` (ADR-0040);
-- `SHA256SUMS.txt`.
+The bundle has everything you need to build and host an application: the `karu` CLI, the `karu-runtime` server, the web app and the JSON Schemas for your editor. It needs no .NET runtime and no Node.js.
 
-After the GitHub Release, the `nuget` job pushes the same seven packages to nuget.org (ADR-0039). Each bundle and the packages are smoke-tested by `tools/release-smoke.cs` first (see [tools/README.md](tools/README.md)). Both executables print their version with `--version`; local builds report `0.0.0-dev`.
+On Linux or macOS:
 
-- **Dry run.** Check **dry_run** to build and smoke-test without publishing: no tag, no GitHub Release, no nuget.org. It works on any branch, so you can try a branch before merging it. The files are uploaded as workflow artifacts.
-- **A run fails before the release.** Nothing was published and no tag exists. Fix `main` and run the same version again.
-- **The `nuget` job fails.** Rerun it (Re-run failed jobs) once the cause is fixed. The GitHub Release and the tag stay as they are.
-- **Don't create releases or `v*` tags by hand.** A pushed tag starts nothing, and an existing tag blocks that version: the run refuses it.
+```bash
+VERSION=0.1.5
+PLATFORM=linux-x64      # or linux-arm64, osx-arm64, osx-x64
 
-### Publishing to nuget.org
+mkdir -p ~/karu && cd ~/karu
+BASE="https://github.com/deviserplatform/karu/releases/download/v$VERSION"
+curl -fLO "$BASE/karu-$VERSION-$PLATFORM.tar.gz"
+curl -fLO "$BASE/SHA256SUMS.txt"
+sha256sum --check --ignore-missing SHA256SUMS.txt      # macOS: shasum -a 256 --check --ignore-missing SHA256SUMS.txt
+tar -xzf "karu-$VERSION-$PLATFORM.tar.gz"
+export PATH="$HOME/karu/karu-$VERSION-$PLATFORM/bin:$PATH"
 
-The `nuget` job uses [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): it trades the job's GitHub OIDC token for a nuget.org API key that lasts one hour, so no API key is stored. Set it up once, by hand:
+karu --version
+```
 
-1. On nuget.org, sign in, open your user name > **Trusted Publishing** and add a policy: repository owner `karthicksundararajan`, repository `karu`, workflow file `release.yml` (the file name only), environment `nuget`. Pick the owner (you or an organisation) that will own the `Karu.*` packages. If you narrow the policy to package names, the pattern must cover all seven, `Karu.Cli` included.
-2. On GitHub, open the repository's Settings > Environments and create the environment `nuget`. Add the environment secret `NUGET_USER` with the nuget.org profile name (not the email address) of the user who created the policy. Optionally, limit deployments to the branch `main` and add required reviewers to approve each publish. A private repository on the GitHub Free plan has no environments: add `NUGET_USER` as a repository secret instead (Settings > Secrets and variables > Actions), and leave the policy's environment empty.
-3. Run a release within 7 days. A new policy is only temporarily active until its first successful publish. If the window passes, restart it on nuget.org.
+The `export` lasts for the current terminal only. Add the folder to `PATH` in your shell profile to keep it.
 
-If the job fails, fix the cause and rerun it (Re-run failed jobs). `--skip-duplicate` skips the packages that were already pushed. A version on nuget.org cannot be deleted, only unlisted.
+The [installation guide](docs/guide/install.md) covers Windows, editor setup and the one extra step macOS needs for unsigned programs. All downloads are on the [releases page](https://github.com/deviserplatform/karu/releases/latest).
+
+### CLI only, as a .NET tool
+
+If you have the .NET 10 SDK, you can install just the CLI from nuget.org:
+
+```bash
+dotnet tool install --global Karu.Cli
+```
+
+This is enough to validate, test and migrate models. Running an application needs the release bundle.
+
+## Quick start
+
+This example builds a small application for lending equipment. You need the release bundle on your `PATH`.
+
+**1. Create the project.**
+
+```bash
+mkdir loans && cd loans
+mkdir -p features/equipment infra
+```
+
+**2. Add four files.**
+
+`app.yaml` names the application, its features and its roles:
+
+```yaml
+schemaVersion: 1
+name: loans
+label: Equipment loans
+features: [equipment]
+roles: [Staff, Admin]
+```
+
+`infra/datasources.yaml` says where the data is stored:
+
+```yaml
+default: { dialect: sqlite, file: data/loans.db }
+```
+
+`infra/identity.yaml` adds test users for development:
+
+```yaml
+devIdentity:
+  users:
+    - { name: staff.dev, roles: [Staff] }
+    - { name: admin.dev, roles: [Admin, Staff] }
+```
+
+`features/equipment/equipment.app.yaml` describes the business:
+
+```yaml
+entities:
+  Item:
+    fields:
+      tag: { type: string, required: true, unique: true, max: 20 }
+      name: { type: string, required: true, max: 120 }
+      status: { type: enum, required: true, values: [Available, OnLoan], default: Available }
+      borrower: { type: string, max: 120 }
+
+stateMachines:
+  Item.status: { Available: [OnLoan], OnLoan: [Available] }
+
+commands:
+  LendItem:
+    on: Item
+    transition: { from: Available, to: OnLoan }
+    input:
+      borrower: { type: string, required: true, max: 120 }
+    sets:
+      borrower: $input.borrower
+  ReturnItem:
+    on: Item
+    transition: { from: OnLoan, to: Available }
+
+permissions:
+  Item: { read: [Staff], create: [Admin], update: [Admin], delete: [Admin] }
+  LendItem: [Staff]
+  ReturnItem: [Staff]
+```
+
+**3. Check the model, create the database and start the application.**
+
+```bash
+karu validate .
+karu migrations add . create_equipment     # writes a SQL script for you to review
+karu migrate .
+karu-runtime --model . --environment Development --urls http://localhost:5180
+```
+
+**4. Open <http://localhost:5180>.** Sign in as `admin.dev` and add an item. Then switch to `staff.dev` and lend it to someone. Staff can lend and return items but cannot create them, and an item on loan cannot be lent again. The API enforces the same rules.
+
+The [tutorial](docs/guide/tutorial.md) continues from here with UI changes, a second migration and scenario tests. It takes about 30 minutes.
+
+## Documentation
+
+| Read | To |
+| --- | --- |
+| [User guide](docs/guide/README.md) | Find every topic on building and hosting applications |
+| [Concepts](docs/guide/concepts.md) | Understand how models, features and the computed UI fit together |
+| [Hosting overview](docs/guide/host/overview.md) | Run an application in production |
+| [CLI reference](docs/guide/reference/cli.md) | Look up a `karu` command |
+| [Extension SDK reference](src/Karu.Extensions.Sdk/README.md) | Look up the C# API |
+| [Architecture decisions](docs/adr/README.md) | See why Karu works the way it does |
+
+The repository has two sample applications:
+
+- [samples/backoffice](samples/backoffice): a product catalogue and customer records, with approvals, C# extensions, a connector, a report and a theme.
+- [samples/legacy-orders](samples/legacy-orders/README.md): an order system mapped onto a database that Karu did not create.
+
+## Project status
+
+Karu is at version 0.1 and under active development. The model format and the SDK may still change before 1.0, so pin the version you use and read [Upgrading](docs/guide/host/upgrading.md) before you move to a new one.
+
+- **Platforms:** Linux, macOS and Windows, on x64 and arm64.
+- **Databases:** SQLite and PostgreSQL.
+- **Scaling:** run one runtime instance per application. Sessions are held in memory and are not shared between instances.
+
+## Contributing
+
+Bug reports, questions and ideas are welcome in [GitHub Issues](https://github.com/deviserplatform/karu/issues). To work on the code, start with [CONTRIBUTING.md](CONTRIBUTING.md). It explains how to build Karu from source, run the tests and prepare a pull request.
 
 ## Branch protection
 
@@ -115,37 +224,6 @@ CI (`.github/workflows/ci.yml`) only gates merges once `main` is protected. Swit
 - Block force pushes and block deletion of `main`.
 - Optionally require review from Code Owners once `.github/CODEOWNERS` exists (copy it from `samples/backoffice/CODEOWNERS.example`).
 
-## Model scenarios
+## Licence
 
-Author optional `features/<feature>/<feature>.scenarios.yaml` files using the [scenario format](docs/design/scenario-test-format.md). Build extensions explicitly before running cases; `karu test` loads existing output and never runs an extension build. The following executable fixture has two independent clock cases and needs no custom extensions:
-
-```bash
-export PATH=$HOME/.dotnet:$PATH
-dotnet build Karu.slnx
-dotnet run --no-build --project src/Karu.Cli -- test tests/Karu.Cli.Tests/fixtures/scenarios/command
-dotnet run --no-build --project src/Karu.Cli -- test tests/Karu.Cli.Tests/fixtures/scenarios/command clock
-```
-
-`test <folder> [feature]` selects exact manifest feature names, such as `catalogue` or `customers`; element references inside YAML use qualifiers such as `Catalogue.Product`. The whole model, including unselected scenarios, is validated first. No selected cases prints `0 scenario(s)` and succeeds without opening databases or resolving runner settings. Each executed case gets its own migrated private SQLite file and fixed clock, then normal engine actions and partial postconditions. Deployment database files stay untouched. Committed reviewed SQLite migrations and their model snapshot are required; PostgreSQL scenario execution is not supported.
-
-PASS/FAIL lines, positioned expected/actual details and counts go to stdout. Usage/preflight diagnostics go to stderr. Exit codes are 0 for a passing or empty selection, 1 for validation/preparation/case/cleanup failure, and 2 for bad arguments or an unknown feature. A failed case does not suppress later independent cases.
-
-The runner uses Development connector bindings and configuration. Choose fake adapters explicitly: real adapters can have external effects that the private database cannot roll back. Extension process globals are also outside database isolation. It starts no OIDC provider, job/escalation scheduler or external notification delivery worker; assertions inspect stored notifications, including pending deliveries. Clock advancement, jobs, external delivery, absence/count and per-step result assertions are excluded. Use synthetic data because mismatch output may include authored field values. See [runner composition and verification](src/Karu.Scenarios/README.md) for details.
-
-The executable backoffice suites contain seven catalogue and four customer cases. Run all cases or
-select a feature (every feature is still validated):
-
-```bash
-export PATH=$HOME/.dotnet:$PATH
-dotnet build Karu.slnx
-dotnet run --project src/Karu.Cli -- validate samples/backoffice
-dotnet run --project src/Karu.Cli -- test samples/backoffice
-dotnet run --project src/Karu.Cli -- test samples/backoffice catalogue
-dotnet run --project src/Karu.Cli -- test samples/backoffice customers
-```
-
-Product publication now requires ManagerReview followed by FinanceReview. Both are `any`; only the
-last approval runs System-only publication. Scenario runs provision the seven dev users automatically.
-For API/browser use, sign in Manager and Finance before creating products, then decide their separate
-assignments. Finance has Product read permission; Manager's P2D escalation and Admin cancellation
-remain. The design pilot's order examples are format/name checks, with unbuilt target contracts.
+Karu is released under the [MIT Licence](LICENSE).

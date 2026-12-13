@@ -279,7 +279,7 @@ tension, found while writing these files.
    entity/approval/notification assertions. The executable backoffice sample has ManagerReview followed by
    FinanceReview. The full pilot remains a design target with unbuilt extensions.
 
-For runnable authoring/build/run instructions see [the repository README](../../../README.md#model-scenarios)
+For runnable authoring/build/run instructions see [the contributing guide](../../../CONTRIBUTING.md#model-scenarios)
 and the [scenario format](../scenario-test-format.md). The order examples seed their dependencies and owned
 lines, submit before deciding, and identify the record on every approval assertion. A successful delete
 followed by a final refused delete is expressible; positive row assertions cannot prove the deleted row's
