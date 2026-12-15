@@ -180,14 +180,59 @@ against a server yet. Where a finding contradicts the design, change the design 
 
 | # | Question | Finding |
 | --- | --- | --- |
-| F1 | Which packages does the driver bring in, with which licences, and what do the native library's terms ask of Karu's release archives | |
-| F2 | Insert returning the key, on a table with and without a trigger | |
-| F3 | What an update reports as affected rows when a trigger also writes | |
-| F4 | Paging, `TRANSLATE` with LIKE, and `[` in the search text | |
-| F5 | `Latin1_General_100_BIN2` order compared with SQLite, including characters above U+FFFF | |
-| F6 | Trailing spaces in `=`, in LIKE and in a unique index | |
-| F7 | `sp_getapplock` timeout, and release on rollback | |
-| F8 | `SNAPSHOT` isolation: turning it on, and the error when it is off | |
-| F9 | Adding and filling a column in one batch and across `GO` | |
-| F10 | Test isolation: a user with its own default schema, or a database per test; time for each | |
-| F11 | How `date`, `datetimeoffset` and `uniqueidentifier` come back through Dapper | |
+| F1 | Which packages does the driver bring in, with which licences, and what do the native library's terms ask of Karu's release archives | `Microsoft.Data.SqlClient` 8.0.0 restores 17 packages on net10.0, all reporting `MIT` except `Microsoft.Data.SqlClient.SNI.runtime` 8.0.0 (`file:LICENSE.txt`, Microsoft Software License Terms), the only one not on the plain list; transitive `Microsoft.Bcl.Cryptography` 10.0.15 fails the build under `TreatWarningsAsErrors` with NU1903 (GHSA-jhxf-6qff-p2jg) until it is referenced directly at 10.0.16. SNI.runtime holds only `runtimes/win-{x86,x64,arm64}/native/Microsoft.Data.SqlClient.SNI.dll`, so a self-contained publish puts `Microsoft.Data.SqlClient.SNI.dll` in win-x64 and win-arm64 and nothing of it in linux-x64, linux-arm64, osx-x64 or osx-arm64, and no publish copies its `LICENSE.txt`; what the terms ask is quoted under the table |
+| F2 | Insert returning the key, on a table with and without a trigger | `DECLARE @k TABLE (id bigint); INSERT INTO t (name) OUTPUT INSERTED.id INTO @k VALUES (@n); SELECT id FROM @k;` returns the key with and without a trigger, also for a `uniqueidentifier DEFAULT NEWID()` key, while plain `OUTPUT INSERTED.id` fails with error 334 on any table with an enabled trigger (`SCOPE_IDENTITY()` also works for identity keys). Its `ExecuteNonQuery` is 1 without a trigger or with a `SET NOCOUNT ON` trigger, 4 with a trigger that writes 3 rows without it, and -1 under `SET NOCOUNT ON`; the `OUTPUT ... INTO` adds no count |
+| F3 | What an update reports as affected rows when a trigger also writes | `ExecuteNonQuery` (Dapper `Execute`) adds the trigger's rows when the trigger lacks `SET NOCOUNT ON`: 9 for 2 updated rows whose trigger wrote 7, and 1 for an update that matched nothing, so "0 rows = not found" fails both ways; with `SET NOCOUNT ON` in the trigger it is 2 and 0. `UPDATE ... WHERE ...; SELECT @@ROWCOUNT;` read with `ExecuteScalar` returns the statement's own count (2, 0) in every case, with or without a leading `SET NOCOUNT ON` |
+| F4 | Paging, `TRANSLATE` with LIKE, and `[` in the search text | The golden form `ORDER BY [t0].[name] DESC, [t0].[id] OFFSET @p0 ROWS FETCH NEXT @p1 ROWS ONLY` pages correctly, returns no rows past the end, accepts `FETCH NEXT 0`, and fails (102) without `ORDER BY`; `translate([t0].[c], 'A..Z', 'a..z') LIKE @p ESCAPE '\'` with an ASCII-lowered pattern folds A–Z only, works on `nvarchar(max)` and keeps the BIN2 collation. With today's `LikePattern.Escape`, `[` breaks matches (`%a[1%` finds nothing, `%[1]%` matches any `1`); escaping it as `\[` fixes every case, and `]` and double-quoted names (`QUOTED_IDENTIFIER` is on) need nothing |
+| F5 | `Latin1_General_100_BIN2` order compared with SQLite, including characters above U+FFFF | BIN2 orders `nvarchar` by UTF-16 code unit, exactly like .NET `StringComparer.Ordinal`, while SQLite's BINARY orders by code point: they agree on ASCII, Latin-1, case and accents, but SQL Server puts U+10000 and above (😀, 𝔸, U+20000) before U+E000–U+FFFF (private use, ﬁ, Ａ, U+FFFD) and SQLite puts them after. Trailing spaces also tie under BIN2 (`'a'` and `'a '` fall back to the next sort key); every value, surrogate pairs included, round-trips unchanged |
+| F6 | Trailing spaces in `=`, in LIKE and in a unique index | `=` ignores trailing spaces on either side (`N'A' = N'A '` is true; `WHERE v = @p` with `'A     '` finds `'A'` and `'A  '`), and a `UNIQUE` or `PRIMARY KEY` on a BIN2 `nvarchar` rejects `'A '` after `'A'` with error 2627; leading spaces and case still count. LIKE treats trailing spaces as significant (`'B'` does not match `'B '`), and stored values keep their spaces |
+| F7 | `sp_getapplock` timeout, and release on rollback | `DECLARE @r int; EXEC @r = sp_getapplock @Resource = N'karu_write', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @ms; SELECT @r;` returns 0 (granted), 1 (granted after waiting), -1 on timeout after `@ms`, and -999 outside a transaction; it raises no error, so the provider must test the code (or add `IF @r < 0 THROW 51000, ..., 1;`), and the timed-out transaction stays open. Rollback, commit and disposing the connection with the transaction open all release it; without `@LockTimeout` the session's `LOCK_TIMEOUT` applies (-1 waits forever) |
+| F8 | `SNAPSHOT` isolation: turning it on, and the error when it is off | When off, `BeginTransaction(IsolationLevel.Snapshot)` succeeds and the first statement fails with error 3952 ("Snapshot isolation transaction failed accessing database '...' because snapshot isolation is not allowed in this database. Use ALTER DATABASE to allow snapshot isolation."); `ALTER DATABASE [db] SET ALLOW_SNAPSHOT_ISOLATION ON` works for a db_owner who is not sysadmin, waits in `IN_TRANSITION_TO_ON` for open transactions (4 s here), and the check reads `SELECT snapshot_isolation_state_desc FROM sys.databases WHERE name = DB_NAME()`. When on, readers keep their view without blocking on open writers and a write to a row changed since the snapshot fails with 3960 and ends the transaction; the level survives in pooled connections, so a reopened connection runs statements outside a transaction at `SNAPSHOT` until `BeginTransaction()` or `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` resets it |
+| F9 | Adding and filling a column in one batch and across `GO` | `ALTER TABLE f9 ADD qty int NULL; UPDATE f9 SET qty = 0;` in one batch fails at compile time with error 207 and adds nothing, and `CREATE VIEW` must start a batch (error 111). Splitting on lines matching `^\s*GO\s*$` (any case) and running each batch as its own command in one `SqlTransaction` works for add, fill, `ALTER COLUMN ... NOT NULL`, `CREATE VIEW` and insert, and rollback removes all of it; a failing batch (8134, 207) leaves the transaction open (`XACT_STATE()` 1), so the runner must roll back itself |
+| F10 | Test isolation: a user with its own default schema, or a database per test; time for each | Per round (create, connect and create a table, drop), a login plus `CREATE USER ... WITH DEFAULT_SCHEMA` plus `CREATE SCHEMA ... AUTHORIZATION` averaged 35 ms (40 ms without pooling) and `CREATE DATABASE` / `DROP DATABASE` 233 ms (208 ms), 85% of it in `CREATE DATABASE`; a user `WITHOUT LOGIN` used through `EXECUTE AS USER` on one connection took 28 ms. Each login gets its own pool, and an idle pooled connection blocks `DROP LOGIN` (15434) and `DROP DATABASE` (3702) until `SqlConnection.ClearPool`; sa ignores the default schema (`SCHEMA_NAME()` is `dbo`), so tests must connect as the per-test user |
+| F11 | How `date`, `datetimeoffset` and `uniqueidentifier` come back through Dapper | `uniqueidentifier` comes back as `Guid`, and `datetimeoffset(3)` as `DateTimeOffset` with the offset it was written with (+01:00, not UTC), rounded to milliseconds (.3456789 to .346); `date` comes back as `DateTime` (Kind Unspecified) in dynamic rows, but `DateOnly` properties, `ExecuteScalar<DateOnly>` and `DateOnly` parameters (sent as `date`) work. A `DateTime` parameter is sent as `datetime` (3.33 ms steps, .3456789 stored as .347), so `datetime2` columns need `DbType.DateTime2`; `CONVERT(nvarchar(36), id)` is upper case, and `ORDER BY` a `uniqueidentifier` compares bytes 10–15 first |
+
+Run on 15 December 2026 against SQL Server 2019 15.0.4520.7 (container `karu-sqlserver`) with Microsoft.Data.SqlClient 8.0.0,
+Dapper 2.1.89 and Microsoft.Data.Sqlite 10.0.14. The programs, their SQL and their output are in `$HOME/karu-sqlserver-spike`
+(README.md there lists the files); the spike was not merged.
+
+**F1: what the terms of `Microsoft.Data.SqlClient.SNI.runtime` ask.** Its `LICENSE.txt` ("MICROSOFT SOFTWARE LICENSE TERMS,
+MICROSOFT.DATA.SQLCLIENT.SNI LIBRARY") states facts that apply to every archive that contains `Microsoft.Data.SqlClient.SNI.dll`,
+which after F1 means the win-x64 and win-arm64 archives only:
+
+- 3.a: "The software is comprised of Distributable Code." 3.a.i: "You may copy and distribute the object code form of the software."
+  and "You may permit distributors of your applications to copy and distribute the Distributable Code as part of those applications."
+- 3.a.ii: "For any Distributable Code you distribute, you must use the Distributable Code in your applications and not as a standalone
+  distribution; require distributors and external end users to agree to terms that protect it at least as much as this agreement; and
+  indemnify, defend, and hold harmless Microsoft from any claims, including attorneys' fees, related to the distribution or use of your
+  applications, except to the extent that any claim is based solely on the unmodified Distributable Code."
+- 3.a.iii: "You may not use Microsoft's trademarks in your applications' names or in a way that suggests your applications come from or
+  are endorsed by Microsoft; or modify or distribute the source code of any Distributable Code so that any part of it becomes subject to
+  an Excluded License."
+- 5: no reverse engineering, and do not "remove, minimize, block or modify any notices of Microsoft or its suppliers in the software".
+- 4.a: if features of the software are used to collect data from users, comply with applicable law and keep a privacy policy.
+
+**Contradictions with the Design, Decisions and Risks sections** (not rewritten; recommendations only):
+
+1. Risks, "The driver's native library ends up in Karu's release archives": the mitigation "add the notice to the archive" covers less
+   than 3.a.ii asks (distributors and end users agreeing to terms at least as protective, and an indemnity of Microsoft); on the other
+   hand only the Windows archives contain the library. Recommendation: you decide, with the quoted terms, whether the Windows archives
+   ship it as is, ship with an added terms file, or leave it out; the Linux and macOS archives are unaffected. Q1 ("on .NET 10 it depends
+   on `Microsoft.Data.SqlClient.SNI.runtime`") is correct for 8.0.0.
+2. Decision Q1 and the S2 package rule: S2 also needs a direct `Microsoft.Bcl.Cryptography` 10.0.16 reference (MIT) to build under
+   `TreatWarningsAsErrors`. Recommendation: name it in the S2 prompt as part of "what it depends on"; the licence check needs only the
+   SNI.runtime exception line, `exception: nuget | Microsoft.Data.SqlClient.SNI.runtime | file:LICENSE.txt | <reason>`.
+3. Design 2, "Sort order": the row says only lists ordered by a uuid differ, but string order also differs from SQLite for characters
+   above U+FFFF against U+E000–U+FFFF (F5), and strings that differ only in trailing spaces tie (F6). Recommendation: document both next
+   to the uuid note; no code change, since in-memory comparison with `StringComparer.Ordinal` already matches SQL Server.
+4. Design 2, "Read snapshot": the row does not cover the isolation level surviving in the connection pool (F8); with `SNAPSHOT` left on a
+   pooled connection, a later write outside an explicit transaction runs at `SNAPSHOT`, and fails with 3952 if the setting was turned
+   off. Recommendation: the provider's read transaction runs `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` before the connection goes
+   back to the pool, and the startup check reads `sys.databases` instead of trying a snapshot transaction.
+5. Design 2, "Write gate", and Design 4, "Triggers": both work, but neither error surfaces by itself. `sp_getapplock` signals a timeout
+   only through its return code (F7), and the statement's own count needs `SELECT @@ROWCOUNT` read as a scalar (F3), while
+   `SavePipeline` reads `connection.Execute(...)`. Recommendation: S2 maps a negative return code to `ApprovalBusyException`, and S4 adds
+   a dialect member for the affected-row count so SQLite and PostgreSQL keep their SQL byte-identical (Q8).
+6. Risks, test isolation: one user and default schema per test is about six times faster than a database per test (F10).
+   Recommendation: S1/S2's `TestDb` uses a login, user and schema per test, connects as that user, and calls `SqlConnection.ClearPool`
+   before dropping the login.
