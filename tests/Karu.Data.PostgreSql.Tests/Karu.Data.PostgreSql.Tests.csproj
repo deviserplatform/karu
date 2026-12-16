@@ -23,22 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\shared\TestClock.cs" Link="shared\TestClock.cs" />
-    <Compile Include="..\shared\HandlerChildScenarios.cs" Link="shared\HandlerChildScenarios.cs" />
-    <Compile Include="..\shared\OwnershipScenarios.cs" Link="shared\OwnershipScenarios.cs" />
-    <Compile Include="..\shared\IdempotentScenarios.cs" Link="shared\IdempotentScenarios.cs" />
-    <Compile Include="..\shared\CollectionKeyScenarios.cs" Link="shared\CollectionKeyScenarios.cs" />
-    <Compile Include="..\shared\CollectionCommandScenarios.cs" Link="shared\CollectionCommandScenarios.cs" />
-    <Compile Include="..\shared\ReferenceConditionScenarios.cs" Link="shared\ReferenceConditionScenarios.cs" />
-    <Compile Include="..\shared\ReferenceSnapshotScenarios.cs" Link="shared\ReferenceSnapshotScenarios.cs" />
-    <Compile Include="..\shared\MappedBehaviourScenarios.cs" Link="shared\MappedBehaviourScenarios.cs" />
-    <Compile Include="..\shared\RecordKeyReadScenarios.cs" Link="shared\RecordKeyReadScenarios.cs" />
-    <Compile Include="..\shared\CompositeKeyReadScenarios.cs" Link="shared\CompositeKeyReadScenarios.cs" />
-    <Compile Include="..\shared\CompositeKeyWriteScenarios.cs" Link="shared\CompositeKeyWriteScenarios.cs" />
-    <Compile Include="..\shared\CompositeKeyAggregateScenarios.cs" Link="shared\CompositeKeyAggregateScenarios.cs" />
-    <Compile Include="..\shared\RecordKeyWriteScenarios.cs" Link="shared\RecordKeyWriteScenarios.cs" />
-    <Compile Include="..\shared\RecordKeyAggregateScenarios.cs" Link="shared\RecordKeyAggregateScenarios.cs" />
-    <Compile Include="..\shared\RecordKeyCommandScenarios.cs" Link="shared\RecordKeyCommandScenarios.cs" />
+    <Compile Include="..\shared\**\*.cs" Link="shared\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

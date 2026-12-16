@@ -2,7 +2,7 @@ using Dapper;
 using Karu.Data.Migrations;
 using Karu.Metamodel;
 using System.Data.Common;
-using static Karu.Data.Sqlite.Tests.CustomerModel;
+using static Karu.Tests.CustomerModel;
 using static Karu.Data.Sqlite.Tests.Migrations.MigrationTestSupport;
 
 namespace Karu.Data.Sqlite.Tests;

@@ -16,6 +16,9 @@ public sealed class ListPageApiTests : IDisposable
 
     public ListPageApiTests() => _client = _factory.CreateClient();
 
+    [Fact]
+    public Task The_list_page_scenario_answers_as_expected() => ListPageApiCases.ListPagesAndRecordByIdAnswerAsExpected(false);
+
     public void Dispose()
     {
         _client.Dispose();

@@ -194,9 +194,12 @@ public sealed class NotificationDeliveryTests
     }
 
     [Fact]
-    public async Task A_write_rolled_back_before_delivery_sends_nothing()
+    public Task A_write_rolled_back_before_delivery_sends_nothing() => A_write_rolled_back_before_delivery_sends_nothingCase(false);
+
+    /// <summary>Shared with <see cref="PostgresNotificationDeliveryTests"/>.</summary>
+    internal static async Task A_write_rolled_back_before_delivery_sends_nothingCase(bool postgres)
     {
-        using var f = new ChannelsFixture("inApp, capture");
+        using var f = new ChannelsFixture("inApp, capture", postgres: postgres);
         await using var app = f.Build(); await app.StartAsync();
         var manager = await ChannelsFixture.SignedIn(app, "manager.dev");
         await ChannelsFixture.SignedIn(app, "sales.dev"); // the refused event's rule would tell sales.dev
@@ -220,9 +223,12 @@ public sealed class NotificationDeliveryTests
     }
 
     [Fact]
-    public async Task A_slow_adapter_does_not_delay_the_response()
+    public Task A_slow_adapter_does_not_delay_the_response() => A_slow_adapter_does_not_delay_the_responseCase(false);
+
+    /// <summary>Shared with <see cref="PostgresNotificationDeliveryTests"/>.</summary>
+    internal static async Task A_slow_adapter_does_not_delay_the_responseCase(bool postgres)
     {
-        using var f = new ChannelsFixture("inApp, slow");
+        using var f = new ChannelsFixture("inApp, slow", postgres: postgres);
         await using var app = f.Build(); await app.StartAsync();
         var manager = await ChannelsFixture.SignedIn(app, "manager.dev");
 
@@ -236,9 +242,12 @@ public sealed class NotificationDeliveryTests
     }
 
     [Fact]
-    public async Task Pending_rows_are_resumed_after_a_restart()
+    public Task Pending_rows_are_resumed_after_a_restart() => Pending_rows_are_resumed_after_a_restartCase(false);
+
+    /// <summary>Shared with <see cref="PostgresNotificationDeliveryTests"/>.</summary>
+    internal static async Task Pending_rows_are_resumed_after_a_restartCase(bool postgres)
     {
-        using var f = new ChannelsFixture("inApp, flaky");
+        using var f = new ChannelsFixture("inApp, flaky", postgres: postgres);
         long notification;
         await using (var first = f.Build())
         {
@@ -260,9 +269,12 @@ public sealed class NotificationDeliveryTests
     }
 
     [Fact]
-    public async Task A_row_that_is_not_yet_due_is_left_alone_by_a_restart()
+    public Task A_row_that_is_not_yet_due_is_left_alone_by_a_restart() => A_row_that_is_not_yet_due_is_left_alone_by_a_restartCase(false);
+
+    /// <summary>Shared with <see cref="PostgresNotificationDeliveryTests"/>.</summary>
+    internal static async Task A_row_that_is_not_yet_due_is_left_alone_by_a_restartCase(bool postgres)
     {
-        using var f = new ChannelsFixture("inApp, failing");
+        using var f = new ChannelsFixture("inApp, failing", postgres: postgres);
         await using (var first = f.Build())
         {
             await first.StartAsync();
@@ -279,9 +291,12 @@ public sealed class NotificationDeliveryTests
     }
 
     [Fact]
-    public async Task Wake_never_throws_however_often_or_late_it_is_called_and_the_worker_stops_with_the_host()
+    public Task Wake_never_throws_however_often_or_late_it_is_called_and_the_worker_stops_with_the_host() => Wake_never_throws_however_often_or_late_it_is_called_and_the_worker_stops_with_the_hostCase(false);
+
+    /// <summary>Shared with <see cref="PostgresNotificationDeliveryTests"/>.</summary>
+    internal static async Task Wake_never_throws_however_often_or_late_it_is_called_and_the_worker_stops_with_the_hostCase(bool postgres)
     {
-        using var f = new ChannelsFixture("inApp, capture");
+        using var f = new ChannelsFixture("inApp, capture", postgres: postgres);
         var app = f.Build();
         await app.StartAsync();
         var worker = app.Services.GetRequiredService<NotificationDeliveryWorker>();

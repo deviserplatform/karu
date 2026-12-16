@@ -27,6 +27,9 @@ public class OidcRolesTests
     }
 
     [Fact]
+    public Task Sign_in_stores_the_user_and_the_filtered_roles() => OidcSessionCases.Sign_in_stores_the_user_and_the_filtered_roles(false);
+
+    [Fact]
     public async Task Undeclared_role_dropped_and_logged_without_token_values()
     {
         using var factory = new OidcRuntimeFactory();
@@ -69,20 +72,7 @@ public class OidcRolesTests
     }
 
     [Fact]
-    public async Task No_role_signs_in_and_data_is_forbidden()
-    {
-        using var factory = new OidcRuntimeFactory();
-        using var client = factory.Plain();
-        var (response, cookie) = await factory.SignIn(client, TestClaims.For("u-4", "Nora"));
-        Assert.NotNull(cookie);
-        Assert.Equal("/", response.Headers.Location!.OriginalString);
-        var session = await factory.Session(client, cookie);
-        Assert.Equal("Nora", session.GetProperty("user").GetProperty("name").GetString());
-        Assert.Empty(session.GetProperty("user").GetProperty("roles").EnumerateArray());
-        using var data = await OidcRuntimeFactory.Send(client, HttpMethod.Get, OidcRuntimeFactory.Product, cookie);
-        Assert.Equal(HttpStatusCode.Forbidden, data.StatusCode);
-        Assert.Empty(factory.StoredRoles("oidc:" + TestClaims.Iss + "|u-4"));
-    }
+    public Task No_role_signs_in_and_data_is_forbidden() => OidcSessionCases.No_role_signs_in_and_data_is_forbidden(false);
 
     [Fact]
     public async Task Display_name_falls_back_to_sub_and_email_is_stored()
@@ -97,22 +87,7 @@ public class OidcRolesTests
     }
 
     [Fact]
-    public async Task Same_person_twice_is_one_user_with_the_new_roles()
-    {
-        using var factory = new OidcRuntimeFactory();
-        using var client = factory.Plain();
-        const string subject = "oidc:" + TestClaims.Iss + "|u-6";
-        await factory.SignIn(client, TestClaims.For("u-6", "Una", roles: ["Manager", "Sales"]));
-        var first = factory.Users.Find(subject)!;
-        Assert.Equal(["Manager", "Sales"], factory.StoredRoles(subject).Order(StringComparer.Ordinal));
-        factory.Clock.Advance(TimeSpan.FromMinutes(5));
-        var (_, cookie) = await factory.SignIn(client, TestClaims.For("u-6", "Una", roles: ["Sales"]));
-        var second = factory.Users.Find(subject)!;
-        Assert.Equal((first.Id, first.FirstSeenAt), (second.Id, second.FirstSeenAt));
-        Assert.Equal(["Sales"], factory.StoredRoles(subject));
-        var session = await factory.Session(client, cookie);
-        Assert.Equal(["Sales"], session.GetProperty("user").GetProperty("roles").EnumerateArray().Select(r => r.GetString()));
-    }
+    public Task Same_person_twice_is_one_user_with_the_new_roles() => OidcSessionCases.Same_person_twice_is_one_user_with_the_new_roles(false);
 
     [Fact]
     public async Task The_principal_holds_only_Karu_claims()
@@ -133,17 +108,5 @@ public class OidcRolesTests
     }
 
     [Fact]
-    public async Task Persistence_failure_issues_no_session_and_sends_the_browser_to_the_error_page()
-    {
-        using var factory = new OidcRuntimeFactory();
-        using var client = factory.Plain();
-        factory.BreakPersistence();
-        var (response, cookie) = await factory.SignIn(client, TestClaims.For("u-8", "Una", roles: ["Sales"]));
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/?signInError=1", response.Headers.Location!.OriginalString);
-        Assert.Null(cookie);
-        Assert.False(response.Headers.Contains("Set-Cookie"));
-        Assert.Null(factory.Users.Find("oidc:" + TestClaims.Iss + "|u-8"));
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, (await factory.Session(client, null)).GetProperty("user").ValueKind);
-    }
+    public Task Persistence_failure_issues_no_session_and_sends_the_browser_to_the_error_page() => OidcSessionCases.Persistence_failure_issues_no_session_and_sends_the_browser_to_the_error_page(false);
 }

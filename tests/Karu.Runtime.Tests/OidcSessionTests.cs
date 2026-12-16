@@ -8,9 +8,6 @@ namespace Karu.Runtime.Tests;
 /// session", "Tokens never reach the browser" restart scenario), through the test provider scheme.</summary>
 public class OidcSessionTests
 {
-    private static string[] Roles(JsonElement session) =>
-        [.. session.GetProperty("user").GetProperty("roles").EnumerateArray().Select(r => r.GetString()!)];
-
     [Fact]
     public async Task No_session_is_401_without_a_redirect()
     {
@@ -27,21 +24,7 @@ public class OidcSessionTests
     }
 
     [Fact]
-    public async Task Session_shows_identity_name_and_roles_and_no_dev_users()
-    {
-        using var factory = new OidcRuntimeFactory();
-        using var client = factory.Plain();
-        var anonymous = await factory.Session(client, null);
-        Assert.Equal(JsonValueKind.Null, anonymous.GetProperty("user").ValueKind);
-        var (_, cookie) = await factory.SignIn(client, TestClaims.For("u-1", "Una Manager", roles: ["Manager", "Sales"]));
-        var session = await factory.Session(client, cookie);
-        Assert.Equal("oidc", session.GetProperty("identity").GetString());
-        Assert.Equal("Una Manager", session.GetProperty("user").GetProperty("name").GetString());
-        Assert.Equal(["Sales", "Manager"], Roles(session));
-        Assert.Equal(0, session.GetProperty("devUsers").GetArrayLength());
-        using var data = await OidcRuntimeFactory.Send(client, HttpMethod.Get, OidcRuntimeFactory.Product, cookie);
-        Assert.Equal(HttpStatusCode.OK, data.StatusCode);
-    }
+    public Task Session_shows_identity_name_and_roles_and_no_dev_users() => OidcSessionCases.Session_shows_identity_name_and_roles_and_no_dev_users(false);
 
     [Fact]
     public async Task Dev_sign_in_is_not_mapped_with_the_provider_running()
@@ -54,20 +37,7 @@ public class OidcSessionTests
     }
 
     [Fact]
-    public async Task Session_cookie_is_http_only_lax_and_holds_a_key_only()
-    {
-        using var factory = new OidcRuntimeFactory();
-        using var client = factory.Plain();
-        var (response, cookie) = await factory.SignIn(client, TestClaims.For("u-1", "Una", roles: ["Manager"]));
-        var line = OidcRuntimeFactory.SetCookieLine(response, "karu_session");
-        Assert.Contains("httponly", line, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("samesite=lax", line, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("path=/", line, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("secure", line.Replace("samesite", ""), StringComparison.OrdinalIgnoreCase); // Development: same as request
-        Assert.DoesNotContain("expires=", line, StringComparison.OrdinalIgnoreCase); // a browser-session cookie
-        Assert.DoesNotContain("Una", cookie!);
-        Assert.DoesNotContain("Manager", cookie!);
-    }
+    public Task Session_cookie_is_http_only_lax_and_holds_a_key_only() => OidcSessionCases.Session_cookie_is_http_only_lax_and_holds_a_key_only(false);
 
     [Fact]
     public async Task Session_cookie_is_secure_outside_Development()

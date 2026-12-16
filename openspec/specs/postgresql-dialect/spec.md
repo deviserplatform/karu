@@ -110,10 +110,10 @@ character exactly, with `%`, `_` and `\` in the value matched literally, as ADR-
 - **THEN** only `50% off` is returned
 
 ### Requirement: Shared behaviour tests on every provider
-The record-service and query behaviour tests (paging, sort, conditions, references, soft delete, unique
-violations, text matching) SHALL run against every built provider. PostgreSQL runs MUST use the server named by
-the environment variable `KARU_TEST_POSTGRES` and MUST be reported as skipped, not passed or failed, when it is
-unset.
+The provider behaviour tests (records, queries, views and filters, commands, events, approvals, audit, notifications, jobs,
+mapped entities, record keys) SHALL exist once and run against every supported database. Only tests of one database's own
+SQL text, storage, error mapping, schema reader or catalog MAY exist for one database alone. PostgreSQL runs MUST use the
+server named by `KARU_TEST_POSTGRES` and MUST be reported as skipped, not passed or failed, when it is unset.
 
 #### Scenario: No test server
 - **GIVEN** `KARU_TEST_POSTGRES` is unset
@@ -124,6 +124,21 @@ unset.
 - **GIVEN** `KARU_TEST_POSTGRES` holds the connection string of the local podman PostgreSQL container
 - **WHEN** the backend tests run
 - **THEN** the PostgreSQL database tests run, each in its own empty schema that is dropped afterwards
+
+#### Scenario: One copy runs on every database
+- **GIVEN** a provider behaviour test that is not about one database's SQL text, storage, errors or catalog
+- **WHEN** the backend tests run with `KARU_TEST_POSTGRES` set
+- **THEN** the same test, from one source file and under the same class and method name, runs and passes on SQLite and on PostgreSQL
+
+#### Scenario: A changed assertion reaches every database
+- **GIVEN** a developer changes an assertion in a shared provider behaviour test
+- **WHEN** the backend tests run
+- **THEN** both the SQLite and the PostgreSQL test projects run the changed assertion, and no second copy of the test exists to edit
+
+#### Scenario: Moving tests loses none
+- **GIVEN** the list of test names each provider test project reported before the tests were shared
+- **WHEN** the shared tests are in place and the backend tests run with `KARU_TEST_POSTGRES` set
+- **THEN** every listed test still exists, every test listed for one database only has a counterpart on the other or a recorded reason, and neither project passes fewer tests than before
 
 ### Requirement: ALTER TABLE for column changes
 The PostgreSQL DDL generator SHALL render a changed table as `ALTER TABLE` statements: `ADD COLUMN`, `DROP COLUMN`,

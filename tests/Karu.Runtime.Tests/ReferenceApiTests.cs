@@ -15,6 +15,9 @@ public sealed class ReferenceApiTests : IDisposable
 
     public ReferenceApiTests() => _client = _factory.CreateClient();
 
+    [Fact]
+    public Task The_scenario_serves_the_expected_json() => RefsApiCases.ServesTheExpectedJson(false);
+
     public void Dispose()
     {
         _client.Dispose();
