@@ -1,0 +1,20 @@
+# old -> new (full names, or Class.Method keys); see compare-tests.py
+# group 2: the shared GoldenSqlTests theory takes the single-argument form; the sqlserver rows stay in S GoldenSqlTestsSpecific
+Karu.Data.Sqlite.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "brand_lookup.sqlite", dialectName: "Sqlite") -> Karu.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "brand_lookup")
+Karu.Data.Sqlite.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_join_query.sqlite", dialectName: "Sqlite") -> Karu.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_join_query")
+Karu.Data.Sqlite.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_list_default.sqlite", dialectName: "Sqlite") -> Karu.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_list_default")
+Karu.Data.Sqlite.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_list_paged_sorted.sqlite", dialectName: "Sqlite") -> Karu.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_list_paged_sorted")
+Karu.Data.Sqlite.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_list_sort_by_reference.sqlite", dialectName: "Sqlite") -> Karu.Tests.GoldenSqlTests.Compiled_sql_matches_golden(name: "product_list_sort_by_reference")
+# group 2: the shared ParamGoldenSqlTests golden check is a [Fact]; the sqlserver row stays in S ParamGoldenSqlTestsSpecific
+Karu.Data.Sqlite.Tests.ParamGoldenSqlTests.Supplied_parameter_query_matches_golden(dialect: Sqlite, suffix: "sqlite") -> Karu.Tests.ParamGoldenSqlTests.Supplied_parameter_query_matches_golden
+# group 12: PostgreSQL methods take the case names (tasks 12.1, 12.2)
+Karu.Runtime.Tests.PostgresCommandApiTests.Postgres_access_checks_come_before_the_lookup -> Karu.Runtime.Tests.PostgresCommandApiTests.Access_checks_come_before_the_lookup
+Karu.Runtime.Tests.PostgresSqlQueryApiTests.Failing_statement_is_a_500_with_the_database_message_in_the_log_only -> Karu.Runtime.Tests.PostgresSqlQueryApiTests.Database_error_is_a_500_without_its_message_and_the_message_is_logged
+Karu.Runtime.Tests.PostgresSqlQueryApiTests.Database_error_echoing_a_parameter_does_not_log_its_value -> Karu.Runtime.Tests.PostgresSqlQueryApiTests.Parameterized_database_failure_logs_only_a_value_free_diagnostic_and_error_code
+# group 13: PostgreSQL methods take the SQLite names (tasks 13.1, 13.2)
+Karu.Runtime.Tests.PostgresPortApiTests.Slow_adapter_is_502_portFailed_and_the_record_is_unchanged -> Karu.Runtime.Tests.PostgresPortApiTests.Slow_adapter_is_502_within_about_the_one_second_timeout_and_nothing_is_saved
+Karu.Runtime.Tests.PostgresPortApiTests.Throwing_adapter_is_502_and_the_handler_that_calls_the_port_succeeds_on_the_echo_adapter -> Karu.Runtime.Tests.PostgresPortApiTests.Throwing_adapter_is_502_portFailed_with_the_secret_redacted_in_the_log_line
+Karu.Runtime.Tests.PostgresOidcSessionTests.Postgres_sign_in_stores_the_user_and_the_filtered_roles -> Karu.Runtime.Tests.PostgresOidcSessionTests.Sign_in_stores_the_user_and_the_filtered_roles
+Karu.Runtime.Tests.PostgresOidcSessionTests.Postgres_same_person_twice_is_one_user_with_the_new_roles -> Karu.Runtime.Tests.PostgresOidcSessionTests.Same_person_twice_is_one_user_with_the_new_roles
+Karu.Runtime.Tests.PostgresOidcSessionTests.Postgres_persistence_failure_issues_no_session -> Karu.Runtime.Tests.PostgresOidcSessionTests.Persistence_failure_issues_no_session_and_sends_the_browser_to_the_error_page
+Karu.Runtime.Tests.PostgresOidcSessionTests.Postgres_no_role_signs_in_and_data_is_forbidden -> Karu.Runtime.Tests.PostgresOidcSessionTests.No_role_signs_in_and_data_is_forbidden

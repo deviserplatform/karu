@@ -23,6 +23,9 @@ public sealed class ViewApiTests : IDisposable
 
     public ViewApiTests() => _api = CommandsApi.For(_factory);
 
+    [Fact]
+    public Task The_view_scenario_answers_as_expected() => ViewApiCases.ViewsAnswerAsExpected(false);
+
     public void Dispose() => _factory.Dispose();
 
     /// <summary>Products TV-55-OLED "OLED 55" (Active), TV-65-OLED "OLED 65" (Draft) and SB-200 "Soundbar 200"

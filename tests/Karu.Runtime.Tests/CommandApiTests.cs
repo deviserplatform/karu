@@ -221,4 +221,12 @@ public class CommandApiTests(CommandsRuntimeFactory factory) : IClassFixture<Com
         Assert.Equal($"Update is not available for Product {id}.", r.Error(HttpStatusCode.Conflict, "notAvailable"));
         Assert.Equal(before.Text, (await _api.Product(id)).Text);
     }
+
+    // --- Same results on every provider (the scenario is in CommandApiCases) ---
+
+    [Fact]
+    public Task The_command_scenario_gives_the_expected_results() => CommandApiCases.GivesTheExpectedResults(false);
+
+    [Fact]
+    public Task Access_checks_come_before_the_lookup() => CommandApiCases.AccessChecksComeBeforeTheLookup(false);
 }

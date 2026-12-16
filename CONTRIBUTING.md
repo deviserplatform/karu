@@ -75,8 +75,9 @@ reported as skipped otherwise.
 | `tests/Karu.Ui.Tests` | default and effective UI metadata |
 | `tests/Karu.Data.Tests` | query resolution, user filters, views, migration diffs |
 | `tests/Karu.Data.Providers.Tests` | data-source selection and multi-dialect script plans |
-| `tests/Karu.Data.Sqlite.Tests` | the SQLite provider: records, commands, computed fields, rules, migrations |
-| `tests/Karu.Data.PostgreSql.Tests` | the PostgreSQL provider, the same scenarios (needs `KARU_TEST_POSTGRES`) |
+| `tests/Karu.Data.Sqlite.Tests` | the SQLite provider: the shared provider tests (`tests/shared`) and the SQLite-only tests: records, commands, computed fields, rules, migrations |
+| `tests/Karu.Data.PostgreSql.Tests` | the PostgreSQL provider: the same shared provider tests and the PostgreSQL-only tests (needs `KARU_TEST_POSTGRES`) |
+| `tests/shared` | source files compiled into both provider test projects (see [Provider tests](#provider-tests)) |
 | `tests/Karu.Extensions.Tests` | the Extension SDK record API, wire format, invoker, discovery and contract matching |
 | `tests/Karu.Extensions.Testing.Tests` | the extension test helpers (`ExtensionTestHost`) |
 | `tests/Karu.Cli.Tests` | `karu validate`, `test`, `ui`, `migrations add` and `migrate` |
@@ -84,6 +85,30 @@ reported as skipped otherwise.
 | `tests/Karu.Tools.Tests` | the `tools/` checks (licence check, agent trailer check, release smoke test) and the CI and release workflows |
 | `samples/backoffice/extensions/Catalogue.Extensions.Tests` | the sample's calculation and rule, through the test helpers |
 | `web/e2e` (Playwright) | the web app against the real runtime, desktop and phone viewports |
+
+### Provider tests
+
+A behaviour that every database provider must show lives once, in `tests/shared/` (namespace `Karu.Tests`, the same
+sub-folders as before). Both provider test projects compile that folder with one wildcard item, so each runs the class
+under its own provider, with the same class and method names. A shared file names no provider type, namespace or
+exception, and has no `#if`.
+
+Each provider test project supplies three things in its `SharedSupport/` folder:
+
+- `TestDb`: a fresh, empty database for one test (`Provider`, `Open()`, `NewProvider()`, `Dispose()`).
+- `Dialect`: the literals and small SQL builders in which the databases differ (name, golden file names, id and timestamp
+  column types, identity reset, failing triggers, and topic members in `Dialect.<Topic>.cs`). Each member holds the value
+  of its own database.
+- `GlobalUsings.cs`: `global using Karu.Tests;` and the aliases `DbFact` and `DbTheory`. On SQLite they are `Fact` and
+  `Theory`; on PostgreSQL they are `PostgresFact` and `PostgresTheory`, which report a test as skipped when
+  `KARU_TEST_POSTGRES` is unset.
+
+Write a test that opens a database as `[DbFact]` or `[DbTheory]`. Tests that need no server (golden SQL, SQL shape,
+documentation checks) keep plain `[Fact]` or `[Theory]`, so they also run without `KARU_TEST_POSTGRES`; a class that
+holds a `TestDb` field contains only `[DbFact]`/`[DbTheory]` tests. When a few tests of a shared class cannot give the
+same result on every database, they stay in a `<Class>Specific` class in that project's own folder, with their original
+attributes and assertions. Tests of one database's own behaviour (DDL text, value conversion, error mapping, migrations)
+stay in the project and are not shared.
 
 ## Repository checks
 

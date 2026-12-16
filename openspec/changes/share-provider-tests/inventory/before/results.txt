@@ -1,0 +1,28 @@
+# Baseline test results (group 0), commit e800a33 (openspec: propose share-provider-tests)
+
+Full `dotnet test Karu.slnx --no-build` with KARU_TEST_POSTGRES set (local karu-postgres container), in a worktree
+on the Linux filesystem, 2026-12-15:
+
+Karu.Data.Sqlite.Tests      passed 1144  failed 0  skipped 1  total 1145
+Karu.Data.PostgreSql.Tests  passed 1135  failed 0  skipped 1  total 1136
+Karu.Runtime.Tests          passed  928  failed 0  skipped 0  total  928
+
+The S figures are from a rerun of the project alone: in the full solution run,
+Karu.Data.Sqlite.Tests.PortPipelineTests.Timeout_rolls_back_and_raises_PortFailedException failed once
+(Assert.Single() Failure: The collection was empty; a 300 ms timeout under full-solution load) and passed 1144/1145
+when the project was rerun alone, and its class passed three times in a row alone. Treat it as a known load flake.
+
+The two skipped tests are the pinned exceptions (Skip reason in the source):
+- Karu.Data.Sqlite.Tests.ApprovalCancellationTests.Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing
+- Karu.Data.PostgreSql.Tests.ApprovalCancellationTests.Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing
+
+Karu.Data.PostgreSql.Tests without KARU_TEST_POSTGRES (`env -u KARU_TEST_POSTGRES dotnet test tests/Karu.Data.PostgreSql.Tests`):
+
+Karu.Data.PostgreSql.Tests  passed  197  failed 34  skipped 819  total 1050
+
+The 34 failures exist before this change: these classes use plain [Fact] and construct PgSchema, which throws
+"KARU_TEST_POSTGRES is not set; PostgreSQL server tests skipped" without a server:
+- ApprovalActivationTests 7, ApprovalEscalationEligibilityTests 6, PlatformUserDirectoryTests 5,
+  StoredRoleApprovalTests 7, StoredRoleEscalationTests 5, StoredRoleNotificationTests 4.
+Groups 9, 10 and 15 move these classes onto [DbFact], after which they are reported as skipped; the passed count
+without a server must stay at or above 197.

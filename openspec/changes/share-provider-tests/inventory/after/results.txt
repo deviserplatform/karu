@@ -1,0 +1,24 @@
+# Final test results (group 18), commit b211dfb (all groups merged)
+
+Full `dotnet test Karu.slnx --no-build` with KARU_TEST_POSTGRES set (local karu-postgres container), in a worktree on
+the Linux filesystem, 2026-12-16; trx_gate.py GATE GREEN over all 16 test projects:
+
+Karu.Data.Sqlite.Tests      passed 1167  failed 0  skipped 1  total 1168   (before: 1144 passed, 1145 total)
+Karu.Data.PostgreSql.Tests  passed 1179  failed 0  skipped 1  total 1180   (before: 1135 passed, 1136 total)
+Karu.Runtime.Tests          passed  964  failed 0  skipped 0  total  964   (before:  928 passed,  928 total)
+
+The two skipped tests are the pinned exceptions, now under their shared name, once per provider project:
+- Karu.Tests.ApprovalCancellationTests.Reentry_after_out_of_band_exit_replaces_the_stale_pending_run_instead_of_failing
+
+Karu.Data.PostgreSql.Tests without KARU_TEST_POSTGRES:
+
+Karu.Data.PostgreSql.Tests  passed  204  failed 0  skipped 887  total 1091   (before: 197 passed, 34 failed)
+
+The 34 failures recorded before (six classes constructing PgSchema under a plain [Fact]) are now reported as skipped.
+
+Commit 82d3ccc (after this run) only renames Dialect.EscalationKataDialects to Dialect.EscalationQueryDialects for the
+18.3 check; its build and ApprovalEscalationEligibilityTests were rerun on both projects (7 passed each; 1 passed,
+6 skipped on PostgreSQL without a server).
+
+Inventory: `compare-tests.py --after inventory/after --final` reports missing 0 for all three projects and 0
+unexplained one-sided keys (one-sided.md: 27 counterpart, 19 no database, 251 specific; no finding).
