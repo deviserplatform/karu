@@ -139,6 +139,20 @@ public interface IMigrationSessionSql
 
     /// <summary>Run after the transaction committed or rolled back, also when the script failed.</summary>
     string? AfterScript { get; }
+
+    /// <summary>The commands a script runs as, in order, all inside the script's one transaction (design D14 of
+    /// add-sqlserver-provider). The default runs the script as one command. A provider may throw
+    /// <see cref="MigrationScriptException"/> for text it refuses; the runner reports it as a failed script, before any
+    /// command of that script ran.</summary>
+    IReadOnlyList<string> Batches(string script) => [script];
+}
+
+/// <summary>A migration script the provider refuses to split into commands; <see cref="Line"/> is the 1-based line of the
+/// offending text. The runner turns it into a script failure that names the script and the line.</summary>
+public sealed class MigrationScriptException(int line, string reason) : Exception($"line {line}: {reason}")
+{
+    public int Line { get; } = line;
+    public string Reason { get; } = reason;
 }
 
 /// <summary>Bundles the dialect parts. Selected by datasource dialect name.</summary>
@@ -185,7 +199,7 @@ public interface IDialectProvider
 
     /// <summary>
     /// Design D5 (add-platform-schema): the refusal text when the platform schema is set but the connection's current schema
-    /// already holds platform tables; empty when there is nothing to refuse. The default (SQLite) is empty and opens no command.
+    /// already holds platform tables, and other checks a provider runs before writing; empty when there is nothing to refuse. The default (SQLite) is empty and opens no command.
     /// </summary>
     /// <param name="dataSourceName">Named in the message; null says <c>default</c>.</param>
     IReadOnlyList<string> CheckPlatformSchema(DbConnection connection, string? dataSourceName = null) => [];

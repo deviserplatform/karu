@@ -1,4 +1,5 @@
 using Karu.Data.PostgreSql;
+using Karu.Data.SqlServer;
 using Karu.Data.Sqlite;
 using static Karu.Data.Providers.Tests.TestSupport;
 
@@ -12,7 +13,8 @@ public class DataSourcesTests
     [Fact]
     public void Known_lists_the_providers_limits()
     {
-        Assert.Equal([new Karu.Model.DialectLimits("sqlite", 15), new Karu.Model.DialectLimits("postgresql", 28)], DataSources.Known);
+        Assert.Equal([new Karu.Model.DialectLimits("sqlite", 15), new Karu.Model.DialectLimits("postgresql", 28),
+            new Karu.Model.DialectLimits("sqlserver", 28, 1700, 900)], DataSources.Known);
         Assert.Equal(Karu.Model.DialectLimits.Known, DataSources.Known);
     }
 
@@ -120,13 +122,73 @@ public class DataSourcesTests
         var pg = DataSources.Probe("postgresql");
         Assert.Equal("postgresql", pg.Name);
         Assert.Equal("no connection string", Assert.Throws<InvalidOperationException>(() => pg.Connections.Open()).Message);
-        Assert.Contains("sqlite, postgresql", Assert.Throws<ArgumentException>(() => DataSources.Probe("oracle")).Message);
+        Assert.Contains("sqlite, postgresql, sqlserver", Assert.Throws<ArgumentException>(() => DataSources.Probe("oracle")).Message);
+    }
+
+    [Fact]
+    public void Probe_renders_sqlserver_without_a_connection()
+    {
+        var mssql = DataSources.Probe("sqlserver");
+        Assert.IsType<SqlServerProvider>(mssql);
+        Assert.Equal("sqlserver", mssql.Name);
+        Assert.Throws<InvalidOperationException>(() => mssql.Connections.Open());
+    }
+
+    private const string MssqlConnection = "Server=127.0.0.1,1;User ID=karu;Password=***;Database=karu;TrustServerCertificate=true";
+
+    [Fact]
+    public void Sqlserver_source_is_selected_by_name_with_its_connection_and_platform_schema()
+    {
+        var env = Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection));
+        var def = SqlServerDef() with { PlatformSchema = "karu" };
+        var s = DataSources.Select(AppWith(SqliteDef(), def), ModelRoot, "sqlserver", null, env);
+        using var active = s.Active;
+        Assert.Null(s.Error);
+        Assert.Equal("sqlserver", active!.Name);
+        Assert.Equal("sqlserver", active.Dialect);
+        Assert.IsType<SqlServerProvider>(active.Provider);
+        Assert.Null(active.DatabaseFile);
+        Assert.Equal(Path.Combine(ModelRoot, "migrations", "sqlserver"), active.DialectDir(ModelRoot));
+        Assert.Equal("karu", ((SqlServerProvider)active.Provider).PlatformNames.Schema);
+        using var without = DataSources.Select(AppWith(SqliteDef(), SqlServerDef()), ModelRoot, "sqlserver", null, env).Active;
+        Assert.Null(((SqlServerProvider)without!.Provider).PlatformNames.Schema);
+    }
+
+    [Fact]
+    public void Sqlserver_unset_connection_variable_is_named()
+    {
+        var s = DataSources.Select(AppWith(SqliteDef(), SqlServerDef()), ModelRoot, "sqlserver", null, Env());
+        Assert.Null(s.Active);
+        Assert.Equal(DataSourceErrorKind.ConnectionVariableUnset, s.Error!.Kind);
+        Assert.False(s.Error.IsUsageError);
+        Assert.Equal("environment variable KARU_SQLSERVER_CONNECTION for data source 'sqlserver' is not set", s.Error.Message);
+    }
+
+    [Fact]
+    public void Sqlserver_invalid_connection_string_is_reported_without_its_value()
+    {
+        var s = DataSources.Select(AppWith(SqliteDef(), SqlServerDef()), ModelRoot, "sqlserver", null,
+            Env(("KARU_SQLSERVER_CONNECTION", "Hostx=db;Password=s3cret")));
+        Assert.Null(s.Active);
+        Assert.Equal(DataSourceErrorKind.InvalidConnectionString, s.Error!.Kind);
+        Assert.DoesNotContain("s3cret", s.Error.Message);
+        Assert.Contains("KARU_SQLSERVER_CONNECTION", s.Error.Message);
+    }
+
+    [Fact]
+    public void Database_option_is_refused_for_sqlserver()
+    {
+        var s = DataSources.Select(AppWith(SqliteDef(), SqlServerDef()), ModelRoot, "sqlserver", "x.db", Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection)));
+        Assert.Null(s.Active);
+        Assert.Equal(DataSourceErrorKind.DatabaseOptionNotSqlite, s.Error!.Kind);
+        Assert.True(s.Error.IsUsageError);
+        Assert.Equal("--database applies only to sqlite data sources; data source 'sqlserver' is sqlserver", s.Error.Message);
     }
 
     [Fact]
     public void Probes_follow_declaration_order_once_per_dialect()
     {
-        var probes = DataSources.Probes(AppWith(SqliteDef(), PostgresDef(), SqliteDef("other")));
-        Assert.Equal(["sqlite", "postgresql"], probes.Select(p => p.Name));
+        var probes = DataSources.Probes(AppWith(SqliteDef(), SqlServerDef(), PostgresDef(), SqliteDef("other")));
+        Assert.Equal(["sqlite", "sqlserver", "postgresql"], probes.Select(p => p.Name));
     }
 }

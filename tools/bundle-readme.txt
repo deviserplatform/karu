@@ -7,6 +7,8 @@ Karu turns a YAML model into a database, an HTTP API and a web UI.
   web/                the built web app (the runtime serves it by default)
   schemas/            JSON Schemas for the model files, for editor settings
   LICENSE             MIT
+  Microsoft.Data.SqlClient.SNI.LICENSE.txt
+                      licence terms of the SQL Server driver's native library (Windows bundles only)
 
 Quick start, from this folder, with a model folder such as samples/backoffice:
 

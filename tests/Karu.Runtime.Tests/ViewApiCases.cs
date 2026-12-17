@@ -66,6 +66,13 @@ internal static class ViewApiCases
         }
     }
 
+    /// <summary>Runs the scenario on a fresh runtime over SQL Server (a login, user and schema of its own).</summary>
+    internal static async Task<List<Exchange>> RunSqlServer()
+    {
+        using var f = new SqlServerViewsRuntimeFactory();
+        return await Scenario(CommandsApi.For(f));
+    }
+
     /// <summary>Runs the scenario on one database and checks what it claims to exercise.</summary>
     internal static async Task ViewsAnswerAsExpected(bool postgres) => AssertSpotChecks(await Run(postgres));
 

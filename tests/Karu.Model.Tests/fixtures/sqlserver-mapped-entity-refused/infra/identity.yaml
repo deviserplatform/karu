@@ -1,0 +1,4 @@
+# Development only; the runtime refuses to start with this outside Development.
+devIdentity:
+  users:
+    - { name: clerk.dev, roles: [Clerk] }

@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Karu.Data.SqlServer\Karu.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Scenarios\Karu.Scenarios.csproj" />
+    <ProjectReference Include="..\..\src\Karu.Model\Karu.Model.csproj" />
+    <!-- SqliteProvider.RegisterTypeHandlers() must not affect SQL Server parameters in the same process. -->
+    <ProjectReference Include="..\..\src\Karu.Data.Sqlite\Karu.Data.Sqlite.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\shared\condition-cases.json" Link="shared\condition-cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\shared\**\*.cs" Link="shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- S3 add-sqlserver-migrations: .sql queries, read-only sessions and the query-parameter review. -->
+    <Compile Remove="..\shared\SqlColumnCheckTests.cs" /> <!-- S3 add-sqlserver-migrations -->
+    <Compile Remove="..\shared\SqlQueryKit.cs" /> <!-- S3 add-sqlserver-migrations -->
+    <Compile Remove="..\shared\SqlQueryServiceTests.cs" /> <!-- S3 add-sqlserver-migrations -->
+    <Compile Remove="..\shared\ReadOnlySessionTests.cs" /> <!-- S3 add-sqlserver-migrations -->
+    <Compile Remove="..\shared\QueryParameterParityReviewTests.cs" /> <!-- S3 add-sqlserver-migrations -->
+    <Compile Remove="..\shared\MappedBehaviourScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\MappedGoldenSqlTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\MappedReadModelG5.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\MappedReadTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\MappedRecordScenariosG10.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\MappedValueTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\MappedWriteGoldenSqlTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\CompositeMappedKeyCheckTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\CompositeKeyAggregateScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\CompositeKeyReadScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\CompositeKeyWriteScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\RecordKeyReadScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <Compile Remove="..\shared\RecordKeyWriteScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
+    <!-- Shared tests that assert SQLite/PostgreSQL text or ordering and have no seam for SQL Server. Each has a *Specific class in
+         this project that runs every one of its tests with the SQL Server expectation. -->
+    <Compile Remove="..\shared\ConditionParityTests.cs" /> <!-- F5: UTF-16 order of BIN2 (design D17) -->
+    <Compile Remove="..\shared\ReferenceSnapshotTests.cs" /> <!-- golden SQL text in brackets -->
+    <Compile Remove="..\shared\ValueFieldWriteBuilderTests.cs" /> <!-- INSERT ... OUTPUT ... INTO instead of RETURNING -->
+    <Compile Remove="..\shared\ValueObjectGoldenSqlTests.cs" /> <!-- asserts double-quoted names in compiled SQL -->
+    <Compile Remove="..\shared\RowFilterGoldenSqlTests.cs" /> <!-- asserts double-quoted names and LIMIT in compiled SQL -->
+    <Compile Remove="..\shared\YamlRowFilterGoldenSqlTests.cs" /> <!-- asserts double-quoted names in compiled SQL -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

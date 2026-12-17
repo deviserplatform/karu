@@ -1264,6 +1264,88 @@ The startup log ends with `data source postgres, dialect postgresql`. Then run t
 runtime and `podman exec karu-postgres dropdb -U karu karu_backoffice`. Backend tests use the same container through
 `KARU_TEST_POSTGRES` (see `AGENTS.md`); they create and drop `t_<guid>` schemas in database `karu`.
 
+## Run on SQL Server
+
+SQL Server 2019 or later is supported (change add-sqlserver-provider). A data source is declared like the PostgreSQL one:
+`sqlserver: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION }`, optionally with `platformSchema: <name>`; the
+connection string comes from the variable, never from YAML, and `--database` is refused. The sample itself cannot run
+on SQL Server yet (see "Refused until later" below); the walkthrough uses the `catalogue-views` test fixture, which declares
+a `sqlserver` data source and ships its migration script. Start a local SQL Server 2019 once. `ACCEPT_EULA=Y` accepts
+Microsoft's licence for the image, so read it first; the image is for x64 and needs at least 2 GB of memory; the password is
+for development only:
+
+```bash
+podman run -d --name karu-sqlserver -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e 'MSSQL_SA_PASSWORD=Karu-dev-2019' \
+  -p 1433:1433 -v karu-mssqldata:/var/opt/mssql mcr.microsoft.com/mssql/server:2019-latest
+podman logs -f karu-sqlserver   # wait for "SQL Server is now ready for client connections", then Ctrl+C
+podman start karu-sqlserver     # later runs
+```
+
+`karu migrate` expects an existing database. Karu reads inside SNAPSHOT isolation, so the database must allow it; a
+`db_owner` allows it once. Karu itself runs as a login that is not `sa`: it needs to own its default schema, to
+`CREATE TABLE`, and to `CREATE SCHEMA` when `platformSchema` names a schema that does not exist yet. It reads
+`sys.databases` and `sys.tables` for its own database, which every login can do. Create a database and such a login, then migrate
+and run a temp copy of the fixture:
+
+```bash
+export PATH=$HOME/.dotnet:$PATH
+SQLCMD="podman exec karu-sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Karu-dev-2019"   # /opt/mssql-tools/bin/sqlcmd without -C on older images
+$SQLCMD -Q "CREATE DATABASE karu_catalogue"
+$SQLCMD -Q "ALTER DATABASE [karu_catalogue] SET ALLOW_SNAPSHOT_ISOLATION ON;"
+$SQLCMD -d karu_catalogue -Q "CREATE LOGIN karu_app WITH PASSWORD = 'Karu-app-2019', CHECK_POLICY = OFF; CREATE USER karu_app FOR LOGIN karu_app WITH DEFAULT_SCHEMA = karu_app; EXEC('CREATE SCHEMA karu_app AUTHORIZATION karu_app'); GRANT CREATE TABLE, CREATE SCHEMA TO karu_app;"
+export KARU_SQLSERVER_CONNECTION="Server=localhost,1433;User Id=karu_app;Password=Karu-app-2019;Database=karu_catalogue;TrustServerCertificate=true"
+T=$(mktemp -d) && cp -r tests/Karu.Runtime.Tests/fixtures/catalogue-views $T/catalogue
+dotnet run --project src/Karu.Cli -- migrate $T/catalogue --datasource sqlserver   # applied 0001_create_catalogue.sql
+dotnet run --project src/Karu.Runtime -- --model $T/catalogue --datasource sqlserver --environment Development --urls http://localhost:5180   # separate terminal
+```
+
+The startup log line names `data source sqlserver, dialect sqlserver`. If the database does not allow SNAPSHOT isolation,
+`karu migrate` and the runtime stop before they write anything and print the `ALTER DATABASE` statement above for a
+`db_owner` to run. A server older than 2019 is refused with `runs SQL Server <version>; Karu needs SQL Server 2019 or later`.
+Then create, edit, filter and delete a product:
+
+```bash
+curl -si -c $T/jar -X POST localhost:5180/api/session -H 'content-type: application/json' -d '{"user":"manager.dev"}'
+curl -si -c $T/admin -X POST localhost:5180/api/session -H 'content-type: application/json' -d '{"user":"admin.dev"}'
+curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Brand -H 'content-type: application/json' -d '{"name":"Lumina"}'
+curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Category -H 'content-type: application/json' -d '{"name":"Televisions"}'
+curl -si -b $T/jar -X POST localhost:5180/api/data/catalogue/Product -H 'content-type: application/json' \
+  -d '{"sku":"TV-55-OLED","name":"OLED 55","brand":1,"category":1,"price":"1299.00","warrantyMonths":24,"status":"Draft"}'
+curl -si -b $T/jar -X PUT localhost:5180/api/data/catalogue/Product/1 -H 'content-type: application/json' \
+  -d '{"sku":"TV-55-OLED","name":"OLED 55 Pro","brand":1,"category":1,"price":"1399.00","warrantyMonths":24,"status":"Draft"}'
+curl -si -b $T/jar 'localhost:5180/api/list/catalogue/ProductList?f=name:contains:oled'
+curl -si -b $T/jar 'localhost:5180/api/list/catalogue/ProductList?view=DraftProducts'
+curl -si -b $T/admin -X DELETE localhost:5180/api/data/catalogue/Product/1   # 204
+```
+
+The statuses and bodies are the same as on SQLite and PostgreSQL. To start again, stop the runtime, then
+`$SQLCMD -Q "ALTER DATABASE [karu_catalogue] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [karu_catalogue]; DROP LOGIN karu_app"`.
+Backend tests use the same container through `KARU_TEST_SQLSERVER`, the connection string of an admin login of an existing
+database, for example
+`export KARU_TEST_SQLSERVER="Server=localhost,1433;User Id=sa;Password=Karu-dev-2019;Database=karu;TrustServerCertificate=true"`
+(create `karu` with `$SQLCMD -Q "CREATE DATABASE karu"`). Each test creates its own login `t_<guid>` with its own user and
+schema, allows SNAPSHOT isolation in that database once, and removes everything afterwards. The tests are reported as skipped
+when the variable is unset.
+
+**Refused until later.** These stop at load or at `karu migrations add`, with a message that names the feature and says it
+comes in a later Karu release:
+- `kind: sql` queries and mapped entities (existing tables) on a `sqlserver` data source;
+- changing an existing table: `karu migrations add` prints `sqlserver: changing an existing table ('<table>') is not supported yet; it comes in a later Karu release. No script was written.`, exits 1 and writes nothing in any dialect folder. New tables are still written;
+- a unique string without `max` or with `max` above 850, a unique enum, a string id with `max` above 450, and a composite key above 900 bytes (SQL Server indexes hold at most 1,700 bytes, primary keys 900).
+
+**Parameter limit.** SQL Server accepts at most 2,100 parameters in one statement; Karu allows 2,098 of them because
+the driver sends the statement and its parameter list as two more. A request that would bind more values (for example a
+list of ids) is refused before any statement is sent, with 422:
+`{"errors":[{"field":null,"code":"tooManyValues","message":"This request needs 2500 values in one database statement, but SQL Server accepts at most 2098; send fewer records or values at once."}]}`.
+The values are never split across statements.
+
+**Differences from SQLite and PostgreSQL.** Tables Karu creates use the binary collation `Latin1_General_100_BIN2`, so text
+compares and sorts by code point, as on PostgreSQL's `C` collation, with these exceptions:
+- Trailing spaces do not count in an equality or unique check: `'a'` and `'a '` are the same value (SQL Server pads the shorter value).
+- Characters above U+FFFF (such as emoji) sort before the characters U+E000 to U+FFFF, because the column is UTF-16.
+- Values that differ only in trailing spaces tie in a sort; their order is not defined.
+- A `uuid` column sorts in SQL Server's byte order (the last six bytes first), not in the textual order of SQLite and PostgreSQL.
+
 Sample API test setup distinguishes a single assignment decision (`TestSupport.Decide`)
 from completed publication (`SampleApprovalSupport.Publish`). Publication setup inspects
 the declared steps, provisions Finance when required, decides ManagerReview as Manager

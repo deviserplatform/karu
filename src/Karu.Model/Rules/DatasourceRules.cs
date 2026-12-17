@@ -13,7 +13,11 @@ static class DatasourceRules
     [
         ("sqlite", "file", "file: data/app.db"),
         ("postgresql", "connectionEnv", "connectionEnv: KARU_POSTGRES_CONNECTION"),
+        ("sqlserver", "connectionEnv", "connectionEnv: KARU_SQLSERVER_CONNECTION"),
     ];
+
+    /// <summary>The platformSchema names SQL Server reserves, besides every name starting with <c>db_</c>.</summary>
+    static readonly string[] SqlServerReserved = ["sys", "guest", "information_schema"];
 
     static readonly string[] AllowedKeys = ["dialect", "file", "connectionEnv", "platformSchema"];
 
@@ -23,6 +27,12 @@ static class DatasourceRules
     public static IReadOnlyList<string> DeclaredDialects(YamlFile? datasources) =>
         datasources?.Root is YMap root
             ? root.Entries.Select(e => (e.Value as YMap)?["dialect"] as YScalar).OfType<YScalar>().Select(s => s.Value).Distinct().ToList()
+            : [];
+
+    /// <summary>The names of the data sources declared with <paramref name="dialect"/>, in declaration order.</summary>
+    public static IReadOnlyList<string> NamesOf(YamlFile? datasources, string dialect) =>
+        datasources?.Root is YMap root
+            ? root.Entries.Where(e => (e.Value as YMap)?["dialect"] is YScalar d && d.Value == dialect).Select(e => e.Key.Value).ToList()
             : [];
 
     public static void Check(YamlFile? datasources, bool hasMappedEntity, List<Diagnostic> diags)
@@ -48,7 +58,8 @@ static class DatasourceRules
                 continue;
             }
             var foreign = false;
-            foreach (var other in Shapes.Where(s => s.Dialect != shape.Dialect))
+            // postgresql and sqlserver share connectionEnv: the first shape of a key names it, so one key gives one diagnostic.
+            foreach (var other in Shapes.Where(s => s.Key != shape.Key).GroupBy(s => s.Key).Select(g => g.First()))
                 if (entry.KeyOf(other.Key) is { } otherKey)
                 {
                     foreign = true;
@@ -65,7 +76,8 @@ static class DatasourceRules
         }
     }
 
-    /// <summary>KARU725 (platformSchema on sqlite, or a pg_ name) and KARU726 (a mapped model without platformSchema).</summary>
+    /// <summary>KARU725 (platformSchema on sqlite, a name the dialect reserves) and KARU726 (a postgresql data source without
+    /// platformSchema in a mapped model).</summary>
     static void CheckPlatformSchema(YScalar key, YMap entry, string dialect, bool hasMappedEntity, List<Diagnostic> diags)
     {
         var setting = entry.KeyOf("platformSchema");
@@ -78,14 +90,24 @@ static class DatasourceRules
         }
         if (setting == null)
         {
-            if (hasMappedEntity)
+            // Mapped entities are refused on sqlserver (KARU727), so the warning is PostgreSQL's alone.
+            if (hasMappedEntity && dialect == "postgresql")
                 diags.Add(Diagnostic.Warning(key, Codes.PlatformSchemaMissing,
                     "platform tables will be created in the connection's current schema, next to the mapped tables; set platformSchema, e.g. platformSchema: karu"));
             return;
         }
-        if (entry["platformSchema"] is YScalar { Value: { } name } value && name.StartsWith("pg_", StringComparison.Ordinal))
-            diags.Add(Diagnostic.Error(value, Codes.PlatformSchema,
-                $"platformSchema '{name}' starts with 'pg_', which PostgreSQL reserves for its own schemas; choose another name, e.g. karu"));
+        if (entry["platformSchema"] is not YScalar { Value: { } name } value) return;
+        switch (dialect)
+        {
+            case "postgresql" when name.StartsWith("pg_", StringComparison.Ordinal):
+                diags.Add(Diagnostic.Error(value, Codes.PlatformSchema,
+                    $"platformSchema '{name}' starts with 'pg_', which PostgreSQL reserves for its own schemas; choose another name, e.g. karu"));
+                break;
+            case "sqlserver" when SqlServerReserved.Contains(name, StringComparer.Ordinal) || name.StartsWith("db_", StringComparison.Ordinal):
+                diags.Add(Diagnostic.Error(value, Codes.PlatformSchema,
+                    $"platformSchema '{name}' is reserved by SQL Server (sys, guest, information_schema and names starting with 'db_'); choose another name, e.g. karu"));
+                break;
+        }
     }
 
     const string DefaultMissing =

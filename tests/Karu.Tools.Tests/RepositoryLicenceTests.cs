@@ -22,7 +22,7 @@ public sealed class RepositoryLicenceTests
         Assert.Equal(ShippedIds.Order(StringComparer.Ordinal), ids.Order(StringComparer.Ordinal));
 
         var exceptions = lines.Where(l => l.StartsWith("exception:")).Select(l => l["exception:".Length..].Split('|', 4).Select(p => p.Trim()).ToArray()).ToArray();
-        Assert.Equal(11, exceptions.Length);
+        Assert.Equal(12, exceptions.Length);
         Assert.All(exceptions, e =>
         {
             Assert.Equal(4, e.Length);
@@ -31,6 +31,7 @@ public sealed class RepositoryLicenceTests
         });
         Assert.Equal(
         [
+            "nuget Microsoft.Data.SqlClient.SNI.runtime file:LICENSE.txt",
             "nuget Microsoft.NETCore.Platforms url:http://go.microsoft.com/fwlink/?LinkId=329770",
             "nuget NETStandard.Library url:https://github.com/dotnet/standard/blob/master/LICENSE.TXT",
             "nuget System.Buffers url:https://github.com/dotnet/corefx/blob/master/LICENSE.TXT",
@@ -43,5 +44,9 @@ public sealed class RepositoryLicenceTests
             "npm caniuse-lite CC-BY-4.0",
             "npm lru-cache BlueOak-1.0.0",
         ], exceptions.Select(e => $"{e[0]} {e[1]} {e[2]}"));
+
+        // add-sqlserver-provider D2: the SNI library is the one exception that names the SQL Server driver.
+        Assert.Equal(["Microsoft.Data.SqlClient.SNI.runtime"], exceptions.Where(e => e[1].Contains("Microsoft.Data.SqlClient")).Select(e => e[1]));
+        Assert.Equal("file:LICENSE.txt", exceptions.Single(e => e[1].Contains("Microsoft.Data.SqlClient"))[2]);
     }
 }

@@ -94,6 +94,8 @@ static class FieldRules
             diags.Add(Diagnostic.Error(defaultKey, Codes.DefaultValue,
                 $"'default' applies to enum fields only for now, but '{nameKey.Value}' is of type {type}; remove 'default'"));
 
+        CheckUniqueSize(nameKey, field, type, limits, diags);
+
         if (type == "decimal")
         {
             var precisionNode = field["precision"] as YScalar;
@@ -107,6 +109,25 @@ static class FieldRules
                 diags.Add(Diagnostic.Error(precisionNode, Codes.PrecisionAboveDialect,
                     $"{exceeded.Dialect} supports decimal precision up to {exceeded.MaxDecimalPrecision}, but '{nameKey.Value}' asks for {p}"));
         }
+    }
+
+    /// <summary>The declared dialect with the smallest index key limit, or null when no declared dialect sets one.</summary>
+    internal static DialectLimits? StrictestIndexKey(IReadOnlyList<DialectLimits> limits) =>
+        limits.Where(l => l.MaxIndexKeyBytes != null).OrderBy(l => l.MaxIndexKeyBytes).FirstOrDefault();
+
+    /// <summary>KARU728 for a unique string whose index key could pass the dialect's limit (a string is stored two bytes per
+    /// character; no <c>max</c> is the unbounded type) and for a unique enum (its column has no size to index).</summary>
+    static void CheckUniqueSize(YScalar nameKey, YMap field, string type, IReadOnlyList<DialectLimits> limits, List<Diagnostic> diags)
+    {
+        if (type is not ("string" or "enum") || field["unique"] is not YScalar unique || YamlTreeLoader.ScalarToJson(unique).Value is not true) return;
+        if (StrictestIndexKey(limits) is not { MaxIndexKeyBytes: { } bytes } limit) return;
+        var maxChars = bytes / 2;
+        if (type == "enum")
+            diags.Add(Diagnostic.Error(nameKey, Codes.KeySizeAboveDialect,
+                $"'{nameKey.Value}' is a unique enum; {limit.Dialect} cannot index an nvarchar(max) column. Use a string field with max {maxChars} or less"));
+        else if (field["max"] is not YScalar maxNode || ReadInt(maxNode) is not { } max || max > maxChars)
+            diags.Add(Diagnostic.Error(nameKey, Codes.KeySizeAboveDialect,
+                $"unique string '{nameKey.Value}' needs max {maxChars} or less on {limit.Dialect} (an index key holds at most {bytes:N0} bytes)"));
     }
 
     /// <summary>KARU312: an enum field's <c>default</c> must be one of its values (a non-text default has already

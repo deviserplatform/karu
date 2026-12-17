@@ -1,15 +1,16 @@
 using Karu.Data.Dialect;
 using Karu.Data.PostgreSql;
+using Karu.Data.SqlServer;
 using Karu.Data.Sqlite;
 using Karu.Metamodel;
 using ModelLimits = Karu.Model.DialectLimits;
 
 namespace Karu.Data.Providers;
 
-/// <summary>The selected data source with its provider. Disposing it disposes the provider (PostgreSQL pool).</summary>
+/// <summary>The selected data source with its provider. Disposing it disposes the provider (PostgreSQL and SQL Server pools).</summary>
 /// <param name="Def">The declaration from infra/datasources.yaml.</param>
-/// <param name="Provider">Provider connected to the data source (SQLite file, or PostgreSQL connection string).</param>
-/// <param name="DatabaseFile">sqlite: full path of the database file; null for postgresql.</param>
+/// <param name="Provider">Provider connected to the data source (SQLite file, or PostgreSQL or SQL Server connection string).</param>
+/// <param name="DatabaseFile">sqlite: full path of the database file; null for postgresql and sqlserver.</param>
 public sealed record ActiveDataSource(DataSourceDef Def, IDialectProvider Provider, string? DatabaseFile) : IDisposable
 {
     public string Name => Def.Name;
@@ -26,7 +27,7 @@ public enum DataSourceErrorKind
 {
     /// <summary>The name is not declared in infra/datasources.yaml (CLI exit 1, runtime exit 2).</summary>
     UnknownName,
-    /// <summary>The postgresql data source's <c>connectionEnv</c> variable is unset or blank (CLI exit 1, runtime exit 2).</summary>
+    /// <summary>The postgresql or sqlserver data source's <c>connectionEnv</c> variable is unset or blank (CLI exit 1, runtime exit 2).</summary>
     ConnectionVariableUnset,
     /// <summary>The variable holds text the driver does not accept as a connection string (CLI exit 1, runtime exit 2).</summary>
     InvalidConnectionString,
@@ -61,22 +62,25 @@ public static class DataSources
     /// <summary>The data source used when neither a name nor <see cref="SelectionVariable"/> is given.</summary>
     public const string DefaultName = "default";
 
-    /// <summary>The supported dialect names in order: sqlite, postgresql.</summary>
-    public static IReadOnlyList<string> Dialects { get; } = [SqliteProvider.DialectName, PostgreSqlProvider.DialectName];
+    /// <summary>The supported dialect names in order: sqlite, postgresql, sqlserver.</summary>
+    public static IReadOnlyList<string> Dialects { get; } =
+        [SqliteProvider.DialectName, PostgreSqlProvider.DialectName, SqlServerProvider.DialectName];
 
-    /// <summary>The model limits of every supported dialect, from the providers (sqlite 15, postgresql 28).</summary>
+    /// <summary>The model limits of every supported dialect, from the providers (sqlite 15, postgresql 28, sqlserver 28
+    /// with its 1,700-byte index and 900-byte primary keys).</summary>
     public static IReadOnlyList<ModelLimits> Known { get; } =
-        [.. Dialects.Select(d => Probe(d)).Select(p => new ModelLimits(p.Name, p.Limits.MaxDecimalPrecision))];
+        [.. Dialects.Select(d => Probe(d)).Select(p => new ModelLimits(p.Name, p.Limits.MaxDecimalPrecision, p.Limits.MaxIndexKeyBytes, p.Limits.MaxPrimaryKeyBytes))];
 
     /// <summary>
-    /// A provider for rendering DDL and SQL only: SQLite on <c>:memory:</c>; PostgreSQL without a connection string,
-    /// whose <c>Connections.Open()</c> throws <see cref="InvalidOperationException"/>.
+    /// A provider for rendering DDL and SQL only: SQLite on <c>:memory:</c>; PostgreSQL and SQL Server without a
+    /// connection string, whose <c>Connections.Open()</c> throws <see cref="InvalidOperationException"/>.
     /// </summary>
     /// <exception cref="ArgumentException">The dialect is not supported.</exception>
     public static IDialectProvider Probe(string dialect) => dialect switch
     {
         SqliteProvider.DialectName => new SqliteProvider(":memory:"),
         PostgreSqlProvider.DialectName => new PostgreSqlProvider(null),
+        SqlServerProvider.DialectName => new SqlServerProvider(null),
         _ => throw new ArgumentException(UnsupportedDialectMessage(dialect), nameof(dialect)),
     };
 
@@ -88,8 +92,8 @@ public static class DataSources
     /// Selects the data source: <paramref name="name"/>, else the <see cref="SelectionVariable"/> variable (read through
     /// <paramref name="env"/>), else <see cref="DefaultName"/>; blank values count as unset. SQLite: the file is
     /// <paramref name="databaseOverride"/> (resolved against the current directory) or the declared <c>file</c>
-    /// resolved against <paramref name="modelRoot"/> (<c>data/app.db</c> when absent). PostgreSQL: the connection string
-    /// is read from the declared <c>connectionEnv</c> variable; <paramref name="databaseOverride"/> is refused.
+    /// resolved against <paramref name="modelRoot"/> (<c>data/app.db</c> when absent). PostgreSQL and SQL Server: the
+    /// connection string is read from the declared <c>connectionEnv</c> variable; <paramref name="databaseOverride"/> is refused.
     /// </summary>
     /// <param name="env">Environment lookup; null reads the process environment.</param>
     public static DataSourceSelection Select(AppModel model, string modelRoot, string? name, string? databaseOverride,
@@ -111,26 +115,34 @@ public static class DataSources
                 return new(new ActiveDataSource(def, new SqliteProvider(file), file), null);
             }
             case PostgreSqlProvider.DialectName:
-            {
-                if (Nonempty(databaseOverride) is not null)
-                    return Fail(DataSourceErrorKind.DatabaseOptionNotSqlite,
-                        $"--database applies only to sqlite data sources; data source '{def.Name}' is {def.Dialect}");
-                var variable = def.ConnectionEnv ?? "";
-                if (Nonempty(variable.Length == 0 ? null : env(variable)) is not { } connectionString)
-                    return Fail(DataSourceErrorKind.ConnectionVariableUnset,
-                        $"environment variable {variable} for data source '{def.Name}' is not set");
-                try
-                {
-                    return new(new ActiveDataSource(def, new PostgreSqlProvider(connectionString, def.PlatformSchema), null), null);
-                }
-                catch (ArgumentException)
-                {
-                    return Fail(DataSourceErrorKind.InvalidConnectionString,
-                        $"environment variable {variable} for data source '{def.Name}' does not hold a valid connection string");
-                }
-            }
+                return SelectServer(def, databaseOverride, env, (cs, schema) => new PostgreSqlProvider(cs, schema));
+            case SqlServerProvider.DialectName:
+                return SelectServer(def, databaseOverride, env, (cs, schema) => new SqlServerProvider(cs, schema));
             default:
                 return Fail(DataSourceErrorKind.UnsupportedDialect, UnsupportedDialectMessage(def.Dialect));
+        }
+    }
+
+    /// <summary>The postgresql and sqlserver data sources: the connection string comes from <c>connectionEnv</c>,
+    /// <c>--database</c> is refused, and the driver's <see cref="ArgumentException"/> becomes InvalidConnectionString.</summary>
+    private static DataSourceSelection SelectServer(DataSourceDef def, string? databaseOverride, Func<string, string?> env,
+        Func<string, string?, IDialectProvider> create)
+    {
+        if (Nonempty(databaseOverride) is not null)
+            return Fail(DataSourceErrorKind.DatabaseOptionNotSqlite,
+                $"--database applies only to sqlite data sources; data source '{def.Name}' is {def.Dialect}");
+        var variable = def.ConnectionEnv ?? "";
+        if (Nonempty(variable.Length == 0 ? null : env(variable)) is not { } connectionString)
+            return Fail(DataSourceErrorKind.ConnectionVariableUnset,
+                $"environment variable {variable} for data source '{def.Name}' is not set");
+        try
+        {
+            return new(new ActiveDataSource(def, create(connectionString, def.PlatformSchema), null), null);
+        }
+        catch (ArgumentException)
+        {
+            return Fail(DataSourceErrorKind.InvalidConnectionString,
+                $"environment variable {variable} for data source '{def.Name}' does not hold a valid connection string");
         }
     }
 

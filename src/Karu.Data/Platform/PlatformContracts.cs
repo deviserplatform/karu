@@ -32,6 +32,10 @@ public interface IPlatformMigrationProvider
 
     /// <summary>SQL run around the initialization transaction (design D12); null, the default, runs none.</summary>
     IMigrationSessionSql? Session => null;
+
+    /// <summary>Turns a script's text into the text that runs (design D14 of add-sqlserver-provider), for example by
+    /// setting the platform schema. The default returns it unchanged. The checksum covers the text before this call.</summary>
+    string Prepare(string sql) => sql;
 }
 
 /// <summary>Runs platform-owned migrations independently of application migration history.</summary>
@@ -78,11 +82,13 @@ public sealed class PlatformMigrationRunner(IPlatformMigrationProvider provider)
                     throw new InvalidOperationException($"Unknown or unapplied future platform migration before '{script.Name}'.");
                 try
                 {
-                    connection.Execute(script.Sql, transaction);
+                    var prepared = provider.Prepare(script.Sql);
+                    foreach (var batch in session?.Batches(prepared) ?? [prepared])
+                        connection.Execute(batch, transaction);
                     connection.Execute(provider.InsertJournal, transaction, new { version = script.Version, name = script.Name, checksum });
                     lastRun = script.Name;
                 }
-                catch (DbException error)
+                catch (Exception error) when (error is DbException or MigrationScriptException)
                 {
                     // The public diagnostic identifies the script, never SQL or provider details.
                     // Preserve the internal cause for the host's correlated diagnostic logging.

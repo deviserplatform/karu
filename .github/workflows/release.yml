@@ -143,6 +143,16 @@ jobs:
           cp -R schemas "stage/$BUNDLE/schemas"
           cp LICENSE "stage/$BUNDLE/LICENSE"
           sed -e "s/{version}/$VERSION/" -e "s/{rid}/$RID/" tools/bundle-readme.txt > "stage/$BUNDLE/README.txt"
+          if [ "$RUNNER_OS" = Windows ]; then
+            packages="$(dotnet nuget locals global-packages --list)"
+            packages="${packages#global-packages: }"
+            sni="$(grep -m1 -o '"Microsoft.Data.SqlClient.SNI.runtime/[^"]*"' src/Karu.Data.SqlServer/obj/project.assets.json)"
+            sni="${sni#*/}"
+            sni="${sni%\"}"
+            licence="$packages/microsoft.data.sqlclient.sni.runtime/$sni/LICENSE.txt"
+            if [ ! -f "$licence" ]; then echo "missing $licence" >&2; exit 1; fi
+            cp "$licence" "stage/$BUNDLE/Microsoft.Data.SqlClient.SNI.LICENSE.txt"
+          fi
       - name: Build sample extensions
         run: >-
           dotnet build samples/backoffice/extensions/Catalogue.Extensions/Catalogue.Extensions.csproj -p:UseSharedCompilation=false &&

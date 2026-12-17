@@ -17,6 +17,7 @@
 ## Dependencies
 - Open-source licences only. No commercial packages and no paid tiers.
 - Do not add a NuGet or npm package unless the task says so.
+- The one exception is Microsoft's SQL Server driver: its native Windows library `Microsoft.Data.SqlClient.SNI.runtime` is under Microsoft's licence terms (ADR-0047).
 
 ## Working rules for agents
 - Never edit files under openspec/ unless the task is an OpenSpec task.

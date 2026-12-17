@@ -89,23 +89,23 @@ Files:
 Test: `dotnet test tests/Karu.Tools.Tests && dotnet test tests/Karu.Data.Sqlite.Tests --filter ProjectBoundaryTests`,
 then `(cd web && npm ci) && dotnet run tools/licence-check.cs`, then the backend gate.
 
-- [ ] 1.1 Create the project. Add `Microsoft.Data.SqlClient` 8.0.0 and `Microsoft.Bcl.Cryptography` 10.0.16 with
+- [x] 1.1 Create the project. Add `Microsoft.Data.SqlClient` 8.0.0 and `Microsoft.Bcl.Cryptography` 10.0.16 with
       `PrivateAssets="compile"`, plus `InternalsVisibleTo Karu.Data.SqlServer.Tests` and
       `EmbeddedResource migrations/sqlserver/*.sql`, and reference `Karu.Data` and `Karu.Data.SqlKata`. Add it to
       `Karu.slnx` and as a ProjectReference of `Karu.Data.Providers`. Verify: `dotnet build Karu.slnx` passes with
       warnings as errors, and there is no NU1903.
-- [ ] 1.2 Add both boundary rules to `ProjectBoundaryTests.Allowed`. Verify: the boundary tests pass, and a fixture
+- [x] 1.2 Add both boundary rules to `ProjectBoundaryTests.Allowed`. Verify: the boundary tests pass, and a fixture
       project referencing `Microsoft.Data.SqlClient` outside `Karu.Data.SqlServer` is reported. Add that case beside
       the Npgsql one.
-- [ ] 1.3 Add the SNI exception line with D2's reason. Update `RepositoryLicenceTests` to 12 exceptions, inserting the
+- [x] 1.3 Add the SNI exception line with D2's reason. Update `RepositoryLicenceTests` to 12 exceptions, inserting the
       new entry in file order, and add an assertion that no other exception names `Microsoft.Data.SqlClient`.
       Verify: `dotnet run tools/licence-check.cs` exits 0 and lists no unused-exception warning for the line.
-- [ ] 1.4 Edit `release.yml`: the Windows-only copy of the SNI `LICENSE.txt` to
+- [x] 1.4 Edit `release.yml`: the Windows-only copy of the SNI `LICENSE.txt` to
       `stage/$BUNDLE/Microsoft.Data.SqlClient.SNI.LICENSE.txt` (D3). Pin it in `ReleaseWorkflowTests`. Make
       `tools/release-smoke.cs` require the file for `win-*` bundles and refuse it for the others, and list it in
       `bundle-readme.txt`. Verify: the tools tests pass, including a smoke-check test with a fake win and a fake
       linux bundle folder.
-- [ ] 1.5 Add the AGENTS.md "Dependencies" sentence and correct README.md line 42 (D2). Verify:
+- [x] 1.5 Add the AGENTS.md "Dependencies" sentence and correct README.md line 42 (D2). Verify:
       `grep -n "being considered" README.md` still shows the databases line unchanged.
 
 ## 2. Provider core: connections, types, DDL, values, test project scaffold
@@ -135,27 +135,27 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests`, also with `env -u KARU_TEST_SQLSERVER`, then the backend gate.
 
-- [ ] 2.1 Write `SqlServerProvider`. Set `Limits` to `new(MaxParameters: 2100, MaxDecimalPrecision: 28,
+- [x] 2.1 Write `SqlServerProvider`. Set `Limits` to `new(MaxParameters: 2100, MaxDecimalPrecision: 28,
       MaxIndexKeyBytes: 1700, MaxPrimaryKeyBytes: 900)`, and the compiler to
       `new SqlKataQueryCompiler(KataDialect.SqlServer, PlatformNames)`; group 5 passes the parameter limit once
       group 3 has added it. Wire `CheckPlatformSchema` to `SqlServerDatabaseChecks.Check(...)` (stub: `[]`). Make
       `Dispose` clear its pool. Verify: `new SqlServerProvider(null)` renders DDL, and its `Connections.Open()` throws
       `InvalidOperationException`.
-- [ ] 2.2 Write `SqlServerConnectionFactory`. Verify: an invalid connection string throws `ArgumentException` in the
+- [x] 2.2 Write `SqlServerConnectionFactory`. Verify: an invalid connection string throws `ArgumentException` in the
       constructor, and a test with a wrong password asserts the error message does not contain the password
       (`[DbFact]`, which builds a connection string with the test login and a wrong password).
-- [ ] 2.3 Write `SqlServerTypeMapper` and `SqlServerDdlGenerator` per the D6 table, with named
+- [x] 2.3 Write `SqlServerTypeMapper` and `SqlServerDdlGenerator` per the D6 table, with named
       `pk_`/`fk_`/`ck_`/`df_` constraints and filtered `ux_` indexes. `AlterTable` throws D5's message, and the
       mapped create throws `NotSupportedException`. Verify: golden DDL tests for Product, Brand, Category (a
       self-reference), a declared uuid id (generated and assigned), a string id, an assigned int id, a composite key,
       an aggregate child and a stored computed field. They match `golden/*.sqlserver.sql`, and the sample's
       `Migrations/golden/0001_create_catalogue.sql` matches byte for byte (`KARU_UPDATE_GOLDEN=1` writes them;
       review each). Also: a test that `Render(AlterTable)` throws with the D5 text.
-- [ ] 2.4 Write `SqlServerValueConverter` (D7). Verify: `ValueConverterTests` covers each field type without a server.
+- [x] 2.4 Write `SqlServerValueConverter` (D7). Verify: `ValueConverterTests` covers each field type without a server.
       A `[DbFact]` round trip covers decimal 150 to 150.00, precision 28 at scale 4, datetime +01:00 to UTC, date,
       uuid to lower-case text, bool, and `Ärger 😀 ﬁ`. The cloned `SqliteTypeHandlerIsolationTests`, with SQLite
       handlers registered, round-trips a datetime and a uuid key; report which uuid binding D7 needed.
-- [ ] 2.5 Write the test scaffold (D16): `SqlServerFactAttribute` and `SqlServerTheoryAttribute`, `GlobalUsings`
+- [x] 2.5 Write the test scaffold (D16): `SqlServerFactAttribute` and `SqlServerTheoryAttribute`, `GlobalUsings`
       (`DbFact`/`DbTheory`), `SqlServerTestLogin` and `TestDb`, and `TestSupport` forwarding to the linked
       `..\shared\TestSupport.cs`. Verify, in `TestDbTests`:
       - `SCHEMA_NAME()` is the test schema.
@@ -178,12 +178,12 @@ Files:
 Test: `dotnet test tests/Karu.Data.Sqlite.Tests && dotnet test tests/Karu.Data.PostgreSql.Tests && dotnet test tests/Karu.Data.Tests`,
 then the backend gate.
 
-- [ ] 3.1 Add the SQL Server arm of `ApplyTextMatch`: `translate(...) LIKE @p ESCAPE '\'`, with the ASCII-lowered
+- [x] 3.1 Add the SQL Server arm of `ApplyTextMatch`: `translate(...) LIKE @p ESCAPE '\'`, with the ASCII-lowered
       pattern and `[` replaced by `\[` in the bound value. Verify: in `SqlServerCompilerTests` (server-free),
       `contains` compiles to that form, and a value holding `[`, `%`, `_` and `\` binds as `\[`, `\%`, `\_` and `\\`.
       Regenerate `brand_lookup.sqlserver.sql` and every other changed `.sqlserver.sql`; the diff shows only the
       TRANSLATE form. Every `.sqlite.sql` and `.postgresql.sql` file stays unchanged.
-- [ ] 3.2 Add the optional `maxParameters` constructor parameter and `TooManyValuesException` with D9's message.
+- [x] 3.2 Add the optional `maxParameters` constructor parameter and `TooManyValuesException` with D9's message.
       Verify: with a limit of 10, a `ResolvedQuery` with an `In` of 11 values throws, naming 11 and 10, and one of 10
       compiles. With no limit, 5,000 values compile. The SQLite and PostgreSQL providers construct the compiler
       unchanged (grep).
@@ -206,16 +206,16 @@ Files:
 
 Test: `dotnet test tests/Karu.Model.Tests`, then the backend gate.
 
-- [ ] 4.1 Add the `sqlserver` shape, so the supported list reads `sqlite, postgresql, sqlserver`. Make
+- [x] 4.1 Add the `sqlserver` shape, so the supported list reads `sqlite, postgresql, sqlserver`. Make
       `CheckPlatformSchema` a per-dialect switch, with the reserved names and 63-byte limit. Verify the scenarios
       "Unsupported dialect", "SQL Server declared", "Schema declared on SQL Server" and "Reserved name on SQL Server"
       (`db_owner`, `sys`, `guest`, `information_schema`). Update `RuleAndBuilderTests.cs:49` to the new list.
-- [ ] 4.2 Add `DialectLimits.SqlServer` and the optional members, add KARU727 and KARU728 to `Codes.cs`, and add
+- [x] 4.2 Add `DialectLimits.SqlServer` and the optional members, add KARU727 and KARU728 to `Codes.cs`, and add
       KARU728 in `FieldRules` and `KeyRules`, with `ModelRules` passing `limits` to `KeyRules`. Verify, one test per
       row of D5's table: the unique string at 851 and with no max; the unique enum; the string id at 451; the
       composite key at 1,000 bytes; decimal 30 (KARU703 `sqlserver supports decimal precision up to 28`). The same
       model with only sqlite and postgresql loads clean.
-- [ ] 4.3 Add KARU727 for `kind: sql` queries in `SqlFileRules`, with no KARU327 for `.sqlserver.sql`, and for mapped
+- [x] 4.3 Add KARU727 for `kind: sql` queries in `SqlFileRules`, with no KARU327 for `.sqlserver.sql`, and for mapped
       entities in `StorageRules`. Verify the scenarios "SQL query refused" and "Mapped entity refused", using a
       fixture copy of the legacy-orders storage with a sqlserver data source. `samples/backoffice` and
       `samples/legacy-orders` stay valid.
@@ -235,23 +235,23 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests`, then the backend gate.
 
-- [ ] 5.1 Write `SqlServerWriteBuilder` (D8). Verify: write goldens for insert (identity, uuid generated, string
+- [x] 5.1 Write `SqlServerWriteBuilder` (D8). Verify: write goldens for insert (identity, uuid generated, string
       assigned, composite), update, soft delete and hard delete. A server test covers "Two inserts", "Table with a
       trigger" (the test adds an AFTER INSERT trigger that writes another table) and "Injection attempt in a value".
-- [ ] 5.2 Write `SqlServerErrorMapper` (D8). Verify, on the server: "Duplicate SKU", "Soft-deleted SKU reused",
+- [x] 5.2 Write `SqlServerErrorMapper` (D8). Verify, on the server: "Duplicate SKU", "Soft-deleted SKU reused",
       "Duplicate assigned string id", a foreign key violation mapped to the reference field, and "Unique value
       differing by a trailing space" (Q6). Add a server-free parser test on the three message shapes.
-- [ ] 5.3 Add the write gate (D11). Verify: "Gate held by another writer" (200 ms timeout, failing with
+- [x] 5.3 Add the write gate (D11). Verify: "Gate held by another writer" (200 ms timeout, failing with
       `ApprovalBusyException` after 150–1,500 ms, transaction rolled back) and "Gate released on rollback".
-- [ ] 5.4 Add `SnapshotReadTransaction` and `BeginReadTransaction`. Verify: "Reader does not block" (a writer holds an
+- [x] 5.4 Add `SnapshotReadTransaction` and `BeginReadTransaction`. Verify: "Reader does not block" (a writer holds an
       uncommitted change and the snapshot read returns at once). "Isolation does not leak" reads
       `transaction_isolation_level` from `sys.dm_exec_sessions` for `@@SPID` on the next pooled connection, expecting
       2 (`READ COMMITTED`). The same holds after a rollback and after dispose without commit.
-- [ ] 5.5 Pass `Limits.MaxParameters` to the compiler. Verify `ParameterLimitTests`: a list query binding exactly
+- [x] 5.5 Pass `Limits.MaxParameters` to the compiler. Verify `ParameterLimitTests`: a list query binding exactly
       `MaxParameters` values runs on the server, and one more throws `TooManyValuesException` before the server
       sees it (no statement reaches the server). If 2,100 fails on the server, set `MaxParameters` to the largest
       count that runs and report it (D9).
-- [ ] 5.6 Add `TextMatchTests` on the server: "ASCII letters ignore case", "Non-ASCII letters keep case", "Brackets are
+- [x] 5.6 Add `TextMatchTests` on the server: "ASCII letters ignore case", "Non-ASCII letters keep case", "Brackets are
       literal" and "Wildcards are literal". Add `DeclaredKeyTests`: create, read, update and delete on managed
       entities with uuid, string and composite keys, plus a list ordered by a uuid key that follows SQL Server's
       byte order (F11).
@@ -273,16 +273,16 @@ Files:
 Test: `dotnet test tests/Karu.Data.Tests && dotnet test tests/Karu.Data.SqlServer.Tests && dotnet test tests/Karu.Data.Sqlite.Tests && dotnet test tests/Karu.Data.PostgreSql.Tests`,
 then the backend gate.
 
-- [ ] 6.1 Add the shared seams with no-change defaults. Verify: `MigrationBatchSeamTests` shows a provider without
+- [x] 6.1 Add the shared seams with no-change defaults. Verify: `MigrationBatchSeamTests` shows a provider without
       overrides runs each script as one command, and the platform checksum is taken over the unprepared text. Every
       SQLite and PostgreSQL migration and platform-migration test passes unchanged.
-- [ ] 6.2 Write `SqlServerMigrationSessionSql.Batches` (D14). Verify, server-free, in `BatchSplitterTests`:
+- [x] 6.2 Write `SqlServerMigrationSessionSql.Batches` (D14). Verify, server-free, in `BatchSplitterTests`:
       - lower and mixed case `go`, and surrounding spaces;
       - `GO` inside a multi-line string, a `--` comment, a nested `/* /* */ */` comment and a `[GO]` identifier;
       - `N'...'` with `''`;
       - empty batches dropped;
       - `GO 2` refused with the line number.
-- [ ] 6.3 Write `SqlServerJournalSql`, including creating a missing platform schema for `karu_migrations`. Verify, on
+- [x] 6.3 Write `SqlServerJournalSql`, including creating a missing platform schema for `karu_migrations`. Verify, on
       the server (`MigrationRunnerTests`):
       - "Add and fill across a batch" (table, `GO`, `CREATE VIEW`, with the journal checksum of the full text);
       - "Failing second batch" (no table, no journal row);
@@ -305,7 +305,7 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests`, then the backend gate.
 
-- [ ] 7.1 Write `0007_platform.sql` with D13's tables, rewrites, sizes and constraint names, every table written
+- [x] 7.1 Write `0007_platform.sql` with D13's tables, rewrites, sizes and constraint names, every table written
       `$(karu_schema).`. Verify, in `PlatformMigrationTests` on the server:
       - "Fresh database": 16 tables, and the journal's only row is version 7.
       - A second start applies nothing.
@@ -316,13 +316,13 @@ Test: `dotnet test tests/Karu.Data.SqlServer.Tests`, then the backend gate.
         - `Running`/`finished_at`.
         - `escalate_*`.
       - A 450-character `record_key` with a 256-character `request_key` inserts into `karu_command_request`.
-- [ ] 7.2 Write `SqlServerPlatformSql` and `SqlServerPlatformMigrationProvider`: `Insert`, `UpsertUser`, the
+- [x] 7.2 Write `SqlServerPlatformSql` and `SqlServerPlatformMigrationProvider`: `Insert`, `UpsertUser`, the
       initialization lock, the journal, and `Prepare`. Verify:
       - "Two first sign-ins at once": two connections, released by a barrier, give one row and the same id. Repeat
         20 times.
       - `PlatformSqlTests` pins the insert and upsert SQL text, server-free.
       - The audit, notification and job platform inserts return ids.
-- [ ] 7.3 Write `SqlServerDatabaseChecks` (version, then snapshot, then the guards) and `SqlServerPlatformSchemaGuard`.
+- [x] 7.3 Write `SqlServerDatabaseChecks` (version, then snapshot, then the guards) and `SqlServerPlatformSchemaGuard`.
       Verify:
       - "Snapshot isolation off": the test creates its own database `t_<guid>`, with snapshot off and dropped
         afterwards; `MigrationRunner` refuses with the `ALTER DATABASE [..]` line and no table is created.
@@ -332,7 +332,7 @@ Test: `dotnet test tests/Karu.Data.SqlServer.Tests`, then the backend gate.
       - "Existing install opts in", with the `ALTER SCHEMA "karu" TRANSFER` line.
       - "Two histories".
       - "Platform schema is the default schema".
-- [ ] 7.4 Add `PlatformSchemaTests` "Features work end to end": approvals, audit, notifications, a job and an
+- [x] 7.4 Add `PlatformSchemaTests` "Features work end to end": approvals, audit, notifications, a job and an
       idempotent command repeat on a provider with a platform schema. Build them from the shared fixtures the
       PostgreSQL `PlatformSchemaTests` uses (grep it), adapted to `TestDb`. No relation `karu_%` may be left in the
       default schema.
@@ -354,10 +354,10 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests`, with and without `KARU_TEST_SQLSERVER`, then the backend gate.
 
-- [ ] 8.1 Add the wildcard and the D16 `Compile Remove` list, with each line commented "S3 add-sqlserver-migrations"
+- [x] 8.1 Add the wildcard and the D16 `Compile Remove` list, with each line commented "S3 add-sqlserver-migrations"
       or "S4 add-sqlserver-existing-databases". Verify: the project builds. Report every extra file that had to be
       removed, with the reason; there should be none beyond D16's list.
-- [ ] 8.2 Write the `Dialect` partials:
+- [x] 8.2 Write the `Dialect` partials:
       - `Name` `sqlserver` and `GoldenFile` `.sqlserver.sql`.
       - `IdColumn` `bigint IDENTITY(1,1) PRIMARY KEY` and `TimestampColumn` `datetimeoffset(3)`.
       - `ResetIdentity`/`SetNextId` via `DBCC CHECKIDENT`.
@@ -366,7 +366,7 @@ Test: `dotnet test tests/Karu.Data.SqlServer.Tests`, with and without `KARU_TEST
       - The golden, approval and query members.
       Verify: `DialectTests` passes, and `KARU_UPDATE_GOLDEN=1` writes every shared golden under this project's
       `golden/`. Review each one; none may differ from the group 2/3/5 files of the same name.
-- [ ] 8.3 Run the whole project on the server and fix provider failures in `src/Karu.Data.SqlServer`. Verify: 0
+- [x] 8.3 Run the whole project on the server and fix provider failures in `src/Karu.Data.SqlServer`. Verify: 0
       failed, and 0 skipped apart from the two pinned skipped `ApprovalCancellationTests.Reentry_...` tests (as in
       the other projects). List each fix. Assert the parity hazards in a `SortParityTestsSpecific` class:
       - NULL order matches SQLite's.
@@ -392,7 +392,7 @@ Files:
 Test: `dotnet test tests/Karu.Data.Providers.Tests && dotnet test tests/Karu.Cli.Tests && dotnet test tests/Karu.Runtime.Tests`,
 then the backend gate.
 
-- [ ] 9.1 Add the `sqlserver` arms of `Dialects`, `Probe`, `Select` and `Known` (D15). Verify the `DataSourcesTests`
+- [x] 9.1 Add the `sqlserver` arms of `Dialects`, `Probe`, `Select` and `Known` (D15). Verify the `DataSourcesTests`
       cases:
       - Selection of a sqlserver source.
       - "Variable unset" (exit-2 kind `ConnectionVariableUnset`).
@@ -400,21 +400,21 @@ then the backend gate.
       - `--database` refused.
       - `Known` holds `sqlserver` 28/1700/900.
       - `:123` updated to `sqlite, postgresql, sqlserver`.
-- [ ] 9.2 Catch `NotSupportedException` around `PlanAll` in `migrations add`. Verify "Altered table refused" (exit 1,
+- [x] 9.2 Catch `NotSupportedException` around `PlanAll` in `migrations add`. Verify "Altered table refused" (exit 1,
       D5 text, no new file in any dialect folder) and "New table still allowed" (each folder, `sqlserver` included,
       gains `0002_<name>.sql`), on a temp copy of a fixture with sqlite and sqlserver data sources.
-- [ ] 9.3 Map `TooManyValuesException` to 422 `tooManyValues` in `ApprovalErrors.Map`. Verify: a runtime test against
+- [x] 9.3 Map `TooManyValuesException` to 422 `tooManyValues` in `ApprovalErrors.Map`. Verify: a runtime test against
       SQLite with a fake compiler limit, or a unit test of `Map`, gives 422, the code and D9's message. On SQL Server,
       the scenario "Too many ids in one request" runs through the API in `SqlServerViewApiTests`, if a list endpoint
       can bind more than the limit; otherwise report that the unit test covers it.
-- [ ] 9.4 Add the sqlserver data source and migration script to the `catalogue-views` fixture. The script is rendered
+- [x] 9.4 Add the sqlserver data source and migration script to the `catalogue-views` fixture. The script is rendered
       by `karu migrations add` on a temp copy, or by the SQL Server DDL generator, and is byte-identical to that
       output. Add `SqlServerViewApiTests` (create, edit, filter with `contains`, list views, delete).
       Verify:
       - The tests pass with `KARU_TEST_SQLSERVER` and are skipped without it.
       - `ViewApiTests` and `PostgresViewApiTests` still pass.
       - The fixture's snapshot and other folders are unchanged.
-- [ ] 9.5 Write the README section (D17). Verify: each command in it runs as written against the local container,
+- [x] 9.5 Write the README section (D17). Verify: each command in it runs as written against the local container,
       including the snapshot `ALTER DATABASE` and `karu migrate` on a temp copy of `catalogue-views`. Report the
       transcript.
 
@@ -422,17 +422,17 @@ then the backend gate.
 
 Dependencies: after every group. Wave 6. No new tests or docs.
 
-- [ ] 10.1 Run the full backend gate with both `KARU_TEST_*` variables, plus
+- [x] 10.1 Run the full backend gate with both `KARU_TEST_*` variables, plus
       `(cd web && npm ci && npm run build && npx playwright test)` and `dotnet run tools/licence-check.cs`. Verify: 0
       failed. No PostgreSQL or SQL Server test is skipped apart from the pinned `ApprovalCancellationTests.Reentry_...`
       skips; count them per project from the trx or console summary and fail the group otherwise.
-- [ ] 10.2 Run the byte-identity check from the shared rules over the whole branch (`git diff --stat origin/main`).
+- [x] 10.2 Run the byte-identity check from the shared rules over the whole branch (`git diff --stat origin/main`).
       Verify: no SQLite or PostgreSQL golden, sample script or snapshot changed. List every changed
       `.sqlserver.sql` file in `tests/Karu.Data.Sqlite.Tests/golden/`.
-- [ ] 10.3 Walk through the plan's "After S2" check: copy `tests/Karu.Runtime.Tests/fixtures/catalogue-views` to a
+- [x] 10.3 Walk through the plan's "After S2" check: copy `tests/Karu.Runtime.Tests/fixtures/catalogue-views` to a
       temp folder, delete its `migrations/`, make `sqlserver` its only data source, run `karu migrations add` and
       `karu migrate`, start the runtime, and create, edit, filter and delete a product through the API. Verify:
       record the commands and HTTP status codes in the report. Nothing is committed from the temp folder.
-- [ ] 10.4 `git grep -n "Password=\*\|Karu-dev-2019"` shows the development password only in `tasks.md`,
+- [x] 10.4 `git grep -n "Password=\*\|Karu-dev-2019"` shows the development password only in `tasks.md`,
       `src/Karu.Runtime/README.md` and `docs/karu-sqlserver.md`. `git grep -n "being considered" README.md docs/guide`
       is unchanged from `origin/main`.

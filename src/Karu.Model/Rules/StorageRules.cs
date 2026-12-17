@@ -59,7 +59,7 @@ public static class StorageRules
                     CheckManaged(entry, diags);
                     continue;
                 }
-                CheckMapped(entry, symbols, dialect != null, declared, tables, diags);
+                CheckMapped(entry, symbols, dialect != null, declared, DatasourceRules.NamesOf(model.Datasources, "sqlserver"), tables, diags);
             }
             CheckAggregates(inFile, diags);
         }
@@ -97,8 +97,12 @@ public static class StorageRules
     sealed record ColumnUse(string Owner, YScalar At);
 
     static void CheckMapped(StorageEntry entry, SymbolTable symbols, bool hasDialect, IReadOnlyList<string> declared,
-        Dictionary<(string, string), StorageEntry> tables, List<Diagnostic> diags)
+        IReadOnlyList<string> sqlServerSources, Dictionary<(string, string), StorageEntry> tables, List<Diagnostic> diags)
     {
+        foreach (var source in sqlServerSources)
+            diags.Add(Diagnostic.Error(entry.Key, Codes.NotYetOnDialect,
+                $"mapped entity '{entry.Entity!.QualifiedName}' cannot run on sqlserver data source '{source}' yet: mapped entities on SQL Server come in a later Karu release"));
+
         var body = entry.Body;
         var name = entry.Name;
         var uses = new List<ColumnUse>();

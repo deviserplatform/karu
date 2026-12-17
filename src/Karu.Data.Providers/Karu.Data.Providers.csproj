@@ -7,6 +7,7 @@
     <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />
     <ProjectReference Include="..\Karu.Data.Sqlite\Karu.Data.Sqlite.csproj" />
     <ProjectReference Include="..\Karu.Data.PostgreSql\Karu.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\Karu.Data.SqlServer\Karu.Data.SqlServer.csproj" />
     <ProjectReference Include="..\Karu.Model\Karu.Model.csproj" />
   </ItemGroup>
 

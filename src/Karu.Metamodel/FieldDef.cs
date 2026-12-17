@@ -5,9 +5,13 @@ namespace Karu.Metamodel;
 /// also carries its <paramref name="Schema"/> (null: the current schema) and <paramref name="KeyColumn"/>, so DDL and joins
 /// never assume <c>id</c>; <paramref name="Mapped"/> says the names come from a storage file (their letter case is kept).</summary>
 /// <param name="KeyType">The key type of the target entity; omitted from the JSON when it is the default (<see cref="Metamodel.KeyType.Int"/>).</param>
+/// <param name="KeyMaxLength">The declared <c>max</c> of the target's string id, for dialects whose foreign key columns must have the
+/// length of the column they reference; null for other keys and when unknown. Never serialized.</param>
 public sealed record ReferenceTarget(string QualifiedName, string Table, string? Schema = null, string KeyColumn = "id", bool Mapped = false,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    KeyType KeyType = KeyType.Int);
+    KeyType KeyType = KeyType.Int,
+    [property: System.Text.Json.Serialization.JsonIgnore]
+    int? KeyMaxLength = null);
 
 /// <summary>Where a snapshot field copies its value from (ADR-0034).</summary>
 /// <param name="Path">The declared path, e.g. <c>product.category.taxClass</c>.</param>

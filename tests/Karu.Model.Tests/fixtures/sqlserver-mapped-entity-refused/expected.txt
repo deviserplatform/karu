@@ -1,0 +1,10 @@
+error infra/storage/sales.yaml:3:3 KARU727
+error infra/storage/sales.yaml:10:3 KARU727
+error infra/storage/sales.yaml:20:3 KARU727
+error infra/storage/sales.yaml:29:3 KARU727
+error infra/storage/sales.yaml:39:3 KARU727
+error infra/storage/sales.yaml:49:3 KARU727
+error infra/storage/sales.yaml:58:3 KARU727
+error infra/storage/sales.yaml:66:3 KARU727
+error infra/storage/sales.yaml:74:3 KARU727
+error infra/storage/sales.yaml:82:3 KARU727

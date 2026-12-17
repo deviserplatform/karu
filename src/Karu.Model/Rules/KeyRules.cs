@@ -123,8 +123,39 @@ static class KeyRules
         }
     }
 
-    public static void Check(LoadedModel model, List<Diagnostic> diags)
+    /// <summary>KARU728 for a composite key wider than the dialect's primary key limit. A part counts 4 bytes for an int, 16 for a
+    /// uuid, two per character of a string's <c>max</c> and the target key's size for a reference (8 for an integer id, 16 for a
+    /// uuid id, two per character of a string id's <c>max</c>). A part the other rules refuse adds nothing.</summary>
+    static void CheckCompositeSize(SymbolTable table, FeatureSymbols feature, EntitySymbol entity, DialectLimits limit, List<Diagnostic> diags)
     {
+        if (entity.Body!["key"] is not YSeq parts || limit.MaxPrimaryKeyBytes is not { } maxBytes) return;
+        var total = 0L;
+        foreach (var item in parts.Items.OfType<YScalar>())
+        {
+            if (entity.Fields?[item.Value] is not YMap field) continue;
+            if (field["ref"] is YScalar r)
+            {
+                if (ReferenceRules.Resolve(table, feature, r, "ref", null) is { } target && !IsComposite(target))
+                    total += KeyDeclaration.Read(target.Body) is { } id ? TypeBytes(id.Type, id.Max) : 8;
+            }
+            else if (field["type"] is YScalar { Value: "int" or "string" or "uuid" } type)
+                total += TypeBytes(KeyDeclaration.TypeOf(type.Value)!.Value, field["max"] is YScalar m && int.TryParse(m.Value, out var n) ? n : null);
+        }
+        if (total > maxBytes)
+            diags.Add(Diagnostic.Error(entity.Body.KeyOf("key")!, Codes.KeySizeAboveDialect,
+                $"the key of '{entity.Name}' needs {total} bytes; {limit.Dialect} primary keys hold at most {maxBytes}"));
+    }
+
+    static int TypeBytes(KeyType type, int? max) => type switch
+    {
+        KeyType.Uuid => 16,
+        KeyType.String => 2 * (max ?? 0),
+        _ => 4,
+    };
+
+    public static void Check(LoadedModel model, IReadOnlyList<DialectLimits> limits, List<Diagnostic> diags)
+    {
+        var primaryKey = limits.Where(l => l.MaxPrimaryKeyBytes != null).OrderBy(l => l.MaxPrimaryKeyBytes).FirstOrDefault();
         var table = CommandRules.Symbols(model);
         for (var i = 0; i < model.Features.Count; i++)
         {
@@ -132,7 +163,11 @@ static class KeyRules
             if (feature.Incomplete || CommandRules.HasStructuralErrors(model.Features[i].App!.Path, diags)) continue;
             foreach (var entity in feature.Entities.Values)
             {
-                if (IsComposite(entity)) CheckComposite(table, feature, entity, diags);
+                if (IsComposite(entity))
+                {
+                    CheckComposite(table, feature, entity, diags);
+                    if (primaryKey != null) CheckCompositeSize(table, feature, entity, primaryKey, diags);
+                }
                 if (KeyDeclaration.Read(entity.Body) is not { } id) continue;
                 if (id.Type == KeyType.String)
                 {
@@ -142,6 +177,9 @@ static class KeyRules
                     if (!id.Assigned)
                         diags.Add(Diagnostic.Error(id.AssignedKey ?? id.Key, Codes.IdDeclaration,
                             "A string id must be assigned: add assigned: true."));
+                    if (primaryKey is { MaxPrimaryKeyBytes: { } pkBytes } && id.MaxKey != null && id.Max is { } idMax && idMax > pkBytes / 2)
+                        diags.Add(Diagnostic.Error(id.MaxKey, Codes.KeySizeAboveDialect,
+                            $"a string id needs max {pkBytes / 2} or less on {primaryKey.Dialect} (a primary key holds at most {pkBytes} bytes)"));
                 }
                 else if (id.MaxKey != null)
                     diags.Add(Diagnostic.Error(id.MaxKey, Codes.IdDeclaration, "max applies only to a string id."));

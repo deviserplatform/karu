@@ -1,0 +1,82 @@
+valueObjects:
+  Place:
+    fields:
+      city: { type: string, max: 30 }
+      country: { type: string, max: 15 }
+
+entities:
+  Category:
+    fields:
+      name: { type: string, required: true, unique: true, max: 60 }
+      description: string?
+
+  Customer:
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      contactName: { type: string, max: 30 }
+      place: Place?
+      customerCode: { type: string, max: 8 }
+
+  Employee:
+    fields:
+      firstName: { type: string, required: true, max: 30 }
+      lastName: { type: string, required: true, max: 30 }
+      hiredOn: date?
+
+  Product:
+    fields:
+      name: { type: string, required: true, max: 40 }
+      category: Category?
+      unitPrice: { type: decimal, required: true, precision: 10, scale: 2 }
+      discontinued: bool
+
+  Order:
+    aggregate: true
+    fields:
+      customer: Customer
+      employee: Employee?
+      orderDate: datetime
+      shipCity: { type: string, max: 30 }
+    children:
+      details: OrderDetail
+
+  OrderItem:
+    fields:
+      order: Order
+      product: Product
+      quantity: { type: int, required: true, min: 1 }
+
+  OrderDetail:
+    key: [order, product]
+    fields:
+      order: Order
+      product: Product
+      quantity: { type: int, required: true, min: 1 }
+
+  Shipper:
+    id: uuid
+    fields:
+      companyName: { type: string, required: true, max: 40 }
+      phone: { type: string, max: 24 }
+
+  Territory:
+    id: { type: string, assigned: true, max: 20 }
+    fields:
+      description: { type: string, required: true, max: 60 }
+      shipper: Shipper?
+
+  ProductSales:
+    fields:
+      name: { type: string, required: true, max: 40 }
+      unitsSold: int
+
+permissions:
+  Category: { read: [Clerk], create: [Clerk], update: [Clerk] }
+  Customer: { read: [Clerk], create: [Clerk], update: [Clerk] }
+  Employee: { read: [Clerk] }
+  Product: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
+  Order: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
+  OrderItem: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
+  Shipper: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
+  Territory: { read: [Clerk], create: [Clerk], update: [Clerk], delete: [Clerk] }
+  ProductSales: { read: [Clerk] }

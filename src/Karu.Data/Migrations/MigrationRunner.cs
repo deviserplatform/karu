@@ -70,13 +70,24 @@ public sealed class MigrationRunner(IDialectProvider provider)
         {
             try
             {
+                var batches = session.Batches(text);
                 if (session.BeforeScript is { } before) connection.Execute(before);
                 using var tx = connection.BeginTransaction();
-                using (var cmd = connection.CreateCommand())
+                try
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = text;
-                    cmd.ExecuteNonQuery();
+                    foreach (var batch in batches)
+                    {
+                        using var cmd = connection.CreateCommand();
+                        cmd.Transaction = tx;
+                        cmd.CommandText = batch;
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                catch
+                {
+                    // Roll back before reporting: a failing batch can leave the transaction open (SQL Server).
+                    RollbackQuietly(tx);
+                    throw;
                 }
                 if (session.ForeignKeyCheck is { } check && BrokenReferences(connection, tx, check) is { Count: > 0 } broken)
                 {
@@ -93,6 +104,10 @@ public sealed class MigrationRunner(IDialectProvider provider)
                 // Disposing the uncommitted transaction rolled the script back; nothing was journalled.
                 return new(applied, new MigrationFailure(name, e.Message));
             }
+            catch (MigrationScriptException e)
+            {
+                return new(applied, new MigrationFailure(name, $"Migration {name} {e.Message}"));
+            }
             finally
             {
                 if (session.AfterScript is { } after) connection.Execute(after);
@@ -100,6 +115,12 @@ public sealed class MigrationRunner(IDialectProvider provider)
             applied.Add(name);
         }
         return new(applied, null);
+    }
+
+    private static void RollbackQuietly(DbTransaction tx)
+    {
+        try { tx.Rollback(); }
+        catch (Exception e) when (e is InvalidOperationException or DbException) { /* already rolled back or zombied */ }
     }
 
     /// <summary>

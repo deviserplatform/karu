@@ -5,7 +5,8 @@
 //   bundle <bundle-dir> <model-dir> [--version <v>]
 //     Checks the bundle layout, runs bin/karu --version, validate, migrations check and migrate (into a temporary
 //     SQLite file) on the model, then starts bin/karu-runtime without --web-root and fetches /, /theme.css and
-//     /api/session. The model's extension projects must already be built.
+//     /api/session. The model's extension projects must already be built. The bundle folder name ends in the RID
+//     (karu-<version>-<rid>): win-* bundles must hold Microsoft.Data.SqlClient.SNI.LICENSE.txt, the others must not.
 //   packages <feed-dir> <model-dir> --version <v>
 //     Checks that the feed holds the six extension SDK packages at <v>, copies the model to a temporary folder,
 //     rewrites its extension projects from source references to package references and runs dotnet build and
@@ -57,9 +58,17 @@ int Bundle()
     var missing = new[] { karu, runtime, Path.Combine(target, "web", "index.html"), Path.Combine(target, "schemas", "manifest.schema.json"),
             Path.Combine(target, "LICENSE"), Path.Combine(target, "README.txt") }
         .Where(f => !File.Exists(f)).ToList();
-    if (missing.Count > 0)
+
+    // add-sqlserver-provider D3: the Windows bundles hold the SNI licence terms and no other bundle does. The RID is
+    // the end of the bundle folder name (karu-<version>-<rid>).
+    var sniLicence = Path.Combine(target, "Microsoft.Data.SqlClient.SNI.LICENSE.txt");
+    var windows = Regex.IsMatch(Path.GetFileName(target), @"-win-[a-z0-9]+$");
+    var unexpected = !windows && File.Exists(sniLicence);
+    if (windows && !File.Exists(sniLicence)) missing.Add(sniLicence);
+    if (missing.Count > 0 || unexpected)
     {
         foreach (var f in missing) Console.WriteLine($"missing {Path.GetRelativePath(target, f)}");
+        if (unexpected) Console.WriteLine($"unexpected {Path.GetRelativePath(target, sniLicence)}");
         return Fail($"bundle '{target}' is incomplete");
     }
 
