@@ -39,7 +39,7 @@ With Karu, you write down that specific part and the platform supplies the rest.
 - **Trace every change.** Models, migrations and tests are Git commits. Each API response and audit record carries the commit of the model that produced it.
 - **Find mistakes before users do.** `karu validate` reports model errors by file and line, and `karu test` runs scenarios against the real engine. The runtime refuses to start when the database is behind the model.
 - **Stay in control of your database.** Schema changes are plain SQL scripts that you review and apply yourself. Karu can also work on tables that already exist, without altering them.
-- **Run it yourself.** Karu is MIT-licensed, uses only open-source dependencies and runs as a single process on your own server.
+- **Run it yourself.** Karu is MIT-licensed, uses only open-source dependencies, except the native Windows library of Microsoft's SQL Server driver (ADR-0047), and runs as a single process on your own server.
 
 ### Where Karu fits well
 

@@ -23,13 +23,17 @@ public static partial class MetamodelBuilder
 
         readonly IReadOnlyDictionary<string, EntityStorageMap> _maps;
         readonly IReadOnlyDictionary<string, KeyType> _keyTypes;
+        readonly IReadOnlyDictionary<string, int> _keyMax;
 
         /// <param name="maps">The storage maps of the mapped entities by qualified name.</param>
         /// <param name="keyTypes">The key type of every entity that declares a non-integer <c>id:</c>, by qualified name.</param>
-        public StorageIndex(IReadOnlyDictionary<string, EntityStorageMap> maps, IReadOnlyDictionary<string, KeyType>? keyTypes = null)
+        /// <param name="keyMax">The declared <c>max</c> of every string <c>id:</c>, by qualified name.</param>
+        public StorageIndex(IReadOnlyDictionary<string, EntityStorageMap> maps, IReadOnlyDictionary<string, KeyType>? keyTypes = null,
+            IReadOnlyDictionary<string, int>? keyMax = null)
         {
             _maps = maps;
             _keyTypes = keyTypes ?? new Dictionary<string, KeyType>();
+            _keyMax = keyMax ?? new Dictionary<string, int>();
         }
 
         /// <summary>The key type of an entity by qualified name: what its <c>id:</c> declares, integer without one.</summary>
@@ -43,8 +47,9 @@ public static partial class MetamodelBuilder
         public ReferenceTarget Target(string qualified, string managedTable)
         {
             var keyType = KeyTypeOf(qualified);
-            if (For(qualified) is not { } map) return new ReferenceTarget(qualified, managedTable, KeyType: keyType);
-            return new ReferenceTarget(qualified, map.Table ?? managedTable, map.Storage.Schema, map.IdColumn ?? "id", Mapped: true, KeyType: keyType);
+            int? keyMax = keyType == KeyType.String && _keyMax.TryGetValue(qualified, out var max) ? max : null;
+            if (For(qualified) is not { } map) return new ReferenceTarget(qualified, managedTable, KeyType: keyType, KeyMaxLength: keyMax);
+            return new ReferenceTarget(qualified, map.Table ?? managedTable, map.Storage.Schema, map.IdColumn ?? "id", Mapped: true, KeyType: keyType, KeyMaxLength: keyMax);
         }
     }
 
@@ -67,7 +72,8 @@ public static partial class MetamodelBuilder
                     maps[Qualify(feature, key.Value)] = ReadEntity(entry, dialect, declared.GetValueOrDefault(Qualify(feature, key.Value)));
         }
         var keyTypes = declared.Where(d => d.Value.Type != KeyType.Int).ToDictionary(d => d.Key, d => d.Value.Type, StringComparer.Ordinal);
-        return maps.Count == 0 && keyTypes.Count == 0 ? StorageIndex.Empty : new StorageIndex(maps, keyTypes);
+        var keyMax = declared.Where(d => d.Value is { Type: KeyType.String, Max: not null }).ToDictionary(d => d.Key, d => d.Value.Max!.Value, StringComparer.Ordinal);
+        return maps.Count == 0 && keyTypes.Count == 0 ? StorageIndex.Empty : new StorageIndex(maps, keyTypes, keyMax);
     }
 
     static EntityStorageMap ReadEntity(YMap entry, string? dialect, KeyDeclaration? declared = null)

@@ -46,8 +46,8 @@ Each change is useful alone. S4 can be left out until a real database needs it.
 
 ## Decisions
 
-Decided on 13 December 2026. Every propose prompt in [../karu-sqlserver.md](../karu-sqlserver.md) repeats the ones it needs, so the
-planner confirms them in `design.md` and does not reopen them.
+Decided on 13 December 2026. The propose prompts in [../karu-sqlserver.md](../karu-sqlserver.md) point to this plan as the spec, so the
+planner confirms these decisions in `design.md` and does not reopen them.
 
 | # | Question | Decision | Change |
 | --- | --- | --- | --- |
@@ -147,12 +147,12 @@ still rolled back. `SqlText` learns `[name]` with `]]` as the escape, only for `
 | Change | Task groups |
 | --- | --- |
 | S1 `share-provider-tests` | 8 |
-| S2 `add-sqlserver-provider` | 15 |
-| S3 `add-sqlserver-migrations` | 8 |
-| S4 `add-sqlserver-existing-databases` | 9 |
-| S5 `add-sqlserver-sample-and-ci` | 5 |
+| S2 `add-sqlserver-provider` | about 8 |
+| S3 `add-sqlserver-migrations` | about 5 |
+| S4 `add-sqlserver-existing-databases` | about 5 |
+| S5 `add-sqlserver-sample-and-ci` | 3 |
 
-The groups are listed in each propose prompt; `/openspec-propose` refines them into waves with files and test commands.
+Each propose prompt gives a target number of groups; `/openspec-propose` splits the work into waves with files and test commands.
 
 ## Risks
 
@@ -171,7 +171,7 @@ The groups are listed in each propose prompt; `/openspec-propose` refines them i
 - After S2: a small application without `.sql` queries (the `catalogue-views` test fixture) is migrated from nothing and runs on SQL Server.
 - After S3: changed models migrate with their rows kept, and a login that can write is refused for `.sql` queries.
 - After S4: `karu db import` and `karu db verify` pass on a SQL Server version of the `legacy-orders` fixture.
-- After S5: the backoffice sample gives the same API responses on all three databases, CI runs all three, and the guide lists SQL Server.
+- After S5: the backoffice sample migrates and runs on all three databases, CI runs all three with none skipped, and the guide lists SQL Server.
 
 ## Spike findings
 

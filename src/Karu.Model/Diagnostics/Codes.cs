@@ -230,7 +230,7 @@ public static class Codes
     // 7xx infrastructure and dialect limits
     /// <summary>infra/datasources.yaml is missing.</summary>
     public const string DatasourcesMissing = "KARU701";
-    /// <summary>The data source dialect is neither sqlite nor postgresql.</summary>
+    /// <summary>The data source dialect is none of sqlite, postgresql or sqlserver.</summary>
     public const string UnsupportedDialect = "KARU702";
     /// <summary>A decimal precision is above what a declared dialect stores exactly.</summary>
     public const string PrecisionAboveDialect = "KARU703";
@@ -303,11 +303,17 @@ public static class Codes
     /// a child entity.</summary>
     public const string DeleteStrategy = "KARU724";
     /// <summary>A <c>platformSchema</c> a data source cannot take: the key on a sqlite data source (SQLite keeps platform tables in
-    /// the database file), or a name starting with <c>pg_</c>, which PostgreSQL reserves.</summary>
+    /// the database file), a name starting with <c>pg_</c>, which PostgreSQL reserves, or a name SQL Server reserves
+    /// (<c>sys</c>, <c>guest</c>, <c>information_schema</c>, a <c>db_</c> prefix).</summary>
     public const string PlatformSchema = "KARU725";
     /// <summary>Warning: a postgresql data source without <c>platformSchema</c> in a model with a mapped entity, so the platform
     /// tables would be created next to the mapped tables.</summary>
     public const string PlatformSchemaMissing = "KARU726";
+    /// <summary>A feature a dialect does not run yet: a sql query or a mapped entity while a sqlserver data source is declared.</summary>
+    public const string NotYetOnDialect = "KARU727";
+    /// <summary>A unique string, string id, composite key or unique enum whose index or key would exceed what a declared dialect
+    /// stores (SQL Server: 1,700 bytes per index key, 900 per primary key).</summary>
+    public const string KeySizeAboveDialect = "KARU728";
 
     // 8xx state machines, commands and permissions
     /// <summary>A state machine key names no entity or field of the feature, or a field that is not an enum.</summary>

@@ -29,7 +29,7 @@ static class SqlFileRules
                 if (node is YMap q && q["sql"] is YScalar file)
                 {
                     named.Add(file.Value);
-                    CheckQuery(model, feature, symbols, symbols.Features[i], key.Value, q, file, declared, supported, tables, diags);
+                    CheckQuery(model, feature, symbols, symbols.Features[i], key, q, file, declared, supported, tables, diags);
                 }
             CheckStray(feature, named, declared, diags);
         }
@@ -50,9 +50,13 @@ static class SqlFileRules
         return map;
     }
 
-    static void CheckQuery(LoadedModel model, LoadedFeature feature, SymbolTable symbols, FeatureSymbols from, string query, YMap q,
+    /// <summary>The dialect SQL Server's data sources refuse with KARU727 instead of asking for a file.</summary>
+    const string NotYet = "sqlserver";
+
+    static void CheckQuery(LoadedModel model, LoadedFeature feature, SymbolTable symbols, FeatureSymbols from, YScalar queryKey, YMap q,
         YScalar sqlKey, IReadOnlyList<string> declared, string[] supported, Dictionary<string, EntitySymbol> tables, List<Diagnostic> diags)
     {
+        var query = queryKey.Value;
         var paramKeys = (q["params"] as YMap)?.Entries.Select(e => e.Key).ToList() ?? [];
         var reads = new List<(YScalar Item, EntitySymbol? Entity)>();
         foreach (var item in (q["reads"] as YSeq)?.Items.OfType<YScalar>() ?? [])
@@ -63,7 +67,11 @@ static class SqlFileRules
         var named = new HashSet<EntitySymbol>();
         var anyFile = false;
 
-        foreach (var dialect in declared.Where(supported.Contains))
+        foreach (var source in DatasourceRules.NamesOf(model.Datasources, NotYet))
+            diags.Add(Diagnostic.Error(queryKey, Codes.NotYetOnDialect,
+                $"sql query '{query}' cannot run on {NotYet} data source '{source}' yet: sql queries on SQL Server come in a later Karu release"));
+
+        foreach (var dialect in declared.Where(d => d != NotYet && supported.Contains(d)))
         {
             var name = $"{sqlKey.Value}.{dialect}.sql";
             if (!feature.SqlFiles.TryGetValue(name, out var file))

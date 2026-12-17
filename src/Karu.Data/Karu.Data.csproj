@@ -11,6 +11,7 @@
     <!-- CommandService.BeforeWrite: the concurrent-change test seam of the guarded write (design D7). -->
     <InternalsVisibleTo Include="Karu.Data.Sqlite.Tests" />
     <InternalsVisibleTo Include="Karu.Data.PostgreSql.Tests" />
+    <InternalsVisibleTo Include="Karu.Data.SqlServer.Tests" />
   </ItemGroup>
 
   <ItemGroup>

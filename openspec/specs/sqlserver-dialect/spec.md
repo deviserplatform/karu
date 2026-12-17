@@ -1,0 +1,318 @@
+# sqlserver-dialect Specification
+
+## Purpose
+Defines how the SQL Server dialect provider stores and reads every field type, which tables and constraints it creates,
+how it queries, matches text, writes, locks and reads snapshots, how it creates platform tables and runs scripts, which
+features it refuses until later changes, and how it is tested against a real server.
+
+## Requirements
+
+### Requirement: SQL Server data source
+A `sqlserver` data source SHALL connect with the connection string held by its `connectionEnv` variable. Karu MUST
+support SQL Server 2019 and later. The connection string MUST NOT appear in logs or error messages. Each unit of work
+SHALL open its own connection, and closed connections MAY return to the driver's pool.
+
+#### Scenario: Variable unset
+- **GIVEN** `sql: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER }` selected and `KARU_SQLSERVER` unset
+- **WHEN** the runtime starts
+- **THEN** it exits 2 saying environment variable `KARU_SQLSERVER` for data source `sql` is not set
+
+#### Scenario: Refused login keeps the password secret
+- **GIVEN** a connection string holding `Password=secret` and a server that refuses the login
+- **WHEN** the runtime starts
+- **THEN** it exits non-zero saying the data source `sql` cannot be reached, and neither the log nor the message contains `secret`
+
+### Requirement: SQL Server storage form per field type
+The SQL Server provider SHALL store the default id and integer references as `bigint`, int as `int`, decimal as
+`decimal(<precision>,<scale>)`, bool as `bit`, date as `date`, datetime as `datetimeoffset(3)` written in UTC, uuid
+keys as `uniqueidentifier`, and string and enum values as `nvarchar(<max>)`, or `nvarchar(max)` when no `max` is
+declared, with collation `Latin1_General_100_BIN2`. Values read back MUST equal those read on SQLite.
+
+#### Scenario: Decimal keeps its scale
+- **GIVEN** a decimal field with precision 12 and scale 2 and the value 150
+- **WHEN** it is stored and read back on SQL Server
+- **THEN** the value read is exactly 150.00
+
+#### Scenario: Datetime stored in UTC
+- **GIVEN** a datetime value 2026-10-28T09:05:00+01:00
+- **WHEN** it is stored and read back on SQL Server
+- **THEN** the value read is 2026-10-28T08:05:00Z
+
+#### Scenario: Uuid and text round trip
+- **GIVEN** a uuid-keyed record whose string field holds `Ärger 😀 ﬁ`
+- **WHEN** it is stored and read back on SQL Server
+- **THEN** the key reads back as the same lower-case uuid text and the string reads back unchanged
+
+### Requirement: SQL Server column types and constraints
+Required fields MUST be `NOT NULL`. The default `id` MUST be `bigint IDENTITY(1,1)` with a primary key named
+`pk_<table>`. A generated uuid id MUST default to `NEWID()` through `df_<table>_id`. A reference MUST have a foreign key
+`fk_<table>_<column>` and an index `ix_<table>_<column>`. A check MUST be named `ck_<table>_<column>`. A unique field
+MUST get a filtered unique index `ux_<table>_<column>` with `WHERE "deleted_at" IS NULL`.
+
+#### Scenario: Create-table DDL for Product
+- **GIVEN** the pilot metamodel
+- **WHEN** the SQL Server DDL generator renders the operations for Product
+- **THEN** it produces `CREATE TABLE "catalogue_product"` with `"id" bigint IDENTITY(1,1) CONSTRAINT "pk_catalogue_product" PRIMARY KEY`, `"deleted_at" datetimeoffset(3)`, `"sku" nvarchar(` with `COLLATE Latin1_General_100_BIN2 NOT NULL`, `"brand_id" bigint NOT NULL CONSTRAINT "fk_catalogue_product_brand_id" REFERENCES "catalogue_brand" ("id")`, `"price" decimal(12,2) NOT NULL`, `CREATE UNIQUE INDEX "ux_catalogue_product_sku" ... WHERE "deleted_at" IS NULL` and `CREATE INDEX "ix_catalogue_product_brand_id"`, matching a stored golden file byte for byte without a server
+
+#### Scenario: Soft-deleted SKU reused
+- **GIVEN** a SQL Server database with a product with SKU `TV-55-OLED` whose `deleted_at` is set
+- **WHEN** another product with SKU `TV-55-OLED` is inserted
+- **THEN** the insert succeeds
+
+### Requirement: SQL Server identifiers quoted, values parameterised
+All identifiers in SQL generated for SQL Server MUST come from the metamodel and be quoted. Every value MUST be bound
+as a parameter, including paging limits and text-match patterns. The platform schema name is the only identifier
+written into platform scripts, and it MUST be validated and quoted first.
+
+#### Scenario: Injection attempt in a value
+- **GIVEN** a SQL Server database and a create request whose `name` is `x'); DROP TABLE catalogue_product; --`
+- **WHEN** the row is inserted
+- **THEN** the product is stored with that exact name and the table still exists
+
+### Requirement: SQL Server insert returns the key
+An insert SHALL return the record's key from the same statement through `OUTPUT INSERTED.<key> INTO` a table variable
+and a `SELECT` of it. Plain `OUTPUT` without `INTO` MUST NOT be used, because SQL Server refuses it on a table with an
+enabled trigger.
+
+#### Scenario: Two inserts
+- **GIVEN** a SQL Server database
+- **WHEN** two products are created one after the other
+- **THEN** each receives a distinct id and the second id is greater than the first
+
+#### Scenario: Table with a trigger
+- **GIVEN** a Karu-created table to which a test added an enabled AFTER INSERT trigger that writes another table
+- **WHEN** a record is created through the record service
+- **THEN** the create succeeds and returns the new key
+
+### Requirement: SQL Server unique and foreign key violations mapped
+A unique index or primary key violation on SQL Server MUST be reported as a unique violation on the field that owns
+the index, and a foreign key violation as the reference field's error, the same way as on the other databases, never
+as a raw database error.
+
+#### Scenario: Duplicate SKU
+- **GIVEN** a SQL Server database with a live product with SKU `TV-55-OLED`
+- **WHEN** another product with SKU `TV-55-OLED` is inserted
+- **THEN** the provider reports a unique violation on field `sku`
+
+#### Scenario: Duplicate assigned string id
+- **GIVEN** an entity with an assigned string id and a record with id `A-1`
+- **WHEN** another record with id `A-1` is inserted
+- **THEN** the provider reports a unique violation on field `id`
+
+### Requirement: Trailing spaces in SQL Server comparisons
+SQL Server ignores trailing spaces when it compares text with `=` and in unique indexes. Karu SHALL accept this
+difference and document it. `contains` and `startsWith` still treat trailing spaces as significant. Stored values MUST
+keep their trailing spaces.
+
+#### Scenario: Unique value differing by a trailing space
+- **GIVEN** a SQL Server database with a live product with SKU `A`
+- **WHEN** another product with SKU `A ` is inserted
+- **THEN** the provider reports a unique violation on field `sku`, and the first product's SKU still reads back as `A`
+
+### Requirement: SQL Server query compilation
+The SQL Server query compiler SHALL compile every resolved query shape the SQLite compiler supports, with the same
+results. That covers columns, reference joins, conditions, sort with the key tie-break, limit, offset and count. The
+compiled SQL MUST match stored `.sqlserver.sql` golden files without a server. NULLs sort first when ascending.
+
+#### Scenario: Golden SQL for SQL Server
+- **GIVEN** the golden-SQL test queries
+- **WHEN** they are compiled with the SQL Server provider's compiler
+- **THEN** the SQL matches the stored `.sqlserver.sql` golden files byte for byte
+
+#### Scenario: Paging past the end
+- **GIVEN** a SQL Server database with three brands
+- **WHEN** a list with page size 2 asks for page 3
+- **THEN** it returns no rows and a total of 3
+
+### Requirement: ASCII-only case folding in SQL Server text matching
+On SQL Server, `contains` and `startsWith` MUST match ASCII letters regardless of case and every other character
+exactly, as ADR-0002 defines. `%`, `_`, `\` and `[` in the value MUST match literally. Text columns keep their binary
+collation while matching.
+
+#### Scenario: ASCII letters ignore case
+- **GIVEN** a SQL Server database with brands `Lumen` and `LUMINA`
+- **WHEN** a lookup with `q=lum` runs
+- **THEN** both brands are returned
+
+#### Scenario: Non-ASCII letters keep case
+- **GIVEN** a SQL Server database with brands `Ärger` and `ärger`
+- **WHEN** a lookup with `q=är` runs
+- **THEN** only `ärger` is returned
+
+#### Scenario: Brackets are literal
+- **GIVEN** a SQL Server database with brands `a[1]`, `a1` and `b1`
+- **WHEN** a lookup with `q=a%5B1` runs
+- **THEN** only `a[1]` is returned
+
+#### Scenario: Wildcards are literal
+- **GIVEN** a SQL Server database with brands `50% off` and `500 off`
+- **WHEN** a lookup with `q=50%25` runs
+- **THEN** only `50% off` is returned
+
+### Requirement: SQL Server parameter limit
+A statement that would bind more values than SQL Server accepts in one statement MUST be refused before it is sent. The
+API SHALL answer 422 with error code `tooManyValues` and a message naming the number needed and the limit. The values
+MUST NOT be split across statements. SQLite and PostgreSQL behave as before.
+
+#### Scenario: Too many ids in one request
+- **GIVEN** a running SQL Server application and a request whose processing binds more values than the limit in one query
+- **WHEN** the request is sent
+- **THEN** the response is 422 with code `tooManyValues`, the message names the limit, and the database received no statement for that query
+
+#### Scenario: At the limit
+- **GIVEN** a query binding exactly the limit's number of values on SQL Server
+- **WHEN** it runs
+- **THEN** it succeeds
+
+### Requirement: SQL Server write gate
+A root write that needs the approval writer gate SHALL take an exclusive application lock owned by its transaction.
+When the lock is not granted within the gate timeout, the write MUST fail with the existing busy error (503
+`approvalBusy`), and its transaction MUST be rolled back. The lock MUST be released when the transaction ends.
+
+#### Scenario: Gate held by another writer
+- **GIVEN** two connections to one SQL Server database, the first holding the writer gate in an open transaction
+- **WHEN** the second asks for the gate with a 200 ms timeout
+- **THEN** it fails with the busy error after about 200 ms, and its transaction is rolled back
+
+#### Scenario: Gate released on rollback
+- **GIVEN** a transaction holding the writer gate
+- **WHEN** it is rolled back
+- **THEN** another connection gets the gate at once
+
+### Requirement: SQL Server read snapshot
+A consistent read SHALL run in a `SNAPSHOT` transaction that does not wait for open writers. When it ends, the provider
+MUST set the connection back to `READ COMMITTED` before the connection returns to the pool. That way, later statements
+on a pooled connection never run at `SNAPSHOT`.
+
+#### Scenario: Reader does not block
+- **GIVEN** a writer with an uncommitted change to a product
+- **WHEN** another connection reads the product in a read snapshot
+- **THEN** the read returns the committed value without waiting
+
+#### Scenario: Isolation does not leak
+- **GIVEN** a read snapshot that has ended and its connection returned to the pool
+- **WHEN** the next unit of work opens a pooled connection and runs a statement outside a transaction
+- **THEN** the session's isolation level is `READ COMMITTED`
+
+### Requirement: SQL Server database checked before use
+Before writing anything, startup MUST exit 3 and `karu migrate` MUST exit 1 in two cases. One is a database that does
+not allow `SNAPSHOT` isolation: the message names the data source and prints the `ALTER DATABASE ... SET
+ALLOW_SNAPSHOT_ISOLATION ON` statement. The other is a server older than SQL Server 2019: the message names the
+version found.
+
+#### Scenario: Snapshot isolation off
+- **GIVEN** an empty SQL Server database whose `ALLOW_SNAPSHOT_ISOLATION` is off
+- **WHEN** `karu migrate` runs
+- **THEN** it exits 1 printing `ALTER DATABASE [<database>] SET ALLOW_SNAPSHOT_ISOLATION ON;`, and the database still holds no table
+
+#### Scenario: Snapshot isolation on
+- **GIVEN** the same database after the printed statement has run
+- **WHEN** `karu migrate` runs and the runtime starts
+- **THEN** both succeed
+
+### Requirement: Scripts split into batches on SQL Server
+On SQL Server, a migration or platform script SHALL be split into batches at each line holding only `GO`, in any case,
+outside strings and comments. All batches of one script run in one transaction, and a failing batch rolls back the
+whole script. The checksum MUST cover the script text as written. A `GO` with a count MUST be refused. Other databases
+run each script as one command.
+
+#### Scenario: Add and fill across a batch
+- **GIVEN** a SQL Server application script that creates a table, then `GO`, then a `CREATE VIEW` over it
+- **WHEN** `karu migrate` runs
+- **THEN** the table and the view exist and the journal records the script once with the checksum of its full text
+
+#### Scenario: Failing second batch
+- **GIVEN** a script whose first batch creates a table and whose second batch fails
+- **WHEN** `karu migrate` runs
+- **THEN** it reports the script as failed, the table does not exist, and the journal does not record the script
+
+#### Scenario: GO inside a string
+- **GIVEN** a script with an insert whose text value spans lines and holds a line `GO`
+- **WHEN** `karu migrate` runs
+- **THEN** the script runs as one batch and the stored value holds the line `GO`
+
+### Requirement: Platform tables on SQL Server
+On SQL Server, all platform tables SHALL be created at once, in their current shape, by one platform script with
+version 7. The platform schema MUST be set by the provider, replacing a placeholder in the script after the checksum is
+taken. Unset, the tables go into the connection's default schema. Text columns MUST use the binary collation, and every
+index key MUST fit SQL Server's size limit.
+
+#### Scenario: Fresh database
+- **GIVEN** an empty SQL Server database with snapshot isolation allowed and no platform schema
+- **WHEN** the runtime starts
+- **THEN** the default schema holds the 16 platform tables and `karu_platform_migrations`, whose only row is version 7
+
+#### Scenario: Platform schema declared
+- **GIVEN** an empty SQL Server database and a data source with `platformSchema: karu`
+- **WHEN** `karu migrate` runs and then the runtime starts
+- **THEN** schema `karu` holds the platform tables, `karu_platform_migrations` and `karu_migrations`, and the default schema holds only the application's tables
+
+#### Scenario: Features work end to end
+- **GIVEN** a model with approvals, audit, notifications, a scheduled job and an idempotent command, on SQL Server
+- **WHEN** a record is created, approved, audited, notified, a job runs and the command is repeated with the same key
+- **THEN** every step succeeds as on PostgreSQL
+
+### Requirement: Guard against two platform histories on SQL Server
+Startup MUST exit 3 and `karu migrate` MUST exit 1 before writing anything when the connection's default schema already
+holds platform tables and `platformSchema` names another schema. The message SHALL list one `ALTER SCHEMA ... TRANSFER`
+per table. When both schemas hold `karu_platform_migrations`, it names both and gives no steps. A `platformSchema`
+equal to the default schema MUST be refused the same way.
+
+#### Scenario: Existing install opts in
+- **GIVEN** a SQL Server database whose platform tables are in the default schema `dbo`, and the data source now sets `platformSchema: karu`
+- **WHEN** the runtime starts
+- **THEN** it exits 3 listing `ALTER SCHEMA "karu" TRANSFER "dbo"."karu_user";` among the steps, and nothing is created in `karu`
+
+#### Scenario: Platform schema is the default schema
+- **GIVEN** a login whose default schema is `karu`, and `platformSchema: karu`
+- **WHEN** `karu migrate` runs
+- **THEN** it exits 1 saying platformSchema `karu` would also hold the application's tables
+
+### Requirement: Concurrent first sign-in on SQL Server
+Signing a user in on SQL Server SHALL update the user row by subject and insert it only when no row matched, in a way
+that two first sign-ins of the same subject at once create exactly one user. Both get the same user id.
+
+#### Scenario: Two first sign-ins at once
+- **GIVEN** a SQL Server database without a user for subject `alice`
+- **WHEN** two connections sign `alice` in at the same time
+- **THEN** both succeed with the same user id, and `karu_user` holds one row for `alice`
+
+### Requirement: Features that come later refused on SQL Server
+When `infra/datasources.yaml` declares a `sqlserver` data source, the loader MUST refuse every `kind: sql` query and
+every mapped entity with KARU727, naming the query or entity and the data source and saying they come in a later Karu
+release. `karu migrations add` MUST refuse a change that alters an existing table, exit 1, and write no script.
+
+#### Scenario: SQL query refused
+- **GIVEN** a model with a `kind: sql` query `BrandSummary` and data sources `default` (sqlite) and `sql` (sqlserver)
+- **WHEN** `karu validate` runs
+- **THEN** it exits 1 with KARU727 at `BrandSummary` saying sql queries on SQL Server come in a later Karu release, and no KARU327 for `BrandSummary.sqlserver.sql`
+
+#### Scenario: Mapped entity refused
+- **GIVEN** `samples/legacy-orders` with a data source `sql: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER }` added
+- **WHEN** `karu validate` runs
+- **THEN** it exits 1 with KARU727 for each mapped entity
+
+#### Scenario: Altered table refused
+- **GIVEN** a model with sqlite and sqlserver data sources and migrations, whose Product gains an optional field
+- **WHEN** `karu migrations add` runs
+- **THEN** it exits 1 saying changing existing tables on sqlserver comes in a later Karu release, and no dialect folder gains a script
+
+#### Scenario: New table still allowed
+- **GIVEN** the same model, whose change only adds a new entity
+- **WHEN** `karu migrations add` runs
+- **THEN** each dialect folder, `sqlserver` included, gains a script with the same number and name
+
+### Requirement: SQL Server tests
+The provider behaviour tests SHALL run on SQL Server against the server named by `KARU_TEST_SQLSERVER`, each test as its
+own login, database user and schema, all dropped afterwards. They MUST be reported as skipped, not passed or failed,
+when the variable is unset. Golden DDL and SQL tests MUST run without a server.
+
+#### Scenario: No test server
+- **GIVEN** `KARU_TEST_SQLSERVER` is unset
+- **WHEN** the backend tests run
+- **THEN** the SQL Server database tests are reported as skipped and the SQL Server golden DDL and SQL tests run and pass
+
+#### Scenario: Test server available
+- **GIVEN** `KARU_TEST_SQLSERVER` holds the connection string of the local SQL Server container
+- **WHEN** the backend tests run
+- **THEN** the SQL Server database tests run, each connected as its own login with its own default schema, and no test login, user or schema remains afterwards

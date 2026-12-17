@@ -46,7 +46,7 @@ public class RuleAndBuilderTests
         Assert.Contains("platform provides the id field", Msg("rule-field-named-id"));
         Assert.Contains("camelCase", Msg("rule-field-pascal-case"));
         Assert.Contains("'karu_' table prefix is reserved", Msg("rule-reserved-table-prefix"));
-        Assert.Contains("'oracle' is not supported; the supported dialects are sqlite, postgresql", Msg("rule-dialect-not-sqlite"));
+        Assert.Contains("'oracle' is not supported; the supported dialects are sqlite, postgresql, sqlserver", Msg("rule-dialect-not-sqlite"));
         Assert.Contains("up to 15", Msg("rule-precision-above-dialect"));
     }
 
@@ -116,7 +116,7 @@ public class RuleAndBuilderTests
     public void Postgresql_limit_is_28_digits()
     {
         Assert.Equal(new DialectLimits("postgresql", 28), DialectLimits.PostgreSql);
-        Assert.Equal([DialectLimits.Sqlite, DialectLimits.PostgreSql], DialectLimits.Known);
+        Assert.Equal([DialectLimits.Sqlite, DialectLimits.PostgreSql, DialectLimits.SqlServer], DialectLimits.Known);
     }
 
     [Fact]

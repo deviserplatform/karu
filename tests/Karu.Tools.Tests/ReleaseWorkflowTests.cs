@@ -186,6 +186,22 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
+    public void Windows_bundles_copy_the_sni_licence_and_fail_when_it_is_missing()
+    {
+        var step = Steps("binaries").Single(s => Str(s, "name") == "Add schemas, licence and readme");
+        var run = Str(step, "run")!;
+        var windows = run[run.IndexOf("if [ \"$RUNNER_OS\" = Windows ]; then", StringComparison.Ordinal)..];
+        Assert.Contains("packages=\"$(dotnet nuget locals global-packages --list)\"", windows);
+        Assert.Contains("src/Karu.Data.SqlServer/obj/project.assets.json", windows);
+        Assert.Contains("Microsoft.Data.SqlClient.SNI.runtime/", windows);
+        Assert.Contains("licence=\"$packages/microsoft.data.sqlclient.sni.runtime/$sni/LICENSE.txt\"", windows);
+        Assert.Contains("if [ ! -f \"$licence\" ]; then echo \"missing $licence\" >&2; exit 1; fi", windows);
+        Assert.Contains("cp \"$licence\" \"stage/$BUNDLE/Microsoft.Data.SqlClient.SNI.LICENSE.txt\"", windows);
+        Assert.EndsWith("fi", windows.TrimEnd());
+        Assert.DoesNotContain("SNI", run[..run.IndexOf("if [ \"$RUNNER_OS\" = Windows ]; then", StringComparison.Ordinal)]);
+    }
+
+    [Fact]
     public void Packages_job_packs_the_six_sdk_packages_and_smoke_tests_them()
     {
         var run = Runs("packages");

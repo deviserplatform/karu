@@ -20,7 +20,7 @@ public sealed record SqlFileDef(string Path, string Text);
 /// <param name="Unfiltered">True when the author accepted that no row filter applies to the entities read.</param>
 /// <param name="MaxRows">The row cap, 1 to <see cref="MaxMaxRows"/>.</param>
 /// <param name="Roles">The roles that may run the query (its permission entry).</param>
-/// <param name="Files">The SQL file per dialect name (sqlite, postgresql); never empty.</param>
+/// <param name="Files">The SQL file per dialect name (sqlite, postgresql); never empty. A sqlserver data source runs no sql query yet (KARU727).</param>
 public sealed record SqlQueryDef
 {
     public const int DefaultMaxRows = 1000;

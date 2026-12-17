@@ -1,4 +1,5 @@
 using Karu.Data.Approvals;
+using Karu.Data.Query;
 using Karu.Data.Records;
 
 namespace Karu.Runtime;
@@ -29,6 +30,8 @@ internal static class ApprovalErrors
             ApprovalCompletionStatus.NotFound => StatusCodes.Status404NotFound,
             _ => StatusCodes.Status409Conflict,
         }, refused.Errors),
+        TooManyValuesException tooMany => ApiEndpoints.Errors(StatusCodes.Status422UnprocessableEntity,
+            [new FieldError(null, "tooManyValues", tooMany.Message)]),
         PortFailedException failed => ApiEndpoints.PortFailed(failed),
         _ => null
     };

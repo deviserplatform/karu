@@ -293,6 +293,11 @@ public static class Program
             }
             return 0;
         }
+        catch (NotSupportedException e)
+        {
+            io.Err.WriteLine(e.Message); // add-sqlserver-provider D5: a dialect that cannot alter a table yet; nothing was written
+            return 1;
+        }
         catch (SnapshotFormatException e)
         {
             io.Err.WriteLine(e.Message); // design D6: regenerate the migrations and recreate the database

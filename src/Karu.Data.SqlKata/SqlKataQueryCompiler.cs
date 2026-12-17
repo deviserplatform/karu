@@ -24,10 +24,14 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
     private readonly KataDialect _dialect;
     private readonly Compiler _compiler;
     private readonly PlatformQueryCompiler _platform;
+    private readonly int? _maxParameters;
 
-    public SqlKataQueryCompiler(KataDialect dialect = KataDialect.Sqlite, PlatformNames? names = null)
+    /// <param name="maxParameters">The most values one statement may bind; null for no limit. Only the SQL Server provider
+    /// passes it. <see cref="Compile(ResolvedQuery)"/> throws <see cref="TooManyValuesException"/> above it.</param>
+    public SqlKataQueryCompiler(KataDialect dialect = KataDialect.Sqlite, PlatformNames? names = null, int? maxParameters = null)
     {
         _dialect = dialect;
+        _maxParameters = maxParameters;
         _platform = new PlatformQueryCompiler(dialect, names);
         _compiler = dialect switch
         {
@@ -70,7 +74,14 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
         if (rq.Offset is { } offset) data.Offset(offset);
 
         var count = baseQuery.Clone().AsCount();
-        return new CompiledQuery(ToCompiled(_compiler.Compile(data)), ToCompiled(_compiler.Compile(count)), rq.Select);
+        var dataSql = ToCompiled(_compiler.Compile(data));
+        var countSql = ToCompiled(_compiler.Compile(count));
+        if (_maxParameters is { } max)
+        {
+            var needed = Math.Max(dataSql.Parameters.Count, countSql.Parameters.Count);
+            if (needed > max) throw new TooManyValuesException(needed, max);
+        }
+        return new CompiledQuery(dataSql, countSql, rq.Select);
     }
 
     /// <summary>SqlKata quotes each dotted part, so a mapped table renders as <c>"schema"."table"</c> (mixed case kept).</summary>
@@ -153,12 +164,17 @@ public sealed class SqlKataQueryCompiler : IQueryCompiler
     /// <summary>
     /// ADR-0002 text match on an already escaped LIKE pattern: ASCII letters ignore case, every other character is exact.
     /// SQLite's LIKE folds ASCII only, and caseSensitive: true stops SqlKata wrapping the column in LOWER(). PostgreSQL's
-    /// LIKE is case-sensitive, so the column is folded with translate() and the pattern is ASCII-lowered here (ILIKE and
+    /// and SQL Server's (BIN2 collation) LIKE is case-sensitive, so the column is folded with translate() and the pattern is ASCII-lowered here (ILIKE and
     /// lower() would fold non-ASCII letters too).
     /// </summary>
     private void ApplyTextMatch(KataQuery q, ResolvedField field, string pattern)
     {
-        if (_dialect == KataDialect.PostgreSql)
+        if (_dialect == KataDialect.SqlServer)
+            // A bracket opens a character class in SQL Server's LIKE; the resolver escapes only \\, % and _, so escape [ here.
+            q.WhereRaw(
+                $"translate([{field.TableAlias}].[{field.Column}], '{AsciiUpper}', '{AsciiLowerLetters}') LIKE ? ESCAPE '{LikePattern.EscapeChar}'",
+                AsciiLower(pattern).Replace("[", LikePattern.EscapeChar + "[", StringComparison.Ordinal));
+        else if (_dialect == KataDialect.PostgreSql)
             q.WhereRaw(
                 $"translate([{field.TableAlias}].[{field.Column}], '{AsciiUpper}', '{AsciiLowerLetters}') LIKE ? ESCAPE '{LikePattern.EscapeChar}'",
                 AsciiLower(pattern));

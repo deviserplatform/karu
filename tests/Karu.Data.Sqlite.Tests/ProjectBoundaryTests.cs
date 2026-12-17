@@ -25,6 +25,12 @@ public class ProjectBoundaryTests
         new("Microsoft.Data.Sqlite", "Karu.Data.Sqlite"),
         new("SQLitePCLRaw", "Karu.Data.Sqlite"),
         new("Npgsql", "Karu.Data.PostgreSql"),
+        new("Microsoft.Data.SqlClient", "Karu.Data.SqlServer"),
+        new("Microsoft.Bcl.Cryptography", "Karu.Data.SqlServer", Exact: true),
+        // The runtime host and the development identity server pin the same package to the release that fixes GHSA-jhxf-6qff-p2jg
+        // (their csproj comments); nothing references either, so the pin needs no hiding.
+        new("Microsoft.Bcl.Cryptography", "Karu.Runtime", PrivateCompile: false, Exact: true),
+        new("Microsoft.Bcl.Cryptography", "Karu.DevIdentityServer", PrivateCompile: false, Exact: true),
         // add-jobs-and-escalation D1.17: Karu.Model reads cron expressions with Quartz's own parser (only JobRules.cs does),
         // and hides the package from its dependents. Group 12 adds: new("Quartz", "Karu.Runtime", PrivateCompile: false, Exact: true).
         new("Quartz", "Karu.Model", Exact: true),
@@ -128,6 +134,27 @@ public class ProjectBoundaryTests
             """));
         Assert.Contains("Karu.Data.Sqlite", line);
         Assert.Contains("Npgsql", line);
+    }
+
+    [Fact]
+    public void Detects_the_sqlserver_driver_added_to_the_postgresql_provider()
+    {
+        var line = Assert.Single(ViolationsOf("Karu.Data.PostgreSql", """
+            <PackageReference Include="Npgsql" Version="10.0.3" PrivateAssets="compile" />
+            <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" PrivateAssets="compile" />
+            """));
+        Assert.Contains("Karu.Data.PostgreSql", line);
+        Assert.Contains("Microsoft.Data.SqlClient", line);
+        Assert.Empty(ViolationsOf("Karu.Data.SqlServer", """
+            <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" PrivateAssets="compile" />
+            <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" PrivateAssets="compile" />
+            """));
+        Assert.Single(ViolationsOf("Karu.Data.SqlServer", """
+            <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+            """));
+        Assert.Single(ViolationsOf("Karu.Data.SqlKata", """
+            <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" PrivateAssets="compile" />
+            """));
     }
 
     [Fact]

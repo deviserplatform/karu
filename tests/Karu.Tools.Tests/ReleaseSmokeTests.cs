@@ -56,6 +56,58 @@ public sealed class ReleaseSmokeTests : IDisposable
         Assert.Contains("release smoke failed: bundle", r.Stdout);
     }
 
+    const string Sni = "Microsoft.Data.SqlClient.SNI.LICENSE.txt";
+
+    // A bundle folder holding every required file but the executables, named like the workflow names it.
+    string FakeBundle(string rid, bool sni)
+    {
+        var dir = Path.Combine(_temp, $"karu-1.0.0-{rid}");
+        Directory.CreateDirectory(Path.Combine(dir, "web"));
+        Directory.CreateDirectory(Path.Combine(dir, "schemas"));
+        File.WriteAllText(Path.Combine(dir, "web", "index.html"), "<!doctype html>");
+        File.WriteAllText(Path.Combine(dir, "schemas", "manifest.schema.json"), "{}");
+        File.WriteAllText(Path.Combine(dir, "LICENSE"), "MIT");
+        File.WriteAllText(Path.Combine(dir, "README.txt"), "readme");
+        if (sni) File.WriteAllText(Path.Combine(dir, Sni), "terms");
+        return dir;
+    }
+
+    [Theory]
+    [InlineData("win-x64")]
+    [InlineData("win-arm64")]
+    public void A_windows_bundle_without_the_sni_licence_names_it(string rid)
+    {
+        var r = ToolRunner.Run("release-smoke", "bundle", FakeBundle(rid, sni: false), Sample);
+        Assert.Equal(1, r.ExitCode);
+        Assert.Contains($"missing {Sni}", r.Stdout);
+        Assert.DoesNotContain("unexpected", r.Stdout);
+    }
+
+    [Theory]
+    [InlineData("win-x64")]
+    [InlineData("win-arm64")]
+    public void A_windows_bundle_with_the_sni_licence_does_not_miss_it(string rid)
+    {
+        var r = ToolRunner.Run("release-smoke", "bundle", FakeBundle(rid, sni: true), Sample);
+        Assert.Equal(1, r.ExitCode); // the fake has no executables
+        Assert.DoesNotContain(Sni, r.Stdout);
+        Assert.Contains("missing bin", r.Stdout);
+    }
+
+    [Theory]
+    [InlineData("linux-x64")]
+    [InlineData("osx-arm64")]
+    public void A_non_windows_bundle_refuses_the_sni_licence(string rid)
+    {
+        var withFile = ToolRunner.Run("release-smoke", "bundle", FakeBundle(rid, sni: true), Sample);
+        Assert.Equal(1, withFile.ExitCode);
+        Assert.Contains($"unexpected {Sni}", withFile.Stdout);
+
+        var without = ToolRunner.Run("release-smoke", "bundle", FakeBundle(rid + "-clean", sni: false), Sample);
+        Assert.Equal(1, without.ExitCode); // the fake has no executables
+        Assert.DoesNotContain(Sni, without.Stdout);
+    }
+
     [Fact]
     public void A_feed_without_the_six_packages_at_the_version_names_each_missing_one()
     {

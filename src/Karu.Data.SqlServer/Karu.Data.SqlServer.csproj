@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" PrivateAssets="compile" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" PrivateAssets="compile" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Karu.Data.SqlServer.Tests" />
+    <EmbeddedResource Include="migrations/sqlserver/*.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Karu.Data\Karu.Data.csproj" />
+    <ProjectReference Include="..\Karu.Data.SqlKata\Karu.Data.SqlKata.csproj" />
+  </ItemGroup>
+
+</Project>

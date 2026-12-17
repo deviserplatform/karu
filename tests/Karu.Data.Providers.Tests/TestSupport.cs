@@ -9,6 +9,8 @@ internal static class TestSupport
 
     public static DataSourceDef PostgresDef(string name = "postgres", string env = "KARU_POSTGRES_CONNECTION") => new(name, "postgresql", null, env);
 
+    public static DataSourceDef SqlServerDef(string name = "sqlserver", string env = "KARU_SQLSERVER_CONNECTION") => new(name, "sqlserver", null, env);
+
     public static AppModel AppWith(params DataSourceDef[] dataSources) => new("backoffice", "Backoffice", [], dataSources);
 
     /// <summary>Environment lookup over a fixed map; nothing else is set.</summary>
