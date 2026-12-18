@@ -1,4 +1,5 @@
 using Karu.Data.PostgreSql;
+using Karu.Metamodel;
 using Karu.Data.SqlServer;
 using Karu.Data.Sqlite;
 using static Karu.Data.Providers.Tests.TestSupport;
@@ -183,6 +184,86 @@ public class DataSourcesTests
         Assert.Equal(DataSourceErrorKind.DatabaseOptionNotSqlite, s.Error!.Kind);
         Assert.True(s.Error.IsUsageError);
         Assert.Equal("--database applies only to sqlite data sources; data source 'sqlserver' is sqlserver", s.Error.Message);
+    }
+
+    private const string ReadVariable = "KARU_SQLSERVER_READ";
+    private static DataSourceDef ReaderDef() => SqlServerDef() with { ReadOnlyConnectionEnv = ReadVariable };
+
+    [Fact]
+    public void Sqlserver_read_only_variable_is_read_when_the_runtime_asks_and_the_provider_has_a_reader()
+    {
+        var env = Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection), (ReadVariable, MssqlConnection + ";Connect Timeout=1"));
+        using var with = DataSources.Select(AppWith(SqliteDef(), ReaderDef()), ModelRoot, "sqlserver", null, env, readOnlySession: true).Active;
+        Assert.NotNull(with);
+        // The reader exists: opening the session tries the (unreachable) server instead of refusing for lack of a string.
+        var failure = Record.Exception(() => with!.Provider.OpenReadOnlySession().Dispose());
+        Assert.False(failure is InvalidOperationException { Message: "no read-only connection string" });
+    }
+
+    [Fact]
+    public void Sqlserver_read_only_variable_unset_is_named_with_the_data_source()
+    {
+        var s = DataSources.Select(AppWith(SqliteDef(), ReaderDef()), ModelRoot, "sqlserver", null,
+            Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection)), readOnlySession: true);
+        Assert.Null(s.Active);
+        Assert.Equal(DataSourceErrorKind.ConnectionVariableUnset, s.Error!.Kind);
+        Assert.False(s.Error.IsUsageError);
+        Assert.Equal($"environment variable {ReadVariable} for data source 'sqlserver' is not set", s.Error.Message);
+
+        var blank = DataSources.Select(AppWith(SqliteDef(), ReaderDef()), ModelRoot, "sqlserver", null,
+            Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection), (ReadVariable, "  ")), readOnlySession: true);
+        Assert.Equal(DataSourceErrorKind.ConnectionVariableUnset, blank.Error!.Kind);
+    }
+
+    [Fact]
+    public void Sqlserver_read_only_variable_missing_from_a_code_built_model_names_the_key()
+    {
+        var s = DataSources.Select(AppWith(SqliteDef(), SqlServerDef()), ModelRoot, "sqlserver", null,
+            Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection)), readOnlySession: true);
+        Assert.Null(s.Active);
+        Assert.Equal(DataSourceErrorKind.ConnectionVariableUnset, s.Error!.Kind);
+        Assert.Contains("readOnlyConnectionEnv", s.Error.Message);
+        Assert.Contains("'sqlserver'", s.Error.Message);
+    }
+
+    [Fact]
+    public void Sqlserver_invalid_read_only_string_names_only_its_variable()
+    {
+        var s = DataSources.Select(AppWith(SqliteDef(), ReaderDef()), ModelRoot, "sqlserver", null,
+            Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection), (ReadVariable, "Hostx=db;Password=secret")), readOnlySession: true);
+        Assert.Null(s.Active);
+        Assert.Equal(DataSourceErrorKind.InvalidConnectionString, s.Error!.Kind);
+        Assert.Equal($"environment variable {ReadVariable} for data source 'sqlserver' does not hold a valid connection string", s.Error.Message);
+        Assert.DoesNotContain("secret", s.Error.Message);
+        Assert.DoesNotContain("KARU_SQLSERVER_CONNECTION", s.Error.Message);
+    }
+
+    [Fact]
+    public void Sqlserver_read_only_variable_is_not_read_without_the_flag()
+    {
+        // Migrate does not need the reader: the variable is unset, or invalid, and selection still succeeds.
+        foreach (var env in new[] { Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection)),
+                     Env(("KARU_SQLSERVER_CONNECTION", MssqlConnection), (ReadVariable, "Hostx=db;Password=secret")) })
+        {
+            var s = DataSources.Select(AppWith(SqliteDef(), ReaderDef()), ModelRoot, "sqlserver", null, env);
+            using var active = s.Active;
+            Assert.Null(s.Error);
+            var provider = Assert.IsType<SqlServerProvider>(active!.Provider);
+            Assert.Equal("no read-only connection string", Assert.Throws<InvalidOperationException>(() => provider.OpenReadOnlySession()).Message);
+        }
+    }
+
+    [Fact]
+    public void Read_only_flag_changes_nothing_for_sqlite_and_postgresql()
+    {
+        var env = Env(("KARU_POSTGRES_CONNECTION", Connection));
+        var model = AppWith(SqliteDef(), PostgresDef());
+        using (var sqlite = DataSources.Select(model, ModelRoot, "default", null, env, readOnlySession: true).Active)
+            Assert.IsType<SqliteProvider>(sqlite!.Provider);
+        using (var postgres = DataSources.Select(model, ModelRoot, "postgres", null, env, readOnlySession: true).Active)
+            Assert.IsType<PostgreSqlProvider>(postgres!.Provider);
+        var unset = DataSources.Select(AppWith(SqliteDef(), PostgresDef()), ModelRoot, "postgres", null, Env(), readOnlySession: true);
+        Assert.Equal("environment variable KARU_POSTGRES_CONNECTION for data source 'postgres' is not set", unset.Error!.Message);
     }
 
     [Fact]

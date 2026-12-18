@@ -118,4 +118,86 @@ public class SqlTextTests
         var s = SqlText.Scan("select a[1], 1e5, 0x1F, 2.5 from t");
         Assert.Equal(["select", "a", "from", "t"], Names(s));
     }
+
+    // ---- add-sqlserver-migrations group 2: T-SQL [name] and GO (design D8) ----
+
+    static SqlScan Tsql(string text) => SqlText.Scan(text, sqlServer: true);
+
+    [Fact]
+    public void A_bracketed_name_is_a_quoted_identifier_and_escapes_the_closing_bracket()
+    {
+        var s = Tsql("select name AS [a]]b] from [catalogue_brand]");
+        Assert.Equal(["select", "name", "as", "a]b", "from", "catalogue_brand"], Names(s));
+        Assert.Equal([false, false, false, true, false, true], s.Identifiers.Select(w => w.Quoted));
+        Assert.Equal((1, 16), (s.Identifiers[3].Line, s.Identifiers[3].Col));
+        Assert.Single(s.Statements);
+    }
+
+    [Fact]
+    public void A_bracketed_name_can_start_a_statement_and_hide_a_semicolon_and_GO()
+    {
+        var s = Tsql("[select;] x\n[go]\n");
+        var st = Assert.Single(s.Statements);
+        Assert.Equal(("[", 1, 1), (st.FirstWord, st.Line, st.Col));
+        Assert.Empty(s.BatchSeparators);
+    }
+
+    [Fact]
+    public void Brackets_mean_nothing_to_the_other_dialects()
+    {
+        const string text = "select [catalogue_brand] from t";
+        var plain = SqlText.Scan(text);
+        Assert.Equal(["select", "catalogue_brand", "from", "t"], Names(plain));
+        Assert.All(plain.Identifiers, w => Assert.False(w.Quoted));
+        Assert.Equal(Names(plain), Names(SqlText.Scan(text, sqlServer: false)));
+    }
+
+    [Theory]
+    [InlineData("select 1\ngo\n", 2, 1)]
+    [InlineData("select 1\nGO", 2, 1)]
+    [InlineData("select 1\n  Go  \r\nselect 2", 2, 3)]
+    [InlineData("select 1\nGO 2\n", 2, 1)]
+    [InlineData("select 1\n\tgo\t12  \n", 2, 2)]
+    public void A_line_holding_only_GO_is_a_batch_separator(string text, int line, int col)
+    {
+        var sep = Assert.Single(Tsql(text).BatchSeparators);
+        Assert.Equal((line, col), (sep.Line, sep.Col));
+        Assert.Empty(SqlText.Scan(text).BatchSeparators);
+        Assert.Empty(SqlText.Scan(text, sqlServer: false).BatchSeparators);
+    }
+
+    [Theory]
+    [InlineData("select 'a\ngo\nb'")]
+    [InlineData("select 1 -- x\n-- go\nfrom t")]
+    [InlineData("select 1 /* x\ngo\n*/ from t")]
+    [InlineData("select [a\ngo\nb] from t")]
+    [InlineData("select \"a\ngo\nb\" from t")]
+    [InlineData("select go from t")]
+    [InlineData("select 1\ngo to\n")]
+    [InlineData("select 1\ngo 2 3\n")]
+    [InlineData("select 1\ngoto\n")]
+    [InlineData("select 1 go\n")]
+    [InlineData("select 1\nGO;\n")]
+    public void GO_elsewhere_is_not_a_separator(string text) =>
+        Assert.Empty(Tsql(text).BatchSeparators);
+
+    [Fact]
+    public void Two_separators_are_both_recorded_in_file_order()
+    {
+        var s = Tsql("select 1\ngo\nselect 2\nGO 3");
+        Assert.Equal([(2, 1), (4, 1)], s.BatchSeparators.Select(x => (x.Line, x.Col)));
+    }
+
+    [Fact]
+    public void The_same_inputs_scan_as_before_when_sqlServer_is_false()
+    {
+        const string text = "select [a]]b] from t\ngo\nselect @p";
+        var before = SqlText.Scan(text);
+        var off = SqlText.Scan(text, sqlServer: false);
+        Assert.Equal(["select", "a", "b", "from", "t", "go", "select"], Names(off));
+        Assert.Equal(Names(before), Names(off));
+        Assert.Equal(before.Statements, off.Statements);
+        Assert.Equal(before.Parameters, off.Parameters);
+        Assert.Empty(off.BatchSeparators);
+    }
 }

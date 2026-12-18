@@ -27,6 +27,11 @@
           "pattern": "^[a-z_][a-z0-9_]*$",
           "maxLength": 63,
           "description": "postgresql and sqlserver: schema that holds Karu's platform tables and migration journals (created on first use). Without it they go in the connection's current schema."
+        },
+        "readOnlyConnectionEnv": {
+          "type": "string",
+          "pattern": "^[A-Z_][A-Z0-9_]*$",
+          "description": "sqlserver: name of the environment variable holding the connection string of a login that can only read; required when the model has sql queries"
         }
       },
       "required": ["dialect"],

@@ -352,7 +352,10 @@ public static class ApiEndpoints
             {
                 if (database.SqlState is { Length: 5 } state && state.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'Z'))
                     return $"Database query failed (SQLSTATE {state}).";
-                return $"Database query failed (error code {database.ErrorCode.ToString(CultureInfo.InvariantCulture)}).";
+                // SqlClient's ErrorCode is the same HRESULT for every error; its Number is the server's error number.
+                var code = database.GetType().Name == "SqlException" && database.GetType().GetProperty("Number")?.GetValue(database) is int number
+                    ? number : database.ErrorCode;
+                return $"Database query failed (error code {code.ToString(CultureInfo.InvariantCulture)}).";
             }
             return "Database query failed.";
         }

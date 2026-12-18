@@ -1,0 +1,2 @@
+default: { dialect: sqlite, file: data/backoffice.db }
+sql: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION, readOnlyConnectionEnv: KARU_SQLSERVER_READONLY }

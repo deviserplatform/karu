@@ -34,6 +34,45 @@ public class TestDbTests
         Assert.Equal(db.Name, Scalar(c, "SELECT SCHEMA_NAME(schema_id) FROM sys.tables WHERE name = 't'"));
     }
 
+    private static int Logins(string? name)
+    {
+        var count = -1;
+        TestDb.Admin(c => count = c.ExecuteScalar<int>("SELECT COUNT(*) FROM sys.server_principals WHERE name = @name", new { name }));
+        return count;
+    }
+
+    [DbFact]
+    public void No_reader_login_is_created_unless_a_read_only_session_is_opened()
+    {
+        using var db = new TestDb();
+        using (var c = db.Open()) Exec(c, "CREATE TABLE t (id bigint)");
+        Assert.Null(db.ReaderName);
+        TestDb.Admin(c => Assert.Equal(0, c.ExecuteScalar<int>("SELECT COUNT(*) FROM sys.database_principals WHERE name LIKE 'r[_]%' AND default_schema_name = @n", new { n = db.Name })));
+
+        using (var session = db.Provider.OpenReadOnlySession())
+            Assert.Equal(db.ReaderName, session.Connection.ExecuteScalar<string>("SELECT SUSER_SNAME()", transaction: session.Transaction));
+        Assert.StartsWith("r_", db.ReaderName);
+        Assert.Equal(1, Logins(db.ReaderName));
+        TestDb.Admin(c => Assert.Equal(db.Name, c.ExecuteScalar<string>("SELECT default_schema_name FROM sys.database_principals WHERE name = @n", new { n = db.ReaderName })));
+        TestDb.Admin(c => Assert.Equal(1, c.ExecuteScalar<int>(
+            "SELECT COUNT(*) FROM sys.database_role_members m JOIN sys.database_principals r ON r.principal_id = m.role_principal_id JOIN sys.database_principals u ON u.principal_id = m.member_principal_id WHERE r.name = N'db_datareader' AND u.name = @n", new { n = db.ReaderName })));
+    }
+
+    [DbFact]
+    public void The_reader_is_dropped_afterwards()
+    {
+        string? reader;
+        using (var db = new TestDb())
+        {
+            using (var session = db.Provider.OpenReadOnlySession()) Assert.Equal(1, session.Connection.ExecuteScalar<int>("SELECT 1", transaction: session.Transaction));
+            reader = db.ReaderName;
+            Assert.Equal(1, Logins(reader));
+        }
+        Assert.NotNull(reader);
+        Assert.Equal(0, Logins(reader));
+        TestDb.Admin(c => Assert.Equal(0, c.ExecuteScalar<int>("SELECT COUNT(*) FROM sys.database_principals WHERE name = @n", new { n = reader })));
+    }
+
     [DbFact]
     public void Snapshot_isolation_is_on_in_the_test_database()
     {

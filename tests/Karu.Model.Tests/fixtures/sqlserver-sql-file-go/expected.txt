@@ -1,0 +1,1 @@
+error features/catalogue/BrandSummary.sqlserver.sql:5:1 KARU327

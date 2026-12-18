@@ -193,6 +193,14 @@ public interface IDialectProvider
     /// </summary>
     IReadOnlyList<string>? PrepareResultColumns(ReadOnlySession session, string sql) => null;
 
+    /// <summary>
+    /// Design D10 (add-sqlserver-migrations): the problems of the login behind <see cref="OpenReadOnlySession"/> that would let a sql
+    /// query write or read the wrong tables, checked at startup; empty when there is nothing to refuse. SQLite and PostgreSQL
+    /// refuse writes in the session itself, so the default is empty.
+    /// </summary>
+    /// <param name="dataSourceName">Named in the message; null says <c>default</c>.</param>
+    IReadOnlyList<string> CheckReadOnlySession(string? dataSourceName = null) => [];
+
     /// <summary>Reads the schema of a live database. The default throws; the providers implement it.</summary>
     /// <exception cref="NotSupportedException">The provider has no schema reader.</exception>
     ISchemaIntrospector Introspector => throw new NotSupportedException("This provider has no schema reader.");

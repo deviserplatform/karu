@@ -74,10 +74,10 @@ public class DatasourcePlatformSchemaTests
     }
 
     [Fact]
-    public void Unknown_key_message_lists_platformSchema_last()
+    public void Unknown_key_message_lists_readOnlyConnectionEnv_last()
     {
         var message = Assert.Single(ModelLoader.Load(Fixture("datasource-connection-in-yaml")).Diagnostics).Message;
-        Assert.EndsWith("Allowed keys: dialect, file, connectionEnv, platformSchema", message);
+        Assert.EndsWith("Allowed keys: dialect, file, connectionEnv, platformSchema, readOnlyConnectionEnv", message);
     }
 
     [Fact]

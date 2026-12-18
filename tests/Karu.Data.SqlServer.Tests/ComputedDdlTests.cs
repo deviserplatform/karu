@@ -57,13 +57,17 @@ public class ComputedDdlTests
     }
 
     [Fact]
-    public void Adding_stored_premium_is_an_alteration_that_is_refused_for_now()
+    public void Adding_stored_premium_adds_a_nullable_column_and_fills_no_value()
     {
         var before = new EntityDef("catalogue", "Product", Plain);
         var old = ModelSnapshot.From([before]);
         var r = AlterDiff.Compare(old.Tables[0], ComputedProduct(), old);
         var alter = Assert.IsType<AlterTable>(r.Alter);
         Assert.Empty(r.Review);
-        Assert.Throws<NotSupportedException>(() => new SqlServerProvider(null).Ddl.Render(alter));
+        Assert.Equal(
+            "-- Catalogue.Product: add premium\n" +
+            "ALTER TABLE \"catalogue_product\" ADD \"premium\" bit NULL;\n" +
+            "GO",
+            new SqlServerProvider(null).Ddl.Render(alter));
     }
 }

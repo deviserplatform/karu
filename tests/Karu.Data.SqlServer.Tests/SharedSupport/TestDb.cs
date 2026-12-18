@@ -28,6 +28,9 @@ public sealed class TestDb : IDisposable
     /// <summary>The server connection string with the test login; never print it.</summary>
     public string ConnectionString => _login.ConnectionString;
 
+    /// <summary>The reader login's name, or null while no test opened a read-only session (no reader exists then).</summary>
+    public string? ReaderName => _login.ReaderName;
+
     /// <summary>The test login's password.</summary>
     public string Password => _login.Password;
 
@@ -37,7 +40,8 @@ public sealed class TestDb : IDisposable
     /// <summary>A further provider (its own pool) signed in as the test login, disposed with the fixture.</summary>
     public SqlServerProvider NewProvider(string? platformSchema = null)
     {
-        var provider = new SqlServerProvider(ConnectionString, platformSchema);
+        // The reader login (db_datareader, the same default schema) is created when a read-only session first asks for it.
+        var provider = new SqlServerProvider(ConnectionString, platformSchema, () => _login.Reader().ConnectionString);
         _providers.Add(provider);
         return provider;
     }

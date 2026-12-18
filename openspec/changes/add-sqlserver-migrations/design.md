@@ -111,7 +111,7 @@ operation of the script starts a new batch. The runner keeps all batches in one 
    - the renamed indexes that are not held: `EXEC sp_rename N'[<t>].[<old ix>]', N'<new ix>', N'INDEX';`;
    - the `fk_` constraints of renamed references that are not held: `EXEC sp_rename N'[fk_<t>_<old>]', N'fk_<t>_<new>',
      N'OBJECT';`.
-5. Altered columns (D3, D4).
+5. Altered columns (D3, D4), then the unique flips that resize a column (below).
 6. Added columns: `ALTER TABLE "<t>" ADD "<c>" <type> NULL;`, then the fill (`UPDATE "<t>" SET "<c>" = <fill>;`), then
    `ALTER TABLE "<t>" ALTER COLUMN "<c>" <type> NOT NULL;` when the field is required. No inline `REFERENCES`.
 7. Foreign keys: `ALTER TABLE "<t>" ADD CONSTRAINT "fk_<t>_<c>" FOREIGN KEY ("<c>") REFERENCES <target> ("<key>");`, in
@@ -132,7 +132,16 @@ operation of the script starts a new batch. The runner keeps all batches in one 
 - String literals are `N'...'` with `''` escapes: enum fill values and `karu_review` reasons.
 - `karu_review(N'<Entity.field>: <reason>'[, "<old column>"])` has the same shape as on PostgreSQL. The runner refuses
   it before running anything (add-alter-migrations D3).
-- A changed table without any statement (a unique flip only) still writes the summary line.
+- A changed table without any statement (a change SQL Server stores the same way) still writes the summary line.
+- **Unique flips that resize (decided during apply).** The diff records a field gaining or losing `unique` only as a
+  created or dropped `ux_` index, with no `AlterColumn`. For an enum, or a string without a storable `max`, the SQL Server
+  type differs between the two forms (`nvarchar(850)` unique, `nvarchar(max)` otherwise): an `nvarchar(max)` column
+  cannot be indexed (error 1919), and an `nvarchar(850)` one refuses longer values. So such a kept field is restated
+  with `ALTER COLUMN "<c>" <new type> <NULL|NOT NULL>` in step 5, after its old `ux_` is dropped and before the new one
+  is created, unless its `AlterColumn` already restates it. A string with a `max` writes no column statement. A model
+  that declares a sqlserver data source never reaches this: KARU728 refuses a unique enum and a unique string without a
+  `max` of 850 or less at load. Only code-built operations do, such as the Product golden, so the README does not
+  describe it.
 
 ### D3. Conversions that store the same text
 

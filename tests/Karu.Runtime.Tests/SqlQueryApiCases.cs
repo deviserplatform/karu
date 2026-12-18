@@ -29,9 +29,14 @@ internal static class SqlQueryApiCases
     {
         private readonly IDisposable _factory;
 
-        public Runtime(bool postgres, Action<string>? prepare)
+        public Runtime(bool postgres, Action<string>? prepare, bool sqlserver = false)
         {
-            if (postgres)
+            if (sqlserver)
+            {
+                var f = new SqlServerSqlReportRuntimeFactory(prepare);
+                (_factory, Api, Logs) = (f, CommandsApi.For(f), f.Logs);
+            }
+            else if (postgres)
             {
                 var f = new PgSqlReportRuntimeFactory(prepare);
                 (_factory, Api, Logs) = (f, CommandsApi.For(f), f.Logs);
@@ -51,8 +56,8 @@ internal static class SqlQueryApiCases
     }
 
     /// <summary>The sql-report files of the chosen database that fail only when run (BrandCount, BrandSummary).</summary>
-    private static Runtime Failing(bool postgres) =>
-        new(postgres, postgres ? SqlReportData.MakeFailAtRunPostgres : SqlReportData.MakeFailAtRun);
+    private static Runtime Failing(bool postgres, bool sqlserver = false) =>
+        new(postgres, sqlserver ? SqlServerSqlReport.MakeFailAtRun : postgres ? SqlReportData.MakeFailAtRunPostgres : SqlReportData.MakeFailAtRun, sqlserver);
 
     private static List<string> Names(Reply r, string key = "brand") =>
         [.. r.Body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty(key).GetString()!)];
@@ -60,14 +65,14 @@ internal static class SqlQueryApiCases
     // --- The provider-parity scenario ---
 
     /// <summary>Runs the scenario on a fresh runtime of the chosen database.</summary>
-    internal static async Task<List<SqlExchange>> Run(bool postgres)
+    internal static async Task<List<SqlExchange>> Run(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         return await SqlReportData.Scenario(rt.Api, (user, path) => rt.Api.Get(path, user));
     }
 
     /// <summary>Runs the scenario on one database and checks what it claims to exercise.</summary>
-    internal static async Task ScenarioAnswersAreTheExpectedOnes(bool postgres) => AssertScenario(await Run(postgres));
+    internal static async Task ScenarioAnswersAreTheExpectedOnes(bool postgres, bool sqlserver = false) => AssertScenario(await Run(postgres, sqlserver));
 
     /// <summary>The expectations of the scenario, checked on each database.</summary>
     internal static void AssertScenario(List<SqlExchange> log)
@@ -102,9 +107,9 @@ internal static class SqlQueryApiCases
 
     // --- Permission ---
 
-    internal static async Task SalesIsRefusedAndManagerRunsTheQueryWithTheModelCommitHeader(bool postgres)
+    internal static async Task SalesIsRefusedAndManagerRunsTheQueryWithTheModelCommitHeader(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         var refused = await rt.Api.Get("/api/query/catalogue/BrandSummary?p.minPrice=0", CommandsApi.Sales);
         Assert.Equal("Your roles do not allow running Brand summary.", refused.Error(HttpStatusCode.Forbidden, "forbidden"));
         Assert.Equal(RuntimeFactory.Commit, refused.Commit);
@@ -113,9 +118,9 @@ internal static class SqlQueryApiCases
         Assert.Equal(RuntimeFactory.Commit, ok.Commit);
     }
 
-    internal static async Task ReadOnTheEntitiesIsNotEnoughAnd403ComesBeforeTheParameters(bool postgres)
+    internal static async Task ReadOnTheEntitiesIsNotEnoughAnd403ComesBeforeTheParameters(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         // sales.dev reads Product and Brand but is not on the query's list.
         foreach (var path in new[] { "/api/list/catalogue/BrandSummaryReport?p.minPrice=bad", "/api/query/catalogue/BrandSummary?p.zzz=1&sort=x" })
         {
@@ -127,9 +132,9 @@ internal static class SqlQueryApiCases
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.Status);
     }
 
-    internal static async Task RoleWithoutEntityReadMayRunTheQuery(bool postgres)
+    internal static async Task RoleWithoutEntityReadMayRunTheQuery(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         // finance.dev reads no entity, and is on BrandCount's list.
         var r = await rt.Api.Get("/api/list/catalogue/BrandCount", CommandsApi.Finance);
         Assert.Equal(HttpStatusCode.NotFound, r.Status); // a sql query is not a page
@@ -143,9 +148,9 @@ internal static class SqlQueryApiCases
 
     // --- Request keys and parameters ---
 
-    internal static async Task PagingSortFilterAndViewAreNotSupportedOnBothEndpoints(bool postgres, string name, string value)
+    internal static async Task PagingSortFilterAndViewAreNotSupportedOnBothEndpoints(bool postgres, string name, string value, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         foreach (var path in new[] { "/api/query/catalogue/BrandSummary", "/api/list/catalogue/BrandSummaryReport" })
         {
             var r = await rt.Api.Get($"{path}?p.minPrice=0&{name}={value}", CommandsApi.Manager);
@@ -160,9 +165,9 @@ internal static class SqlQueryApiCases
         Assert.Contains("returns at most 2 rows.", capped.SingleError().GetProperty("message").GetString());
     }
 
-    internal static async Task ParameterErrorsOfASqlQueryUseThePFields(bool postgres)
+    internal static async Task ParameterErrorsOfASqlQueryUseThePFields(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         var unknown = await rt.Api.Get("/api/query/catalogue/BrandSummary?p.minPrice=1&p.maxPrice=2", CommandsApi.Manager);
         Assert.Equal(HttpStatusCode.BadRequest, unknown.Status);
         var e = unknown.SingleError();
@@ -180,9 +185,9 @@ internal static class SqlQueryApiCases
 
     // --- Rows ---
 
-    internal static async Task RowsHoldTheDeclaredKeysOnlyInColumnOrderOnBothEndpoints(bool postgres)
+    internal static async Task RowsHoldTheDeclaredKeysOnlyInColumnOrderOnBothEndpoints(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         await SqlReportData.Seed(rt.Api);
         foreach (var path in new[] { "/api/query/catalogue/BrandSummary?p.minPrice=0", "/api/list/catalogue/BrandSummaryReport?p.minPrice=0" })
         {
@@ -197,9 +202,9 @@ internal static class SqlQueryApiCases
         }
     }
 
-    internal static async Task TruncatedResultHoldsTheFirstMaxRowsRows(bool postgres)
+    internal static async Task TruncatedResultHoldsTheFirstMaxRowsRows(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         await SqlReportData.Seed(rt.Api); // 3 brands, BrandNames caps at 2
         var r = await rt.Api.Get("/api/query/catalogue/BrandNames", CommandsApi.Manager);
         Assert.Equal(2, r.Body.GetProperty("items").GetArrayLength());
@@ -209,9 +214,9 @@ internal static class SqlQueryApiCases
         Assert.False(one.Body.GetProperty("truncated").GetBoolean());
     }
 
-    internal static async Task ValueIsBoundNotInlined(bool postgres)
+    internal static async Task ValueIsBoundNotInlined(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         await SqlReportData.Seed(rt.Api);
         // A number parameter refuses the text before any SQL runs.
         var bad = await rt.Api.Get("/api/query/catalogue/BrandSummary?p.minPrice=" + Uri.EscapeDataString("0' OR '1'='1"), CommandsApi.Manager);
@@ -225,9 +230,9 @@ internal static class SqlQueryApiCases
         Assert.Equal(3, (await rt.Api.Get("/api/query/catalogue/BrandCount", CommandsApi.Manager)).Body.GetProperty("items")[0].GetProperty("brands").GetInt32());
     }
 
-    internal static async Task SoftDeletedRowsAreExcludedByTheDevelopersSql(bool postgres)
+    internal static async Task SoftDeletedRowsAreExcludedByTheDevelopersSql(bool postgres, bool sqlserver = false)
     {
-        using var rt = new Runtime(postgres, null);
+        using var rt = new Runtime(postgres, null, sqlserver);
         var ids = await SqlReportData.Seed(rt.Api);
         Assert.Equal(HttpStatusCode.NoContent, (await rt.Api.Delete("Product", ids["L-9"], CommandsApi.Admin)).Status);
         var r = await rt.Api.Get("/api/query/catalogue/BrandSummary?p.minPrice=0", CommandsApi.Manager);
@@ -242,14 +247,16 @@ internal static class SqlQueryApiCases
     /// is how the log words the database error: <c>(error code </c> on SQLite, <c>(SQLSTATE 22P02).</c> on PostgreSQL;
     /// <paramref name="wholeMessage"/> asserts the whole log line rather than its start, as the PostgreSQL test always did.</summary>
     internal static async Task ParameterizedDatabaseFailureLogsOnlyAValueFreeDiagnosticAndErrorCode(bool postgres, string databaseMessage,
-        bool wholeMessage)
+        bool wholeMessage, bool sqlserver = false)
     {
         // The statement casts the text parameter to an integer, so the database fails on it and could echo it.
         using var rt = new Runtime(postgres, folder => File.WriteAllText(
-            Path.Combine(folder, "features", "catalogue", postgres ? "BrandNames.postgresql.sql" : "BrandNames.sqlite.sql"),
-            postgres
-                ? "select cast(cast(@brand as integer) as text) as brand from catalogue_brand b\n"
-                : "select abs(-9223372036854775807 - 1) + length(@brand) as brand from catalogue_brand b\n"));
+            Path.Combine(folder, "features", "catalogue", sqlserver ? "BrandNames.sqlserver.sql" : postgres ? "BrandNames.postgresql.sql" : "BrandNames.sqlite.sql"),
+            sqlserver
+                ? "select cast(1 / (len(@brand) - len(@brand)) as varchar(10)) as brand from catalogue_brand b\n"
+                : postgres
+                    ? "select cast(cast(@brand as integer) as text) as brand from catalogue_brand b\n"
+                    : "select abs(-9223372036854775807 - 1) + length(@brand) as brand from catalogue_brand b\n"), sqlserver);
         await rt.Api.Create("Brand", new { name = "Example" });
         const string value = "private-report-value";
         var response = await rt.Api.Get("/api/query/catalogue/BrandNames?p.brand=" + value, CommandsApi.Manager);
@@ -262,9 +269,9 @@ internal static class SqlQueryApiCases
         Assert.DoesNotContain("overflow", message, StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static async Task NormalizedParameterConversionFailureDoesNotLogTheValue(bool postgres)
+    internal static async Task NormalizedParameterConversionFailureDoesNotLogTheValue(bool postgres, bool sqlserver = false)
     {
-        using var rt = Failing(postgres);
+        using var rt = Failing(postgres, sqlserver);
         var response = await rt.Api.Get("/api/query/catalogue/BrandSummary?p.minPrice=0987.651", CommandsApi.Manager);
         Assert.Equal("Query Catalogue.BrandSummary failed.", response.Error(HttpStatusCode.InternalServerError, "sqlQueryFailed"));
         var message = Assert.Single(rt.Logs.Messages, m => m.StartsWith("Sql query Catalogue.BrandSummary failed at column brand: ", StringComparison.Ordinal));
@@ -274,9 +281,9 @@ internal static class SqlQueryApiCases
     /// <summary>A failing statement is a 500 without the database message, which only the log carries.
     /// <paramref name="databaseMessage"/> is what that log line says: <c>overflow</c> on SQLite, <c>division by zero</c> on
     /// PostgreSQL.</summary>
-    internal static async Task DatabaseErrorIsA500WithoutItsMessageAndTheMessageIsLogged(bool postgres, string databaseMessage)
+    internal static async Task DatabaseErrorIsA500WithoutItsMessageAndTheMessageIsLogged(bool postgres, string databaseMessage, bool sqlserver = false)
     {
-        using var rt = Failing(postgres);
+        using var rt = Failing(postgres, sqlserver);
         await rt.Api.Create("Brand", new { name = CommandsApi.Unique("Overflow") });
         var r = await rt.Api.Get("/api/query/catalogue/BrandCount", CommandsApi.Manager);
         Assert.Equal("Query Catalogue.BrandCount failed.", r.Error(HttpStatusCode.InternalServerError, "sqlQueryFailed"));
@@ -286,9 +293,9 @@ internal static class SqlQueryApiCases
         Assert.Contains(databaseMessage, line, StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static async Task UnconvertibleValueIsA500AndTheLogNamesTheColumnButNotTheParameterValue(bool postgres)
+    internal static async Task UnconvertibleValueIsA500AndTheLogNamesTheColumnButNotTheParameterValue(bool postgres, bool sqlserver = false)
     {
-        using var rt = Failing(postgres);
+        using var rt = Failing(postgres, sqlserver);
         var r = await rt.Api.Get("/api/list/catalogue/BrandSummaryReport?p.minPrice=987.65", CommandsApi.Manager);
         Assert.Equal("Query Catalogue.BrandSummary failed.", r.Error(HttpStatusCode.InternalServerError, "sqlQueryFailed"));
         var line = Assert.Single(rt.Logs.Messages, m => m.StartsWith("Sql query Catalogue.BrandSummary failed at column brand: ", StringComparison.Ordinal));
@@ -296,9 +303,9 @@ internal static class SqlQueryApiCases
         Assert.DoesNotContain("987.65", rt.Logs.Messages.Where(m => m.Contains("Sql query", StringComparison.Ordinal)).Aggregate("", (a, b) => a + b), StringComparison.Ordinal);
     }
 
-    internal static async Task AFailedQueryLeavesTheRuntimeServing(bool postgres)
+    internal static async Task AFailedQueryLeavesTheRuntimeServing(bool postgres, bool sqlserver = false)
     {
-        using var rt = Failing(postgres);
+        using var rt = Failing(postgres, sqlserver);
         _ = await rt.Api.Get("/api/query/catalogue/BrandCount", CommandsApi.Manager);
         var r = await rt.Api.Get("/api/query/catalogue/BrandNames", CommandsApi.Manager);
         Assert.Equal(HttpStatusCode.OK, r.Status);

@@ -19,7 +19,7 @@ static class DatasourceRules
     /// <summary>The platformSchema names SQL Server reserves, besides every name starting with <c>db_</c>.</summary>
     static readonly string[] SqlServerReserved = ["sys", "guest", "information_schema"];
 
-    static readonly string[] AllowedKeys = ["dialect", "file", "connectionEnv", "platformSchema"];
+    static readonly string[] AllowedKeys = ["dialect", "file", "connectionEnv", "platformSchema", "readOnlyConnectionEnv"];
 
     public static string SupportedList => string.Join(", ", Shapes.Select(s => s.Dialect));
 
@@ -35,7 +35,7 @@ static class DatasourceRules
             ? root.Entries.Where(e => (e.Value as YMap)?["dialect"] is YScalar d && d.Value == dialect).Select(e => e.Key.Value).ToList()
             : [];
 
-    public static void Check(YamlFile? datasources, bool hasMappedEntity, List<Diagnostic> diags)
+    public static void Check(YamlFile? datasources, bool hasMappedEntity, bool hasSqlQuery, List<Diagnostic> diags)
     {
         if (datasources == null) return;   // missing file: KARU701 already reported
         if (datasources.Root is not YMap root)
@@ -73,7 +73,25 @@ static class DatasourceRules
                 diags.Add(Diagnostic.Error(key, Codes.MissingRequired,
                     $"a {shape.Dialect} data source needs '{shape.Key}'; add it to '{key.Value}', e.g. {shape.Example}"));
             CheckPlatformSchema(key, entry, shape.Dialect, hasMappedEntity, diags);
+            CheckReadOnlyLogin(key, entry, shape.Dialect, hasSqlQuery, diags);
         }
+    }
+
+    /// <summary>KARU704 for readOnlyConnectionEnv on sqlite or postgresql; KARU202 for a sqlserver data source without it when
+    /// the model has sql queries. Without sql queries the key is allowed and not needed.</summary>
+    static void CheckReadOnlyLogin(YScalar key, YMap entry, string dialect, bool hasSqlQuery, List<Diagnostic> diags)
+    {
+        var setting = entry.KeyOf("readOnlyConnectionEnv");
+        if (dialect != "sqlserver")
+        {
+            if (setting != null)
+                diags.Add(Diagnostic.Error(setting, Codes.KeyOfOtherDialect,
+                    $"'readOnlyConnectionEnv' belongs to a sqlserver data source; remove it from '{key.Value}'"));
+            return;
+        }
+        if (setting == null && hasSqlQuery)
+            diags.Add(Diagnostic.Error(key, Codes.MissingRequired,
+                $"a sqlserver data source needs 'readOnlyConnectionEnv' when the model has sql queries; add it to '{key.Value}', e.g. readOnlyConnectionEnv: KARU_SQLSERVER_READONLY"));
     }
 
     /// <summary>KARU725 (platformSchema on sqlite, a name the dialect reserves) and KARU726 (a postgresql data source without

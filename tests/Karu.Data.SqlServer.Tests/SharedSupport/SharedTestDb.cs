@@ -45,7 +45,7 @@ public sealed class TestDb : IDisposable
 
     private SqlServerProvider NewSqlServerProvider()
     {
-        var provider = new SqlServerProvider(_login.ConnectionString);
+        var provider = new SqlServerProvider(_login.ConnectionString, null, () => _login.Reader().ConnectionString);
         _providers.Add(provider);
         return provider;
     }

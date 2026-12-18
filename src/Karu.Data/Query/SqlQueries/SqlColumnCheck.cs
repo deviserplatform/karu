@@ -102,9 +102,12 @@ public static partial class SqlColumnCheck
     private static partial Regex PlainName();
 
     // Only the PostgreSQL error carries a position; Npgsql is referenced by name through the exception's property so that
-    // Karu.Data keeps no driver reference.
+    // Karu.Data keeps no driver reference. A SQL Server error carries the line itself (SqlException.LineNumber, read the same way):
+    // the file text is sent unchanged, so it is the file's line.
     private static int? LineOf(DbException ex, string text, SqlQueryDef query)
     {
+        if (ex.GetType().Name == "SqlException")
+            return ex.GetType().GetProperty("LineNumber")?.GetValue(ex) is int line && line >= 1 ? line : null;
         if (ex.GetType().Name != "PostgresException") return null;
         if (ex.GetType().GetProperty("Position")?.GetValue(ex) is not int position || position < 1) return null;
         return LineAtServerPosition(text, position, query.Params.Select(p => p.Name).ToHashSet(StringComparer.Ordinal));

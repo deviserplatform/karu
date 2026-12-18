@@ -33,19 +33,41 @@ public sealed class SqlServerTypeMapper : ITypeMapper
     public string ColumnDefinition(FieldDef field, string? table) => field.Type switch
     {
         FieldType.Id => IdType(field, table),
-        FieldType.Int => Constrain(field, "int"),
-        FieldType.Bool => Constrain(field, "bit"),
-        FieldType.Decimal => Constrain(field, string.Create(CultureInfo.InvariantCulture, $"decimal({field.Precision},{field.Scale})")),
-        FieldType.Ref => Constrain(field, ReferenceType(field.Target!.KeyType, field.Target.KeyMaxLength))
-            + $" {Named("fk", table, field.Column)}REFERENCES {Target(field.Target!)}",
-        FieldType.String => Constrain(field, field.Unique ? UniqueText(field.Max) : Text(field.Max)),
-        FieldType.Enum => Constrain(field, field.Unique ? UniqueText(null) : Text(null)),
-        FieldType.Date => Constrain(field, "date"),
-        FieldType.DateTime => Constrain(field, "datetimeoffset(3)"),
-        // Only parts reach storage (add-children-and-value-objects design D3).
-        FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
-        _ => throw new NotSupportedException(field.Type.ToString()),
+        FieldType.Ref => Constrain(field, StorageType(field))
+            + $" {Named("fk", table, field.Column)}REFERENCES {ForeignKeyTarget(field.Target!)}",
+        _ => Constrain(field, StorageType(field)),
     };
+
+    /// <summary>
+    /// The type of <paramref name="field"/> alone, collation included, with no nullability and no constraint: what
+    /// <c>ALTER COLUMN</c> and <c>ADD</c> state (add-sqlserver-migrations D2). A reference gets the type of its target key;
+    /// an id gets the type of its key.
+    /// </summary>
+    /// <exception cref="NotSupportedException">A value field, which is stored as its parts.</exception>
+    public static string StorageType(FieldDef field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return field.Type switch
+        {
+            FieldType.Id => field.KeyType switch
+            {
+                KeyType.Uuid => "uniqueidentifier",
+                KeyType.String => Text(Max(field)),
+                _ => "bigint",
+            },
+            FieldType.Int => "int",
+            FieldType.Bool => "bit",
+            FieldType.Decimal => string.Create(CultureInfo.InvariantCulture, $"decimal({field.Precision},{field.Scale})"),
+            FieldType.Ref => ReferenceType(field.Target!.KeyType, field.Target.KeyMaxLength),
+            FieldType.String => field.Unique ? UniqueText(field.Max) : Text(field.Max),
+            FieldType.Enum => field.Unique ? UniqueText(null) : Text(null),
+            FieldType.Date => "date",
+            FieldType.DateTime => "datetimeoffset(3)",
+            // Only parts reach storage (add-children-and-value-objects design D3).
+            FieldType.Value => throw new NotSupportedException("value fields are stored as their parts"),
+            _ => throw new NotSupportedException(field.Type.ToString()),
+        };
+    }
 
     /// <summary>The column type of a reference to a target of this key type (add-record-keys D5).</summary>
     public static string ReferenceType(KeyType key, int? max = null) => key switch
@@ -72,6 +94,14 @@ public sealed class SqlServerTypeMapper : ITypeMapper
     private static string UniqueText(decimal? max) =>
         max is { } n and > 0 and <= MaxSized ? Text(max) : Text(UniqueUnboundedLength);
 
+    /// <summary>Whether gaining or losing <c>unique</c> changes the column type of this text field: true for an enum and for a
+    /// string without a storable <c>max</c> (<c>nvarchar(max)</c> against <c>nvarchar(850)</c>).</summary>
+    internal static bool UniqueChangesType(FieldDef field)
+    {
+        var max = field.Type == FieldType.String ? field.Max : null;
+        return field.Type is FieldType.String or FieldType.Enum && Text(max) != UniqueText(max);
+    }
+
     /// <summary>The id column by key type (add-record-keys D5); an id that is not read-only is assigned.</summary>
     private static string IdType(FieldDef field, string? table)
     {
@@ -95,8 +125,9 @@ public sealed class SqlServerTypeMapper : ITypeMapper
     private static string Named(string prefix, string? table, string? column) =>
         table is null ? "" : "CONSTRAINT " + SqlIdentifiers.Quote(column is null ? $"{prefix}_{table}" : $"{prefix}_{table}_{column}") + " ";
 
-    /// <summary><c>"schema"."table" ("key")</c>; for a managed target exactly <c>"table" ("id")</c>.</summary>
-    private static string Target(ReferenceTarget t) =>
+    /// <summary><c>"schema"."table" ("key")</c>; for a managed target exactly <c>"table" ("id")</c>. The text after
+    /// <c>REFERENCES</c> in a column definition and in <c>ADD CONSTRAINT ... FOREIGN KEY</c>.</summary>
+    public static string ForeignKeyTarget(ReferenceTarget t) =>
         $"{SqlIdentifiers.Table(t.Schema, t.Table)} ({SqlIdentifiers.Quote(t.KeyColumn)})";
 
     private static string Constrain(FieldDef field, string type) => field.Required ? type + " NOT NULL" : type;

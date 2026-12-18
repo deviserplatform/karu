@@ -61,7 +61,7 @@ public static class ModelRules
         NotificationRules.Check(model, diags);
         NotificationBindingRules.Check(model, diags);
         RenameRules.CheckRegistries(model, diags);
-        DatasourceRules.Check(model.Datasources, HasMappedEntity(model), diags);
+        DatasourceRules.Check(model.Datasources, HasMappedEntity(model), HasSqlQuery(model), diags);
         UiRules.Check(model, diags);
         ScenarioRules.Check(model, diags);
         StorageRules.CheckFileNames(model, diags);
@@ -73,6 +73,11 @@ public static class ModelRules
     static bool HasMappedEntity(LoadedModel model) =>
         model.Storage.Count > 0 &&
         StorageEntries.Read(model, CommandRules.Symbols(model), []).Any(e => e.Entity != null && e.Mapped);
+
+    /// <summary>Whether any feature declares a <c>kind: sql</c> query (a query with a <c>sql</c> key), for KARU202 on a sqlserver data source.</summary>
+    static bool HasSqlQuery(LoadedModel model) =>
+        model.Features.Any(f => f.App?.Root is YMap root && root["queries"] is YMap queries &&
+            queries.Entries.Any(q => q.Value is YMap query && query["sql"] is YScalar));
 
     static void CheckFeature(string feature, YMap entities, SymbolTable symbols, FeatureSymbols symbol, IReadOnlyList<DialectLimits> limits,
         Dictionary<string, string> tables, List<Diagnostic> diags)

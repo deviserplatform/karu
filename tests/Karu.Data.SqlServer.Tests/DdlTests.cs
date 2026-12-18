@@ -171,17 +171,61 @@ public class DdlTests
         Assert.IsType<Karu.Data.SqlKata.SqlKataQueryCompiler>(p.QueryCompiler);
     }
 
-    /// <summary>Altering an existing table comes in a later release: the generator refuses with the text of design D5.</summary>
+    /// <summary>An altered table is rendered (add-sqlserver-migrations D2): the S2 refusal is gone, the text is the summary comment
+    /// and a batch per statement.</summary>
     [Fact]
-    public void Altering_a_table_throws_the_not_supported_text()
+    public void Altering_a_table_renders_text_instead_of_refusing()
     {
         var before = new EntityDef("catalogue", "Product", [Field("sku", FieldType.String, unique: true), Field("name", FieldType.String)]);
         var after = new EntityDef("catalogue", "Product", [Field("sku", FieldType.String, unique: true), Field("name", FieldType.String), Field("note", FieldType.String, required: false)]);
         var old = ModelSnapshot.From([before]);
         var alter = Assert.IsType<AlterTable>(AlterDiff.Compare(old.Tables[0], after, old).Alter);
         using var p = new SqlServerProvider(null);
-        var ex = Assert.Throws<NotSupportedException>(() => p.Ddl.Render(alter));
-        Assert.Equal("sqlserver: changing an existing table ('catalogue_product') is not supported yet; it comes in a later Karu release. No script was written.", ex.Message);
+        var sql = p.Ddl.Render(alter);
+        Assert.StartsWith("-- ", sql);
+        Assert.Equal("ALTER TABLE \"catalogue_product\" ADD \"note\" nvarchar(max) COLLATE Latin1_General_100_BIN2 NULL;\nGO", sql[(sql.IndexOf('\n') + 1)..]);
+    }
+
+    [Theory]
+    [InlineData(FieldType.Int, "int")]
+    [InlineData(FieldType.Bool, "bit")]
+    [InlineData(FieldType.String, "nvarchar(max) COLLATE Latin1_General_100_BIN2")]
+    [InlineData(FieldType.Enum, "nvarchar(max) COLLATE Latin1_General_100_BIN2")]
+    [InlineData(FieldType.Date, "date")]
+    [InlineData(FieldType.DateTime, "datetimeoffset(3)")]
+    [InlineData(FieldType.Decimal, "decimal(12,2)")]
+    public void Storage_type_is_the_type_alone_for_every_field_type(FieldType type, string expected)
+    {
+        Assert.Equal(expected, SqlServerTypeMapper.StorageType(Field("f", type, values: type == FieldType.Enum ? ["A", "B"] : null)));
+        Assert.Equal(expected, SqlServerTypeMapper.StorageType(Field("f", type, required: false, values: type == FieldType.Enum ? ["A", "B"] : null)));
+    }
+
+    [Fact]
+    public void Storage_type_of_text_follows_max_and_unique_and_of_a_reference_the_target_key()
+    {
+        Assert.Equal("nvarchar(32) COLLATE Latin1_General_100_BIN2", SqlServerTypeMapper.StorageType(Bounded("f", 32)));
+        Assert.Equal("nvarchar(850) COLLATE Latin1_General_100_BIN2", SqlServerTypeMapper.StorageType(Field("f", FieldType.String, unique: true)));
+        Assert.Equal("nvarchar(max) COLLATE Latin1_General_100_BIN2", SqlServerTypeMapper.StorageType(Bounded("f", 4001)));
+
+        FieldDef Ref(ReferenceTarget target) => new("r", FieldType.Ref, "r_id", new Label("r", "R"), required: true, target: target);
+        Assert.Equal("bigint", SqlServerTypeMapper.StorageType(Reference("Product", "brand", "Brand", required: true)));
+        Assert.Equal("uniqueidentifier", SqlServerTypeMapper.StorageType(Ref(new ReferenceTarget("C.T", "c_t", KeyType: KeyType.Uuid))));
+        Assert.Equal("nvarchar(40) COLLATE Latin1_General_100_BIN2",
+            SqlServerTypeMapper.StorageType(Ref(new ReferenceTarget("C.T", "c_t", KeyType: KeyType.String, KeyMaxLength: 40))));
+        Assert.Equal("nvarchar(450) COLLATE Latin1_General_100_BIN2",
+            SqlServerTypeMapper.StorageType(Ref(new ReferenceTarget("C.T", "c_t", KeyType: KeyType.String))));
+        Assert.Equal("bigint", SqlServerTypeMapper.StorageType(FieldDef.PlatformId));
+        Assert.Equal("datetimeoffset(3)", SqlServerTypeMapper.StorageType(FieldDef.PlatformDeletedAt));
+        Assert.Throws<NotSupportedException>(() => SqlServerTypeMapper.StorageType(
+            FieldDef.ForValue("billing", new Label("b", "B"), new ValueObjectDef("customers", "Address", [Bounded("line1", 20)]), true)));
+    }
+
+    [Fact]
+    public void Foreign_key_target_is_the_text_after_REFERENCES()
+    {
+        Assert.Equal("\"catalogue_brand\" (\"id\")", SqlServerTypeMapper.ForeignKeyTarget(new ReferenceTarget("Catalogue.Brand", "catalogue_brand")));
+        Assert.Equal("\"sales\".\"brands\" (\"brand_id\")",
+            SqlServerTypeMapper.ForeignKeyTarget(new ReferenceTarget("Sales.Brand", "brands", "sales", "brand_id", Mapped: true)));
     }
 
     [Fact]

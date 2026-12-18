@@ -96,8 +96,10 @@ public static class DataSources
     /// connection string is read from the declared <c>connectionEnv</c> variable; <paramref name="databaseOverride"/> is refused.
     /// </summary>
     /// <param name="env">Environment lookup; null reads the process environment.</param>
+    /// <param name="readOnlySession">Only the runtime passes it, when the model has sql queries. For a SQL Server data source it
+    /// also reads the <c>readOnlyConnectionEnv</c> variable and gives the provider a read-only login; other dialects ignore it.</param>
     public static DataSourceSelection Select(AppModel model, string modelRoot, string? name, string? databaseOverride,
-        Func<string, string?>? env = null)
+        Func<string, string?>? env = null, bool readOnlySession = false)
     {
         env ??= Environment.GetEnvironmentVariable;
         var selected = Nonempty(name) ?? Nonempty(env(SelectionVariable)) ?? DefaultName;
@@ -115,9 +117,9 @@ public static class DataSources
                 return new(new ActiveDataSource(def, new SqliteProvider(file), file), null);
             }
             case PostgreSqlProvider.DialectName:
-                return SelectServer(def, databaseOverride, env, (cs, schema) => new PostgreSqlProvider(cs, schema));
+                return SelectServer(def, databaseOverride, env, (cs, schema, _) => new PostgreSqlProvider(cs, schema));
             case SqlServerProvider.DialectName:
-                return SelectServer(def, databaseOverride, env, (cs, schema) => new SqlServerProvider(cs, schema));
+                return SelectServer(def, databaseOverride, env, (cs, schema, ro) => new SqlServerProvider(cs, schema, ro), readOnlySession);
             default:
                 return Fail(DataSourceErrorKind.UnsupportedDialect, UnsupportedDialectMessage(def.Dialect));
         }
@@ -126,7 +128,7 @@ public static class DataSources
     /// <summary>The postgresql and sqlserver data sources: the connection string comes from <c>connectionEnv</c>,
     /// <c>--database</c> is refused, and the driver's <see cref="ArgumentException"/> becomes InvalidConnectionString.</summary>
     private static DataSourceSelection SelectServer(DataSourceDef def, string? databaseOverride, Func<string, string?> env,
-        Func<string, string?, IDialectProvider> create)
+        Func<string, string?, string?, IDialectProvider> create, bool readOnlySession = false)
     {
         if (Nonempty(databaseOverride) is not null)
             return Fail(DataSourceErrorKind.DatabaseOptionNotSqlite,
@@ -135,14 +137,25 @@ public static class DataSources
         if (Nonempty(variable.Length == 0 ? null : env(variable)) is not { } connectionString)
             return Fail(DataSourceErrorKind.ConnectionVariableUnset,
                 $"environment variable {variable} for data source '{def.Name}' is not set");
+        string? readOnlyString = null;
+        var readOnlyVariable = def.ReadOnlyConnectionEnv ?? "";
+        if (readOnlySession)
+        {
+            if (Nonempty(readOnlyVariable.Length == 0 ? null : env(readOnlyVariable)) is not { } readOnlyValue)
+                return Fail(DataSourceErrorKind.ConnectionVariableUnset, readOnlyVariable.Length == 0
+                    ? $"data source '{def.Name}' does not declare readOnlyConnectionEnv"
+                    : $"environment variable {readOnlyVariable} for data source '{def.Name}' is not set");
+            readOnlyString = readOnlyValue;
+        }
         try
         {
-            return new(new ActiveDataSource(def, create(connectionString, def.PlatformSchema), null), null);
+            return new(new ActiveDataSource(def, create(connectionString, def.PlatformSchema, readOnlyString), null), null);
         }
-        catch (ArgumentException)
+        catch (ArgumentException e)
         {
+            var name = readOnlyString is not null && e.ParamName == "readOnlyConnectionString" ? readOnlyVariable : variable;
             return Fail(DataSourceErrorKind.InvalidConnectionString,
-                $"environment variable {variable} for data source '{def.Name}' does not hold a valid connection string");
+                $"environment variable {name} for data source '{def.Name}' does not hold a valid connection string");
         }
     }
 
