@@ -33,6 +33,9 @@ public sealed class SqlServerTestLogin : IDisposable
         Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } cs ? cs : null;
 
     private bool _disposed;
+    private readonly string _server;
+    private readonly List<ReaderLogin> _readers = [];
+    private ReaderLogin? _defaultReader;
 
     /// <param name="databaseSuffix">When set, the login lives in the database named like the test database plus this suffix (created
     /// on first use with <c>READ_COMMITTED_SNAPSHOT</c> and <c>ALLOW_SNAPSHOT_ISOLATION</c> on), not in the test database itself. The
@@ -48,6 +51,7 @@ public sealed class SqlServerTestLogin : IDisposable
             _admin = other;
         }
         else _admin = AdminFactory.Value;
+        _server = server;
         Name = "t_" + Guid.NewGuid().ToString("N");
         Password = RandomPassword();
         AdminOn(_admin, c =>
@@ -59,6 +63,47 @@ public sealed class SqlServerTestLogin : IDisposable
         });
         ConnectionString = SqlServerConnectionFactory.WithLogin(server, Name, Password);
     }
+
+    /// <summary>A second login for sql queries (design D4/D9/D10 of add-sqlserver-migrations): its user is in the role
+    /// <c>db_datareader</c> and nothing else, unless a test asks for more. Dropped with the owner; <see cref="Name"/> is
+    /// <c>r_</c> plus 32 hex digits.</summary>
+    public sealed class ReaderLogin(string name, string connectionString)
+    {
+        public string Name { get; } = name;
+
+        /// <summary>The server connection string with this login; never print it.</summary>
+        public string ConnectionString { get; } = connectionString;
+    }
+
+    /// <summary>
+    /// Creates a reader login: <c>CREATE LOGIN [r_...] WITH PASSWORD = ..., CHECK_POLICY = OFF</c>, <c>CREATE USER [r_...] FOR LOGIN
+    /// [r_...] WITH DEFAULT_SCHEMA = [&lt;schema&gt;]</c> and <c>ALTER ROLE db_datareader ADD MEMBER [r_...]</c>. The default schema
+    /// is the owner's (<see cref="Name"/>) unless <paramref name="defaultSchema"/> says otherwise. <paramref name="grantInsertOn"/>
+    /// (a table in the owner's schema, which must exist) adds <c>GRANT INSERT ON [&lt;owner&gt;].[&lt;table&gt;]</c>.
+    /// </summary>
+    public ReaderLogin CreateReader(string? grantInsertOn = null, string? defaultSchema = null)
+    {
+        var name = "r_" + Guid.NewGuid().ToString("N");
+        var password = RandomPassword();
+        var schema = defaultSchema ?? Name;
+        var reader = new ReaderLogin(name, SqlServerConnectionFactory.WithLogin(_server, name, password));
+        // Registered first, so a failure half way still drops what was created.
+        _readers.Add(reader);
+        AdminOn(_admin, c =>
+        {
+            c.Execute($"CREATE LOGIN [{name}] WITH PASSWORD = '{password}', CHECK_POLICY = OFF");
+            c.Execute($"CREATE USER [{name}] FOR LOGIN [{name}] WITH DEFAULT_SCHEMA = [{schema}]");
+            c.Execute($"ALTER ROLE db_datareader ADD MEMBER [{name}]");
+            if (grantInsertOn is not null) c.Execute($"GRANT INSERT ON [{Name}].[{grantInsertOn}] TO [{name}]");
+        });
+        return reader;
+    }
+
+    /// <summary>The reader of <see cref="CreateReader"/> without options, created on the first call.</summary>
+    public ReaderLogin Reader() => _defaultReader ??= CreateReader();
+
+    /// <summary>The default reader's login name, or null while no read-only session has asked for it.</summary>
+    public string? ReaderName => _defaultReader?.Name;
 
     /// <summary>The login, user and schema name, <c>t_</c> plus 32 hex digits.</summary>
     public string Name { get; }
@@ -142,12 +187,23 @@ public sealed class SqlServerTestLogin : IDisposable
         return RandomNumberGenerator.GetString(alphabet, 32) + "Aa1!";
     }
 
+    // Kills what is left of the login's sessions (a provider of the test was disposed first and its pools are clear), then drops it.
+    private static void DropLogin(DbConnection c, string name)
+    {
+        c.Execute(
+            "DECLARE @s nvarchar(max) = N''; " +
+            "SELECT @s += N'BEGIN TRY KILL ' + CAST(session_id AS nvarchar(10)) + N'; END TRY BEGIN CATCH IF ERROR_NUMBER() <> 6106 THROW; END CATCH;' FROM sys.dm_exec_sessions WHERE login_name = @n AND session_id <> @@SPID; " +
+            "IF @s <> N'' EXEC(@s);", new { n = name });
+        c.Execute($"IF USER_ID(N'{name}') IS NOT NULL DROP USER [{name}]; IF SUSER_ID(N'{name}') IS NOT NULL DROP LOGIN [{name}];");
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         AdminOn(_admin, c =>
         {
+            foreach (var reader in _readers) DropLogin(c, reader.Name);
             c.Execute(
                 "DECLARE @s nvarchar(max) = N''; " +
                 "SELECT @s += N'BEGIN TRY KILL ' + CAST(session_id AS nvarchar(10)) + N'; END TRY BEGIN CATCH IF ERROR_NUMBER() <> 6106 THROW; END CATCH;' FROM sys.dm_exec_sessions WHERE login_name = @n AND session_id <> @@SPID; " +

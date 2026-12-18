@@ -13,6 +13,15 @@ public sealed class SqlServerFactAttribute : FactAttribute
     }
 }
 
+/// <summary>A theory that needs a SQL Server; reported as skipped when <c>KARU_TEST_SQLSERVER</c> is unset or empty.</summary>
+public sealed class SqlServerTheoryAttribute : TheoryAttribute
+{
+    public SqlServerTheoryAttribute()
+    {
+        if (SqlServerLogin.ServerConnectionString is null) Skip = SqlServerLogin.SkipReason;
+    }
+}
+
 /// <summary>
 /// One SQL Server login, database user and schema <c>t_&lt;guid&gt;</c> in the database of <c>KARU_TEST_SQLSERVER</c> (the admin
 /// login, <c>sa</c> in development), for one runtime test (add-sqlserver-provider D16). The test runtime must have been
@@ -39,12 +48,50 @@ public sealed class SqlServerLogin : IDisposable
         Admin($"CREATE USER [{Name}] FOR LOGIN [{Name}] WITH DEFAULT_SCHEMA = [{Name}]");
         Admin($"CREATE SCHEMA [{Name}] AUTHORIZATION [{Name}]");
         Admin($"GRANT CREATE TABLE, CREATE VIEW, CREATE SCHEMA TO [{Name}]");
-        var builder = new DbConnectionStringBuilder { ConnectionString = server };
-        builder.Remove("Integrated Security");
-        builder["User ID"] = Name;
-        builder["Password"] = secret;
-        ConnectionString = builder.ConnectionString;
+        ConnectionString = WithLogin(Name, secret);
     }
+
+    /// <summary>A login for sql queries (design D12 of add-sqlserver-migrations): its user is in the role <c>db_datareader</c> and
+    /// nothing else, unless a test asks for more. Dropped with the owner, before the owner's objects.</summary>
+    public sealed class Reader(string name, string connectionString)
+    {
+        public string Name { get; } = name;
+
+        /// <summary>The server connection string with this login; never print it.</summary>
+        public string ConnectionString { get; } = connectionString;
+    }
+
+    private readonly List<Reader> _readers = [];
+
+    /// <summary>
+    /// Creates <c>r_&lt;32 hex&gt;</c>: <c>CREATE LOGIN ... CHECK_POLICY = OFF</c>, <c>CREATE USER ... WITH DEFAULT_SCHEMA</c> (this
+    /// login's schema unless <paramref name="defaultSchema"/> says otherwise) and <c>ALTER ROLE db_datareader ADD MEMBER</c>.
+    /// <paramref name="grantInsertOn"/> (a table of this schema, which must exist) adds <c>GRANT INSERT ON</c> it.
+    /// </summary>
+    public Reader CreateReader(string? grantInsertOn = null, string? defaultSchema = null)
+    {
+        var name = "r_" + Guid.NewGuid().ToString("N");
+        var secret = RandomNumberGenerator.GetString("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 32) + "Aa1!";
+        var reader = new Reader(name, WithLogin(name, secret));
+        _readers.Add(reader); // registered first, so a failure half way still drops what was created
+        Admin($"CREATE LOGIN [{name}] WITH PASSWORD = '{secret}', CHECK_POLICY = OFF");
+        Admin($"CREATE USER [{name}] FOR LOGIN [{name}] WITH DEFAULT_SCHEMA = [{defaultSchema ?? Name}]");
+        Admin($"ALTER ROLE db_datareader ADD MEMBER [{name}]");
+        if (grantInsertOn is not null) Admin($"GRANT INSERT ON [{Name}].[{grantInsertOn}] TO [{name}]");
+        return reader;
+    }
+
+    private static string WithLogin(string user, string password)
+    {
+        var builder = new DbConnectionStringBuilder { ConnectionString = ServerConnectionString ?? throw new InvalidOperationException(SkipReason) };
+        builder.Remove("Integrated Security");
+        builder["User ID"] = user;
+        builder["Password"] = password;
+        return builder.ConnectionString;
+    }
+
+    /// <summary>A connection string of the test server for a login that does not exist, holding <paramref name="password"/>; never print it.</summary>
+    public static string WithUnknownLogin(string password) => WithLogin("n_" + Guid.NewGuid().ToString("N"), password);
 
     /// <summary>The login, user and schema name.</summary>
     public string Name { get; }
@@ -90,6 +137,15 @@ public sealed class SqlServerLogin : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        // The readers go first: their sessions are killed, then their users and logins dropped.
+        foreach (var reader in _readers)
+        {
+            Admin(
+                "DECLARE @s nvarchar(max) = N''; " +
+                "SELECT @s += N'BEGIN TRY KILL ' + CAST(session_id AS nvarchar(10)) + N'; END TRY BEGIN CATCH IF ERROR_NUMBER() <> 6106 THROW; END CATCH;' FROM sys.dm_exec_sessions WHERE login_name = @n AND session_id <> @@SPID; " +
+                "IF @s <> N'' EXEC(@s);", reader.Name);
+            Admin($"IF USER_ID(N'{reader.Name}') IS NOT NULL DROP USER [{reader.Name}]; IF SUSER_ID(N'{reader.Name}') IS NOT NULL DROP LOGIN [{reader.Name}];");
+        }
         Admin(
             "DECLARE @s nvarchar(max) = N''; " +
             "SELECT @s += N'BEGIN TRY KILL ' + CAST(session_id AS nvarchar(10)) + N'; END TRY BEGIN CATCH IF ERROR_NUMBER() <> 6106 THROW; END CATCH;' FROM sys.dm_exec_sessions WHERE login_name = @n AND session_id <> @@SPID; " +

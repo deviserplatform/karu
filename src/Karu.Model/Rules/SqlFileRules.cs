@@ -50,9 +50,6 @@ static class SqlFileRules
         return map;
     }
 
-    /// <summary>The dialect SQL Server's data sources refuse with KARU727 instead of asking for a file.</summary>
-    const string NotYet = "sqlserver";
-
     static void CheckQuery(LoadedModel model, LoadedFeature feature, SymbolTable symbols, FeatureSymbols from, YScalar queryKey, YMap q,
         YScalar sqlKey, IReadOnlyList<string> declared, string[] supported, Dictionary<string, EntitySymbol> tables, List<Diagnostic> diags)
     {
@@ -67,11 +64,7 @@ static class SqlFileRules
         var named = new HashSet<EntitySymbol>();
         var anyFile = false;
 
-        foreach (var source in DatasourceRules.NamesOf(model.Datasources, NotYet))
-            diags.Add(Diagnostic.Error(queryKey, Codes.NotYetOnDialect,
-                $"sql query '{query}' cannot run on {NotYet} data source '{source}' yet: sql queries on SQL Server come in a later Karu release"));
-
-        foreach (var dialect in declared.Where(d => d != NotYet && supported.Contains(d)))
+        foreach (var dialect in declared.Where(supported.Contains))
         {
             var name = $"{sqlKey.Value}.{dialect}.sql";
             if (!feature.SqlFiles.TryGetValue(name, out var file))
@@ -85,7 +78,7 @@ static class SqlFileRules
                 continue;
             }
             anyFile = true;
-            CheckFile(file, name, query, paramKeys, readEntities, tables, named, diags);
+            CheckFile(file, name, dialect, query, paramKeys, readEntities, tables, named, diags);
         }
 
         if (anyFile)
@@ -97,12 +90,15 @@ static class SqlFileRules
 
     static string TableOf(EntitySymbol e) => Naming.Table(e.Feature.Folder, e.Name);
 
-    static void CheckFile(LoadedSqlFile file, string name, string query, List<YScalar> paramKeys, HashSet<EntitySymbol>? readEntities,
+    static void CheckFile(LoadedSqlFile file, string name, string dialect, string query, List<YScalar> paramKeys, HashSet<EntitySymbol>? readEntities,
         Dictionary<string, EntitySymbol> tables, HashSet<EntitySymbol> named, List<Diagnostic> diags)
     {
-        var scan = SqlText.Scan(file.Text);
+        var scan = SqlText.Scan(file.Text, sqlServer: dialect == "sqlserver");
         void Add(int line, int col, string message) =>
             diags.Add(new Diagnostic(file.Path, line, col, Severity.Error, Codes.SqlFile, message));
+
+        foreach (var go in scan.BatchSeparators)
+            Add(go.Line, go.Col, "a sql query file is sent to SQL Server as one batch; remove the GO line");
 
         if (scan.Statements.Count == 0)
             Add(1, 1, $"{name} holds no statement; a sql query is one select or with statement");

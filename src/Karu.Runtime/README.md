@@ -1329,9 +1329,51 @@ when the variable is unset.
 
 **Refused until later.** These stop at load or at `karu migrations add`, with a message that names the feature and says it
 comes in a later Karu release:
-- `kind: sql` queries and mapped entities (existing tables) on a `sqlserver` data source;
-- changing an existing table: `karu migrations add` prints `sqlserver: changing an existing table ('<table>') is not supported yet; it comes in a later Karu release. No script was written.`, exits 1 and writes nothing in any dialect folder. New tables are still written;
+- mapped entities (existing tables) on a `sqlserver` data source;
 - a unique string without `max` or with `max` above 850, a unique enum, a string id with `max` above 450, and a composite key above 900 bytes (SQL Server indexes hold at most 1,700 bytes, primary keys 900).
+
+**Changing tables.** `karu migrations add` writes a `sqlserver` script for a changed table like for the other dialects.
+Its statements are separated by `GO` lines, so each statement is its own batch. Before it changes a column, the script drops
+the indexes and foreign keys that name the column, and creates them again afterwards, so a change that SQL Server would
+refuse because of an index goes through. A script with a `karu_review` conversion is refused before anything runs, as
+on the other dialects.
+Limit: a change of `max` on its own writes no script, because the snapshot does not record `max` for a string that is not an
+id. The column keeps its old `nvarchar(n)`: a larger `max` lets the API accept values that the column refuses (SQL Server
+error 2628, answered as a 500), and a smaller one is checked by Karu only. Karu resizes the column only when the
+field's type or required flag changes in the same migration. To resize it by hand, run, as a login that owns the table
+(drop and create again any index that names the column first):
+`ALTER TABLE "catalogue_product" ALTER COLUMN "sku" nvarchar(200) COLLATE Latin1_General_100_BIN2 NOT NULL;`
+Always give the whole type, the collation and `NULL` or `NOT NULL`: without them SQL Server makes the column nullable and gives it
+the database's default collation.
+
+**sql queries.** A model with `kind: sql` queries on a `sqlserver` data source must name a second variable:
+`sqlserver: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION, readOnlyConnectionEnv: KARU_SQLSERVER_READ }`.
+Karu runs the queries with that login, in a transaction that it rolls back, and refuses to start when the login can write.
+Create it once, in the application's database, with the application's schema as its default schema
+(`<schema>` is the default schema of the application's login, `dbo` when unchanged):
+
+```sql
+CREATE LOGIN [karu_reader] WITH PASSWORD = '<a long random password>', CHECK_POLICY = ON;
+CREATE USER [karu_reader] FOR LOGIN [karu_reader] WITH DEFAULT_SCHEMA = [<schema>];
+ALTER ROLE db_datareader ADD MEMBER [karu_reader];
+```
+
+Give the user nothing more than `db_datareader`. At startup, after the migration check and before the column check, the
+runtime checks the login and stops with one message for the first problem it finds, in this order (exit 3, except for the unset variable, which is exit 2):
+- `readOnlyConnectionEnv` unset or empty: exit 2, `environment variable <VAR> for data source '<ds>' is not set`;
+- the login cannot connect: `... the login of readOnlyConnectionEnv cannot connect (SQL Server error <n>).`;
+- its default schema is not the one that holds the application's tables: the message gives the `ALTER USER [<user>] WITH DEFAULT_SCHEMA = [<schema>];` to run;
+- it holds any permission other than connect, select, references, showplan and the `VIEW ...` permissions, on the server (`sysadmin`), the database, a schema or a table: the message names the permission and what it is on (for example `INSERT on catalogue_brand`). Ownership, `ALTER`, `CONTROL`, `EXECUTE` and the `CREATE ...` permissions count as writing.
+
+The value of either variable is never logged or printed; the messages name the data source and the variable only. A statement that
+fails at run time is logged as `Database query failed (error code <n>).`, where `<n>` is SQL Server's error number (for example 8134,
+divide by zero). `karu migrate`, `karu migrations` and `karu db` never read `readOnlyConnectionEnv`. A model without sql queries needs no reader.
+A `.sqlserver.sql` file is sent as one batch: it must not contain `GO` lines, and its parameters are written `@name`.
+
+**Adding SQL Server to an application that already has migrations.** `karu migrations add` refuses when the dialect folders
+do not hold the same scripts. Delete the `migrations` folder, run `karu migrations add` to write every dialect again, and recreate
+each database of the application before `karu migrate`: the regenerated scripts do not match the journal of an existing
+database. To keep a database that holds data, leave the new data source out of `infra/datasources.yaml`.
 
 **Parameter limit.** SQL Server accepts at most 2,100 parameters in one statement; Karu allows 2,098 of them because
 the driver sends the statement and its parameter list as two more. A request that would bind more values (for example a
@@ -1344,6 +1386,7 @@ compares and sorts by code point, as on PostgreSQL's `C` collation, with these e
 - Trailing spaces do not count in an equality or unique check: `'a'` and `'a '` are the same value (SQL Server pads the shorter value).
 - Characters above U+FFFF (such as emoji) sort before the characters U+E000 to U+FFFF, because the column is UTF-16.
 - Values that differ only in trailing spaces tie in a sort; their order is not defined.
+- A migration that makes a column `unique` fails, and rolls back, when two live rows differ only in trailing spaces (`'a'` and `'a '`), which PostgreSQL accepts as different values.
 - A `uuid` column sorts in SQL Server's byte order (the last six bytes first), not in the textual order of SQLite and PostgreSQL.
 
 Sample API test setup distinguishes a single assignment decision (`TestSupport.Decide`)

@@ -36,7 +36,7 @@ public sealed record MultiScriptPlan(IReadOnlyList<DialectScript> Scripts, IRead
     public string? AlignmentMessage => Misaligned.Count == 0 ? null :
         "The migration folders of the declared dialects do not hold the same scripts; missing per dialect:\n" +
         string.Concat(Misaligned.Select(m => $"  {m}\n")) +
-        "Regenerate the migrations for all declared dialects (delete the migrations folder and run `karu migrations add`).";
+        "Regenerate the migrations for all declared dialects (delete the migrations folder and run `karu migrations add`), then recreate each database of this application and run `karu migrate`: the regenerated scripts do not match the journal of an existing database. To keep a database that holds data, remove the new data source from infra/datasources.yaml instead. If a script was deleted from one folder, restore it from version control.";
 }
 
 public static partial class ScriptWriter

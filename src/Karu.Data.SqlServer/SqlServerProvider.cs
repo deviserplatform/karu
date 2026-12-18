@@ -15,10 +15,21 @@ public sealed class SqlServerProvider : IDialectProvider, IDisposable
 
     private readonly SqlServerConnectionFactory _connections;
 
-    public SqlServerProvider(string? connectionString, string? platformSchema = null)
+    public SqlServerProvider(string? connectionString, string? platformSchema = null, string? readOnlyConnectionString = null)
+        : this(platformSchema, new SqlServerConnectionFactory(connectionString, readOnlyConnectionString))
+    {
+    }
+
+    /// <summary>Test support: the read-only connection string is asked for on the first read-only session or check (design D9, D12).</summary>
+    internal SqlServerProvider(string? connectionString, string? platformSchema, Func<string?> readOnlyConnectionString)
+        : this(platformSchema, new SqlServerConnectionFactory(connectionString, readOnlyConnectionString))
+    {
+    }
+
+    private SqlServerProvider(string? platformSchema, SqlServerConnectionFactory connections)
     {
         PlatformNames = platformSchema is null ? PlatformNames.Default : new PlatformNames(platformSchema);
-        _connections = new SqlServerConnectionFactory(connectionString);
+        _connections = connections;
         Journal = new SqlServerJournalSql(PlatformNames);
         PlatformSql = new SqlServerPlatformSql(PlatformNames);
         QueryCompiler = new SqlKataQueryCompiler(KataDialect.SqlServer, PlatformNames, Limits.MaxParameters);
@@ -92,6 +103,15 @@ public sealed class SqlServerProvider : IDialectProvider, IDisposable
             throw;
         }
     }
+
+    /// <summary>Design D9: a connection of the read-only login in a READ COMMITTED transaction that is rolled back on dispose.</summary>
+    /// <exception cref="InvalidOperationException">No read-only connection string was given.</exception>
+    public ReadOnlySession OpenReadOnlySession() => _connections.OpenReadOnly();
+
+    /// <summary>Design D10: the problems of the read-only login (it cannot connect, its default schema differs, it can write), or
+    /// empty. Without a read-only connection string the problem says so.</summary>
+    public IReadOnlyList<string> CheckReadOnlySession(string? dataSourceName = null) =>
+        SqlServerReadOnlyCheck.Check(_connections, dataSourceName);
 
     public IValueConverter Values { get; } = new SqlServerValueConverter();
     public ITypeMapper Types { get; }

@@ -105,3 +105,7 @@ The change `add-sqlserver-provider` implements this decision:
 * server tests for BIN2 collation (`sys.columns`), trailing spaces, the writer gate timeout and its release on
   rollback, a snapshot read that does not block, and no isolation leak on a pooled connection;
 * `karu migrate` refusing a database without snapshot isolation.
+
+## More Information
+
+* Amended 2026-12-17 with change add-sqlserver-migrations: sql queries on SQL Server run as a second login named by readOnlyConnectionEnv, checked at startup to hold no write permission, in a transaction that is rolled back (plan Q4).

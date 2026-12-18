@@ -301,43 +301,110 @@ public class SqlServerRuleTests
 
     // ---- 4.3 KARU727 ----
 
+    const string QueryApp = """
+        entities:
+          Product:
+            fields:
+              name: { type: string, required: true }
+        queries:
+          ProductNames:
+            sql: ProductNames
+            columns: { name: string }
+            reads: [Product]
+        permissions:
+          Product: { read: [Manager] }
+          ProductNames: [Manager]
+        """;
+
     [Fact]
-    public void A_sql_query_is_refused_at_the_query_with_no_KARU327()
+    public void A_sqlserver_data_source_without_the_read_only_login_is_KARU202_at_the_data_source()
     {
-        var diagnostics = ModelLoader.Load(Fixture("sqlserver-sql-query-refused")).Diagnostics;
+        var diagnostics = ModelLoader.Load(Fixture("sqlserver-sql-query-without-read-only-login")).Diagnostics;
         var d = Assert.Single(diagnostics);
-        Assert.Equal((Codes.NotYetOnDialect, Severity.Error, "features/catalogue/catalogue.app.yaml", 11, 3),
-            (d.Code, d.Severity, d.File, d.Line, d.Col));
-        Assert.Equal("sql query 'BrandSummary' cannot run on sqlserver data source 'sql' yet: sql queries on SQL Server come in a later Karu release", d.Message);
-        Assert.DoesNotContain(diagnostics, x => x.Code == Codes.SqlFile);
+        Assert.Equal((Codes.MissingRequired, Severity.Error, "infra/datasources.yaml", 2, 1), (d.Code, d.Severity, d.File, d.Line, d.Col));
+        Assert.Equal("a sqlserver data source needs 'readOnlyConnectionEnv' when the model has sql queries; add it to 'sql', e.g. readOnlyConnectionEnv: KARU_SQLSERVER_READONLY", d.Message);
     }
 
     [Fact]
-    public void A_sqlserver_sql_file_is_neither_required_nor_stray_nor_checked()
+    public void A_sqlserver_sql_file_and_the_read_only_login_load_clean()
     {
-        var diagnostics = ModelLoader.Load(Fixture("sqlserver-sql-query-with-file")).Diagnostics;
-        var d = Assert.Single(diagnostics);
-        Assert.Equal(Codes.NotYetOnDialect, d.Code);
-        Assert.DoesNotContain(diagnostics, x => x.Code is Codes.SqlFile or Codes.StrayFile);
+        Assert.Empty(ModelLoader.Load(Fixture("sqlserver-sql-query-with-file")).Diagnostics);
+        var result = MetamodelBuilder.Build(Fixture("sqlserver-sql-query-with-file"));
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal("KARU_SQLSERVER_READONLY", result.Model!.DataSources.Single(s => s.Name == "sql").ReadOnlyConnectionEnv);
+        Assert.Null(result.Model.DataSources.Single(s => s.Name == "default").ReadOnlyConnectionEnv);
     }
 
     [Fact]
-    public void Every_sqlserver_data_source_gets_its_own_KARU727()
+    public void Without_sql_queries_the_read_only_login_is_not_needed_and_allowed()
     {
-        var dir = Fixture("sqlserver-sql-query-refused");
-        var app = File.ReadAllText(Path.Combine(dir, "features/catalogue/catalogue.app.yaml"));
-        var ds = "default: { dialect: sqlite, file: data/shop.db }\nsql: { dialect: sqlserver, connectionEnv: KARU_A }\nsql2: { dialect: sqlserver, connectionEnv: KARU_B }\n";
-        var messages = EntityIdTests.WithFolder(app, null, root =>
+        Assert.Empty(ModelLoader.Load(Fixture("sqlserver-declared")).Diagnostics);
+        Assert.Empty(Load("entities: {}\n",
+            "default: { dialect: sqlite, file: data/shop.db }\nsql: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION, readOnlyConnectionEnv: KARU_SQLSERVER_READ }\n"));
+    }
+
+    [Fact]
+    public void The_read_only_login_on_postgresql_is_KARU704_at_the_key()
+    {
+        var d = Assert.Single(ModelLoader.Load(Fixture("postgresql-read-only-env")).Diagnostics);
+        Assert.Equal((Codes.KeyOfOtherDialect, Severity.Error, "infra/datasources.yaml", 2, 58), (d.Code, d.Severity, d.File, d.Line, d.Col));
+        Assert.Equal("'readOnlyConnectionEnv' belongs to a sqlserver data source; remove it from 'postgres'", d.Message);
+    }
+
+    [Fact]
+    public void The_read_only_login_on_sqlite_is_KARU704_and_a_malformed_name_is_a_schema_error()
+    {
+        var d = Single("entities: {}\n", "default: { dialect: sqlite, file: data/shop.db, readOnlyConnectionEnv: KARU_R }\n", Codes.KeyOfOtherDialect);
+        Assert.Equal("'readOnlyConnectionEnv' belongs to a sqlserver data source; remove it from 'default'", d.Message);
+        var bad = Load("entities: {}\n", "default: { dialect: sqlite, file: data/shop.db }\nsql: { dialect: sqlserver, connectionEnv: KARU_A, readOnlyConnectionEnv: lower }\n");
+        Assert.Contains(bad, x => x.Severity == Severity.Error && x.Line == 2);
+    }
+
+    [Fact]
+    public void Every_sqlserver_data_source_without_the_login_gets_its_own_KARU202()
+    {
+        var ds = "default: { dialect: sqlite, file: data/shop.db }\nsql: { dialect: sqlserver, connectionEnv: KARU_A }\n" +
+                 "sql2: { dialect: sqlserver, connectionEnv: KARU_B, readOnlyConnectionEnv: KARU_BR }\nsql3: { dialect: sqlserver, connectionEnv: KARU_C }\n";
+        var found = EntityIdTests.WithFolder(QueryApp + "\n", null, root =>
         {
-            File.Copy(Path.Combine(dir, "features/catalogue/BrandSummary.sqlite.sql"), Path.Combine(root, "features/catalogue/BrandSummary.sqlite.sql"));
-            File.Copy(Path.Combine(dir, "app.yaml"), Path.Combine(root, "app.yaml"), overwrite: true);
-            File.Copy(Path.Combine(dir, "infra/identity.yaml"), Path.Combine(root, "infra/identity.yaml"));
-            return ModelLoader.Load(root).Diagnostics.Where(x => x.Code == Codes.NotYetOnDialect).Select(x => x.Message).ToList();
-        }, feature: "catalogue", datasources: ds);
-        Assert.Equal(
-            ["sql query 'BrandSummary' cannot run on sqlserver data source 'sql' yet: sql queries on SQL Server come in a later Karu release",
-             "sql query 'BrandSummary' cannot run on sqlserver data source 'sql2' yet: sql queries on SQL Server come in a later Karu release"],
-            messages);
+            foreach (var d in new[] { "sqlite", "sqlserver" })
+                File.WriteAllText(Path.Combine(root, $"features/shop/ProductNames.{d}.sql"), "select name from shop_product");
+            return ModelLoader.Load(root).Diagnostics.Where(x => x.Code == Codes.MissingRequired).Select(x => x.Line).ToList();
+        }, datasources: ds);
+        Assert.Equal([2, 4], found);
+    }
+
+    [Fact]
+    public void A_missing_sqlserver_file_is_KARU327_naming_the_data_source()
+    {
+        var found = EntityIdTests.WithFolder(QueryApp + "\n", null, root =>
+        {
+            File.WriteAllText(Path.Combine(root, "features/shop/ProductNames.sqlite.sql"), "select name from shop_product");
+            return ModelLoader.Load(root).Diagnostics.Single(x => x.Code == Codes.SqlFile);
+        }, datasources: "default: { dialect: sqlite, file: data/shop.db }\nsql: { dialect: sqlserver, connectionEnv: KARU_A, readOnlyConnectionEnv: KARU_AR }\n");
+        Assert.Contains("features/shop/ProductNames.sqlserver.sql is missing for data source 'sql'", found.Message);
+    }
+
+    [Fact]
+    public void A_GO_line_in_a_sqlserver_file_is_KARU327_at_that_line()
+    {
+        var d = Assert.Single(ModelLoader.Load(Fixture("sqlserver-sql-file-go")).Diagnostics);
+        Assert.Equal((Codes.SqlFile, Severity.Error, "features/catalogue/BrandSummary.sqlserver.sql", 5, 1), (d.Code, d.Severity, d.File, d.Line, d.Col));
+        Assert.Equal("a sql query file is sent to SQL Server as one batch; remove the GO line", d.Message);
+    }
+
+    [Fact]
+    public void A_bracketed_table_name_in_a_sqlserver_file_is_checked_against_reads()
+    {
+        var found = EntityIdTests.WithFolder(QueryApp.Replace("entities:", "entities:\n  Brand:\n    fields:\n      name: { type: string }") + "\n", null, root =>
+        {
+            File.WriteAllText(Path.Combine(root, "features/shop/ProductNames.sqlite.sql"), "select name from shop_product");
+            File.WriteAllText(Path.Combine(root, "features/shop/ProductNames.sqlserver.sql"), "select p.name\nfrom [shop_product] p\njoin [shop_brand] b on 1 = 1");
+            return ModelLoader.Load(root).Diagnostics.Where(x => x.Code == Codes.SqlFile).ToList();
+        }, datasources: "default: { dialect: sqlite, file: data/shop.db }\nsql: { dialect: sqlserver, connectionEnv: KARU_A, readOnlyConnectionEnv: KARU_AR }\n");
+        var d = Assert.Single(found);
+        Assert.Equal(3, d.Line);
+        Assert.Contains("reads 'shop_brand' (entity 'Shop.Brand'), which reads of 'ProductNames' does not list", d.Message);
     }
 
     [Fact]

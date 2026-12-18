@@ -309,7 +309,7 @@ public static class Codes
     /// <summary>Warning: a postgresql data source without <c>platformSchema</c> in a model with a mapped entity, so the platform
     /// tables would be created next to the mapped tables.</summary>
     public const string PlatformSchemaMissing = "KARU726";
-    /// <summary>A feature a dialect does not run yet: a sql query or a mapped entity while a sqlserver data source is declared.</summary>
+    /// <summary>A feature a dialect does not run yet: a mapped entity while a sqlserver data source is declared (sql queries run on SQL Server).</summary>
     public const string NotYetOnDialect = "KARU727";
     /// <summary>A unique string, string id, composite key or unique enum whose index or key would exceed what a declared dialect
     /// stores (SQL Server: 1,700 bytes per index key, 900 per primary key).</summary>

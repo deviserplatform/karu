@@ -1,3 +1,4 @@
+using Dapper;
 using System.Data.Common;
 using Karu.Data.SqlServer;
 
@@ -17,6 +18,59 @@ public class SqlServerConnectionFactoryTests
         Assert.DoesNotContain("secret", ex.ToString());
         Assert.DoesNotContain("hunter2", ex.ToString());
         Assert.DoesNotContain("not-a-number", ex.ToString());
+    }
+
+    [Theory]
+    [InlineData("Server=localhost;Bogus Keyword=secret")]
+    [InlineData("Server=localhost;Password=secret;Connect Timeout=not-a-number")]
+    [InlineData("this is not a connection string")]
+    public void An_invalid_read_only_string_names_no_value(string readOnly)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new SqlServerConnectionFactory("Server=localhost", readOnly));
+        Assert.StartsWith("The SQL Server read-only connection string is not valid.", ex.Message);
+        Assert.Equal("readOnlyConnectionString", ex.ParamName);
+        Assert.DoesNotContain("secret", ex.ToString());
+        Assert.DoesNotContain("not-a-number", ex.ToString());
+        Assert.DoesNotContain("Bogus", ex.ToString());
+        var provider = Assert.Throws<ArgumentException>(() => new SqlServerProvider("Server=localhost", null, readOnly));
+        Assert.DoesNotContain("secret", provider.ToString());
+    }
+
+    [Fact]
+    public void A_lazy_read_only_string_is_not_asked_for_until_a_read_only_connection_is_needed_and_is_validated_then()
+    {
+        var asked = 0;
+        using var factory = new SqlServerConnectionFactory("Server=localhost", () => { asked++; return "Server=localhost;Bogus Keyword=secret"; });
+        Assert.Equal(0, asked);
+        var ex = Assert.Throws<ArgumentException>(() => factory.OpenReadOnly());
+        Assert.Equal("The SQL Server read-only connection string is not valid. (Parameter 'readOnlyConnectionString')", ex.Message);
+        Assert.DoesNotContain("secret", ex.ToString());
+        Assert.Equal(1, asked);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void No_read_only_string_throws_when_a_read_only_session_is_opened(string? readOnly)
+    {
+        using var factory = new SqlServerConnectionFactory("Server=localhost", readOnly);
+        Assert.Equal("no read-only connection string", Assert.Throws<InvalidOperationException>(() => factory.OpenReadOnly()).Message);
+        using var lazy = new SqlServerConnectionFactory("Server=localhost", () => readOnly);
+        Assert.Equal("no read-only connection string", Assert.Throws<InvalidOperationException>(() => lazy.OpenReadOnly()).Message);
+    }
+
+    [DbFact]
+    public void Disposing_the_provider_clears_the_pool_of_the_read_only_login_so_it_can_be_dropped()
+    {
+        using var login = new SqlServerTestLogin();
+        var reader = login.CreateReader();
+        var provider = new SqlServerProvider(login.ConnectionString, null, reader.ConnectionString);
+        using (var session = provider.OpenReadOnlySession()) Assert.Equal(System.Data.ConnectionState.Open, session.Connection.State);
+        provider.Dispose();
+        var open = 0;
+        SqlServerTestLogin.Admin(c => open = c.ExecuteScalar<int>("SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE login_name = @n", new { n = reader.Name }));
+        Assert.Equal(0, open);
     }
 
     [Theory]

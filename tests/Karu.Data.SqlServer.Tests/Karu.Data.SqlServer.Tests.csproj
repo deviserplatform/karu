@@ -24,12 +24,6 @@
 
   <ItemGroup>
     <Compile Include="..\shared\**\*.cs" Link="shared\%(RecursiveDir)%(Filename)%(Extension)" />
-    <!-- S3 add-sqlserver-migrations: .sql queries, read-only sessions and the query-parameter review. -->
-    <Compile Remove="..\shared\SqlColumnCheckTests.cs" /> <!-- S3 add-sqlserver-migrations -->
-    <Compile Remove="..\shared\SqlQueryKit.cs" /> <!-- S3 add-sqlserver-migrations -->
-    <Compile Remove="..\shared\SqlQueryServiceTests.cs" /> <!-- S3 add-sqlserver-migrations -->
-    <Compile Remove="..\shared\ReadOnlySessionTests.cs" /> <!-- S3 add-sqlserver-migrations -->
-    <Compile Remove="..\shared\QueryParameterParityReviewTests.cs" /> <!-- S3 add-sqlserver-migrations -->
     <Compile Remove="..\shared\MappedBehaviourScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
     <Compile Remove="..\shared\MappedGoldenSqlTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
     <Compile Remove="..\shared\MappedReadModelG5.cs" /> <!-- S4 add-sqlserver-existing-databases -->

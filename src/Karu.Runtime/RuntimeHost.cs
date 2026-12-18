@@ -53,7 +53,8 @@ public static class RuntimeHost
         if (webRoot is not null && !Directory.Exists(webRoot))
             throw new RuntimeStartupException(2, [$"Web root '{webRoot}' does not exist."]);
 
-        var selection = DataSources.Select(model, root, options.DataSource, options.Database, env);
+        var selection = DataSources.Select(model, root, options.DataSource, options.Database, env,
+            readOnlySession: model.SqlQueries.Any());
         if (selection.Active is not { } active)
             throw new RuntimeStartupException(2, [selection.Error!.Message]);
 
@@ -98,6 +99,9 @@ public static class RuntimeHost
             // columns compared with the declared ones; a difference is a model error found against the database (exit 2).
             if (model.SqlQueries.Any())
             {
+                // Design D10 (add-sqlserver-migrations): the login that runs sql queries must be one that can only read (exit 3).
+                var loginProblems = provider.CheckReadOnlySession(active.Name);
+                if (loginProblems.Count > 0) throw new RuntimeStartupException(3, [.. loginProblems]);
                 var columnProblems = SqlColumnCheck.Check(provider, model);
                 if (columnProblems.Count > 0) throw SqlColumnErrors(loaded, columnProblems);
             }
