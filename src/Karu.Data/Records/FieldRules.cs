@@ -198,7 +198,7 @@ public static class FieldRules
             case KeyType.Int:
             {
                 if (j.ValueKind != JsonValueKind.Number || !j.TryGetInt64(out var n)) return Type(f, "a whole number", errors);
-                var max = f.IntegerWidth >= 64 ? long.MaxValue : (1L << (f.IntegerWidth - 1)) - 1;
+                var max = f.IntegerRange.Max;
                 if (n >= 1 && n <= max) return n;
                 errors.Add(new(f.Name, "outOfRange", $"{label} must be between 1 and {max.ToString(Inv)}."));
                 return null;
@@ -257,9 +257,8 @@ public static class FieldRules
     /// declared type (always, for managed entities) are 64 bits wide and never refused here.</summary>
     private static bool WithinWidth(FieldDef f, long value, List<FieldError> errors)
     {
-        if (f.IntegerWidth >= 64) return true;
-        var max = (1L << (f.IntegerWidth - 1)) - 1;
-        var min = -max - 1;
+        var (min, max) = f.IntegerRange;
+        if (min == long.MinValue && max == long.MaxValue) return true;
         if (value >= min && value <= max) return true;
         errors.Add(new(f.Name, "outOfRange", $"{f.Label.Text} must be between {min.ToString(Inv)} and {max.ToString(Inv)}."));
         return false;

@@ -10,7 +10,7 @@ the tables of an existing database, without moving the tables of installs that d
 A `postgresql` or `sqlserver` data source in `infra/datasources.yaml` SHALL accept `platformSchema`, a name matching
 `^[a-z_][a-z0-9_]*$` of at most 63 bytes. KARU725 MUST refuse the key on a `sqlite` data source, a name starting with
 `pg_` on `postgresql`, and the names `sys`, `guest`, `information_schema` or a `db_` prefix on `sqlserver`. When the
-model has a mapped entity, a `postgresql` data source without `platformSchema` MUST get warning KARU726.
+model has a mapped entity, a `postgresql` or `sqlserver` data source without `platformSchema` MUST get warning KARU726.
 
 #### Scenario: Schema declared
 - **GIVEN** `postgres: { dialect: postgresql, connectionEnv: KARU_DB, platformSchema: karu }`
@@ -46,6 +46,11 @@ model has a mapped entity, a `postgresql` data source without `platformSchema` M
 - **GIVEN** `samples/legacy-orders`, whose postgresql data source sets `platformSchema: karu_platform`
 - **WHEN** `karu validate samples/legacy-orders` runs
 - **THEN** it reports no KARU726
+
+#### Scenario: Mapped model on SQL Server without a platform schema
+- **GIVEN** a model with a mapped entity and `sql: { dialect: sqlserver, connectionEnv: KARU_DB }`
+- **WHEN** `karu validate` runs
+- **THEN** it reports warning KARU726 at `sql` and exits 0
 
 ### Requirement: Platform names qualified by the schema
 Every statement that reads or writes a platform table, the platform journal `karu_platform_migrations` or the

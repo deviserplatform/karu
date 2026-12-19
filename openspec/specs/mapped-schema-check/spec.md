@@ -12,7 +12,7 @@ errors and warnings that name the entity, the table and the column. A model with
 schema and reports nothing.
 
 #### Scenario: Fixture matches the sample
-- **GIVEN** `samples/legacy-orders` and a database built by its fixture script, on SQLite or PostgreSQL
+- **GIVEN** `samples/legacy-orders` and a database built by its fixture script, on SQLite or PostgreSQL, or on SQL Server with the SQL Server form of the sample's storage file
 - **WHEN** the check runs
 - **THEN** it reports no errors
 
@@ -50,6 +50,16 @@ dialect differs from the column's native type. A column narrower than the model 
 - **GIVEN** a field `companyName` with `max: 60` mapped to a `varchar(40)` column
 - **WHEN** the check runs
 - **THEN** it reports a warning saying values longer than 40 characters cannot be stored
+
+#### Scenario: Declared type differs on SQL Server
+- **GIVEN** a storage file with `dialect: sqlserver` and `customerCode: { column: CustomerCode, type: nchar(8) }`, and `CustomerCode` of type `char(8)`
+- **WHEN** the check runs on SQL Server
+- **THEN** it reports an error saying the declared type is nchar(8) and the column is char(8)
+
+#### Scenario: SQL Server type families
+- **GIVEN** a storage file with `dialect: sqlserver` mapping an int field on `tinyint`, a decimal field on `money`, a bool field on `bit` and a string field on `nvarchar(max)`
+- **WHEN** the check runs on SQL Server
+- **THEN** it reports no error for these columns
 
 ### Requirement: PostgreSQL timestamps without time zone
 On PostgreSQL, a datetime field or timestamp soft-delete column on a `timestamp without time zone` column MUST declare
@@ -91,9 +101,14 @@ existing sequence, and `default` a column default or identity. A view's key is n
 - **THEN** it reports an error saying the database does not generate the key
 
 #### Scenario: Missing sequence
-- **GIVEN** `generate: { sequence: employee_seq }` and no such sequence on PostgreSQL
+- **GIVEN** `generate: { sequence: employee_seq }` and no such sequence on PostgreSQL or on SQL Server
 - **WHEN** the check runs
 - **THEN** it reports an error naming `employee_seq`
+
+#### Scenario: SQL Server identity
+- **GIVEN** `generate: identity` on a writable entity whose SQL Server key column is `int IDENTITY(1,1)`
+- **WHEN** the check runs
+- **THEN** it reports nothing about the key
 
 ### Requirement: Foreign keys of references
 For a reference between mapped entities, a database foreign key on its column that points at another table MUST be an
@@ -107,7 +122,7 @@ error, and a missing foreign key is a warning.
 ### Requirement: Unmapped columns, views and soft-delete columns
 An unmapped `NOT NULL` column without a default on a writable entity MUST be an error; other unmapped columns not in
 `ignore` are notes. A writable entity on a view is a warning. A soft-delete column MUST be datetime for `timestamp`
-and boolean (SQLite integer) for `flag`.
+and boolean (SQLite integer, SQL Server `bit`) for `flag`.
 
 #### Scenario: Required unmapped column
 - **GIVEN** a writable `Customer` and a `NOT NULL` column `Region` without a default that the mapping neither lists nor ignores
@@ -167,6 +182,11 @@ does, run the check, print one line per finding with its severity, and exit 1 on
 - **WHEN** `karu db verify` runs without a folder, or `karu db` runs with an unknown subcommand
 - **THEN** it exits 2 with the usage text
 
+#### Scenario: Verify a SQL Server data source
+- **GIVEN** `fixtures/sqlserver.sql` loaded into a test schema of the server `KARU_TEST_SQLSERVER` names, and a copy of `samples/legacy-orders` with a `sqlserver` data source and the SQL Server form of its storage file
+- **WHEN** `karu db verify <copy> --datasource sql` runs with the data source's variable set
+- **THEN** it exits 0 and prints `mapped tables match the model`
+
 ### Requirement: Connection secrets never printed
 The check, the verify command and the startup messages MUST NOT print a connection string or any part of it, including
 when the server cannot be reached.
@@ -178,8 +198,9 @@ when the server cannot be reached.
 
 ### Requirement: Key column types
 The check SHALL compare a mapped key column, and every reference column, with the key type: an int key needs an
-integer column, a uuid key a `uuid` column on PostgreSQL or a text column on SQLite, and a string key a text column
-(`text`, `varchar(n)` or `char(n)`) whose declared length, if any, is not shorter than `max`. A mismatch is an error;
+integer column, a uuid key a `uuid` column on PostgreSQL, a `uniqueidentifier`
+column on SQL Server or a text column on SQLite, and a string key a text column (`text`, `varchar(n)`, `nvarchar(n)`,
+`char(n)` or `nchar(n)`) whose declared length, if any, is not shorter than `max`. A mismatch is an error;
 a longer column is fine.
 
 #### Scenario: Uuid key on a text column on PostgreSQL
@@ -198,6 +219,46 @@ a longer column is fine.
 - **THEN** it reports an error naming the reference and the key type string
 
 #### Scenario: Fixture with uuid and string keys
-- **GIVEN** `samples/legacy-orders` on a database built from either fixture
+- **GIVEN** `samples/legacy-orders` on a database built from any of its three fixtures, on SQL Server with the SQL Server form of its storage file
 - **WHEN** `karu db verify` runs
 - **THEN** it reports no error for `Shipper` and `Territory`
+
+### Requirement: SQL Server date-time columns without a time zone
+On SQL Server, a datetime field or timestamp soft-delete column on a `datetime`, `datetime2` or `smalldatetime` column
+MUST declare that type (size optional) in a storage file with `dialect: sqlserver`; the check reports an error
+otherwise. A `datetimeoffset` column needs no declaration. `timestamp` on SQL Server means `rowversion`, not a date-time.
+
+#### Scenario: Undeclared datetime2 column
+- **GIVEN** `orderDate: OrderDate` without a `type` in a storage file with `dialect: sqlserver`, and `OrderDate` of type `datetime2(3)`
+- **WHEN** the check runs on SQL Server
+- **THEN** it reports an error saying `OrderDate` has no time zone and the mapping must declare `type: datetime2` in a storage file with `dialect: sqlserver`
+
+#### Scenario: Unchanged sample on SQL Server
+- **GIVEN** `samples/legacy-orders` as committed (`dialect: postgresql`) with a `sqlserver` data source, over `fixtures/sqlserver.sql`
+- **WHEN** the check runs on SQL Server
+- **THEN** it reports this error for `Orders.OrderDate`, `Orders.CancelledAt` and `order_details.removed_at`, and no other error
+
+#### Scenario: Declared timestamp on SQL Server
+- **GIVEN** `orderDate: { column: OrderDate, type: timestamp }` in a storage file with `dialect: sqlserver`, and `OrderDate` of type `datetime2(3)`
+- **WHEN** the check runs on SQL Server
+- **THEN** it reports an error saying the declared type is timestamp and the column is datetime2(3)
+
+### Requirement: Generated columns
+A column the database generates (a SQL Server `rowversion` or computed column) MUST NOT be mapped to a field, owner,
+key or soft-delete column of a writable entity; the check reports an error naming the column. A read-only entity may
+map it. An unmapped generated column MUST NOT be reported as required, and Karu MUST never write one.
+
+#### Scenario: Writable field on a computed column
+- **GIVEN** a writable entity whose field `total` is mapped to a computed column `Total`
+- **WHEN** the check runs on SQL Server
+- **THEN** it reports an error saying `Total` is generated by the database and cannot be written
+
+#### Scenario: Read-only entity on a computed column
+- **GIVEN** the same mapping on an entity with `readOnly: true`
+- **WHEN** the check runs and a client reads the record
+- **THEN** the check reports nothing about `Total` and the record holds the computed value
+
+#### Scenario: Unmapped rowversion column
+- **GIVEN** a writable entity on a table with a `NOT NULL` `rowversion` column `Version` that the mapping neither lists nor ignores
+- **WHEN** the check runs and a client creates a record
+- **THEN** the check reports no error about `Version`, and the create succeeds

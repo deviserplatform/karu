@@ -16,6 +16,7 @@ public sealed class DbImportFixtureTests : IDisposable
 {
     private const string PgVariable = "KARU_IMPORT_PG";
     private const string TestSchema = "TEST_SCHEMA";
+    private const string SqlServerVariable = "KARU_IMPORT_SS";
 
     private const string StarterApp = "schemaVersion: 1\nname: x\nfeatures: []\n";
 
@@ -29,6 +30,7 @@ public sealed class DbImportFixtureTests : IDisposable
 
     private readonly string _tmp = Path.Combine(Path.GetTempPath(), "karu-cli-dbimportfix-" + Guid.NewGuid().ToString("N"));
     private readonly string? _selection = Environment.GetEnvironmentVariable("KARU_DATASOURCE");
+    private readonly string? _sqlServer = Environment.GetEnvironmentVariable(SqlServerVariable);
 
     public DbImportFixtureTests()
     {
@@ -39,6 +41,7 @@ public sealed class DbImportFixtureTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("KARU_DATASOURCE", _selection);
+        Environment.SetEnvironmentVariable(SqlServerVariable, _sqlServer);
         try { Directory.Delete(_tmp, true); } catch (IOException) { }
     }
 
@@ -129,8 +132,10 @@ public sealed class DbImportFixtureTests : IDisposable
         Assert.True(fmt.Code == 0, fmt.Out + fmt.Err);
     }
 
-    private static void AssertGolden(string dialect, string file, string actual) =>
+    private static void AssertGolden(string dialect, string file, string actual)
+    {
         Assert.Equal(Golden(dialect, file), actual);
+    }
 
     // ---- 4.1 SQLite ----
 
@@ -477,6 +482,160 @@ public sealed class DbImportFixtureTests : IDisposable
         "order_items: delete Hard -> Disabled",
         "product_sales.product_id: Id unique -> Id unique <bigint>",
         "product_sales.product_name: String[40] -> String?[40]",
+        "product_sales.units_sold: Int -> Int?",
+        "product_sales: id type - -> bigint",
+        "products.product_id: Id unique -> Id unique <bigint>",
+        "products.unit_price: Decimal(10,2) -> Decimal?(10,2)",
+        "products.discontinued: Bool -> Bool?",
+        "products.is_deleted: (not a field) -> Bool?",
+        "products: softDelete Flag -> None",
+        "products: id type - -> bigint",
+        "products: delete Soft -> Disabled",
+        "shippers: delete Hard -> Disabled",
+        "territories: delete Hard -> Disabled"
+    ];
+
+    // ---- SQL Server (add-sqlserver-existing-databases 7.2) ----
+
+    private const string SqlServerDataSources = "default: { dialect: sqlserver, connectionEnv: KARU_IMPORT_SS }\n";
+
+    private (string Root, SqlServerCliLogin Login) LoadedSqlServer(string name = "starter-ss")
+    {
+        var login = new SqlServerCliLogin();
+        try
+        {
+            login.Load(Sample("fixtures/sqlserver.sql"));
+            var root = Path.Combine(_tmp, name);
+            Directory.CreateDirectory(Path.Combine(root, "infra"));
+            File.WriteAllText(Path.Combine(root, "app.yaml"), StarterApp);
+            File.WriteAllText(Path.Combine(root, "infra", "datasources.yaml"), SqlServerDataSources);
+            return (root, login);
+        }
+        catch
+        {
+            login.Dispose();
+            throw;
+        }
+    }
+
+    private static Func<string, string?> SqlServerEnv(SqlServerCliLogin login) =>
+        k => k == SqlServerVariable ? login.ConnectionString : null;
+
+    private static string Unlogin(string text, SqlServerCliLogin login) => text.Replace(login.Name, TestSchema, StringComparison.Ordinal);
+
+    [SqlServerCliFact]
+    public void Sqlserver_fixture_round_trip_equals_the_goldens_and_verify_is_clean()
+    {
+        var (root, login) = LoadedSqlServer();
+        using var _ = login;
+        var env = SqlServerEnv(login);
+        var r = Cli(env, ImportArgs(root, "default", "--schema", login.Name));
+        Assert.True(r.Code == 0, Unlogin(r.Out + r.Err, login));
+        Assert.Equal("", r.Err);
+        Assert.DoesNotContain(login.ConnectionString, r.Out);
+
+        AssertGolden("sqlserver", "diagnostics.txt", Unlogin(DiagnosticsOf(r.Out), login) + "\n");
+        AssertGolden("sqlserver", "sales.app.yaml", Unlogin(Read(root, "features/sales/sales.app.yaml"), login));
+        AssertGolden("sqlserver", "sales.storage.yaml", Unlogin(Read(root, "infra/storage/sales.yaml"), login));
+        AssertGolden("sqlserver", "app.yaml", Unlogin(Read(root, "app.yaml"), login));
+        AssertGolden("sqlserver", "datasources.yaml", Unlogin(Read(root, "infra/datasources.yaml"), login));
+        Assert.Contains("default: { dialect: sqlserver, connectionEnv: KARU_IMPORT_SS, platformSchema: karu_platform }",
+            Read(root, "infra/datasources.yaml"));
+        Assert.EndsWith("wrote features/sales/sales.app.yaml\nwrote infra/storage/sales.yaml\nwrote app.yaml\n" +
+            "wrote infra/datasources.yaml\nimported 10 of 10 tables and views into feature sales\n", r.Out);
+
+        AssertFixedPoint(root);
+        var verify = Cli(env, "db", "verify", root, "--datasource", "default");
+        Assert.True(verify.Code == 0, Unlogin(verify.Out + verify.Err, login));
+        Assert.DoesNotContain(verify.Out.Split('\n'), l => l.StartsWith("error ", StringComparison.Ordinal));
+        Assert.Contains("mapped tables match the model", verify.Out);
+        Assert.DoesNotContain(login.ConnectionString, verify.Out + verify.Err);
+    }
+
+    [SqlServerCliFact]
+    public void Sqlserver_fixture_imported_twice_is_byte_identical()
+    {
+        var (first, login) = LoadedSqlServer();
+        using var _ = login;
+        var second = Path.Combine(_tmp, "second-ss");
+        Directory.CreateDirectory(Path.Combine(second, "infra"));
+        File.WriteAllText(Path.Combine(second, "app.yaml"), StarterApp);
+        File.WriteAllText(Path.Combine(second, "infra", "datasources.yaml"), SqlServerDataSources);
+        var env = SqlServerEnv(login);
+        var a = Cli(env, ImportArgs(first, "default", "--schema", login.Name));
+        var b = Cli(env, ImportArgs(second, "default", "--schema", login.Name));
+        Assert.Equal(0, a.Code);
+        Assert.Equal(0, b.Code);
+        Assert.Equal(Fingerprint(first), Fingerprint(second));
+        AssertFixedPoint(first);
+    }
+
+    [SqlServerCliFact]
+    public void Sqlserver_fixture_physical_types_follow_the_spec_scenarios()
+    {
+        var (root, login) = LoadedSqlServer();
+        using var _ = login;
+        Assert.Equal(0, Cli(SqlServerEnv(login), ImportArgs(root, "default", "--schema", login.Name)).Code);
+        var storage = Unlogin(Read(root, "infra/storage/sales.yaml"), login);
+        Assert.Contains("dialect: sqlserver", storage);
+        Assert.Contains("id: { column: OrderID, generate: identity, type: int }", storage);                // Identity key
+        Assert.Contains("orderDate: { column: OrderDate, type: datetime2(3) }", storage);                  // Datetime2 without time zone
+        Assert.Contains("cancelledAt: { column: CancelledAt, type: datetime2(3) }", storage);
+        Assert.Contains("category: { column: category_id, type: smallint }", storage);                     // Reference column type
+        Assert.Contains("customerCode: { column: CustomerCode, type: char(8) }", storage);                 // Fixed-length code
+        Assert.DoesNotContain("type: timestamp", storage);
+        var view = storage[storage.IndexOf("  ProductSales:", StringComparison.Ordinal)..];
+        Assert.Contains("id: { column: product_id, type: bigint }", view);
+        Assert.Contains("readOnly: true", view);
+    }
+
+    [SqlServerCliFact]
+    public void Sqlserver_import_matches_the_sample_apart_from_the_known_differences()
+    {
+        var (root, login) = LoadedSqlServer();
+        using var _ = login;
+        Assert.Equal(0, Cli(SqlServerEnv(login), ImportArgs(root, "default", "--schema", login.Name)).Code);
+        var sample = Load(DbVerifyCommandTests.SamplePath());
+        var imported = Load(root);
+        Assert.Equal(sample.Entities.Count(), imported.Entities.Count());
+        Assert.All(imported.Entities, e => Assert.Equal(login.Name, e.Schema));
+        Assert.Equal(SqlServerDifferences, Differences(sample, imported));
+        AssertNamedDifferences(sample, imported);
+        var price = EntityOn(imported, "products").Field("unitPrice")!;
+        Assert.Equal((FieldType.Decimal, 10, 2), (price.Type, price.Precision, price.Scale));
+    }
+
+    // The sample is compared in its committed form (dialect: postgresql, `type: timestamp`). As on PostgreSQL, a key, reference and
+    // date-time column carries its physical type in the import (int, bigint, datetime2(3)); the sample names none but smallint.
+    // char(8) and the NOT NULL view columns agree with the sample. Unlike PostgreSQL, product_sales.units_sold is int (SUM of
+    // smallint, COALESCE) and so raises no 32-bit warning, and product_sales.product_name stays required.
+    private static readonly List<string> SqlServerDifferences =
+    [
+        "Customers.CustomerID: Id unique -> Id unique <int>",
+        "Customers.RowVersion: (not a field) -> Int?",
+        "Customers: id type - -> int",
+        "Orders.OrderID: Id unique -> Id unique <int>",
+        "Orders.CustomerID: Ref -> Ref <int>",
+        "Orders.EmployeeID: Ref? -> Ref? <int>",
+        "Orders.OrderDate: DateTime <timestamp> -> DateTime <datetime2(3)>",
+        "Orders.CancelledAt: (not a field) -> DateTime? <datetime2(3)>",
+        "Orders: softDelete Timestamp -> None",
+        "Orders: id type - -> int",
+        "Orders: delete Soft -> Disabled",
+        "employees.employee_id: Id unique -> Id unique <int>",
+        "employees: readOnly True -> False",
+        "employees: id type - -> int",
+        "order_details.order_id: Ref -> Ref <int>",
+        "order_details.product_id: Ref -> Ref <bigint>",
+        "order_details.removed_at: (not a field) -> DateTime? <datetime2(3)>",
+        "order_details: softDelete Timestamp -> None",
+        "order_details: delete Soft -> Disabled",
+        "order_items.order_item_id: Id unique -> Id unique <int>",
+        "order_items.order_id: Ref -> Ref <int>",
+        "order_items.product_id: Ref -> Ref <bigint>",
+        "order_items: id type - -> int",
+        "order_items: delete Hard -> Disabled",
+        "product_sales.product_id: Id unique -> Id unique <bigint>",
         "product_sales.units_sold: Int -> Int?",
         "product_sales: id type - -> bigint",
         "products.product_id: Id unique -> Id unique <bigint>",

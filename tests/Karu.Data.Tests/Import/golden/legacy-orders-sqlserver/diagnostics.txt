@@ -1,0 +1,1 @@
+warning: product_sales.product_id: view is read-only; column 'product_id' is its id, confirm that it identifies one row

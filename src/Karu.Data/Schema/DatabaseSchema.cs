@@ -18,7 +18,7 @@ public enum TypeFamily
 
 /// <summary>The tables, views and sequences read from a live database.</summary>
 /// <param name="Tables">Tables and views, ordered by schema then name.</param>
-/// <param name="Sequences">PostgreSQL sequences of the requested schemas; empty on SQLite.</param>
+/// <param name="Sequences">Sequences of the requested schemas (PostgreSQL, SQL Server); empty on SQLite.</param>
 public sealed record DatabaseSchema(IReadOnlyList<SchemaTable> Tables, IReadOnlyList<SchemaSequence>? Sequences = null)
 {
     public IReadOnlyList<SchemaSequence> Sequences { get; init; } = Sequences ?? [];
@@ -44,6 +44,7 @@ public sealed record SchemaTable(
 /// <param name="Default">The default expression text, or null.</param>
 /// <param name="IsIdentity">A PostgreSQL identity or serial column, or a SQLite <c>INTEGER PRIMARY KEY</c>.</param>
 /// <param name="Collation">The explicit collation of the column, or null.</param>
+/// <param name="IsGenerated">The database computes the value: a SQL Server computed column or rowversion; false elsewhere.</param>
 public sealed record SchemaColumn(
     string Name,
     string NativeType,
@@ -54,7 +55,8 @@ public sealed record SchemaColumn(
     bool Nullable,
     string? Default,
     bool IsIdentity,
-    string? Collation);
+    string? Collation,
+    bool IsGenerated = false);
 
 /// <param name="Name">The constraint name; null where the database does not keep one (SQLite).</param>
 public sealed record SchemaForeignKey(

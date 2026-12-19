@@ -228,17 +228,6 @@ public class DdlTests
             SqlServerTypeMapper.ForeignKeyTarget(new ReferenceTarget("Sales.Brand", "brands", "sales", "brand_id", Mapped: true)));
     }
 
-    [Fact]
-    public void A_mapped_entity_cannot_be_created_until_a_later_release()
-    {
-        var storage = new EntityStorage(StorageMode.Mapped, null, KeyGeneration.Identity, null, SoftDeleteDef.None, DeleteMode.Hard, false, [], null);
-        var mapped = new EntityDef("sales", "Category",
-            [new FieldDef("name", FieldType.String, "name", new Label("name", "name"), required: true, mapped: true)],
-            storage: storage, table: "categories", id: FieldDef.ForMappedId("category_id", "smallint"));
-        using var p = new SqlServerProvider(null);
-        Assert.Throws<NotSupportedException>(() => p.Ddl.Render(new CreateTable(mapped)));
-    }
-
     /// <summary>A managed composite-keyed entity (OrderLine, key: [order, product]): the generated CREATE TABLE carries a
     /// composite named primary key so duplicate keys are rejected by the database.</summary>
     internal static EntityDef ManagedOrderLine()

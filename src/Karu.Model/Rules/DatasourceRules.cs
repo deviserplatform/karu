@@ -94,7 +94,7 @@ static class DatasourceRules
                 $"a sqlserver data source needs 'readOnlyConnectionEnv' when the model has sql queries; add it to '{key.Value}', e.g. readOnlyConnectionEnv: KARU_SQLSERVER_READONLY"));
     }
 
-    /// <summary>KARU725 (platformSchema on sqlite, a name the dialect reserves) and KARU726 (a postgresql data source without
+    /// <summary>KARU725 (platformSchema on sqlite, a name the dialect reserves) and KARU726 (a postgresql or sqlserver data source without
     /// platformSchema in a mapped model).</summary>
     static void CheckPlatformSchema(YScalar key, YMap entry, string dialect, bool hasMappedEntity, List<Diagnostic> diags)
     {
@@ -108,8 +108,7 @@ static class DatasourceRules
         }
         if (setting == null)
         {
-            // Mapped entities are refused on sqlserver (KARU727), so the warning is PostgreSQL's alone.
-            if (hasMappedEntity && dialect == "postgresql")
+            if (hasMappedEntity && dialect is "postgresql" or "sqlserver")
                 diags.Add(Diagnostic.Warning(key, Codes.PlatformSchemaMissing,
                     "platform tables will be created in the connection's current schema, next to the mapped tables; set platformSchema, e.g. platformSchema: karu"));
             return;

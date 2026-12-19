@@ -192,4 +192,45 @@ public sealed class MappedStartupTests
             Dapper.SqlMapper.Execute(c, $"DROP SCHEMA IF EXISTS \"{platform}\" CASCADE");
         }
     }
+
+    /// <summary>mapped-schema-check "Unchanged sample on SQL Server" at startup (add-sqlserver-existing-databases 7.4): the sample as
+    /// committed (<c>dialect: postgresql</c>) next to a <c>sqlserver</c> data source refuses to start, naming the three columns.</summary>
+    [SqlServerFact]
+    public void The_unchanged_sample_on_sql_server_exits_3_naming_the_three_date_time_columns()
+    {
+        using var copy = new SqlServerLegacyCopy(storageForm: false);
+        var ex = Assert.Throws<RuntimeStartupException>(() => RuntimeHost.Build(new RuntimeOptions(copy.Root, DataSource: SqlServerLegacyCopy.DataSource),
+            TestSupport.Development("--urls", "http://127.0.0.1:0"), null, copy.Env));
+        Assert.True(ex.ExitCode == 3, $"exit {ex.ExitCode}: {ex.Message}");
+        var errors = ex.Messages.Where(m => m.StartsWith("error ", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
+        const string tail = " and has no time zone; the mapping must declare `type: datetime2` in a storage file with `dialect: sqlserver`";
+        Assert.Equal(new[]
+        {
+            "error Sales.Order Orders.OrderDate: Sales.Order: OrderDate of Orders is datetime2(3)" + tail,
+            "error Sales.Order Orders.CancelledAt: Sales.Order: CancelledAt of Orders is datetime2(3)" + tail,
+            "error Sales.OrderDetail order_details.removed_at: Sales.OrderDetail: removed_at of order_details is datetime2(3)" + tail,
+        }.Order(StringComparer.Ordinal), errors);
+        Assert.DoesNotContain(copy.Login.ConnectionString, string.Join('\n', ex.Messages) + ex.Message);
+        Assert.False(Directory.Exists(Path.Combine(copy.Root, "migrations")));
+    }
+
+    [SqlServerFact]
+    public async Task The_sample_with_the_sql_server_storage_form_starts_on_a_sql_server_data_source()
+    {
+        using var copy = new SqlServerLegacyCopy();
+        var logs = new CapturingLoggerProvider();
+        await using var app = RuntimeHost.Build(new RuntimeOptions(copy.Root, DataSource: SqlServerLegacyCopy.DataSource),
+            TestSupport.Development("--urls", "http://127.0.0.1:0"), b => b.AddProvider(logs), copy.Env);
+        await app.StartAsync();
+        try
+        {
+            using var metadata = await Get(app, "/api/metadata", logs);
+            Assert.DoesNotContain(logs.Messages, m => m.StartsWith("error ", StringComparison.Ordinal));
+            Assert.False(Directory.Exists(Path.Combine(copy.Root, "migrations")));
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
 }

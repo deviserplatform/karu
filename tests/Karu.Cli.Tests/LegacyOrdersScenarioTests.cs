@@ -35,4 +35,48 @@ public sealed class LegacyOrdersScenarioTests
         Assert.False(Directory.Exists(Path.Combine(sample, "migrations")));
         Assert.False(Directory.Exists(Path.Combine(sample, "data")) && Directory.GetFiles(Path.Combine(sample, "data"), "scenario*").Length > 0);
     }
+
+    static void CopyDir(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+
+    /// <summary>scenario-tests "Storage file for SQL Server" (add-sqlserver-existing-databases 7.3, design D11): a copy with the SQL Server
+    /// form of the storage file and a <c>sqlserver</c> data source runs every case on a private SQLite database. The variables that
+    /// could name a SQL Server are unset, so a connection attempt would fail the run.</summary>
+    [Fact]
+    public void Every_legacy_orders_case_passes_with_the_sql_server_storage_form_and_no_sql_server_connection()
+    {
+        const string variable = "KARU_SQLSERVER_CONNECTION";
+        var tmp = Path.Combine(Path.GetTempPath(), "karu-cli-legacy-ss-" + Guid.NewGuid().ToString("N"));
+        var saved = new[] { "KARU_TEST_SQLSERVER", variable, "KARU_DATASOURCE" }.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var name in saved.Keys) Environment.SetEnvironmentVariable(name, null);
+            var copy = Path.Combine(tmp, "legacy-orders");
+            CopyDir(Sample(), copy);
+            SqlServerCliSample.ApplyForm(copy);
+            SqlServerCliSample.AddSqlServer(copy, "sql", variable);   // next to the SQLite default: scenarios need a declared SQLite data source
+            var storage = File.ReadAllText(Path.Combine(copy, "infra", "storage", "sales.yaml"));
+            Assert.Contains("dialect: sqlserver", storage);
+            Assert.Contains("sql: { dialect: sqlserver", File.ReadAllText(Path.Combine(copy, "infra", "datasources.yaml")));
+            Assert.Null(Environment.GetEnvironmentVariable("KARU_TEST_SQLSERVER"));
+            Assert.Null(Environment.GetEnvironmentVariable(variable));
+
+            var r = Run("test", copy);
+            Assert.True(r.Exit == 0, r.Out + r.Err);
+            Assert.Equal("", r.Err);
+            Assert.Contains("4 scenario(s), 4 passed, 0 failed", r.Out);
+            Assert.DoesNotContain("FAIL", r.Out);
+            Assert.False(Directory.Exists(Path.Combine(copy, "migrations")));
+            Assert.False(Directory.Exists(Path.Combine(copy, "data")) && Directory.GetFiles(Path.Combine(copy, "data"), "scenario*").Length > 0);
+        }
+        finally
+        {
+            foreach (var (name, value) in saved) Environment.SetEnvironmentVariable(name, value);
+            try { Directory.Delete(tmp, true); } catch (IOException) { }
+        }
+    }
 }

@@ -78,7 +78,7 @@ public static class ModelEdits
 
     /// <summary>Adds <c>platformSchema: <paramref name="schema"/></c> to the data source <paramref name="dataSource"/> of an
     /// <c>infra/datasources.yaml</c>: a flow map gains <c>, platformSchema: s</c> before its closing brace, a block map a
-    /// line at the key indent after its last entry. A data source that is not PostgreSQL, one that already has
+    /// line at the key indent after its last entry. A data source that is neither PostgreSQL nor SQL Server, one that already has
     /// <c>platformSchema</c> and an undeclared name leave the text unchanged.</summary>
     public static string AddPlatformSchema(string datasourcesYaml, string dataSource, string schema)
     {
@@ -92,7 +92,7 @@ public static class ModelEdits
         var fields = Entries(events, entry.ValueIndex);
         if (fields.Any(f => f.Key.Value == "platformSchema")) return datasourcesYaml;
         if (fields.FirstOrDefault(f => f.Key.Value == "dialect") is not { Key: not null } dialect
-            || events[dialect.ValueIndex] is not Scalar { Value: "postgresql" }) return datasourcesYaml;
+            || events[dialect.ValueIndex] is not Scalar { Value: "postgresql" or "sqlserver" }) return datasourcesYaml;
         var lastValue = LastScalarEnd(events, fields[^1].ValueIndex);
 
         string result;

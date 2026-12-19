@@ -31,6 +31,14 @@ public class SharedSqlAdapterTests
     }
 
     [Fact]
+    public void Concatenation_with_two_pipes_between_spaces_becomes_a_plus()
+    {
+        Assert.Equal("SELECT CAST(a AS nvarchar(max)) + ',' + CAST(b AS nvarchar(max)) + '|' + c FROM t",
+            Adapt("SELECT CAST(a AS TEXT) || ',' || CAST(b AS TEXT) || '|' || c FROM t"));
+        Assert.Equal("SELECT '||' FROM t", Adapt("SELECT '||' FROM t"));
+    }
+
+    [Fact]
     public void A_cast_to_text_becomes_nvarchar_max_and_a_count_is_a_bigint()
     {
         Assert.Equal("SELECT CAST(deleted_at AS nvarchar(max)) FROM t", Adapt("SELECT CAST(deleted_at AS TEXT) FROM t"));

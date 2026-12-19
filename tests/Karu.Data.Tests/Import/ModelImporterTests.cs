@@ -12,6 +12,7 @@ public sealed class ModelImporterTests : IDisposable
 {
     private const string Pg = ImportTypes.PostgreSql;
     private const string Lite = ImportTypes.Sqlite;
+    private const string Mssql = ImportTypes.SqlServer;
     private readonly List<string> _temp = [];
 
     public void Dispose()
@@ -150,6 +151,8 @@ public sealed class ModelImporterTests : IDisposable
         // --- 2.2 legacy-orders, both dialects
         cases["legacy-orders-postgresql"] = (LegacyOrders(true), Opts(Pg));
         cases["legacy-orders-sqlite"] = (LegacyOrders(false), Opts(Lite));
+        cases["legacy-orders-sqlserver"] = (LegacyOrdersSqlServer(), Opts(Mssql));
+        cases["sqlserver-types"] = (SqlServerTypes(), Opts(Mssql));
         cases["legacy-orders-globs"] = (LegacyOrders(true), Opts(Pg, null, "order*", "Orders", "invoice*"));
         cases["legacy-orders-orders-only"] = (LegacyOrders(true), Opts(Pg, null, "Orders"));
         cases["legacy-orders-schema"] = (WithSchema(LegacyOrders(true), "sales"), Opts(Pg, "sales"));
@@ -230,6 +233,114 @@ public sealed class ModelImporterTests : IDisposable
 
         return cases;
     }
+
+
+    // ---- SQL Server (add-sqlserver-existing-databases group 4) ---------------------------------------------------------
+
+    private const string Bin2 = "Latin1_General_100_BIN2";
+
+    private static SchemaColumn Ss(string name, string native, TypeFamily family, int? length = null, int? precision = null, int? scale = null,
+        bool nullable = true, string? def = null, bool identity = false, string? collation = null, bool generated = false) =>
+        new(name, native, family, length, precision, scale, nullable, def, identity, collation, generated);
+
+    private static SchemaColumn SsInt(string name, string native = "int", bool nullable = false, string? def = null, bool identity = false) =>
+        Ss(name, native, TypeFamily.Integer, nullable: nullable, def: def, identity: identity);
+
+    private static SchemaColumn SsVarchar(string name, int? length, bool nullable = true) =>
+        Ss(name, length is null ? "varchar(max)" : $"varchar({length})", TypeFamily.Text, length, nullable: nullable, collation: Bin2);
+
+    private static SchemaTable SsTable(string name, SchemaColumn[] columns, string[]? pk = null, SchemaForeignKey[]? fks = null,
+        SchemaIndex[]? indexes = null, bool view = false, bool triggers = false) =>
+        Table(name, columns, pk, fks, indexes, view, triggers, "dbo");
+
+    /// <summary>The native types and shapes <c>samples/legacy-orders/fixtures/sqlserver.sql</c> reports (default schema dbo).</summary>
+    private static DatabaseSchema LegacyOrdersSqlServer()
+    {
+        SchemaForeignKey F(string col, string table, string target, string name) => Fk([col], table, [target], name, "dbo");
+        return new DatabaseSchema([
+            SsTable("categories", [SsInt("category_id", "smallint", identity: true), SsVarchar("name", 60, false), SsVarchar("description", null)],
+                ["category_id"], indexes: [Unique("UQ__categories__name", "name")]),
+            SsTable("Customers", [SsInt("CustomerID", identity: true), SsVarchar("CompanyName", 40, false), SsVarchar("ContactName", 30),
+                SsVarchar("City", 30), SsVarchar("Country", 15), SsInt("RowVersion", def: "1"),
+                Ss("CustomerCode", "char(8)", TypeFamily.Text, 8, collation: "SQL_Latin1_General_CP1_CI_AS")], ["CustomerID"]),
+            SsTable("employees", [SsInt("employee_id", identity: true), SsVarchar("first_name", 30, false), SsVarchar("last_name", 30, false),
+                Ss("hired_on", "date", TypeFamily.Date)], ["employee_id"]),
+            SsTable("products", [SsInt("product_id", "bigint", identity: true), SsVarchar("product_name", 40, false),
+                SsInt("category_id", "smallint", nullable: true),
+                Ss("unit_price", "decimal(10,2)", TypeFamily.Decimal, precision: 10, scale: 2, nullable: false, def: "0"),
+                Ss("discontinued", "bit", TypeFamily.Boolean, nullable: false, def: "0"),
+                Ss("is_deleted", "bit", TypeFamily.Boolean, nullable: false, def: "0")],
+                ["product_id"], [F("category_id", "categories", "category_id", "FK__products__category_id")]),
+            SsTable("Orders", [SsInt("OrderID", identity: true), SsInt("CustomerID"), SsInt("EmployeeID", nullable: true),
+                Ss("OrderDate", "datetime2(3)", TypeFamily.DateTime, nullable: false), SsVarchar("ShipCity", 30),
+                Ss("CancelledAt", "datetime2(3)", TypeFamily.DateTime)],
+                ["OrderID"], [F("CustomerID", "Customers", "CustomerID", "FK__Orders__CustomerID"),
+                    F("EmployeeID", "employees", "employee_id", "FK__Orders__EmployeeID")]),
+            SsTable("order_items", [SsInt("order_item_id", identity: true), SsInt("order_id"), SsInt("product_id", "bigint"), SsInt("quantity", "smallint")],
+                ["order_item_id"], [F("order_id", "Orders", "OrderID", "FK__order_items__order_id"),
+                    F("product_id", "products", "product_id", "FK__order_items__product_id")]),
+            SsTable("order_details", [SsInt("order_id"), SsInt("product_id", "bigint"), SsInt("quantity", "smallint"),
+                Ss("removed_at", "datetime2(3)", TypeFamily.DateTime)],
+                ["order_id", "product_id"], [F("order_id", "Orders", "OrderID", "FK__order_details__order_id"),
+                    F("product_id", "products", "product_id", "FK__order_details__product_id")]),
+            SsTable("shippers", [Ss("shipper_id", "uniqueidentifier", TypeFamily.Uuid, nullable: false, def: "newid()"),
+                SsVarchar("company_name", 40, false), SsVarchar("phone", 24)], ["shipper_id"]),
+            SsTable("territories", [SsVarchar("TerritoryCode", 20, false), SsVarchar("description", 60, false),
+                Ss("shipper_id", "uniqueidentifier", TypeFamily.Uuid)], ["TerritoryCode"],
+                [F("shipper_id", "shippers", "shipper_id", "FK__territories__shipper_id")]),
+            SsTable("product_sales", [SsInt("product_id", "bigint"), SsVarchar("product_name", 40, false), SsInt("units_sold")], view: true),
+        ]);
+    }
+
+    /// <summary>Every SQL Server type of the family table, a rowversion and a computed column, and the key forms.</summary>
+    private static DatabaseSchema SqlServerTypes() => new([
+        SsTable("type_samples", [
+            SsInt("id", identity: true),
+            SsInt("a", "tinyint"),
+            Ss("b", "money", TypeFamily.Decimal, precision: 19, scale: 4),
+            Ss("c", "bit", TypeFamily.Boolean, nullable: false),
+            Ss("d", "nvarchar(max)", TypeFamily.Text),
+            Ss("e", "nchar(4)", TypeFamily.Text, 4),
+            Ss("f", "datetimeoffset(3)", TypeFamily.DateTime),
+            Ss("g", "float", TypeFamily.Real),
+            Ss("h", "rowversion", TypeFamily.Binary, generated: true),
+            Ss("small_price", "smallmoney", TypeFamily.Decimal, precision: 10, scale: 4),
+            Ss("ratio", "real", TypeFamily.Real),
+            Ss("wide", "decimal(38,10)", TypeFamily.Decimal, precision: 38, scale: 10),
+            Ss("exact", "numeric(10,2)", TypeFamily.Decimal, precision: 10, scale: 2, nullable: false),
+            SsInt("big", "bigint", nullable: true),
+            SsInt("small", "smallint"),
+            Ss("note", "nvarchar(40)", TypeFamily.Text, 40),
+            Ss("legacy", "text", TypeFamily.Text),
+            Ss("legacy_wide", "ntext", TypeFamily.Text),
+            Ss("born", "date", TypeFamily.Date),
+            Ss("stamp", "datetime", TypeFamily.DateTime, nullable: false),
+            Ss("minute", "smalldatetime", TypeFamily.DateTime),
+            Ss("at2", "datetime2(7)", TypeFamily.DateTime),
+            Ss("clock", "time(3)", TypeFamily.Other),
+            Ss("doc", "xml", TypeFamily.Other),
+            Ss("blob", "varbinary(max)", TypeFamily.Binary),
+            Ss("guid", "uniqueidentifier", TypeFamily.Uuid),
+            Ss("total", "money", TypeFamily.Decimal, precision: 19, scale: 4, generated: true),
+        ], ["id"]),
+        SsTable("stock", [SsInt("stock_id", identity: true), SsInt("qty", "tinyint"),
+            Ss("Version", "rowversion", TypeFamily.Binary, nullable: false, generated: true),
+            Ss("Total", "money", TypeFamily.Decimal, precision: 19, scale: 4, generated: true)],
+            ["stock_id"], triggers: true),
+        SsTable("stock_audit", [SsInt("audit_id", identity: true), SsInt("stock_id"), Ss("action", "varchar(10)", TypeFamily.Text, 10, nullable: false)],
+            ["audit_id"], [Fk(["stock_id"], "stock", ["stock_id"], "FK__stock_audit__stock_id", "dbo")]),
+        SsTable("seq_items", [SsInt("item_id", def: "NEXT VALUE FOR [dbo].[stock_seq]"), Ss("label", "varchar(20)", TypeFamily.Text, 20, nullable: false)],
+            ["item_id"]),
+        SsTable("levels", [SsInt("level_id", "tinyint"), Ss("label", "varchar(20)", TypeFamily.Text, 20)], ["level_id"]),
+        SsTable("level_notes", [SsInt("note_id", "bigint", identity: true), SsInt("level_id", "tinyint")], ["note_id"],
+            [Fk(["level_id"], "levels", ["level_id"], "FK__level_notes__level_id", "dbo")]),
+        SsTable("cities", [Ss("code", "char(3)", TypeFamily.Text, 3, nullable: false, collation: "SQL_Latin1_General_CP1_CI_AS"),
+            Ss("name", "varchar(40)", TypeFamily.Text, 40, nullable: false, collation: "SQL_Latin1_General_CP1_CI_AS")],
+            ["code"], indexes: [Unique("UQ__cities__name", "name")]),
+        SsTable("codes", [Ss("code", "nvarchar(12)", TypeFamily.Text, 12, nullable: false), Ss("label", "nvarchar(max)", TypeFamily.Text)], ["code"]),
+        SsTable("badges", [Ss("badge_id", "uniqueidentifier", TypeFamily.Uuid, nullable: false, def: "newsequentialid()")], ["badge_id"]),
+        SsTable("tokens", [Ss("token", "uniqueidentifier", TypeFamily.Uuid, nullable: false)], ["token"]),
+    ]);
 
     private static DatabaseSchema WithSchema(DatabaseSchema schema, string name) => new(schema.Tables.Select(t => t with
     {
@@ -317,12 +428,15 @@ public sealed class ModelImporterTests : IDisposable
         Directory.CreateDirectory(Path.Combine(root, "features", "f"));
         Directory.CreateDirectory(Path.Combine(root, "infra", "storage"));
         File.WriteAllText(Path.Combine(root, "app.yaml"), "schemaVersion: 1\nname: imported\nlabel: Imported\nfeatures: [f]\n");
-        File.WriteAllText(Path.Combine(root, "infra", "datasources.yaml"), options.Dialect == Pg
-            ? "default: { dialect: postgresql, connectionEnv: KARU_TEST_IMPORT, platformSchema: karu_platform }\n"
-            : "default: { dialect: sqlite, file: data/imported.db }\n");
+        File.WriteAllText(Path.Combine(root, "infra", "datasources.yaml"), options.Dialect switch
+        {
+            Pg => "default: { dialect: postgresql, connectionEnv: KARU_TEST_IMPORT, platformSchema: karu_platform }\n",
+            Mssql => "default: { dialect: sqlserver, connectionEnv: KARU_TEST_IMPORT, platformSchema: karu_platform }\n",
+            _ => "default: { dialect: sqlite, file: data/imported.db }\n",
+        });
         File.WriteAllText(Path.Combine(root, "features", "f", "f.app.yaml"), result.AppText);
         File.WriteAllText(Path.Combine(root, "infra", "storage", "f.yaml"), result.StorageText);
-        var build = MetamodelBuilder.Build(root, [new DialectLimits("sqlite", 15), new DialectLimits("postgresql", 28)]);
+        var build = MetamodelBuilder.Build(root, DialectLimits.Known);
         Assert.False(build.HasErrors, string.Join(Environment.NewLine, build.Diagnostics));
     }
 
@@ -482,6 +596,86 @@ public sealed class ModelImporterTests : IDisposable
         Assert.Contains(lines, l => l.StartsWith("warning: stock_notes.warehouse_id:") && l.Contains("stock_levels") && l.Contains("composite key"));
         Assert.Contains(lines, l => l.StartsWith("warning: stock_notes.sku:") && l.Contains("stock_levels") && l.Contains("composite key"));
     }
+
+
+    // ---- SQL Server (add-sqlserver-existing-databases 4.3, 4.4) ----------------------------------------------------
+
+    [Fact]
+    public void Sqlserver_storage_is_written_with_declared_key_types_and_datetime2_with_its_size()
+    {
+        var r = Run("legacy-orders-sqlserver");
+        Assert.StartsWith("dialect: sqlserver\n", r.StorageText);
+        var orders = Section(r.StorageText, "Orders");
+        Assert.Contains("    id: { column: OrderID, generate: identity, type: int }\n", orders);
+        Assert.Contains("      orderDate: { column: OrderDate, type: datetime2(3) }\n", orders);
+        Assert.Contains("      customer: { column: CustomerID, type: int }\n", orders);
+        Assert.Contains("      customerCode: { column: CustomerCode, type: char(8) }", Section(r.StorageText, "Customers"));
+        Assert.Contains("    id: { column: product_id, generate: identity, type: bigint }\n", Section(r.StorageText, "Products"));
+        Assert.Contains("    id: { column: shipper_id, generate: default }\n", Section(r.StorageText, "Shippers"));
+        Assert.Contains("    id: { column: category_id, generate: identity, type: smallint }\n", Section(r.StorageText, "Categories"));
+    }
+
+    [Fact]
+    public void Generated_columns_are_ignored_with_a_note_and_never_make_the_entity_read_only()
+    {
+        var r = Run("sqlserver-types");
+        var stock = Section(r.StorageText, "Stock");
+        Assert.Contains("    ignore: [Version, Total]", stock);
+        Assert.DoesNotContain("readOnly", stock);
+        Assert.Contains("  Stock:\n    fields:\n      qty: int\n", r.AppText);
+        var lines = Lines(r).ToList();
+        Assert.Contains("note: stock.Version: column 'Version' is generated by the database; it is ignored", lines);
+        Assert.Contains("note: stock.Total: column 'Total' is generated by the database; it is ignored", lines);
+        Assert.DoesNotContain(lines, l => l.StartsWith("warning: stock."));
+    }
+
+    [Fact]
+    public void A_generated_column_that_is_not_null_is_not_required_and_a_float_column_is_ignored_with_a_warning()
+    {
+        var schema = new DatabaseSchema([SsTable("stock", [SsInt("stock_id", identity: true),
+            Ss("Version", "rowversion", TypeFamily.Binary, nullable: false, generated: true)], ["stock_id"])]);
+        var r = ModelImporter.Import(schema, Opts(Mssql));
+        Assert.DoesNotContain("readOnly", r.StorageText);
+        Assert.Equal(["note: stock.Version: column 'Version' is generated by the database; it is ignored"], Lines(r));
+        var floats = Run("sqlserver-types");
+        Assert.Contains("warning: type_samples.g: column 'g' has floating-point type 'float'; it is ignored", Lines(floats));
+    }
+
+    [Theory]
+    [InlineData("NEXT VALUE FOR [dbo].[stock_seq]")]
+    [InlineData("next value for dbo.stock_seq")]
+    [InlineData("newid()")]
+    [InlineData("newsequentialid()")]
+    public void A_sqlserver_key_default_that_generates_a_value_is_generate_default(string def)
+    {
+        var schema = new DatabaseSchema([SsTable("t", [SsInt("t_id", def: def), Ss("v", "varchar(5)", TypeFamily.Text, 5)], ["t_id"])]);
+        var r = ModelImporter.Import(schema, Opts(Mssql));
+        Assert.Contains("    id: { column: t_id, generate: default, type: int }\n", r.StorageText);
+        Assert.DoesNotContain("readOnly", r.StorageText);
+        Assert.DoesNotContain("sequence", r.StorageText);
+    }
+
+    [Fact]
+    public void Only_an_identity_key_is_identity_and_a_constant_default_is_assigned_on_sqlserver()
+    {
+        var schema = new DatabaseSchema([
+            SsTable("a", [SsInt("a_id", identity: true)], ["a_id"]),
+            SsTable("b", [SsInt("b_id", def: "0")], ["b_id"]),
+        ]);
+        var r = ModelImporter.Import(schema, Opts(Mssql));
+        Assert.Contains("    id: { column: a_id, generate: identity, type: int }\n", r.StorageText);
+        Assert.Contains("    id: { column: b_id, type: int }\n", r.StorageText);
+        Assert.Contains("  B:\n    id: { type: int, assigned: true }\n", r.AppText);
+    }
+
+    [Fact]
+    public void A_sqlserver_schema_option_is_written_to_every_entry()
+    {
+        var r = ModelImporter.Import(LegacyOrdersSqlServer(), Opts(Mssql, "dbo"));
+        Assert.Contains("    schema: dbo\n    table: Orders\n", r.StorageText);
+        Assert.Equal(10, r.Entities.Count);
+    }
+
 
     private static string AppSection(ImportResult r, string entity) => Section(r.AppText, entity);
 

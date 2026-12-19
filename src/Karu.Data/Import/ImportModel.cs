@@ -2,7 +2,7 @@ namespace Karu.Data.Import;
 
 /// <summary>What to import (add-db-import design D2).</summary>
 /// <param name="Feature">The feature name; it must match the feature folder pattern.</param>
-/// <param name="Dialect">The dialect of the data source: <c>postgresql</c> or <c>sqlite</c>.</param>
+/// <param name="Dialect">The dialect of the data source: <c>postgresql</c>, <c>sqlite</c> or <c>sqlserver</c>.</param>
 /// <param name="Schema">The schema read (<c>--schema</c>), or null.</param>
 /// <param name="TableGlobs">The <c>--table</c> patterns; empty selects every table and view.</param>
 public sealed record ImportOptions(string Feature, string Dialect, string? Schema, IReadOnlyList<string> TableGlobs);

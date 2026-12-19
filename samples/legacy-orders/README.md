@@ -15,7 +15,7 @@ A sample of Karu on a database it did not create. Ten entities are mapped to the
 | `Territory` | `territories` | A text key the client assigns (`id: { type: string, assigned: true, max: 20 }`; the rows have keys such as `EU/WEST,2` and `A+B %`), a reference to `Shipper`, `delete: hard` |
 | `ProductSales` | `product_sales` | A view, `readOnly`, keyed by `product_id` |
 
-The model is `app.yaml`, `features/sales/sales.app.yaml` and `infra/storage/sales.yaml` (the storage file). `fixtures/sqlite.sql` and `fixtures/postgresql.sql` build the same tables and rows on each dialect; they stand in for the legacy database.
+The model is `app.yaml`, `features/sales/sales.app.yaml` and `infra/storage/sales.yaml` (the storage file). `fixtures/sqlite.sql`, `fixtures/postgresql.sql` and `fixtures/sqlserver.sql` build the same tables and rows on each dialect; they stand in for the legacy database.
 
 The sample declares the role `Clerk` and, for development only, the user `clerk.dev` (`infra/identity.yaml`). The runtime therefore starts in Development and every client signs in first.
 

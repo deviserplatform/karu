@@ -161,11 +161,21 @@ public sealed partial record FieldDef
         "integer" or "int" or "int4" => 32,
         _ => 64,
     };
-    /// <summary>True for a fixed-length character column (<c>char(n)</c>, <c>character(n)</c>) declared in
+    /// <summary>The range of values an integer column holds, from <see cref="PhysicalType"/>: (0, 255) for <c>tinyint</c>, the signed
+    /// 16-bit range for <c>smallint</c>/<c>int2</c>, the signed 32-bit range for <c>integer</c>/<c>int</c>/<c>int4</c>, else the
+    /// <c>long</c> range (also without a declared type).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public (long Min, long Max) IntegerRange => PhysicalType?.Trim().ToLowerInvariant() switch
+    {
+        "tinyint" => (0, 255),
+        "smallint" or "int2" => (short.MinValue, short.MaxValue),
+        "integer" or "int" or "int4" => (int.MinValue, int.MaxValue),
+        _ => (long.MinValue, long.MaxValue),
+    };
+    /// <summary>True for a fixed-length character column (<c>char(n)</c>, <c>character(n)</c>, <c>nchar(n)</c>) declared in
     /// <see cref="PhysicalType"/>: the database pads stored values with spaces. <c>varchar(n)</c>, <c>character varying(n)</c>,
     /// bare <c>char</c>, <c>bpchar</c> and <c>text</c> are not fixed length.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool FixedLength => PhysicalType != null && FixedLengthType().IsMatch(PhysicalType);
-    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(char|character)\s*\(\s*\d+\s*\)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(char|character|nchar)\s*\(\s*\d+\s*\)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex FixedLengthType();
     /// <summary>True when <see cref="Computed"/> is set.</summary>
     public bool IsComputed => Computed != null;

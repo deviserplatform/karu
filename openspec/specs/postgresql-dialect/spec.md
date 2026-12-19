@@ -141,9 +141,9 @@ for one database. PostgreSQL runs MUST use `KARU_TEST_POSTGRES` and be reported 
 - **THEN** every listed test still exists, every test listed for one database only has a counterpart on the other or a recorded reason, and neither project passes fewer tests than before
 
 #### Scenario: Left-out tests are named
-- **GIVEN** the SQL Server test project, which does not yet run the shared tests of `.sql` queries and mapped entities
+- **GIVEN** the SQL Server test project, which runs the shared tests of mapped entities, record keys and composite keys
 - **WHEN** a reviewer reads its project file
-- **THEN** each left-out shared file is named there with the later change that enables it, and no other shared file is left out
+- **THEN** each left-out shared file is named there with the reason it cannot run on SQL Server, none is left out for a later change, and no other shared file is left out
 
 ### Requirement: ALTER TABLE for column changes
 The PostgreSQL DDL generator SHALL render a changed table as `ALTER TABLE` statements: `ADD COLUMN`, `DROP COLUMN`,

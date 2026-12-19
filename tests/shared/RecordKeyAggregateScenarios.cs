@@ -36,7 +36,8 @@ internal sealed class RecordKeyAggregateScenarios : IApproverDirectory
 
     static Label L(string entity, string name) => Label.ForField("inv", entity, name);
 
-    static ReferenceTarget To(string entity, KeyType key) => new("Inv." + entity, Naming.Table("inv", entity), KeyType: key);
+    static ReferenceTarget To(string entity, KeyType key, int? keyMax = null) =>
+        new("Inv." + entity, Naming.Table("inv", entity), KeyType: key, KeyMaxLength: keyMax);
 
     static KeyDef DeclaredKey(FieldDef id, KeyType type, bool assigned, KeyGeneration generation, int? max) =>
         new([id], KeySource.Declared, type, assigned, generation, max);
@@ -78,7 +79,7 @@ internal sealed class RecordKeyAggregateScenarios : IApproverDirectory
     static readonly FieldDef BookQty = new("qty", FieldType.Int, "qty", L("Book", "qty"), required: true, min: 1, max: 100000);
 
     static readonly EntityDef Book = new("inv", "Book", [BookCode, BookQty],
-        owner: new OwnerDef("Inv.Shelf", "books"), ownerField: FieldDef.ForOwner("inv", "Book", "Shelf", To("Shelf", KeyType.String)));
+        owner: new OwnerDef("Inv.Shelf", "books"), ownerField: FieldDef.ForOwner("inv", "Book", "Shelf", To("Shelf", KeyType.String, 40)));
 
     static CommandDef BookCommand(string name, CollectionAction action, bool merge)
     {
@@ -132,7 +133,7 @@ internal sealed class RecordKeyAggregateScenarios : IApproverDirectory
     static readonly FieldDef ItemQty = new("qty", FieldType.Int, "qty", L("Item", "qty"), required: true, min: 1, max: 1000);
 
     static readonly EntityDef Item = new("inv", "Item", [ItemSku, ItemQty],
-        owner: new OwnerDef("Inv.Crate", "items"), ownerField: FieldDef.ForOwner("inv", "Item", "Crate", To("Crate", KeyType.String)));
+        owner: new OwnerDef("Inv.Crate", "items"), ownerField: FieldDef.ForOwner("inv", "Item", "Crate", To("Crate", KeyType.String, 40)));
 
     static readonly CommandDef AddItem = new("AddItem", "inv", "Inv.Crate", CommandKind.Custom, null, null, [ItemSku, ItemQty], [], [],
         collection: new CollectionActionDef("items", CollectionAction.Add, "sku", ["qty"], ["qty"]));
@@ -205,9 +206,10 @@ internal sealed class RecordKeyAggregateScenarios : IApproverDirectory
 
     List<string> Rows(EntityDef child, RecordKey owner, string order, string[] columns, bool deleted)
     {
-        var cells = string.Join(" || '|' || ", new[] { "CAST(\"id\" AS text)" }.Concat(columns.Select(c => $"CAST(\"{c}\" AS text)")));
+        static string AsText(string column, KeyType? type) => type == KeyType.Uuid ? Dialect.UuidText(column) : $"CAST({column} AS text)";
+        var cells = string.Join(" || '|' || ", new[] { AsText("\"id\"", child.Id.KeyType) }.Concat(columns.Select(c => AsText($"\"{c}\"", null))));
         using var c = db.Open();
-        return c.Query<string>($"SELECT {cells} FROM \"{child.Table}\" WHERE CAST(\"{child.OwnerField!.Column}\" AS text) = @owner " +
+        return c.Query<string>($"SELECT {cells} FROM \"{child.Table}\" WHERE {AsText($"\"{child.OwnerField!.Column}\"", child.OwnerField.Target?.KeyType)} = @owner " +
             $"AND \"deleted_at\" IS {(deleted ? "NOT " : "")}NULL ORDER BY \"{order}\"", new { owner = owner.Text }).ToList();
     }
 
@@ -224,7 +226,7 @@ internal sealed class RecordKeyAggregateScenarios : IApproverDirectory
         Assert.Matches(UuidText, vault.Text);
         Assert.Equal(["1|a|1", "2|b|2"], Live(Slot, vault, "id", "label", "qty"));
         using (var c = db.Open())
-            Assert.Equal(2, c.ExecuteScalar<long>("SELECT COUNT(*) FROM \"inv_slot\" WHERE CAST(\"vault_id\" AS text) = @k", new { k = vault.Text }));
+            Assert.Equal(2, c.ExecuteScalar<long>($"SELECT COUNT(*) FROM \"inv_slot\" WHERE {Dialect.UuidText("\"vault_id\"")} = @k", new { k = vault.Text }));
 
         // keep 1 with a changed value, omit 2, add one
         var updated = Update(Vault, vault, new { name = "V1", slots = new object[] { new { id = 1, label = "a", qty = 5 }, new { label = "c", qty = 3 } } });

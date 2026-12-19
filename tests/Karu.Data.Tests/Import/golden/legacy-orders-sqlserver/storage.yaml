@@ -1,0 +1,86 @@
+dialect: sqlserver
+entities:
+  Customers:
+    mode: mapped
+    table: Customers
+    id: { column: CustomerID, generate: identity, type: int }
+    columns:
+      companyName: CompanyName
+      contactName: ContactName
+      city: City
+      country: Country
+      rowVersion: RowVersion
+      customerCode: { column: CustomerCode, type: char(8) }
+  Orders:
+    mode: mapped
+    table: Orders
+    id: { column: OrderID, generate: identity, type: int }
+    columns:
+      customer: { column: CustomerID, type: int }
+      employee: { column: EmployeeID, type: int }
+      orderDate: { column: OrderDate, type: datetime2(3) }
+      shipCity: ShipCity
+      cancelledAt: { column: CancelledAt, type: datetime2(3) }
+  Categories:
+    mode: mapped
+    table: categories
+    id: { column: category_id, generate: identity, type: smallint }
+    columns:
+      name: name
+      description: description
+  Employees:
+    mode: mapped
+    table: employees
+    id: { column: employee_id, generate: identity, type: int }
+    columns:
+      firstName: first_name
+      lastName: last_name
+      hiredOn: hired_on
+  OrderDetails:
+    mode: mapped
+    table: order_details
+    columns:
+      order: { column: order_id, type: int }
+      product: { column: product_id, type: bigint }
+      quantity: quantity
+      removedAt: { column: removed_at, type: datetime2(3) }
+  OrderItems:
+    mode: mapped
+    table: order_items
+    id: { column: order_item_id, generate: identity, type: int }
+    columns:
+      order: { column: order_id, type: int }
+      product: { column: product_id, type: bigint }
+      quantity: quantity
+  ProductSales:
+    mode: mapped
+    table: product_sales
+    id: { column: product_id, type: bigint }
+    columns:
+      productName: product_name
+      unitsSold: units_sold
+    readOnly: true
+  Products:
+    mode: mapped
+    table: products
+    id: { column: product_id, generate: identity, type: bigint }
+    columns:
+      productName: product_name
+      category: { column: category_id, type: smallint }
+      unitPrice: unit_price
+      discontinued: discontinued
+      isDeleted: is_deleted
+  Shippers:
+    mode: mapped
+    table: shippers
+    id: { column: shipper_id, generate: default }
+    columns:
+      companyName: company_name
+      phone: phone
+  Territories:
+    mode: mapped
+    table: territories
+    id: { column: TerritoryCode }
+    columns:
+      description: description
+      shipper: shipper_id

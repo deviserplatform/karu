@@ -1,0 +1,60 @@
+entities:
+  Badges:
+    id: uuid
+    fields: {}
+
+  Cities:
+    id: { type: string, assigned: true, max: 3 }
+    fields:
+      name: { type: string, required: true, unique: true, max: 40 }
+
+  Codes:
+    id: { type: string, assigned: true, max: 12 }
+    fields:
+      label: string?
+
+  LevelNotes:
+    fields:
+      level: Levels
+
+  Levels:
+    id: { type: int, assigned: true }
+    fields:
+      label: { type: string, max: 20 }
+
+  SeqItems:
+    fields:
+      label: { type: string, required: true, max: 20 }
+
+  Stock:
+    fields:
+      qty: int
+
+  StockAudit:
+    fields:
+      stock: Stock
+      action: { type: string, required: true, max: 10 }
+
+  Tokens:
+    id: { type: uuid, assigned: true }
+    fields: {}
+
+  TypeSamples:
+    fields:
+      a: int
+      b: { type: decimal, precision: 19, scale: 4 }
+      c: bool
+      d: string?
+      e: { type: string, max: 4 }
+      f: datetime?
+      smallPrice: { type: decimal, precision: 10, scale: 4 }
+      exact: { type: decimal, required: true, precision: 10, scale: 2 }
+      big: int?
+      small: int
+      note: { type: string, max: 40 }
+      legacy: string?
+      legacyWide: string?
+      born: date?
+      stamp: datetime
+      minute: datetime?
+      at2: datetime?

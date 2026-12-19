@@ -5,7 +5,7 @@ using Karu.Metamodel;
 
 namespace Karu.Data.SqlServer;
 
-/// <summary>Builds the SQL Server writes (design D8): <c>DECLARE @k TABLE (...); INSERT ... OUTPUT INSERTED."key" INTO @k VALUES (...); SELECT "key" FROM @k;</c>
+/// <summary>Builds the SQL Server writes (design D8): <c>[DECLARE @seq_key bigint = NEXT VALUE FOR [schema].[sequence];] DECLARE @k TABLE (...); INSERT ... OUTPUT INSERTED."key" INTO @k VALUES (...); SELECT "key" FROM @k;</c>
 /// (plain <c>OUTPUT</c> without <c>INTO</c> is refused on a table with an enabled trigger), <c>UPDATE ... WHERE "id" = @id AND &lt;live condition&gt;</c>
 /// (optionally guarded), the soft-delete UPDATE and the hard DELETE, with every value as a parameter; identifiers come from the metamodel.</summary>
 public sealed class SqlServerWriteBuilder : IWriteBuilder
@@ -24,6 +24,7 @@ public sealed class SqlServerWriteBuilder : IWriteBuilder
             placeholders.Add("@" + p);
             parameters[p] = value;
         }
+        var prelude = "";
         if (entity.Key.Assigned)
         {
             // An assigned key is written like any column (add-record-keys D6); a composite key is always assigned and every part must be given.
@@ -36,7 +37,12 @@ public sealed class SqlServerWriteBuilder : IWriteBuilder
                 case KeyGeneration.Identity or KeyGeneration.Default:
                     break;
                 case KeyGeneration.Sequence:
-                    throw new NotSupportedException($"{entity.Name} generates its key from a sequence, which Karu does not support on SQL Server.");
+                    // The name cannot be a parameter in T-SQL; the loader validates it as a name and each part is bracket-quoted (design D8).
+                    if (entity.Storage.Sequence is not { Length: > 0 } sequence) throw new InvalidOperationException($"{entity.Name} generates its key from a sequence but names none.");
+                    prelude = $"DECLARE @seq_key bigint = NEXT VALUE FOR {SqlIdentifiers.Table(entity.Schema, sequence, Bracket)}; ";
+                    columns.Insert(0, Quote(entity.Id.Column));
+                    placeholders.Insert(0, "@seq_key");
+                    break;
                 case KeyGeneration.None:
                     throw new NotSupportedException($"{entity.Name} does not generate its key, so Karu cannot insert it.");
                 default:
@@ -48,7 +54,7 @@ public sealed class SqlServerWriteBuilder : IWriteBuilder
         var declare = string.Join(", ", entity.Key.Parts.Select((part, i) => $"{keyColumns[i]} {KeyColumnType(entity.Key.PartTypes[i])}"));
         var output = string.Join(", ", keyColumns.Select(column => "INSERTED." + column));
         var table = TableName(entity);
-        var head = $"DECLARE @k TABLE ({declare}); INSERT INTO {table}";
+        var head = $"{prelude}DECLARE @k TABLE ({declare}); INSERT INTO {table}";
         var tail = $"OUTPUT {output} INTO @k";
         var sql = columns.Count == 0
             ? $"{head} {tail} DEFAULT VALUES; SELECT {string.Join(", ", keyColumns)} FROM @k;"
@@ -193,4 +199,7 @@ public sealed class SqlServerWriteBuilder : IWriteBuilder
     }
 
     private static string Quote(string identifier) => SqlIdentifiers.Quote(identifier);
+
+    /// <summary>A bracket-quoted identifier, <c>]</c> doubled.</summary>
+    private static string Bracket(string identifier) => "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
 }

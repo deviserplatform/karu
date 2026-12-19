@@ -31,9 +31,65 @@ public sealed class SqlServerDdlGenerator(SqlServerTypeMapper types) : IDdlGener
         return $"CREATE TABLE {Q(entity.Table)} (\n{string.Join(",\n", columns)}\n);";
     }
 
-    /// <summary>Mapped entities come in a later Karu release (the model refuses them on SQL Server, KARU727).</summary>
-    private static string RenderMappedCreateTable(EntityDef entity) =>
-        throw new NotSupportedException($"mapped entity '{entity.QualifiedName}' cannot be created on sqlserver yet: mapped entities on SQL Server come in a later Karu release");
+    /// <summary>A mapped table for scenario fixtures (add-sqlserver-existing-databases D8): <c>IF SCHEMA_ID(N'&lt;s&gt;') IS NULL
+    /// EXEC(N'CREATE SCHEMA [&lt;s&gt;]');</c> first when a schema is set, the qualified table name, declared physical types as given, else
+    /// the type mapper's type without <c>COLLATE</c> (ADR-0048), keys <c>IDENTITY(1,1)</c> or <c>DEFAULT NEWID()</c> and a primary
+    /// key over every key part, a flag soft delete as <c>bit NOT NULL DEFAULT 0</c> and a timestamp soft delete as its declared type
+    /// or a nullable <c>datetimeoffset(3)</c>. No <c>deleted_at</c> and no index. Karu's own tables are not rendered here.</summary>
+    private string RenderMappedCreateTable(EntityDef entity)
+    {
+        var storage = entity.Storage;
+        var statements = new List<string>();
+        if (!string.IsNullOrEmpty(storage.Schema))
+            statements.Add($"IF SCHEMA_ID(N'{storage.Schema.Replace("'", "''", StringComparison.Ordinal)}') IS NULL EXEC(N'CREATE SCHEMA {Bracket(storage.Schema).Replace("'", "''", StringComparison.Ordinal)}');");
+        string? sequence = null;
+        if (storage is { KeyGeneration: KeyGeneration.Sequence, Sequence: { Length: > 0 } sequenceName })
+        {
+            sequence = SqlIdentifiers.Table(storage.Schema, sequenceName, Bracket);
+            statements.Add($"IF OBJECT_ID(N'{sequence.Replace("'", "''", StringComparison.Ordinal)}', N'SO') IS NULL CREATE SEQUENCE {sequence} AS bigint START WITH 1;");
+        }
+
+        var columns = entity.Columns.Select(f => f.Type != FieldType.Id ? $"  {Q(f.Column)} {MappedColumn(f)}"
+            : f.KeyType != KeyType.Int
+                ? $"  {Q(f.Column)} {Declared(f, SqlServerTypeMapper.ReferenceType(f.KeyType, null, collate: false))} PRIMARY KEY"
+                    + (f.KeyType == KeyType.Uuid && storage.KeyGeneration == KeyGeneration.Default ? " DEFAULT NEWID()" : "")
+                : storage.KeyGeneration switch
+                {
+                    KeyGeneration.Identity => $"  {Q(f.Column)} {Declared(f, "bigint")} IDENTITY(1,1) PRIMARY KEY",
+                    KeyGeneration.Sequence when sequence is not null => $"  {Q(f.Column)} {Declared(f, "bigint")} PRIMARY KEY DEFAULT (NEXT VALUE FOR {sequence})",
+                    _ => $"  {Q(f.Column)} {Declared(f, "bigint")} PRIMARY KEY",
+                }).ToList();
+        var soft = entity.SoftDelete;
+        if (soft.Column is { } column && entity.Columns.All(f => f.Column != column))
+            columns.Add(soft.Kind switch
+            {
+                SoftDeleteKind.Flag => $"  {Q(column)} {DeclaredSoft(soft, "bit")} NOT NULL DEFAULT 0",
+                SoftDeleteKind.Timestamp => $"  {Q(column)} {DeclaredSoft(soft, "datetimeoffset(3)")} NULL",
+                _ => throw new NotSupportedException($"soft delete {soft.Kind} has no mapped column"),
+            });
+        if (entity.Key.Parts.Count > 1)
+            columns.Add($"  PRIMARY KEY ({string.Join(", ", entity.Key.Parts.Select(p => Q(p.Column)))})");
+        statements.Add($"CREATE TABLE {SqlIdentifiers.Table(storage.Schema, entity.Table, Q)} (\n{string.Join(",\n", columns)}\n);");
+        return string.Join("\n\n", statements);
+    }
+
+    /// <summary>The declared physical type of a mapped id column, else <paramref name="fallback"/>.</summary>
+    private static string Declared(FieldDef field, string fallback) =>
+        string.IsNullOrWhiteSpace(field.PhysicalType) ? fallback : field.PhysicalType.Trim();
+
+    /// <summary>A mapped non-id column: the declared physical type as given, with its nullability and, for a reference, its foreign
+    /// key; else the type mapper's definition without <c>COLLATE</c>.</summary>
+    private string MappedColumn(FieldDef field)
+    {
+        if (string.IsNullOrWhiteSpace(field.PhysicalType)) return types.ColumnType(field, collate: false);
+        var declared = field.PhysicalType.Trim() + (field.Required ? " NOT NULL" : "");
+        return field.Type == FieldType.Ref ? $"{declared} REFERENCES {SqlServerTypeMapper.ForeignKeyTarget(field.Target!)}" : declared;
+    }
+
+    private static string DeclaredSoft(SoftDeleteDef soft, string fallback) =>
+        string.IsNullOrWhiteSpace(soft.PhysicalType) ? fallback : soft.PhysicalType.Trim();
+
+    private static string Bracket(string identifier) => "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
 
     /// <summary>add-sqlserver-migrations D2: the line <c>-- &lt;Summary&gt;</c>, then every statement followed by a <c>GO</c>
     /// line, separated by blank lines: dropped and held indexes, held foreign keys, dropped columns, renames, altered columns,

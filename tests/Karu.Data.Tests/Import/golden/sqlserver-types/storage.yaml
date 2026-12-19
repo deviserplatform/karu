@@ -1,0 +1,77 @@
+dialect: sqlserver
+entities:
+  Badges:
+    mode: mapped
+    table: badges
+    id: { column: badge_id, generate: default }
+  Cities:
+    mode: mapped
+    table: cities
+    id: { column: code, type: char(3) }
+    columns:
+      name: name
+  Codes:
+    mode: mapped
+    table: codes
+    id: { column: code }
+    columns:
+      label: label
+  LevelNotes:
+    mode: mapped
+    table: level_notes
+    id: { column: note_id, generate: identity, type: bigint }
+    columns:
+      level: { column: level_id, type: tinyint }
+  Levels:
+    mode: mapped
+    table: levels
+    id: { column: level_id, type: tinyint }
+    columns:
+      label: label
+  SeqItems:
+    mode: mapped
+    table: seq_items
+    id: { column: item_id, generate: default, type: int }
+    columns:
+      label: label
+  Stock:
+    mode: mapped
+    table: stock
+    id: { column: stock_id, generate: identity, type: int }
+    columns:
+      qty: qty
+    ignore: [Version, Total]
+  StockAudit:
+    mode: mapped
+    table: stock_audit
+    id: { column: audit_id, generate: identity, type: int }
+    columns:
+      stock: { column: stock_id, type: int }
+      action: action
+  Tokens:
+    mode: mapped
+    table: tokens
+    id: { column: token }
+  TypeSamples:
+    mode: mapped
+    table: type_samples
+    id: { column: id, generate: identity, type: int }
+    columns:
+      a: a
+      b: b
+      c: c
+      d: d
+      e: { column: e, type: nchar(4) }
+      f: f
+      smallPrice: small_price
+      exact: exact
+      big: big
+      small: small
+      note: note
+      legacy: legacy
+      legacyWide: legacy_wide
+      born: born
+      stamp: { column: stamp, type: datetime }
+      minute: { column: minute, type: smalldatetime }
+      at2: { column: at2, type: datetime2(7) }
+    ignore: [g, h, ratio, wide, clock, doc, blob, guid, total]

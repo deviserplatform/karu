@@ -28,6 +28,10 @@ internal static partial class SharedSqlAdapter
     [GeneratedRegex(@"\bCOUNT\s*\(", RegexOptions.IgnoreCase)]
     private static partial Regex Count();
 
+    // Concatenation is `||` in SQLite and PostgreSQL and `+` here; only the operator between two spaces counts.
+    [GeneratedRegex(@"(?<=\S) \|\| (?=\S)")]
+    private static partial Regex Concatenation();
+
     [GeneratedRegex(@"\bALTER\s+TABLE\s+(?<from>\w+)\s+RENAME\s+TO\s+(?<to>\w+)", RegexOptions.IgnoreCase)]
     private static partial Regex RenameTable();
 
@@ -40,11 +44,15 @@ internal static partial class SharedSqlAdapter
     [GeneratedRegex(@"\bAS\s+TEXT\s*\)", RegexOptions.IgnoreCase)]
     private static partial Regex CastToText();
 
-    [GeneratedRegex(@"\bINSERT\s+INTO\s+(?<table>""?\w+""?)\s*\(\s*""?id""?\s*[,)]", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bINSERT\s+INTO\s+(?<table>""?\w+""?)\s*\(\s*""?(?<column>id|\w+_id)""?\s*[,)]", RegexOptions.IgnoreCase)]
     private static partial Regex ExplicitIdInsert();
 
     /// <summary>The SQL Server form of <paramref name="sql"/>; <paramref name="hasIdentity"/> says whether a table has an identity column.</summary>
-    public static string Adapt(string sql, Func<string, bool> hasIdentity)
+    public static string Adapt(string sql, Func<string, bool> hasIdentity) => Adapt(sql, (table, _) => hasIdentity(table));
+
+    /// <summary>The SQL Server form of <paramref name="sql"/>; <paramref name="hasIdentity"/> says whether the table has an identity
+    /// column and the first column of an explicit-id INSERT (named <c>id</c> or ending in <c>_id</c>) is it, or is named <c>id</c>.</summary>
+    public static string Adapt(string sql, Func<string, string, bool> hasIdentity)
     {
         if (string.IsNullOrEmpty(sql)) return sql;
         var result = CastToText().Replace(sql, "AS nvarchar(max))");
@@ -54,12 +62,13 @@ internal static partial class SharedSqlAdapter
             result = PlainText().Replace(result, $"nvarchar(max) {Bin2}");
         }
         result = Count().Replace(result, "COUNT_BIG(");
+        result = Concatenation().Replace(result, " + ");
         result = RenameTable().Replace(result, "EXEC sp_rename '${from}', '${to}'");
         result = KeyAlias().Replace(result, "AS [Key]");
         return WrapIdentityInserts(result, hasIdentity);
     }
 
-    private static string WrapIdentityInserts(string sql, Func<string, bool> hasIdentity)
+    private static string WrapIdentityInserts(string sql, Func<string, string, bool> hasIdentity)
     {
         var matches = ExplicitIdInsert().Matches(sql);
         if (matches.Count == 0) return sql;
@@ -69,7 +78,8 @@ internal static partial class SharedSqlAdapter
         foreach (Match match in matches)
         {
             var table = match.Groups["table"].Value.Trim('"');
-            if (!createdWithIdentity.Contains(table) && !hasIdentity(table)) continue;
+            var column = match.Groups["column"].Value;
+            if (!(column.Equals("id", StringComparison.OrdinalIgnoreCase) && createdWithIdentity.Contains(table)) && !hasIdentity(table, column)) continue;
             var end = sql.IndexOf(';', match.Index);
             end = end < 0 ? sql.Length : end;
             builder.Append(sql, position, match.Index - position)
@@ -123,15 +133,19 @@ internal sealed class AdaptingConnection(DbConnection inner) : DbConnection
     }
 
     /// <summary>True when the table has an identity column, asked on the same connection and transaction.</summary>
-    internal bool HasIdentity(string table, DbTransaction? transaction)
+    internal bool HasIdentity(string table, string column, DbTransaction? transaction)
     {
         using var command = Inner.CreateCommand();
         command.Transaction = AdaptingTransaction.Unwrap(transaction);
-        command.CommandText = "SELECT COUNT(*) FROM sys.identity_columns WHERE object_id = OBJECT_ID(@t)";
+        command.CommandText = "SELECT COUNT(*) FROM sys.identity_columns WHERE object_id = OBJECT_ID(@t) AND (name = @c OR @c = 'id')";
         var parameter = command.CreateParameter();
         parameter.ParameterName = "@t";
         parameter.Value = table;
         command.Parameters.Add(parameter);
+        var columnParameter = command.CreateParameter();
+        columnParameter.ParameterName = "@c";
+        columnParameter.Value = column;
+        command.Parameters.Add(columnParameter);
         return Convert.ToInt64(command.ExecuteScalar()) > 0;
     }
 }
@@ -160,7 +174,7 @@ internal sealed class AdaptingCommand(AdaptingConnection connection, DbCommand i
     {
         inner.Transaction = AdaptingTransaction.Unwrap(DbTransaction);
         inner.CommandText = inner.CommandType == CommandType.Text
-            ? SharedSqlAdapter.Adapt(_text, table => _connection!.HasIdentity(table, DbTransaction))
+            ? SharedSqlAdapter.Adapt(_text, (table, column) => _connection!.HasIdentity(table, column, DbTransaction))
             : _text;
         return inner;
     }

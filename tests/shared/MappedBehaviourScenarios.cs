@@ -12,16 +12,21 @@ namespace Karu.Tests;
 
 /// <summary>
 /// add-storage-mapping 13.1 (spec "Legacy orders on both providers" and design D17): the legacy-orders sample model over
-/// its fixture script on one provider. One copy, linked into the SQLite and PostgreSQL test projects; both assert the same
-/// literal records and statuses, so a difference between the providers fails one of them.
+/// its fixture script on one provider. One copy, linked into the SQLite, PostgreSQL and SQL Server test projects; all assert
+/// the same literal records and statuses, so a difference between the providers fails one of them.
 /// </summary>
 internal sealed class MappedBehaviourScenarios
 {
     /// <param name="Provider">The provider the fixture is built on.</param>
     /// <param name="Open">Opens a connection to the database that holds the fixture.</param>
-    /// <param name="FixtureFile">The fixture script of the provider (<c>sqlite.sql</c> or <c>postgresql.sql</c>).</param>
+    /// <param name="FixtureFile">The fixture script of the provider (<c>sqlite.sql</c>, <c>postgresql.sql</c> or <c>sqlserver.sql</c>).</param>
     /// <param name="Edit">An optional edit of the script text before it runs.</param>
-    public sealed record Db(IDialectProvider Provider, Func<DbConnection> Open, string FixtureFile, Func<string, string>? Edit = null);
+    /// <param name="StorageEdit">An optional edit of the text of <c>infra/storage/sales.yaml</c> (design D2): with it, the model is
+    /// built from a temporary copy of the sample that holds the edited file, and the copy is deleted afterwards.</param>
+    /// <param name="DataSourcesEdit">An optional edit of the text of <c>infra/datasources.yaml</c>, applied to the same copy (the
+    /// sample declares no SQL Server data source).</param>
+    public sealed record Db(IDialectProvider Provider, Func<DbConnection> Open, string FixtureFile, Func<string, string>? Edit = null,
+        Func<string, string>? StorageEdit = null, Func<string, string>? DataSourcesEdit = null);
 
     static string Sample(string repoRoot) => Path.Combine(repoRoot, "samples", "legacy-orders");
 
@@ -32,12 +37,47 @@ internal sealed class MappedBehaviourScenarios
     public MappedBehaviourScenarios(Db db, string repoRoot)
     {
         this.db = db;
-        var built = MetamodelBuilder.Build(Sample(repoRoot));
-        model = built.Model ?? throw new InvalidOperationException(string.Join("\n", built.Diagnostics));
+        model = BuildModel(Sample(repoRoot), db.StorageEdit, db.DataSourcesEdit);
         var script = File.ReadAllText(Path.Combine(Sample(repoRoot), "fixtures", db.FixtureFile));
         using (var c = db.Open())
-            c.Execute((db.Edit ?? (s => s))(script));
+            foreach (var batch in db.Provider.MigrationSession.Batches((db.Edit ?? (s => s))(script)))
+                c.Execute(batch);
         records = new RecordService(db.Provider, model);
+    }
+
+    static AppModel BuildModel(string sample, Func<string, string>? storageEdit, Func<string, string>? dataSourcesEdit)
+    {
+        if (storageEdit is null && dataSourcesEdit is null) return Built(sample);
+        var copy = Path.Combine(Path.GetTempPath(), "karu-mapped-behaviour-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            CopyDirectory(sample, copy);
+            EditFile(Path.Combine(copy, "infra", "storage", "sales.yaml"), storageEdit);
+            EditFile(Path.Combine(copy, "infra", "datasources.yaml"), dataSourcesEdit);
+            return Built(copy);
+        }
+        finally
+        {
+            if (Directory.Exists(copy)) Directory.Delete(copy, true);
+        }
+    }
+
+    static void EditFile(string file, Func<string, string>? edit)
+    {
+        if (edit is not null) File.WriteAllText(file, edit(File.ReadAllText(file)));
+    }
+
+    static AppModel Built(string folder)
+    {
+        var built = MetamodelBuilder.Build(folder);
+        return built.Model ?? throw new InvalidOperationException(string.Join("\n", built.Diagnostics));
+    }
+
+    static void CopyDirectory(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from)) CopyDirectory(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
     EntityDef E(string name) => model.Entities.Single(e => e.Name == name);
@@ -68,8 +108,8 @@ internal sealed class MappedBehaviourScenarios
     }
 
     /// <summary>Products with the flag set among those matching <paramref name="where"/>.</summary>
-    int DeletedProducts(string where) => Scalar<int>(db.FixtureFile.StartsWith("sqlite", StringComparison.Ordinal)
-        ? $"SELECT COUNT(*) FROM products WHERE is_deleted = 1 AND {where}" : $"SELECT COUNT(*) FROM products WHERE is_deleted AND {where}");
+    int DeletedProducts(string where) =>
+        Scalar<int>($"SELECT COUNT(*) FROM products WHERE is_deleted = {Dialect.BoolLiteral(true)} AND {where}");
 
     T Scalar<T>(string sql)
     {
@@ -272,10 +312,7 @@ internal sealed class MappedBehaviourScenarios
     /// <summary>"Padded code read on PostgreSQL": the stored <c>char(8)</c> value is padded by PostgreSQL (SQLite stores it\n    /// as written), and the field is read without padding in a get and a list.</summary>
     public void A_fixed_length_code_is_read_without_padding()
     {
-        var postgres = !db.FixtureFile.StartsWith("sqlite", StringComparison.Ordinal);
-        Assert.Equal(postgres ? 8 : 5, Scalar<int>(postgres
-            ? """SELECT octet_length("CustomerCode") FROM "Customers" WHERE "CustomerID" = 1"""
-            : """SELECT length(CAST("CustomerCode" AS BLOB)) FROM "Customers" WHERE "CustomerID" = 1"""));
+        Assert.Equal(Dialect.StoredCustomerCodeBytes, Scalar<int>(Dialect.CustomerCodeBytesSql));
         Assert.Equal("""{"id":1,"companyName":"Alfreds Futterkiste","contactName":"Maria Anders","place":{"city":"Berlin","country":"Germany"},"customerCode":"ALFKI"}""", Row("Customer", 1));
         Assert.Equal(["ALFKI", "ANATR", "AROUT", "BERGS"], Names("Customer", "customerCode", Page("Customer", "customerCode")));
     }
@@ -386,11 +423,14 @@ internal sealed class MappedBehaviourScenarios
     /// <summary>"Uuid key with a database default": the three shippers list in lowercase uuid order, a created shipper gets
     /// its key from the database default (a lowercase uuid), it can be updated, and a shipper a territory references is
     /// refused on delete while an unreferenced one is removed.</summary>
-    public void A_shipper_gets_a_generated_uuid_key()
+    /// <param name="sqlServerGuidOrder">True on SQL Server, where a <c>uniqueidentifier</c> sorts in its own byte order (the last six
+    /// bytes first), so the shippers list as Federal Shipping, Speedy Express, United Package.</param>
+    public void A_shipper_gets_a_generated_uuid_key(bool sqlServerGuidOrder = false)
     {
         var shippers = Page("Shipper", "id");
         Assert.Equal(3, shippers.Total);
-        Assert.Equal([SpeedyExpress, UnitedPackage, FederalShipping], Names("Shipper", "id", shippers));
+        Assert.Equal(sqlServerGuidOrder ? [FederalShipping, SpeedyExpress, UnitedPackage] : [SpeedyExpress, UnitedPackage, FederalShipping],
+            Names("Shipper", "id", shippers));
         Assert.Equal($$$"""{"id":"{{{UnitedPackage}}}","companyName":"United Package","phone":null}""", RowOf("Shipper", RecordKey.Of(Guid.Parse(UnitedPackage))));
 
         var created = CreatedKey(records.Create(E("Shipper"), Json(new { companyName = "Cargo Co", phone = "+31 20 555 0100" })));

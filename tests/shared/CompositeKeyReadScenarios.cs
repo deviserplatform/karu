@@ -17,7 +17,7 @@ internal sealed class CompositeKeyReadScenarios
 {
     /// <param name="Provider">The provider the tables are created on.</param>
     /// <param name="Open">Opens a connection to the database that holds them.</param>
-    /// <param name="Postgres">True for PostgreSQL (its column types).</param>
+    /// <param name="Postgres">True for PostgreSQL. The column types come from <c>Dialect.MappedTypes</c>; the flag is not read.</param>
     public sealed record Db(IDialectProvider Provider, Func<DbConnection> Open, bool Postgres);
 
     static EntityStorage Storage(KeyGeneration generation) =>
@@ -90,7 +90,7 @@ internal sealed class CompositeKeyReadScenarios
     public CompositeKeyReadScenarios(Db db)
     {
         this.db = db;
-        var (id, @int) = db.Postgres ? ("bigint", "integer") : ("INTEGER", "INTEGER");
+        var (id, @int) = (Dialect.MappedTypes.BigInt, Dialect.MappedTypes.Int);
         Exec($"CREATE TABLE orders (order_id {id} PRIMARY KEY NOT NULL, customer varchar(50) NOT NULL)");
         Exec($"CREATE TABLE order_lines (order_id {id} NOT NULL REFERENCES orders (order_id), product_id {@int} NOT NULL, " +
              $"quantity {@int} NOT NULL, PRIMARY KEY (order_id, product_id))");

@@ -24,19 +24,6 @@
 
   <ItemGroup>
     <Compile Include="..\shared\**\*.cs" Link="shared\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Remove="..\shared\MappedBehaviourScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\MappedGoldenSqlTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\MappedReadModelG5.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\MappedReadTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\MappedRecordScenariosG10.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\MappedValueTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\MappedWriteGoldenSqlTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\CompositeMappedKeyCheckTests.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\CompositeKeyAggregateScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\CompositeKeyReadScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\CompositeKeyWriteScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\RecordKeyReadScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
-    <Compile Remove="..\shared\RecordKeyWriteScenarios.cs" /> <!-- S4 add-sqlserver-existing-databases -->
     <!-- Shared tests that assert SQLite/PostgreSQL text or ordering and have no seam for SQL Server. Each has a *Specific class in
          this project that runs every one of its tests with the SQL Server expectation. -->
     <Compile Remove="..\shared\ConditionParityTests.cs" /> <!-- F5: UTF-16 order of BIN2 (design D17) -->
