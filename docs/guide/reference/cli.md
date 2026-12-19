@@ -108,7 +108,7 @@ karu migrate <folder> [--datasource <name>] [--database <file>]
 
 Applies the pending scripts of the active data source's dialect, in order, each in its own transaction. It prints `applied NNNN_<name>.sql` per script, or `database is up to date`. A failing script is rolled back and stops the run.
 
-The data source is the one named by `--datasource`, else by the environment variable `KARU_DATASOURCE`, else `default` (see `infra/datasources.yaml`). A SQLite data source writes to its configured file, or to `--database <file>` when given. A PostgreSQL data source reads its connection string from the environment variable its `connectionEnv` names. See [Databases](../host/databases.md).
+The data source is the one named by `--datasource`, else by the environment variable `KARU_DATASOURCE`, else `default` (see `infra/datasources.yaml`). A SQLite data source writes to its configured file, or to `--database <file>` when given. A PostgreSQL or SQL Server data source reads its connection string from the environment variable its `connectionEnv` names. See [Databases](../host/databases.md).
 
 ## db verify
 
@@ -139,7 +139,7 @@ Reads the schema of a data source and writes the feature file (`features/<featur
 |---|---|
 | `--datasource <name>` | Required. The data source to read. It must be declared in `infra/datasources.yaml`; `KARU_DATASOURCE` is not consulted. |
 | `--feature <name>` | Required. The feature to write. A lowercase folder name: lowercase letters and digits, separated by single hyphens, starting with a letter. It need not exist yet. |
-| `--schema <name>` | PostgreSQL only: import the tables of this schema. Without it the connection's current schema is read. A SQLite data source has no schemas, and a model that declares any SQLite data source cannot hold `schema:` in its storage files (KARU720), so with `--schema` the import is refused with `the imported model has errors; nothing was written`. |
+| `--schema <name>` | PostgreSQL and SQL Server only: import the tables of this schema. Without it the connection's current schema is read. A SQLite data source has no schemas, and a model that declares any SQLite data source cannot hold `schema:` in its storage files (KARU720), so with `--schema` the import is refused with `the imported model has errors; nothing was written`. |
 | `--tables <pattern>` | Import only the tables and views whose name matches. `*` and `?` are wildcards, matching is case-sensitive, and the option may be repeated (a name that matches any pattern is imported). |
 | `--dry-run` | Print what would be written and write nothing. |
 | `--force` | Overwrite the feature file and the storage file when they exist. |

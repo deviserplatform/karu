@@ -181,8 +181,8 @@ entities:
 
 The entity itself stays in the feature file, as for any entity (`features/sales/sales.app.yaml`): its fields, labels, references and rules. The storage file only says where each field is stored.
 
-- Names keep their letter case. `Customers` and `CustomerID` are quoted in every statement, so mixed-case names work on both databases.
-- `schema` (PostgreSQL only) names a schema other than the connection's default.
+- Names keep their letter case. `Customers` and `CustomerID` are quoted in every statement, so mixed-case names work on every database.
+- `schema` (PostgreSQL and SQL Server) names a schema other than the connection's default.
 - A column's physical `type` (for example `smallint`, or `timestamp` for a PostgreSQL column without time zone) is optional. `dialect` says which database the types describe.
 - A `char(n)` (or `character(n)`) column of a mapped entity on PostgreSQL is read without its trailing spaces: the database pads a short value to `n` characters, and Karu hands back the value that was stored, so `ALFKI` stays `ALFKI` in the API, in display text, in filters, in the audit trail and in scenarios. Values are written as they are; the database pads them. This applies to mapped entities only and to PostgreSQL only (SQLite does not pad), and only to `char(n)` and `character(n)`, not to `varchar(n)` or `text`. A named SQL query reads the raw column, so it still returns the padding.
 
@@ -234,7 +234,7 @@ entities:
 |---|---|
 | `identity` (default for an integer id) | The column is an identity, serial or SQLite rowid. Karu leaves it out of the INSERT and reads the new key back. |
 | `default` (default for a generated uuid id) | The column has a default expression that fills it. The same in the INSERT. |
-| `sequence: <name>` | PostgreSQL only: the key comes from `nextval` of that sequence. |
+| `sequence: <name>` | PostgreSQL and SQL Server: the key comes from that sequence (`nextval` on PostgreSQL, `NEXT VALUE FOR` on SQL Server). |
 | `none` (default for an assigned id) | The application gives the key. The form for an `id:` with `assigned: true`, and for a `readOnly` entity such as a view (KARU721 otherwise). |
 
 The pairing is checked when the model loads: an assigned id with `generate: default`, or a generated one with `generate: none`, is KARU721 with the message of [Model files](../reference/model-files.md#the-storage-file).

@@ -5,7 +5,7 @@ public sealed class SqlServerFactAttribute : FactAttribute
 {
     public SqlServerFactAttribute()
     {
-        if (SqlServerTestLogin.ServerConnectionString is null) Skip = SqlServerTestLogin.SkipReason;
+        Skip = SqlServerTestLogin.CurrentSkipReason;
     }
 }
 
@@ -14,6 +14,6 @@ public sealed class SqlServerTheoryAttribute : TheoryAttribute
 {
     public SqlServerTheoryAttribute()
     {
-        if (SqlServerTestLogin.ServerConnectionString is null) Skip = SqlServerTestLogin.SkipReason;
+        Skip = SqlServerTestLogin.CurrentSkipReason;
     }
 }

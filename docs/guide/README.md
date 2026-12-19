@@ -33,7 +33,7 @@ Karu turns a YAML model, kept in Git, into a database, an HTTP API and a web app
 |---|---|
 | [Overview](host/overview.md) | What runs where; Development and Production |
 | [Runtime configuration](host/configuration.md) | Every option and environment variable of `karu-runtime`, and exit codes |
-| [Databases](host/databases.md) | SQLite and PostgreSQL, applying migrations, platform tables, backups |
+| [Databases](host/databases.md) | SQLite, PostgreSQL and SQL Server, applying migrations, platform tables, backups |
 | [Identity and sign-in](host/identity.md) | Development users and OpenID Connect providers |
 | [Reverse proxy and TLS](host/reverse-proxy.md) | Running behind nginx or Caddy |
 | [Running as a service](host/run-as-service.md) | systemd, launchd and Windows |
@@ -52,6 +52,6 @@ Karu turns a YAML model, kept in Git, into a database, an HTTP API and a web app
 `samples/backoffice` in the Karu repository is a two-feature application (a product catalogue and customers). It has:
 - extensions, a connector and approvals;
 - views, a SQL report and a theme;
-- scenario tests and migrations for SQLite and PostgreSQL.
+- scenario tests and migrations for SQLite, PostgreSQL and SQL Server.
 
 Most examples in this guide come from it. `samples/legacy-orders` shows the other case, entities mapped onto an existing database (see [Existing databases](build/existing-databases.md)).

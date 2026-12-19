@@ -46,9 +46,11 @@ public sealed class CliTests : IDisposable
     {
         File.WriteAllText(Datasources, "default: { dialect: sqlite, file: data/backoffice.db }\n");
         File.Delete(BrandSummaryPostgres); // add-sql-queries: a file of an undeclared dialect is a KARU604 warning
+        File.Delete(BrandSummarySqlServer);
     }
 
     string BrandSummaryPostgres => Path.Combine(Model, "features", "catalogue", "BrandSummary.postgresql.sql");
+    string BrandSummarySqlServer => Path.Combine(Model, "features", "catalogue", "BrandSummary.sqlserver.sql");
 
     /// <summary>
     /// Declares <c>default</c> (SQLite) and <c>postgres</c> with a connection variable unique to this test, so parallel
@@ -63,7 +65,23 @@ public sealed class CliTests : IDisposable
         File.WriteAllText(Datasources,
             "default: { dialect: sqlite, file: data/backoffice.db }\n" +
             $"postgres: {{ dialect: postgresql, connectionEnv: {variable} }}\n");
+        File.Delete(BrandSummarySqlServer); // the copy declares no SQL Server: a sqlserver file would be a KARU604 warning
         return variable;
+    }
+
+    /// <summary>Declares <c>default</c> (SQLite), <c>postgres</c> and <c>sqlserver</c>, each connection and read-only
+    /// variable unique to this test, and copies both non-SQLite BrandSummary files.</summary>
+    void DeclareAllDialects()
+    {
+        string Variable() { var v = "KARU_TEST_CLI_" + Guid.NewGuid().ToString("N").ToUpperInvariant(); _variables.Add(v); return v; }
+        var (pg, ss, ssRead) = (Variable(), Variable(), Variable());
+        var queries = Path.Combine(PilotPath(), "features", "catalogue");
+        File.Copy(Path.Combine(queries, "BrandSummary.postgresql.sql"), BrandSummaryPostgres, overwrite: true);
+        File.Copy(Path.Combine(queries, "BrandSummary.sqlserver.sql"), BrandSummarySqlServer, overwrite: true);
+        File.WriteAllText(Datasources,
+            "default: { dialect: sqlite, file: data/backoffice.db }\n" +
+            $"postgres: {{ dialect: postgresql, connectionEnv: {pg} }}\n" +
+            $"sqlserver: {{ dialect: sqlserver, connectionEnv: {ss}, readOnlyConnectionEnv: {ssRead} }}\n");
     }
 
     static string PilotPath()
@@ -89,6 +107,7 @@ public sealed class CliTests : IDisposable
 
     string Sql => Path.Combine(Model, "migrations", "sqlite");
     string PgSql => Path.Combine(Model, "migrations", "postgresql");
+    string SsSql => Path.Combine(Model, "migrations", "sqlserver");
     string Snapshot => Path.Combine(Model, "migrations", "model-snapshot.json");
 
     static string Rel(string path) => Path.GetRelativePath(Directory.GetCurrentDirectory(), path);
@@ -580,6 +599,46 @@ public sealed class CliTests : IDisposable
         foreach (var dialect in new[] { "sqlite", "postgresql" })
             Assert.Equal(File.ReadAllBytes(Path.Combine(committed, dialect, "0005_add_tax_number.sql")),
                 File.ReadAllBytes(Path.Combine(Model, "migrations", dialect, "0005_add_tax_number.sql")));
+        Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")), File.ReadAllText(Snapshot));
+    }
+
+    [Fact]
+    public void Migrations_add_replays_the_sample_history_for_all_three_dialects()
+    {
+        DeclareAllDialects();
+        var current = File.ReadAllText(Catalogue);
+        var at0002 = RewindCatalogueTo0001();
+        var committed = Path.Combine(PilotPath(), "migrations");
+        var update = Environment.GetEnvironmentVariable("KARU_UPDATE_GOLDEN") == "1";
+
+        void Step(string name, string script)
+        {
+            var r = Run("migrations", "add", Model, name);
+            Assert.Equal(0, r.Code);
+            Assert.Equal([Rel(Path.Combine(Sql, script)), Rel(Path.Combine(PgSql, script)), Rel(Path.Combine(SsSql, script)), Rel(Snapshot)],
+                Lines(r.Out));
+            var written = File.ReadAllText(Path.Combine(SsSql, script));
+            Assert.DoesNotContain("karu_review(", written);
+            Assert.DoesNotContain("Unsupported", written);
+            if (update) // only SQL Server scripts are written back; SQLite and PostgreSQL are compared in every run
+            {
+                Directory.CreateDirectory(Path.Combine(committed, "sqlserver"));
+                File.WriteAllBytes(Path.Combine(committed, "sqlserver", script), File.ReadAllBytes(Path.Combine(SsSql, script)));
+            }
+            foreach (var dialect in new[] { "sqlite", "postgresql", "sqlserver" })
+                Assert.Equal(File.ReadAllBytes(Path.Combine(committed, dialect, script)),
+                    File.ReadAllBytes(Path.Combine(Model, "migrations", dialect, script)));
+        }
+
+        Step("create_catalogue", "0001_create_catalogue.sql");
+        File.WriteAllText(Catalogue, at0002);
+        Step("add_premium", "0002_add_premium.sql");
+        File.WriteAllText(Catalogue, current);
+        Step("add_price_change", "0003_add_price_change.sql");
+        SampleCustomers.Restore(Model, PilotPath());
+        Step("add_customers", "0004_add_customers.sql");
+        SampleCustomers.Restore(Model, PilotPath(), taxNumber: true);
+        Step("add_tax_number", "0005_add_tax_number.sql");
         Assert.Equal(File.ReadAllText(Path.Combine(committed, "model-snapshot.json")), File.ReadAllText(Snapshot));
     }
 

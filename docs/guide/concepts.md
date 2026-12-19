@@ -31,7 +31,7 @@ features/catalogue/
   catalogue.app.yaml
   catalogue.ui.yaml
   catalogue.scenarios.yaml
-  BrandSummary.sqlite.sql   BrandSummary.postgresql.sql
+  BrandSummary.sqlite.sql   BrandSummary.postgresql.sql   BrandSummary.sqlserver.sql
 ```
 
 Inside a feature, elements are referred to by name, as in `Product`. Across features the name is qualified with the feature, as in `Catalogue.Product`. Names are references, so renaming is a deliberate change that `karu validate` checks everywhere ([ADR-0015](../adr/0015-references-by-name.md)).

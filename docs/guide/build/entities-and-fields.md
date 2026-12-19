@@ -96,7 +96,7 @@ before.
 reference to it. Uuids are lower case with hyphens (`3f2504e0-4f89-41d3-9a0c-0305e82c3301`); an upper-case uuid is 422 in a
 body and 404 in a URL. An integer id has one spelling, so `/Product/007` is a 404, not product 7. Strings are used exactly as
 written, with no trimming or case folding, so `b` and `B` are different records; escape `/`, `%` and `?` in a URL as `%2F`,
-`%25` and `%3F`. Lists sort by id in byte order of the text on both databases.
+`%25` and `%3F`. Lists sort by id in byte order of the text on SQLite and PostgreSQL. SQL Server gives the same order, except that characters above U+FFFF sort before U+E000 to U+FFFF (see [Databases](../host/databases.md#sql-server)).
 
 **References and conditions.** A reference to an entity with a uuid or string id holds that kind of id; its column has the
 matching type. In a condition, an id or the id of a referenced entity takes a quoted literal of the same kind:

@@ -144,8 +144,10 @@ public class TestDbTests
     {
         var unset = Environment.GetEnvironmentVariable(TestDb.Variable) is not { Length: > 0 };
         Assert.Equal(unset, TestDb.ServerConnectionString is null);
-        Assert.Equal(unset ? TestDb.SkipReason : null, new SqlServerFactAttribute().Skip);
-        Assert.Equal(unset ? TestDb.SkipReason : null, new SqlServerTheoryAttribute().Skip);
+        var required = Environment.GetEnvironmentVariable(SqlServerTestLogin.RequiredVariable) == "true";
+        var expected = unset && !required ? TestDb.SkipReason : null;
+        Assert.Equal(expected, new SqlServerFactAttribute().Skip);
+        Assert.Equal(expected, new SqlServerTheoryAttribute().Skip);
         if (unset) Assert.Throws<InvalidOperationException>(() => new SqlServerTestLogin());
     }
 

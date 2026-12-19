@@ -90,9 +90,50 @@ dotnet run --no-build --project src/Karu.Runtime -- --model $PWD/samples/legacy-
 
 The fixture's text columns use `COLLATE "C"`, so lists sort in the same order as on SQLite.
 
+## Run it on SQL Server
+
+The sample's storage file is written for PostgreSQL (`dialect: postgresql`, `type: timestamp`), and a storage file has one `dialect`. For SQL Server, work on a copy of the sample in which exactly one line and three lines change. The commands use the development container of [`src/Karu.Runtime/README.md`](../../src/Karu.Runtime/README.md) (start it first; `ACCEPT_EULA=Y` accepts Microsoft's licence for the image). Create the database `legacy`, allow SNAPSHOT isolation (Karu reads inside it) and create a login `legacy_app` that owns its own default schema, so the fixture's tables land there. The passwords are for development only:
+
+```bash
+SQLCMD="podman exec -i karu-sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost"   # /opt/mssql-tools/bin/sqlcmd without -C on older images
+$SQLCMD -U sa -P Karu-dev-2019 -Q "CREATE DATABASE legacy"
+$SQLCMD -U sa -P Karu-dev-2019 -Q "ALTER DATABASE [legacy] SET ALLOW_SNAPSHOT_ISOLATION ON;"
+$SQLCMD -U sa -P Karu-dev-2019 -d legacy -Q "CREATE LOGIN legacy_app WITH PASSWORD = 'Karu-app-2019', CHECK_POLICY = OFF; CREATE USER legacy_app FOR LOGIN legacy_app WITH DEFAULT_SCHEMA = legacy_app; EXEC('CREATE SCHEMA legacy_app AUTHORIZATION legacy_app'); GRANT CREATE TABLE, CREATE VIEW, CREATE SCHEMA TO legacy_app;"
+```
+
+Load the fixture as that login. `-I` turns quoted identifiers on, and the `GO` lines are honoured:
+
+```bash
+$SQLCMD -U legacy_app -P Karu-app-2019 -d legacy -I < samples/legacy-orders/fixtures/sqlserver.sql
+```
+
+Copy the sample and change the copy: the `dialect` line becomes `sqlserver` (one line), and the three `type: timestamp` lines become `type: datetime2` (the storage file declares the type of a date-time column that has no time zone). Then add a `sql` data source and export its connection string:
+
+```bash
+T=$(mktemp -d) && cp -r samples/legacy-orders $T/legacy-orders
+sed -i 's/dialect: postgresql/dialect: sqlserver/; s/type: timestamp/type: datetime2/g' $T/legacy-orders/infra/storage/sales.yaml
+echo 'sql: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION, platformSchema: karu_platform }' >> $T/legacy-orders/infra/datasources.yaml
+export KARU_SQLSERVER_CONNECTION="Server=localhost,1433;User Id=legacy_app;Password=Karu-app-2019;Database=legacy;TrustServerCertificate=true"
+dotnet run --no-build --project src/Karu.Cli -- db verify $T/legacy-orders --datasource sql
+dotnet run --no-build --project src/Karu.Runtime -- --model $T/legacy-orders --environment Development --datasource sql --urls http://localhost:5181
+```
+
+`db verify` prints `mapped tables match the model`. In a second terminal, sign in and list the orders as in the SQLite section:
+
+```bash
+curl -s -c /tmp/clerk.jar -X POST -H 'Content-Type: application/json' -d '{"user":"clerk.dev"}' http://localhost:5181/api/session
+curl -s -b /tmp/clerk.jar 'http://localhost:5181/api/data/sales/Order?sort=shipCity'
+```
+
+The list shows the same three live orders. The fixture's text columns use the binary collation `Latin1_General_100_BIN2`, so lists sort in the same order as on SQLite. To clean up, stop the runtime and run (use the same shell, so `$T` is set):
+
+```bash
+$SQLCMD -U sa -P Karu-dev-2019 -Q "ALTER DATABASE [legacy] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [legacy]; DROP LOGIN legacy_app"; rm -r $T
+```
+
 ## Tests that use this sample
 
-- `tests/shared/MappedBehaviourScenarios.cs`, run on SQLite and on PostgreSQL by `tests/Karu.Data.Sqlite.Tests` and `tests/Karu.Data.PostgreSql.Tests` (`MappedBehaviourTests`): both providers must give the same records and statuses.
+- `tests/shared/MappedBehaviourScenarios.cs`, run on SQLite, PostgreSQL and SQL Server by `tests/Karu.Data.Sqlite.Tests`, `tests/Karu.Data.PostgreSql.Tests` and `tests/Karu.Data.SqlServer.Tests` (`MappedBehaviourTests`): all three providers must give the same records and statuses.
 - `tests/Karu.Runtime.Tests/LegacyOrdersApiTests.cs`: the sample over HTTP on SQLite.
 - `tests/Karu.Runtime.Tests/MappedStartupTests.cs` and the mapped schema check tests: startup and `db verify` on broken copies of the fixture.
-- `features/sales/sales.scenarios.yaml`: the four scenarios `karu test` runs.
+- `features/sales/sales.scenarios.yaml`: the four scenarios `karu test` runs. `LegacyOrdersScenarioTests` also runs `karu test` with the SQL Server form of the storage file (the two replacements above).

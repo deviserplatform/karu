@@ -21,6 +21,7 @@ public sealed class MigrateReviewTests : IDisposable
             if (Directory.Exists(Path.Combine(Model, d))) Directory.Delete(Path.Combine(Model, d), true);
         File.WriteAllText(Path.Combine(Model, "infra", "datasources.yaml"), "default: { dialect: sqlite, file: data/backoffice.db }\n");
         File.Delete(Path.Combine(Model, "features", "catalogue", "BrandSummary.postgresql.sql")); // add-sql-queries: no KARU604 for an undeclared dialect
+        File.Delete(Path.Combine(Model, "features", "catalogue", "BrandSummary.sqlserver.sql")); // no KARU604 for an undeclared dialect
         Environment.SetEnvironmentVariable("KARU_DATASOURCE", null);
     }
 

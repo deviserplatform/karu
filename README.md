@@ -21,7 +21,7 @@ flowchart LR
     C["C# extensions<br/>calculations, rules, integrations"] --> K
     K --> W["Web app"]
     K --> A["HTTP API"]
-    K --> D[("SQLite or PostgreSQL")]
+    K --> D[("SQLite, PostgreSQL or SQL Server")]
 ```
 
 The name comes from the Tamil word கரு, "core".
@@ -45,7 +45,7 @@ With Karu, you write down that specific part and the platform supplies the rest.
 
 - Internal tools and back-office applications
 - Processes with states, roles and approvals
-- A web app and API for an existing SQLite or PostgreSQL database
+- A web app and API for an existing SQLite, PostgreSQL or SQL Server database
 
 ## Features
 
@@ -206,7 +206,7 @@ The repository has two sample applications:
 Karu is at version 0.1 and under active development. The model format and the SDK may still change before 1.0, so pin the version you use and read [Upgrading](docs/guide/host/upgrading.md) before you move to a new one.
 
 - **Platforms:** Linux, macOS and Windows, on x64 and arm64.
-- **Databases:** SQLite and PostgreSQL today. Other databases, such as SQL Server and MySQL, are being considered for a later stage.
+- **Databases:** SQLite, PostgreSQL and SQL Server (2019 or later). Other databases, such as MySQL, are being considered for a later stage.
 - **Scaling:** run one runtime instance per application. Sessions are held in memory and are not shared between instances.
 
 ## Contributing

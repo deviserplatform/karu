@@ -254,7 +254,8 @@ public sealed class NotificationDeliveryTests
             await first.StartAsync();
             var manager = await ChannelsFixture.SignedIn(first, "manager.dev");
             Assert.Equal(HttpStatusCode.Created, (await ChannelsFixture.CreateProduct(manager, f.Sku("DL-5"))).Status);
-            await ChannelsFixture.Until(() => f.Delivery("flaky") is { Attempts: 1 }, "the first, failed attempt");
+            // Claiming counts the attempt before the adapter runs; wait for its persisted outcome too.
+            await ChannelsFixture.Until(() => f.Delivery("flaky") is { Attempts: 1, LastError: not null }, "the first, failed attempt");
             Assert.Equal((DeliveryStatus.Pending, "Mailbox busy"), (f.Delivery("flaky")!.Status, f.Delivery("flaky")!.LastError));
             notification = f.Delivery("flaky")!.NotificationId;
             await first.StopAsync();
@@ -280,13 +281,13 @@ public sealed class NotificationDeliveryTests
             await first.StartAsync();
             var manager = await ChannelsFixture.SignedIn(first, "manager.dev");
             await ChannelsFixture.CreateProduct(manager, f.Sku("DL-6"));
-            await ChannelsFixture.Until(() => f.Delivery("failing") is { Attempts: 1 }, "the failed attempt");
+            await ChannelsFixture.Until(() => f.Delivery("failing") is { Attempts: 1, LastError: not null }, "the failed attempt");
             await first.StopAsync();
         }
         await using var second = f.Build(); await second.StartAsync();
         var manager2 = await ChannelsFixture.SignedIn(second, "manager.dev");
         await ChannelsFixture.CreateProduct(manager2, f.Sku("DL-6b")); // wakes the worker, which skips the first row (due in 30 s)
-        await ChannelsFixture.Until(() => f.Deliveries().Count(d => d.Channel == "failing" && d.Attempts == 1) == 2, "the second row's attempt");
+        await ChannelsFixture.Until(() => f.Deliveries().Count(d => d.Channel == "failing" && d is { Attempts: 1, LastError: not null }) == 2, "the second row's attempt");
         Assert.Equal(2, f.Calls("failing").Count);
     }
 

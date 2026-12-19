@@ -9,7 +9,7 @@ public sealed class SqlServerFactAttribute : FactAttribute
 {
     public SqlServerFactAttribute()
     {
-        if (SqlServerLogin.ServerConnectionString is null) Skip = SqlServerLogin.SkipReason;
+        Skip = SqlServerLogin.CurrentSkipReason;
     }
 }
 
@@ -18,7 +18,7 @@ public sealed class SqlServerTheoryAttribute : TheoryAttribute
 {
     public SqlServerTheoryAttribute()
     {
-        if (SqlServerLogin.ServerConnectionString is null) Skip = SqlServerLogin.SkipReason;
+        Skip = SqlServerLogin.CurrentSkipReason;
     }
 }
 
@@ -32,6 +32,16 @@ public sealed class SqlServerLogin : IDisposable
 {
     public const string Variable = "KARU_TEST_SQLSERVER";
     public const string SkipReason = Variable + " is not set; SQL Server tests skipped";
+
+    public const string RequiredVariable = "KARU_TEST_SQLSERVER_REQUIRED";
+
+    /// <summary>The skip reason of a SQL Server test: null when a connection is named, or when <paramref name="required"/> is exactly
+    /// <c>true</c> (the test then fails in its login, which names the variable); otherwise <see cref="SkipReason"/>.</summary>
+    public static string? SkipReasonFor(string? connection, string? required) =>
+        connection is { Length: > 0 } || string.Equals(required, "true", StringComparison.Ordinal) ? null : SkipReason;
+
+    /// <summary>The skip reason for the current process environment.</summary>
+    public static string? CurrentSkipReason => SkipReasonFor(ServerConnectionString, Environment.GetEnvironmentVariable(RequiredVariable));
 
     public static string? ServerConnectionString =>
         Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } cs ? cs : null;

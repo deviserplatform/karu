@@ -67,9 +67,9 @@ entities:
 | `dialect` | a dialect that `infra/datasources.yaml` declares | The dialect the physical `type` values describe. Needed only when a `type` is given. | `add-storage-mapping` |
 | `entities` | entity name (PascalCase, without the feature) to entry | The entities of this feature whose storage is described. A name the feature does not declare is KARU715. | `add-storage-mapping` |
 | `mode` | `managed` (default), `mapped` | Managed entries hold no other key (KARU722). | `add-storage-mapping` |
-| `schema` | database name | The schema of the table. PostgreSQL only; absent means the connection's current schema. | `add-storage-mapping` |
+| `schema` | database name | The schema of the table. PostgreSQL and SQL Server only; absent means the connection's current schema. | `add-storage-mapping` |
 | `table` | database name | The table or view of a mapped entity. | `add-storage-mapping` |
-| `id` | `{ column, generate, type }` | The single key column. `generate` is `identity`, `default`, `none` or `{ sequence: <name> }` (PostgreSQL only); left out, it follows the entity's `id:` (see below). `type` is an optional physical type such as `smallint`, `uuid` or `varchar(20)`. | `add-storage-mapping`, `add-record-keys` (composite keys come with a later change) |
+| `id` | `{ column, generate, type }` | The single key column. `generate` is `identity`, `default`, `none` or `{ sequence: <name> }` (PostgreSQL and SQL Server only); left out, it follows the entity's `id:` (see below). `type` is an optional physical type such as `smallint`, `uuid` or `varchar(20)`. | `add-storage-mapping`, `add-record-keys` (composite keys come with a later change) |
 | `owner` | column name | The column that holds the owner's key. Child entities only. | `add-storage-mapping` |
 | `columns` | field name to a column name, `{ column, type }`, or for a value-object field a map of its parts to column names | One entry for every stored field and every value-object part. Nothing falls back to a derived name (KARU716). | `add-storage-mapping` |
 | `softDelete` | `{ column, kind, type }`; `kind` is `timestamp` or `flag` | The column that marks a deleted row. A timestamp is null for a live row. A flag is live unless it is true, so a null flag is live. Absent means none. | `add-storage-mapping` |

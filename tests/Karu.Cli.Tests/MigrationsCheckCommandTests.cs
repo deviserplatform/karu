@@ -225,7 +225,7 @@ public sealed class MigrationsCheckCommandTests : IDisposable
         File.Delete(Path.Combine(root, "migrations", "postgresql", "0004_add_customers.sql"));
         var r = Run("migrations", "check", root);
         Assert.Equal(1, r.Code);
-        Assert.Equal(Header + "  postgresql: no script numbered 0004 (sqlite: 0004_add_customers.sql)\n", r.Err);
+        Assert.Equal(Header + "  postgresql: no script numbered 0004 (sqlite: 0004_add_customers.sql; sqlserver: 0004_add_customers.sql)\n", r.Err);
     }
 
     [Fact]
@@ -288,22 +288,28 @@ public sealed class MigrationsCheckCommandTests : IDisposable
         Assert.Equal(0, Run("migrations", "add", root, "add_ean").Code);
         var sqlite = Path.Combine(root, "migrations", "sqlite", "0006_add_ean.sql");
         var postgres = Path.Combine(root, "migrations", "postgresql", "0006_add_ean.sql");
+        var sqlserver = Path.Combine(root, "migrations", "sqlserver", "0006_add_ean.sql");
         const string Call = "karu_review('Catalogue.Product.ean: value for existing rows')";
 
         var both = Run("migrations", "check", root);
         Assert.Equal(1, both.Code);
         Assert.Equal(Header + "  sqlite/0006_add_ean.sql: karu_review placeholder on line(s) 18; replace each call with SQL\n" +
-            "  postgresql/0006_add_ean.sql: karu_review placeholder on line(s) 6; replace each call with SQL\n", both.Err);
+            "  postgresql/0006_add_ean.sql: karu_review placeholder on line(s) 6; replace each call with SQL\n" +
+            "  sqlserver/0006_add_ean.sql: karu_review placeholder on line(s) 7; replace each call with SQL\n", both.Err);
 
         Edit(sqlite, Call, "'n/a'");
         var r = Run("migrations", "check", root);
         Assert.Equal(1, r.Code);
-        Assert.Equal(Header + "  postgresql/0006_add_ean.sql: karu_review placeholder on line(s) 6; replace each call with SQL\n", r.Err);
+        Assert.Equal(Header + "  postgresql/0006_add_ean.sql: karu_review placeholder on line(s) 6; replace each call with SQL\n" +
+            "  sqlserver/0006_add_ean.sql: karu_review placeholder on line(s) 7; replace each call with SQL\n", r.Err);
         Assert.DoesNotContain("sqlite/", r.Err);
 
         // The reviewer replaces the call and keeps the text in a comment: not a call any more.
         Edit(postgres, $"UPDATE \"catalogue_product\" SET \"ean\" = {Call};", $"-- was {Call}\nUPDATE \"catalogue_product\" SET \"ean\" = 'n/a';");
         Assert.Contains("karu_review(", File.ReadAllText(postgres));
+        var sqlserverCall = "karu_review(N'Catalogue.Product.ean: value for existing rows')"; // SQL Server writes N'' literals
+        Edit(sqlserver, $"UPDATE \"catalogue_product\" SET \"ean\" = {sqlserverCall};", $"-- was {sqlserverCall}\nUPDATE \"catalogue_product\" SET \"ean\" = N'n/a';");
+        Assert.Contains("karu_review(", File.ReadAllText(sqlserver));
         Assert.Equal((0, "migrations match the model\n", ""), Run("migrations", "check", root));
     }
 

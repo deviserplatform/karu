@@ -21,6 +21,7 @@ public sealed class MigratePlatformSchemaTests : IDisposable
         if (_schema is null) return;
         CopyDir(PilotPath(), Model);
         SampleApprovals.RemoveScenarios(Model);
+        File.Delete(Path.Combine(Model, "features", "catalogue", "BrandSummary.sqlserver.sql")); // the copy declares no SQL Server (KARU604)
         foreach (var d in new[] { "data" })
             if (Directory.Exists(Path.Combine(Model, d))) Directory.Delete(Path.Combine(Model, d), true);
         Environment.SetEnvironmentVariable("KARU_DATASOURCE", null);
