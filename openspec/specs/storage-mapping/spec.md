@@ -145,7 +145,7 @@ entity's derived table name (KARU719).
 - **THEN** loading fails with KARU719 at the second `Orders` naming `Order`
 
 ### Requirement: Dialect-specific storage keys
-`schema` and `generate: { sequence: <name> }` are PostgreSQL features and MUST be KARU720 errors when
+`schema` and `generate: { sequence: <name> }` are PostgreSQL and SQL Server features and MUST be KARU720 errors when
 `infra/datasources.yaml` declares a SQLite data source. A physical `type` MUST be KARU720 when the file has no
 `dialect`, and `dialect` MUST be a dialect that `infra/datasources.yaml` declares.
 
@@ -160,9 +160,14 @@ entity's derived table name (KARU719).
 - **THEN** loading fails with KARU720 at `timestamp` saying physical types need the file's `dialect`
 
 #### Scenario: Schema on PostgreSQL only
-- **GIVEN** a mapped entity with `schema: sales` and only `postgresql` data sources declared
+- **GIVEN** a mapped entity with `schema: sales` and only `postgresql` and `sqlserver` data sources declared
 - **WHEN** the model is loaded
-- **THEN** loading succeeds and the entity's table is `"sales"."Orders"` in compiled SQL
+- **THEN** loading succeeds and the entity's table is `"sales"."Orders"` in compiled PostgreSQL SQL and `[sales].[Orders]` in compiled SQL Server SQL
+
+#### Scenario: Sequence with a SQLite data source
+- **GIVEN** a mapped entity with `generate: { sequence: employee_seq }` and a declared SQLite data source
+- **WHEN** the model is loaded
+- **THEN** loading fails with KARU720 at `employee_seq` saying sequences need PostgreSQL or SQL Server and a SQLite data source is declared
 
 ### Requirement: Integer keys of mapped entities
 A mapped entity SHALL have a single key in the column `id.column`. Its `generate` is `identity` (default),
@@ -176,9 +181,9 @@ entity's `generate` is not used.
 - **THEN** the insert does not name `OrderID`, the response is 201, and its `id` is the value the database generated
 
 #### Scenario: Sequence key
-- **GIVEN** a PostgreSQL-only model with `id: { column: employee_id, generate: { sequence: employee_seq } }`
-- **WHEN** a client creates an employee
-- **THEN** the insert takes the id from `nextval` of that sequence and returns it
+- **GIVEN** a model without SQLite data sources and `id: { column: employee_id, generate: { sequence: employee_seq } }`
+- **WHEN** a client creates an employee on PostgreSQL or on SQL Server
+- **THEN** the insert takes the id from that sequence (`nextval` on PostgreSQL, `NEXT VALUE FOR` on SQL Server) and returns it
 
 #### Scenario: Assigned id refused
 - **GIVEN** a writable mapped entity with `id: { column: Code, generate: none }` and no `id:` in the application model
@@ -197,8 +202,9 @@ entity's `generate` is not used.
 
 ### Requirement: Integer key widths
 Mapped ids and references SHALL be 64-bit integers in the engine whatever the column width. Values read from
-`smallint` and `integer` columns MUST be widened. When `id` or a reference declares a physical `type` of `smallint` or
-`integer`, a written value outside that range MUST be refused with 422 code `outOfRange` on the field, before SQL runs.
+`tinyint`, `smallint` and `integer` (`int`) columns MUST be widened. When `id` or a reference declares a physical `type`
+of `tinyint` (0 to 255), `smallint` or `integer`/`int`, a written value outside that range MUST be refused with 422
+code `outOfRange` on the field, before SQL runs.
 
 #### Scenario: Smallint key read on PostgreSQL
 - **GIVEN** `Sales.Category` mapped to a `smallint` identity column holding category 3
@@ -209,6 +215,11 @@ Mapped ids and references SHALL be 64-bit integers in the engine whatever the co
 - **GIVEN** `Sales.Product` whose `category` column is declared `{ column: category_id, type: smallint }`
 - **WHEN** a client posts a product with `category` 70000
 - **THEN** the response is 422 with code `outOfRange` on `category` and nothing is written
+
+#### Scenario: Tinyint reference out of range
+- **GIVEN** a reference declared `{ column: region_id, type: tinyint }` in a storage file with `dialect: sqlserver`
+- **WHEN** a client posts a record with that reference set to 256, and another with -1
+- **THEN** both responses are 422 with code `outOfRange` on the reference and nothing is written
 
 ### Requirement: Mapped entity reads and writes
 Every list, count, get, lookup, query, join, sort, filter, create, update, delete, reference check and aggregate write on
@@ -343,18 +354,19 @@ warns when a writable entity is mapped to a view.
 - **THEN** it exits 1 naming `infra/storage/sales.yaml`, and `karu fmt` rewrites it so that a second check passes
 
 ### Requirement: Mapped entities behave the same on every provider
-List, sort, filter, get, create, update and every delete strategy on mapped entities SHALL give the same results on SQLite
-and PostgreSQL for the same fixture data. PostgreSQL runs use the server named by `KARU_TEST_POSTGRES` and are reported
-skipped when it is unset.
+List, sort, filter, get, create, update and every delete strategy on mapped entities SHALL give the same results on SQLite,
+PostgreSQL and SQL Server for the same fixture data. Server runs use `KARU_TEST_POSTGRES` and `KARU_TEST_SQLSERVER`
+and are reported skipped when the variable is unset.
 
 #### Scenario: Legacy orders on both providers
-- **GIVEN** the legacy-orders fixture loaded into SQLite and into a PostgreSQL test schema
-- **WHEN** the shared mapped behaviour tests run
-- **THEN** every list, sort, filter, get, create, update and delete returns the same records and statuses on both
+- **GIVEN** the legacy-orders fixture loaded into SQLite, into a PostgreSQL test schema and into a SQL Server test schema
+- **WHEN** the shared mapped behaviour tests run, on SQL Server with the SQL Server form of the sample's storage file
+- **THEN** every list, sort, filter, get, create, update and delete returns the same records and statuses on all three
 
 ### Requirement: Fixed-length text read without padding
-On PostgreSQL, a string field of a mapped entity whose physical `type` is `char(n)` or `character(n)` SHALL be read
-with trailing spaces removed, in every read path. Values are written unchanged; PostgreSQL pads them. There is no
+On PostgreSQL and SQL Server, a string field of a mapped entity whose physical `type` is `char(n)`, `character(n)` or
+`nchar(n)` SHALL be read with trailing spaces removed, in every read path. Values are written unchanged; the database
+pads them. There is no
 setting. Managed entities, other physical types and SQLite MUST read values exactly as stored.
 
 #### Scenario: Padded code read on PostgreSQL
@@ -363,9 +375,9 @@ setting. Managed entities, other physical types and SQLite MUST read values exac
 - **THEN** `customerCode` is `"ALFKI"`, not `"ALFKI   "`
 
 #### Scenario: Same value on both providers
-- **GIVEN** the legacy-orders fixture loaded into SQLite and into PostgreSQL
+- **GIVEN** the legacy-orders fixture loaded into SQLite, into PostgreSQL and into SQL Server
 - **WHEN** a client creates a customer with `customerCode` `BLAUS`, reads it back, and lists customers filtered on `customerCode` equal to `BLAUS`
-- **THEN** both providers return `"BLAUS"` and the list holds that customer
+- **THEN** every provider returns `"BLAUS"` and the list holds that customer
 
 #### Scenario: Varying text keeps its spaces
 - **GIVEN** a mapped string field on a `varchar(30)` column storing `Berlin  ` with two trailing spaces
@@ -380,11 +392,12 @@ setting. Managed entities, other physical types and SQLite MUST read values exac
 ### Requirement: Uuid and string keys of mapped entities
 A mapped entity with `id: uuid` (generated) SHALL use `generate: default`, filled by the column's database default and
 read back on insert; `identity` and `sequence` with a uuid id are KARU721. An assigned uuid or string id is written by
-Karu. Uuid keys MUST be stored as `uuid` on PostgreSQL and as canonical lowercase text on SQLite.
+Karu. Uuid keys MUST be stored as `uuid` on PostgreSQL, `uniqueidentifier` on SQL Server and canonical lowercase text on
+SQLite.
 
 #### Scenario: Uuid key with a database default
 - **GIVEN** `Sales.Shipper` with `id: uuid` mapped with `id: { column: shipper_id, generate: default }`
-- **WHEN** a client creates a shipper on PostgreSQL and on SQLite
+- **WHEN** a client creates a shipper on PostgreSQL, on SQL Server and on SQLite
 - **THEN** the insert does not name `shipper_id`, and the response's `id` is the uuid the database generated, in lowercase
 
 #### Scenario: Uuid key with identity
@@ -395,16 +408,23 @@ Karu. Uuid keys MUST be stored as `uuid` on PostgreSQL and as canonical lowercas
 #### Scenario: String key with a slash and a comma
 - **GIVEN** `Sales.Territory` with `id: { type: string, assigned: true, max: 20 }` mapped on `"TerritoryCode"`
 - **WHEN** a client creates territory `EU/WEST,2`, reads it, updates it and deletes it
-- **THEN** each request addresses the key `EU/WEST,2` on PostgreSQL and on SQLite and the results are the same
+- **THEN** each request addresses the key `EU/WEST,2` on PostgreSQL, on SQL Server and on SQLite and the results are the same
 
 ### Requirement: Same key behaviour on every provider
 Lists of uuid- and string-keyed entities SHALL be ordered by key in byte order of the canonical text on every provider,
-and equality on keys MUST be exact (no case folding, no trimming beyond `char(n)` padding).
+and equality on keys MUST be exact (no case folding, no trimming beyond `char(n)` padding). On SQL Server both follow
+the key column's collation (ADR-0048): they match the other providers with a binary collation, except that trailing
+spaces never count, and a `uniqueidentifier` key sorts in SQL Server's byte order.
 
 #### Scenario: Sort by string key
 - **GIVEN** territories `b`, `B`, `a/1` and `Ä`
-- **WHEN** they are listed on PostgreSQL and on SQLite with the default sort
-- **THEN** both return `B`, `a/1`, `b`, `Ä`
+- **WHEN** they are listed on PostgreSQL, on SQLite and on SQL Server with a `Latin1_General_100_BIN2` key column, with the default sort
+- **THEN** all three return `B`, `a/1`, `b`, `Ä`
+
+#### Scenario: Key lookup on a case-insensitive SQL Server column
+- **GIVEN** a string-keyed mapped entity on SQL Server whose key column has a case-insensitive collation and holds `NA-EAST`
+- **WHEN** a client reads the key `na-east`
+- **THEN** the response is 200 with `id` `NA-EAST`, as stored
 
 ### Requirement: Composite key columns of a mapped entity
 `MappedSchemaCheck` SHALL compare a composite-keyed entity's key columns, in key order, with the live table's primary

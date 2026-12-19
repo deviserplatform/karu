@@ -211,6 +211,11 @@ success and failure; deployment databases MUST remain untouched.
 - **WHEN** `karu test samples/legacy-orders` runs
 - **THEN** each case runs on a private database holding the mapped tables, the mapped schema check passes, and every case passes
 
+#### Scenario: Storage file for SQL Server
+- **GIVEN** a copy of `samples/legacy-orders` whose storage file has `dialect: sqlserver` and `type: datetime2`, and a `sqlserver` data source
+- **WHEN** `karu test` runs on the copy
+- **THEN** each case runs on a private SQLite database, no SQL Server connection is opened, and every case passes
+
 ### Requirement: Development execution composition
 The runner SHALL load existing extension build output without building it and use Development connector bindings and configuration. It MUST NOT perform OIDC sign-in, start scheduled jobs or escalation ticks, or run an external notification delivery worker. Missing extension output or required configuration MUST fail without exposing secret values.
 
