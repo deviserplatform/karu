@@ -38,7 +38,36 @@ internal static partial class SqlServerReadOnlyCheck
 
     /// <summary>The problems of the read-only login of <paramref name="connections"/>, in check order; the first failing check
     /// is the only one reported, because each one needs the one before it.</summary>
-    public static IReadOnlyList<string> Check(SqlServerConnectionFactory connections, string? dataSourceName)
+    public static IReadOnlyList<string> Check(SqlServerConnectionFactory connections, string? dataSourceName) =>
+        RetryDeadlocks(() => CheckOnce(connections, dataSourceName), e => e is SqlException { Number: DeadlockVictim }, Thread.Sleep);
+
+    /// <summary>SQL Server's error for the victim of a deadlock; the transaction was rolled back and may run again.</summary>
+    internal const int DeadlockVictim = 1205;
+
+    /// <summary>How often the check runs before a deadlock is reported.</summary>
+    internal const int Attempts = 3;
+
+    /// <summary>
+    /// Runs <paramref name="run"/> again when it was a deadlock victim, at most <see cref="Attempts"/> times, waiting a little longer
+    /// each time. The check's catalog scan can deadlock with DDL of another session (a migration, a user being created); being
+    /// read-only it is safe to run again. Any other failure, and the last deadlock, propagate unchanged.
+    /// </summary>
+    internal static T RetryDeadlocks<T>(Func<T> run, Func<Exception, bool> isDeadlock, Action<TimeSpan> sleep)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return run();
+            }
+            catch (Exception error) when (attempt < Attempts && isDeadlock(error))
+            {
+                sleep(TimeSpan.FromMilliseconds(100 * attempt));
+            }
+        }
+    }
+
+    private static IReadOnlyList<string> CheckOnce(SqlServerConnectionFactory connections, string? dataSourceName)
     {
         var source = dataSourceName ?? "default";
         if (!connections.HasReadOnly)

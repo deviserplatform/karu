@@ -115,6 +115,38 @@ public class ReadOnlyLoginCheckTests
             Assert.Single(provider.CheckReadOnlySession("sql")));
     }
 
+    private sealed class DeadlockVictim : Exception;
+
+    [Fact]
+    public void A_deadlock_victim_check_runs_again_after_a_growing_wait()
+    {
+        var runs = 0;
+        var waits = new List<TimeSpan>();
+        var result = SqlServerReadOnlyCheck.RetryDeadlocks(
+            () => ++runs < SqlServerReadOnlyCheck.Attempts ? throw new DeadlockVictim() : "done", e => e is DeadlockVictim, waits.Add);
+        Assert.Equal("done", result);
+        Assert.Equal(SqlServerReadOnlyCheck.Attempts, runs);
+        Assert.Equal([TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(200)], waits);
+    }
+
+    [Fact]
+    public void The_last_deadlock_propagates()
+    {
+        var runs = 0;
+        Assert.Throws<DeadlockVictim>(() => SqlServerReadOnlyCheck.RetryDeadlocks<string>(
+            () => { runs++; throw new DeadlockVictim(); }, e => e is DeadlockVictim, _ => { }));
+        Assert.Equal(SqlServerReadOnlyCheck.Attempts, runs);
+    }
+
+    [Fact]
+    public void Another_failure_is_not_run_again()
+    {
+        var runs = 0;
+        Assert.Throws<InvalidOperationException>(() => SqlServerReadOnlyCheck.RetryDeadlocks<string>(
+            () => { runs++; throw new InvalidOperationException(); }, e => e is DeadlockVictim, _ => Assert.Fail("no wait")));
+        Assert.Equal(1, runs);
+    }
+
     [Fact]
     public void The_default_member_of_the_other_providers_is_empty()
     {
