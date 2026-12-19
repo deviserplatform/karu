@@ -255,7 +255,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         if (stored.Count > 0)
         {
             var update = dialect.Writes.Update(entity, id, stored);
-            if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
+            if (!TryWrite(entity, () => dialect.AffectedRows(connection, update, tx), out var rows, out var unique))
                 return Invalid([unique!]);
             if (rows == 0) return NotFound();
         }
@@ -340,14 +340,14 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
             if (entity.HasDeletedAt || entity.SoftDelete.IsSoft)
             {
                 var delete = dialect.Writes.SoftDelete(entity, id, SoftDeleteValue(entity, deletedAt));
-                if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
+                if (dialect.AffectedRows(connection, delete, tx) == 0) return NotFound();
                 cascaded = CascadeChildren(scope, entity, id, deletedAt);
             }
             else
             {
                 cascaded = CascadeChildren(scope, entity, id, deletedAt);
                 var delete = dialect.Writes.HardDelete(entity, id);
-                if (connection.Execute(delete.Sql, Params(delete), tx) == 0) return NotFound();
+                if (dialect.AffectedRows(connection, delete, tx) == 0) return NotFound();
             }
         }
         catch (DbException ex) when (dialect.Errors.TryMapForeignKey(ex))
@@ -638,7 +638,7 @@ internal sealed class SavePipeline(IDialectProvider dialect, AppModel model, IEx
         var auditBefore = Audits.On(scope) ? Reader.Read(connection, tx, entity, id) : null;
         var update = dialect.Writes.Update(entity, id, stored, guard);
         BeforeWrite?.Invoke(connection, tx);
-        if (!TryWrite(entity, () => connection.Execute(update.Sql, Params(update), tx), out var rows, out var unique))
+        if (!TryWrite(entity, () => dialect.AffectedRows(connection, update, tx), out var rows, out var unique))
             return Invalid([unique!]);
         if (rows == 0)
         {

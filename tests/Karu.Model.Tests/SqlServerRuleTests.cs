@@ -4,7 +4,7 @@ using Karu.Model.Diagnostics;
 namespace Karu.Model.Tests;
 
 /// <summary>The sqlserver data source (add-sqlserver-provider group 4, design D4 and D5): the dialect shape, platformSchema,
-/// the size limits KARU728 and decimal KARU703, and the sql queries and mapped entities KARU727 refuses. The sqlserver-*
+/// the size limits KARU728 and decimal KARU703, and KARU726 on a mapped model. The sqlserver-*
 /// fixtures' expected.txt pin the exact diagnostics (ModelLoaderTests); these tests pin codes, places and messages.</summary>
 public class SqlServerRuleTests
 {
@@ -299,7 +299,7 @@ public class SqlServerRuleTests
             datasources: SqliteAndSqlServer));
     }
 
-    // ---- 4.3 KARU727 ----
+    // ---- 4.3 sql queries, mapped models ----
 
     const string QueryApp = """
         entities:
@@ -408,24 +408,34 @@ public class SqlServerRuleTests
     }
 
     [Fact]
-    public void Every_mapped_entity_is_refused_with_KARU727_and_nothing_else()
+    public void Legacy_orders_with_a_sqlserver_data_source_loads_with_no_KARU727_and_one_KARU726_warning_at_sql()
     {
-        var diagnostics = ModelLoader.Load(Fixture("sqlserver-mapped-entity-refused")).Diagnostics;
-        Assert.All(diagnostics, d => Assert.Equal((Codes.NotYetOnDialect, Severity.Error, "infra/storage/sales.yaml"), (d.Code, d.Severity, d.File)));
-        Assert.Equal(
-            ["Category", "Customer", "Employee", "Order", "OrderDetail", "OrderItem", "Product", "ProductSales", "Shipper", "Territory"],
-            diagnostics.Select(d => d.Message.Split('\'')[1].Split('.')[1]).Order(StringComparer.Ordinal));
-        Assert.Contains("mapped entity 'Sales.Order' cannot run on sqlserver data source 'sql' yet: mapped entities on SQL Server come in a later Karu release",
-            diagnostics.Select(d => d.Message));
-        Assert.DoesNotContain(diagnostics, d => d.Code == Codes.PlatformSchemaMissing);
+        var diagnostics = ModelLoader.Load(Fixture("sqlserver-mapped-entity")).Diagnostics;
+        Assert.DoesNotContain(diagnostics, d => d.Code == "KARU727");
+        Assert.DoesNotContain(diagnostics, d => d.Severity == Severity.Error);
+        var d = Assert.Single(diagnostics);
+        Assert.Equal((Codes.PlatformSchemaMissing, Severity.Warning, "infra/datasources.yaml", 3, 1), (d.Code, d.Severity, d.File, d.Line, d.Col));
     }
 
     [Fact]
-    public void A_mapped_model_with_only_a_sqlserver_platform_schema_missing_gets_no_KARU726()
+    public void A_mapped_model_with_a_sqlserver_platform_schema_set_gets_no_KARU726()
     {
-        // KARU726 stays PostgreSQL-only: on SQL Server the mapped entities themselves are refused.
-        var diagnostics = ModelLoader.Load(Fixture("sqlserver-mapped-entity-refused")).Diagnostics;
-        Assert.DoesNotContain(diagnostics, d => d.Code == Codes.PlatformSchemaMissing);
+        var root = Path.Combine(Path.GetTempPath(), "karu-ss-g1-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            CopyDirectory(Fixture("sqlserver-mapped-entity"), root);
+            File.WriteAllText(Path.Combine(root, "infra/datasources.yaml"),
+                File.ReadAllText(Path.Combine(root, "infra/datasources.yaml")).Replace("KARU_SQLSERVER }", "KARU_SQLSERVER, platformSchema: karu }"));
+            Assert.Empty(ModelLoader.Load(root).Diagnostics);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void CopyDirectory(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from)) CopyDirectory(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
     [Theory]

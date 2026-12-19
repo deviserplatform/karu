@@ -1268,9 +1268,9 @@ runtime and `podman exec karu-postgres dropdb -U karu karu_backoffice`. Backend 
 
 SQL Server 2019 or later is supported (change add-sqlserver-provider). A data source is declared like the PostgreSQL one:
 `sqlserver: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION }`, optionally with `platformSchema: <name>`; the
-connection string comes from the variable, never from YAML, and `--database` is refused. The sample itself cannot run
-on SQL Server yet (see "Refused until later" below); the walkthrough uses the `catalogue-views` test fixture, which declares
-a `sqlserver` data source and ships its migration script. Start a local SQL Server 2019 once. `ACCEPT_EULA=Y` accepts
+connection string comes from the variable, never from YAML, and `--database` is refused. The walkthrough uses the
+`catalogue-views` test fixture, which declares a `sqlserver` data source and ships its migration script; the legacy-orders
+sample runs on SQL Server over existing tables (see "Existing tables" below). Start a local SQL Server 2019 once. `ACCEPT_EULA=Y` accepts
 Microsoft's licence for the image, so read it first; the image is for x64 and needs at least 2 GB of memory; the password is
 for development only:
 
@@ -1327,10 +1327,65 @@ database, for example
 schema, allows SNAPSHOT isolation in that database once, and removes everything afterwards. The tests are reported as skipped
 when the variable is unset.
 
-**Refused until later.** These stop at load or at `karu migrations add`, with a message that names the feature and says it
-comes in a later Karu release:
-- mapped entities (existing tables) on a `sqlserver` data source;
-- a unique string without `max` or with `max` above 850, a unique enum, a string id with `max` above 450, and a composite key above 900 bytes (SQL Server indexes hold at most 1,700 bytes, primary keys 900).
+**Refused.** A unique string without `max` or with `max` above 850, a unique enum, a string id with `max` above 450, and a
+composite key above 900 bytes (SQL Server indexes hold at most 1,700 bytes, primary keys 900) stop at load or at
+`karu migrations add`, with a message that names the limit.
+
+**Existing tables.** A feature's `infra/storage/<feature>.yaml` maps its entities to tables and views that already exist on a
+`sqlserver` data source, as on PostgreSQL (ADR-0042). The keys are `dialect`, and per entity `mode: mapped`, `schema`, `table`,
+`id` (`column`, `generate`, `type`), `columns`, `ignore`, `readOnly`, `softDelete`, `delete` and `owner`. `schema` names a
+SQL Server schema (absent: the login's default schema) and `generate: { sequence: <name> }` a sequence (`NEXT VALUE FOR`); both also
+work on SQL Server (ADR-0042, amended 2026-12-18). Karu never creates or changes a mapped table, and a model with only mapped entities needs
+no `migrations/` folder. `karu db verify <folder> --datasource <name>` compares the mapping with the live tables; `karu db import`
+writes the mapping from them (it takes `--schema`, and adds `platformSchema: karu_platform` to the data source).
+- **Date-time columns declare their type.** A `datetime`, `datetime2` or `smalldatetime` column holds no time zone. Karu keeps
+  UTC wall-clock time in it and needs the physical type declared in a storage file whose `dialect` is `sqlserver`, as `type: timestamp`
+  is declared on PostgreSQL. `timestamp` on SQL Server is `rowversion`, so it is never used for a date-time. A missing declaration is
+  an error at `karu db verify` and at startup (exit 3):
+
+  ```text
+  error Sales.Order Orders.OrderDate: Sales.Order: OrderDate of Orders is datetime2(3) and has no time zone; the mapping must declare `type: datetime2` in a storage file with `dialect: sqlserver`
+  ```
+
+  The legacy-orders sample is written for PostgreSQL (`dialect: postgresql`, `type: timestamp`); for SQL Server its storage file has
+  `dialect: sqlserver` and `type: datetime2` in place of those (the tests apply exactly these two replacements):
+
+  ```yaml
+  dialect: sqlserver
+  entities:
+    Order:
+      mode: mapped
+      table: Orders
+      id: { column: OrderID, generate: identity }
+      columns:
+        orderDate: { column: OrderDate, type: datetime2 }   # or datetime2(3), datetime, smalldatetime
+      softDelete: { column: CancelledAt, kind: timestamp, type: datetime2 }
+  ```
+
+  Values are written as UTC wall-clock time without an offset, bound as the column's own type, and read back as UTC. A database that
+  stores local time needs a view or a conversion outside Karu. A `datetimeoffset` column needs no declaration.
+- **Generated columns.** A `rowversion` or computed column cannot be written. Map it on a `readOnly` entity or list it in `ignore`;
+  a writable entity that maps it is an error at `karu db verify` and at startup. `karu db import` lists such a column in `ignore` and
+  prints a note.
+- **Triggers.** Tables with triggers are written correctly. A create returns its key through `OUTPUT ... INTO`, which SQL Server
+  allows on a table with a trigger. A trigger that does not `SET NOCOUNT ON` needs no change.
+- **Row count.** An update or delete counts only the rows its own statement changed (`SELECT @@ROWCOUNT` after the statement), whatever a trigger writes.
+  A write that matches no row answers 404 and writes nothing to the table; one that matches the row succeeds.
+
+**Where the database and Karu's in-memory comparison can differ.** Karu adds no `COLLATE` to a mapped column, so an index on it
+stays usable. On a column with a case- or accent-insensitive collation (such as `SQL_Latin1_General_CP1_CI_AS`), the database's collation decides
+equality, `in`, ordering, unique checks and key lookups; conditions Karu evaluates in memory compare exactly. `contains` and
+`startsWith` still fold A to Z, and under such a collation they also fold other letters (and ignore accents, if the collation does):
+1. A list filter `eq`, `ne` or `in` matches values that differ only in case or accents. The same condition evaluated in memory does
+   not match them: a state-machine guard, a command's `when`, a row filter checked on a single write, a scenario expectation.
+2. A unique pre-check refuses a value that differs only in case. An in-memory duplicate check would accept it.
+3. Reading a key by `na-east` returns the row stored as `NA-EAST`; the response carries the stored key.
+4. Sort order is the collation's linguistic order, not byte order.
+5. `'A'` and `'A '` are equal in every collation, and so are two keys that differ only in trailing spaces.
+
+To get the results of the other databases (exact, byte-order text), give the column a binary collation, for example
+`ALTER TABLE [Customers] ALTER COLUMN [CompanyName] varchar(40) COLLATE Latin1_General_100_BIN2 NOT NULL;` (Karu does not check the
+collation, and never changes a mapped table itself). The reasons are in ADR-0048.
 
 **Changing tables.** `karu migrations add` writes a `sqlserver` script for a changed table like for the other dialects.
 Its statements are separated by `GO` lines, so each statement is its own batch. Before it changes a column, the script drops

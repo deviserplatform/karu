@@ -167,6 +167,29 @@ public sealed class DbImportCommandTests : IDisposable
         Assert.Equal(before, Fingerprint(root));
     }
 
+    private string SqlServerStarter(string dataSources = "default: { dialect: sqlite, file: data/app.db }\nmssql: { dialect: sqlserver, connectionEnv: KARU_IMPORT_MSSQL }\n")
+    {
+        var root = Starter(database: false);
+        File.WriteAllText(Path.Combine(root, "infra", "datasources.yaml"), dataSources);
+        return root;
+    }
+
+    [Fact]
+    public void Schema_on_SQL_Server_is_accepted_and_reaches_the_connection()
+    {
+        // SQLite refuses --schema with exit 2 before connecting; SQL Server goes on to connect (nothing listens on port 1).
+        var root = SqlServerStarter();
+        var before = Fingerprint(root);
+        var r = Run(k => k == "KARU_IMPORT_MSSQL" ? $"Server=localhost,1;User Id=u;Password={Secret};Database=d;Encrypt=False;Connect Timeout=1" : null,
+            "db", "import", root, "--datasource", "mssql", "--feature", "sales", "--schema", "sales");
+        Assert.Equal(1, r.Code);
+        Assert.Equal("", r.Out);
+        Assert.Equal("Data source 'mssql' cannot be reached.\n", r.Err);
+        Assert.DoesNotContain("SQLite has no schemas", r.Err);
+        Assert.DoesNotContain(Secret, r.Err);
+        Assert.Equal(before, Fingerprint(root));
+    }
+
     [Fact]
     public void Schema_on_SQLite_exits_2()
     {

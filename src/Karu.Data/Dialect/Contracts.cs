@@ -1,5 +1,7 @@
 using System.Data.Common;
+using Dapper;
 using Karu.Data.Query;
+using Karu.Data.Records;
 using Karu.Data.Platform;
 using Karu.Extensions.Sdk;
 using Karu.Data.Schema;
@@ -175,6 +177,12 @@ public interface IDialectProvider
     /// <summary>Begins a root write transaction with the database-wide approval writer gate held. The default
     /// retains compatibility for standalone providers and consumers.</summary>
     DbTransaction BeginWriteTransaction(DbConnection connection, TimeSpan timeout) => connection.BeginTransaction();
+
+    /// <summary>The number of rows the write <paramref name="statement"/> changed, run on <paramref name="connection"/> in
+    /// <paramref name="transaction"/>. The default is the driver's own count; SQL Server reads <c>@@ROWCOUNT</c> instead,
+    /// because a trigger without <c>SET NOCOUNT ON</c> hides the statement's count from the driver (add-sqlserver-existing-databases D7).</summary>
+    int AffectedRows(DbConnection connection, CompiledSql statement, DbTransaction? transaction) =>
+        connection.Execute(statement.Sql, RecordReader.Params(statement), transaction);
 
     /// <summary>A consistent read snapshot, without the approval writer gate. Standalone providers retain a
     /// safe serializable default; concrete providers may select an appropriate non-writing snapshot transaction.</summary>

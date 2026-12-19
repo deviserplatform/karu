@@ -42,7 +42,7 @@
         "schema": {
           "type": "string",
           "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$",
-          "description": "The database schema of the table. PostgreSQL only; absent means the connection's current schema."
+          "description": "The database schema of the table. PostgreSQL and SQL Server only; absent means the connection's current schema."
         },
         "table": {
           "type": "string",
@@ -57,7 +57,7 @@
               "$ref": "#/definitions/name"
             },
             "generate": {
-              "description": "Who fills the key on insert: identity (default; an identity, serial or rowid column), default (any database default), none (the application assigns it; read-only entities only for now), or { sequence: <name> } (PostgreSQL only).",
+              "description": "Who fills the key on insert: identity (default; an identity, serial or rowid column), default (any database default), none (the application assigns it; read-only entities only for now), or { sequence: <name> } (PostgreSQL and SQL Server only).",
               "anyOf": [
                 {
                   "type": "string",

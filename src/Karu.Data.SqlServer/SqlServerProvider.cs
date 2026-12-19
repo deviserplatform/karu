@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Dapper;
 using Karu.Data.Dialect;
 using Karu.Data.Platform;
 using Karu.Data.SqlKata;
@@ -30,6 +31,7 @@ public sealed class SqlServerProvider : IDialectProvider, IDisposable
     {
         PlatformNames = platformSchema is null ? PlatformNames.Default : new PlatformNames(platformSchema);
         _connections = connections;
+        Errors = new SqlServerErrorMapper(connections);
         Journal = new SqlServerJournalSql(PlatformNames);
         PlatformSql = new SqlServerPlatformSql(PlatformNames);
         QueryCompiler = new SqlKataQueryCompiler(KataDialect.SqlServer, PlatformNames, Limits.MaxParameters);
@@ -121,9 +123,17 @@ public sealed class SqlServerProvider : IDialectProvider, IDisposable
     public IPlatformMigrationProvider PlatformMigrations { get; }
     public IPlatformSql PlatformSql { get; }
 
+    public Karu.Data.Schema.ISchemaIntrospector Introspector { get; } = new SqlServerSchemaIntrospector();
+
     public IQueryCompiler QueryCompiler { get; }
     public IWriteBuilder Writes { get; } = new SqlServerWriteBuilder();
-    public IDbErrorMapper Errors { get; } = new SqlServerErrorMapper();
+    public IDbErrorMapper Errors { get; }
+
+    /// <summary>Design D7: the rows the statement itself changed, read as <c>@@ROWCOUNT</c> in the same batch. The driver's count is
+    /// the sum of the trigger's statements too, unless the trigger sets <c>NOCOUNT</c>, and an update of a missing row would then
+    /// look like a success. A unique or foreign key violation still raises: the error comes before the <c>SELECT</c>.</summary>
+    public int AffectedRows(DbConnection connection, CompiledSql statement, DbTransaction? transaction) =>
+        connection.ExecuteScalar<int>(statement.Sql + ";\nSELECT @@ROWCOUNT;", new DynamicParameters(statement.Parameters), transaction);
 
     /// <summary>No-op: values bind as driver-native types (dates as DateOnly, datetimes as DateTimeOffset, uuids as Guid).</summary>
     public void RegisterTypeHandlers() { }

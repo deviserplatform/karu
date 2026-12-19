@@ -39,15 +39,30 @@ public static partial class ImportTypes
 {
     public const string PostgreSql = "postgresql";
     public const string Sqlite = "sqlite";
+    public const string SqlServer = "sqlserver";
 
     /// <summary>Largest decimal precision that is mapped.</summary>
     public const int MaxPrecision = 28;
 
-    [GeneratedRegex(@"^\s*(char|character)\s*\(\s*\d+\s*\)\s*$", RegexOptions.IgnoreCase)]
-    private static partial Regex FixedCharRegex();
+    [GeneratedRegex(@"^\s*([A-Za-z]+)\s*\(\s*\d+\s*\)\s*$")]
+    private static partial Regex SizedTypeRegex();
 
-    [GeneratedRegex(@"^\s*timestamp\s*(\(\s*\d+\s*\))?\s+without\s+time\s+zone\s*$", RegexOptions.IgnoreCase)]
-    private static partial Regex TimestampRegex();
+    [GeneratedRegex(@"\s*\(\s*\d+\s*\)")]
+    private static partial Regex AnySizeRegex();
+
+    /// <summary>True when <paramref name="native"/> is <c>name(n)</c> of one of the dialect's fixed-length character types.</summary>
+    private static bool IsFixedText(string native, SchemaDialect dialect) =>
+        SizedTypeRegex().Match(native) is { Success: true } m && dialect.FixedText.Contains(m.Groups[1].Value, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The type to declare for a date-time column without a time zone, or null when the column has one or the
+    /// dialect declares none. A declared type that differs from the column's base type is used as it is (PostgreSQL
+    /// <c>timestamp</c>); one that equals it keeps the column's native text with its size (SQL Server <c>datetime2(3)</c>).</summary>
+    private static string? NoZoneType(string native, SchemaDialect dialect)
+    {
+        var baseType = SpacesRegex().Replace(AnySizeRegex().Replace(native, ""), " ").Trim().ToLowerInvariant();
+        if (!dialect.NoZoneTypes.TryGetValue(baseType, out var declared)) return null;
+        return string.Equals(declared, baseType, StringComparison.Ordinal) ? native : declared;
+    }
 
     // SQLite classifies a declared type by affinity: a name that is not a numeric type (DATETIME2, TIME, POINT, UUID, JSON)
     // still gets NUMERIC or INTEGER affinity, but the column keeps the text it was given, so reading it as a number fails.
@@ -73,22 +88,24 @@ public static partial class ImportTypes
 
     /// <summary>True when <paramref name="column"/> holds integers: family Integer, and on SQLite also a declared integer
     /// type name (a <c>POINT</c> column has INTEGER affinity but holds text). Keys, references and views use it.</summary>
-    public static bool IsInteger(SchemaColumn column, string dialect) =>
-        column.Family == TypeFamily.Integer && (dialect != Sqlite || SqliteIntegerNameRegex().IsMatch(SqliteName(column.NativeType)));
+    public static bool IsInteger(SchemaColumn column, SchemaDialect dialect) =>
+        column.Family == TypeFamily.Integer && (dialect.StrictFamilies || SqliteIntegerNameRegex().IsMatch(SqliteName(column.NativeType)));
+
+    /// <inheritdoc cref="IsInteger(SchemaColumn, SchemaDialect)"/>
+    public static bool IsInteger(SchemaColumn column, string dialect) => IsInteger(column, SchemaDialect.For(dialect));
 
     /// <summary>Required = NOT NULL, no default, not identity; the same rule the mapped schema check applies.</summary>
     public static bool IsRequired(SchemaColumn column) => !column.Nullable && column.Default is null && !column.IsIdentity;
 
-    /// <summary>Maps <paramref name="column"/> for <paramref name="dialect"/> (<c>postgresql</c> or <c>sqlite</c>).</summary>
+    /// <summary>Maps <paramref name="column"/> for <paramref name="dialect"/> by name (<c>postgresql</c>, <c>sqlite</c> or <c>sqlserver</c>).</summary>
     /// <exception cref="ArgumentException">For another dialect.</exception>
-    public static ImportTypeResult Map(SchemaColumn column, string dialect)
+    public static ImportTypeResult Map(SchemaColumn column, string dialect) => Map(column, SchemaDialect.For(dialect));
+
+    /// <summary>Maps <paramref name="column"/> for <paramref name="dialect"/>. A dialect with <c>StrictFamilies</c>
+    /// (PostgreSQL, SQL Server) ignores what it cannot map exactly; SQLite maps by affinity and warns.</summary>
+    public static ImportTypeResult Map(SchemaColumn column, SchemaDialect dialect)
     {
-        var pg = dialect switch
-        {
-            PostgreSql => true,
-            Sqlite => false,
-            _ => throw new ArgumentException($"Unknown dialect '{dialect}'.", nameof(dialect)),
-        };
+        var pg = dialect.StrictFamilies;
         var required = IsRequired(column);
         var native = column.NativeType.Trim();
         ImportTypeResult Ok(FieldType type, int? max = null, int? precision = null, int? scale = null, string? physical = null,
@@ -102,7 +119,7 @@ public static partial class ImportTypes
         switch (column.Family)
         {
             case TypeFamily.Integer:
-                // The model's int is 32 bits; a PostgreSQL bigint column is mapped, but a larger value fails to read.
+                // The model's int is 32 bits; a PostgreSQL or SQL Server bigint column is mapped, but a larger value fails to read.
                 return pg && BigintRegex().IsMatch(native)
                     ? Ok(FieldType.Int, warning: $"column '{column.Name}' has type '{native}'; imported as int, so a value outside the 32-bit range fails to read")
                     : Ok(FieldType.Int);
@@ -122,13 +139,13 @@ public static partial class ImportTypes
                         + $"imported as decimal({FieldDef.DefaultPrecision}, {FieldDef.DefaultScale})");
             case TypeFamily.Text:
                 return Ok(FieldType.String, max: column.Length is > 0 ? column.Length : null,
-                    physical: FixedCharRegex().IsMatch(native) ? native : null);
+                    physical: IsFixedText(native, dialect) ? native : null);
             case TypeFamily.Boolean:
                 return Ok(FieldType.Bool);
             case TypeFamily.Date:
                 return Ok(FieldType.Date);
             case TypeFamily.DateTime:
-                return Ok(FieldType.DateTime, physical: pg && TimestampRegex().IsMatch(native) ? "timestamp" : null);
+                return Ok(FieldType.DateTime, physical: NoZoneType(native, dialect));
             default:
                 return Ignore(native.Length == 0 ? $"column '{column.Name}' has no declared type; it is ignored" : unsupported);
         }
@@ -139,7 +156,7 @@ public static partial class ImportTypes
 
     /// <summary>True when <paramref name="column"/> can hold a key of <paramref name="keyType"/> (<c>int</c>, <c>uuid</c> or
     /// <c>string</c>): an integer column, a uuid column or a text column.</summary>
-    internal static bool HoldsKey(SchemaColumn column, string keyType, string dialect) => keyType switch
+    internal static bool HoldsKey(SchemaColumn column, string keyType, SchemaDialect dialect) => keyType switch
     {
         ImportKeyTypes.Uuid => column.Family == TypeFamily.Uuid,
         ImportKeyTypes.String => column.Family == TypeFamily.Text,
@@ -147,12 +164,16 @@ public static partial class ImportTypes
     };
 
     /// <summary>The physical <c>type:</c> of an id or reference column: the native integer type (<c>smallint</c>,
-    /// <c>integer</c>, <c>bigint</c>) on PostgreSQL and null on SQLite (D5); null for a uuid column; the declared text of a
-    /// fixed-length character column (<c>char(2)</c>) on both dialects, null for other text columns.</summary>
-    public static string? KeyPhysicalType(SchemaColumn column, string dialect) => column.Family switch
+    /// <c>integer</c>, <c>bigint</c>, <c>tinyint</c>) when the dialect declares key types (PostgreSQL, SQL Server) and null on
+    /// SQLite (D5); null for a uuid column; the declared text of a fixed-length character column (<c>char(2)</c>) on every
+    /// dialect, null for other text columns.</summary>
+    public static string? KeyPhysicalType(SchemaColumn column, SchemaDialect dialect) => column.Family switch
     {
         TypeFamily.Uuid => null,
-        TypeFamily.Text => FixedCharRegex().IsMatch(column.NativeType.Trim()) ? column.NativeType.Trim() : null,
-        _ => dialect == PostgreSql ? column.NativeType.Trim() : null,
+        TypeFamily.Text => IsFixedText(column.NativeType.Trim(), dialect) ? column.NativeType.Trim() : null,
+        _ => dialect.DeclaresKeyTypes ? column.NativeType.Trim() : null,
     };
+
+    /// <inheritdoc cref="KeyPhysicalType(SchemaColumn, SchemaDialect)"/>
+    public static string? KeyPhysicalType(SchemaColumn column, string dialect) => KeyPhysicalType(column, SchemaDialect.For(dialect));
 }

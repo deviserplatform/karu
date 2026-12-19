@@ -29,7 +29,7 @@ internal sealed class RecordKeyCommandScenarios
 {
     /// <param name="Provider">The provider the tables are created on.</param>
     /// <param name="Open">Opens a connection to the database that holds them.</param>
-    /// <param name="Postgres">True for PostgreSQL.</param>
+    /// <param name="Postgres">True for PostgreSQL. The column types come from <c>Dialect.MappedTypes</c>; the flag is not read.</param>
     public sealed record Db(IDialectProvider Provider, Func<DbConnection> Open, bool Postgres);
 
     const string UuidLike = "5d2c9a7e-3b41-4f08-8a6d-1c9e7b0a2f34";
@@ -61,7 +61,7 @@ internal sealed class RecordKeyCommandScenarios
     static readonly EntityDef Receipt = new("ops", "Receipt",
         [F("Receipt", "note", FieldType.String, true, 100), F("Receipt", "source", FieldType.String, true, 50),
          new("parcel", FieldType.Ref, Naming.ReferenceColumn("parcel"), Label.ForField("ops", "Receipt", "parcel"),
-             target: new ReferenceTarget("Ops.Parcel", Naming.Table("ops", "Parcel"), KeyType: KeyType.String))],
+             target: new ReferenceTarget("Ops.Parcel", Naming.Table("ops", "Parcel"), KeyType: KeyType.String, KeyMaxLength: 40))],
         key: new([ReceiptId], KeySource.Declared, KeyType.Uuid, false, KeyGeneration.Default, null));
 
     static readonly EntityDef[] Entities = [Parcel, Shipment, Dock, Receipt];

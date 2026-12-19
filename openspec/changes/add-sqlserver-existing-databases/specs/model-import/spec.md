@@ -7,7 +7,7 @@ A column the database generates (a SQL Server `rowversion` or computed column) S
 #### Scenario: Rowversion and computed column
 - **GIVEN** a SQL Server table `stock` with `id int IDENTITY PRIMARY KEY`, `qty int NOT NULL`, `Version rowversion` and `Total AS (qty * 2)`
 - **WHEN** the import runs
-- **THEN** the entity has fields for `qty` only, its storage entry holds `ignore: [Total, Version]`, it is not read-only, and the diagnostics hold one note for each of the two columns
+- **THEN** the entity has fields for `qty` only, its storage entry holds `ignore: [Version, Total]` (table order; decided during apply), it is not read-only, and the diagnostics hold one note for each of the two columns
 
 ## MODIFIED Requirements
 

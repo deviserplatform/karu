@@ -8,6 +8,7 @@ public class ImportTypesTests
 {
     private const string Pg = "postgresql";
     private const string Lite = "sqlite";
+    private const string Ms = "sqlserver";
 
     private static SchemaColumn Col(string native, TypeFamily family, int? length = null, int? precision = null, int? scale = null,
         bool nullable = true, string? def = null, bool identity = false) =>
@@ -243,6 +244,154 @@ public class ImportTypesTests
     {
         Assert.Equal("bigint", ImportTypes.KeyPhysicalType(Col("bigint", TypeFamily.Integer), Pg));
         Assert.Null(ImportTypes.KeyPhysicalType(Col("INTEGER", TypeFamily.Integer), Lite));
+    }
+
+    // ---- SQL Server (add-sqlserver-existing-databases 4.2): one row for every type of the D4 family table ----
+
+    [Theory]
+    [InlineData("tinyint")]
+    [InlineData("smallint")]
+    [InlineData("int")]
+    public void Sqlserver_integers_are_int(string native)
+    {
+        var r = ImportTypes.Map(Col(native, TypeFamily.Integer), Ms);
+        Assert.Equal(new ImportFieldShape(FieldType.Int, false, null, null, null, null), r.Shape);
+        Assert.Null(r.Warning);
+    }
+
+    [Fact]
+    public void A_sqlserver_bigint_column_is_int_with_the_wide_integer_warning()
+    {
+        var r = ImportTypes.Map(Col("bigint", TypeFamily.Integer), Ms);
+        Assert.Equal(new ImportFieldShape(FieldType.Int, false, null, null, null, null), r.Shape);
+        Assert.Equal("column 'c' has type 'bigint'; imported as int, so a value outside the 32-bit range fails to read", r.Warning);
+    }
+
+    [Theory]
+    [InlineData("decimal(10,2)", 10, 2)]
+    [InlineData("numeric(28,4)", 28, 4)]
+    [InlineData("money", 19, 4)]
+    [InlineData("smallmoney", 10, 4)]
+    public void Sqlserver_decimals_keep_precision_and_scale(string native, int precision, int scale)
+    {
+        var r = ImportTypes.Map(Col(native, TypeFamily.Decimal, precision: precision, scale: scale), Ms);
+        Assert.Equal(new ImportFieldShape(FieldType.Decimal, false, null, precision, scale, null), r.Shape);
+        Assert.Null(r.Warning);
+    }
+
+    [Theory]
+    [InlineData("decimal(38,10)", 38)]
+    [InlineData("decimal", null)]
+    public void A_sqlserver_decimal_without_a_precision_of_1_to_28_is_ignored(string native, int? precision)
+    {
+        var r = ImportTypes.Map(Col(native, TypeFamily.Decimal, precision: precision), Ms);
+        Assert.True(r.Ignored);
+        Assert.Equal($"column 'c' has type '{native}' without a precision of 1 to 28; it is ignored", r.Warning);
+    }
+
+    [Theory]
+    [InlineData("float")]
+    [InlineData("real")]
+    public void Sqlserver_float_and_real_are_ignored_with_the_floating_point_warning(string native)
+    {
+        var r = ImportTypes.Map(Col(native, TypeFamily.Real), Ms);
+        Assert.True(r.Ignored);
+        Assert.Equal($"column 'c' has floating-point type '{native}'; it is ignored", r.Warning);
+    }
+
+    [Theory]
+    [InlineData("varchar(40)", 40)]
+    [InlineData("nvarchar(40)", 40)]
+    [InlineData("varchar(max)", null)]
+    [InlineData("nvarchar(max)", null)]
+    [InlineData("text", null)]
+    [InlineData("ntext", null)]
+    public void Sqlserver_text_keeps_its_length_and_has_no_max_for_max(string native, int? length)
+    {
+        var shape = Shape(Col(native, TypeFamily.Text, length: length), Ms);
+        Assert.Equal(new ImportFieldShape(FieldType.String, false, length, null, null, null), shape);
+    }
+
+    [Theory]
+    [InlineData("char(8)", 8)]
+    [InlineData("nchar(4)", 4)]
+    public void Sqlserver_fixed_text_keeps_its_native_type(string native, int length)
+    {
+        var shape = Shape(Col(native, TypeFamily.Text, length: length), Ms);
+        Assert.Equal((length, native), (shape.Max, shape.PhysicalType));
+    }
+
+    [Fact]
+    public void Sqlserver_boolean_and_date_have_no_physical_type()
+    {
+        Assert.Equal(new ImportFieldShape(FieldType.Bool, false, null, null, null, null), Shape(Col("bit", TypeFamily.Boolean), Ms));
+        Assert.Equal(new ImportFieldShape(FieldType.Date, false, null, null, null, null), Shape(Col("date", TypeFamily.Date), Ms));
+    }
+
+    [Theory]
+    [InlineData("datetime2(3)", "datetime2(3)")]
+    [InlineData("datetime2(7)", "datetime2(7)")]
+    [InlineData("datetime2", "datetime2")]
+    [InlineData("datetime", "datetime")]
+    [InlineData("smalldatetime", "smalldatetime")]
+    [InlineData("datetimeoffset(3)", null)]
+    [InlineData("datetimeoffset", null)]
+    public void Sqlserver_datetime_types_without_a_time_zone_carry_their_native_type(string native, string? physical)
+    {
+        var shape = Shape(Col(native, TypeFamily.DateTime), Ms);
+        Assert.Equal(FieldType.DateTime, shape.Type);
+        Assert.Equal(physical, shape.PhysicalType);
+    }
+
+    [Theory]
+    [InlineData("time(3)", TypeFamily.Other)]
+    [InlineData("xml", TypeFamily.Other)]
+    [InlineData("sql_variant", TypeFamily.Other)]
+    [InlineData("hierarchyid", TypeFamily.Other)]
+    [InlineData("geography", TypeFamily.Other)]
+    [InlineData("geometry", TypeFamily.Other)]
+    [InlineData("binary(16)", TypeFamily.Binary)]
+    [InlineData("varbinary(max)", TypeFamily.Binary)]
+    [InlineData("image", TypeFamily.Binary)]
+    [InlineData("rowversion", TypeFamily.Binary)]
+    [InlineData("uniqueidentifier", TypeFamily.Uuid)]
+    public void Sqlserver_types_outside_the_field_types_are_ignored_with_a_warning(string native, TypeFamily family)
+    {
+        var r = ImportTypes.Map(Col(native, family), Ms);
+        Assert.True(r.Ignored);
+        Assert.Equal($"column 'c' has type '{native}', which is not supported; it is ignored", r.Warning);
+    }
+
+    [Theory]
+    [InlineData("tinyint")]
+    [InlineData("smallint")]
+    [InlineData("int")]
+    [InlineData("bigint")]
+    public void Sqlserver_keys_declare_the_native_integer_type(string native)
+    {
+        Assert.Equal(native, ImportTypes.KeyPhysicalType(Col(native, TypeFamily.Integer), Ms));
+        Assert.True(ImportTypes.IsInteger(Col(native, TypeFamily.Integer), Ms));
+        Assert.Null(ImportTypes.KeyPhysicalType(Col("uniqueidentifier", TypeFamily.Uuid), Ms));
+        Assert.Equal("nchar(2)", ImportTypes.KeyPhysicalType(Col("nchar(2)", TypeFamily.Text, length: 2), Ms));
+        Assert.Null(ImportTypes.KeyPhysicalType(Col("nvarchar(2)", TypeFamily.Text, length: 2), Ms));
+    }
+
+    [Fact]
+    public void Sqlserver_required_is_not_null_without_default_or_identity()
+    {
+        Assert.True(Shape(Col("int", TypeFamily.Integer, nullable: false), Ms).Required);
+        Assert.False(Shape(Col("int", TypeFamily.Integer, nullable: false, def: "0"), Ms).Required);
+        Assert.False(Shape(Col("int", TypeFamily.Integer, nullable: false, identity: true), Ms).Required);
+    }
+
+    [Fact]
+    public void The_dialect_overloads_agree_with_the_name_overloads()
+    {
+        var c = Col("datetime2(3)", TypeFamily.DateTime);
+        Assert.Equal(ImportTypes.Map(c, Ms), ImportTypes.Map(c, SchemaDialect.SqlServer));
+        Assert.Equal(ImportTypes.Map(c, Pg), ImportTypes.Map(c, SchemaDialect.PostgreSql));
+        Assert.Equal(ImportTypes.Map(c, Lite), ImportTypes.Map(c, SchemaDialect.Sqlite));
+        Assert.Null(ImportTypes.Map(c, Pg).Shape!.PhysicalType);
     }
 
     [Fact]

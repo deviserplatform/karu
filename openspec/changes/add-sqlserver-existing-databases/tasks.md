@@ -104,21 +104,21 @@ Files:
 
 Test: `dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Metamodel.Tests && dotnet test tests/Karu.Data.Tests`
 
-- [ ] 1.1 Remove the KARU727 branch and the `sqlServerSources` parameter from `StorageRules.CheckMapped`. Delete
+- [x] 1.1 Remove the KARU727 branch and the `sqlServerSources` parameter from `StorageRules.CheckMapped`. Delete
       `Codes.NotYetOnDialect` and leave the retirement comment (D1). Replace
       `Every_mapped_entity_is_refused_with_KARU727_and_nothing_else` with a test that `legacy-orders` plus a `sqlserver`
       data source loads with no KARU727 (spec sqlserver-dialect "Legacy orders with a SQL Server data source"). Rename
       the fixture folder and set its `expected.txt` to the KARU726 warning line.
-- [ ] 1.2 Change the two KARU720 messages to name PostgreSQL or SQL Server (D1). Update the pinned messages in
+- [x] 1.2 Change the two KARU720 messages to name PostgreSQL or SQL Server (D1). Update the pinned messages in
       `StorageRuleTests.cs:30,32`, and add the scenario "Sequence with a SQLite data source" (spec storage-mapping
       "Dialect-specific storage keys").
-- [ ] 1.3 KARU726 for `sqlserver` data sources. Flip `A_mapped_model_with_only_a_sqlserver_platform_schema_missing_gets_no_KARU726`
+- [x] 1.3 KARU726 for `sqlserver` data sources. Flip `A_mapped_model_with_only_a_sqlserver_platform_schema_missing_gets_no_KARU726`
       and add "Mapped model on SQL Server without a platform schema" (spec platform-schema). Update the doc comment in
       `Codes.cs`.
-- [ ] 1.4 `FieldDef.IntegerRange` and `nchar(n)` in `FixedLengthType` (D10), and `FieldRules` using `IntegerRange`.
+- [x] 1.4 `FieldDef.IntegerRange` and `nchar(n)` in `FixedLengthType` (D10), and `FieldRules` using `IntegerRange`.
       Tests: `tinyint` refuses 256 and -1 with `outOfRange` and accepts 0 and 255; the `smallint`/`integer` ranges are
       unchanged; `nchar(4)` is fixed length (spec storage-mapping "Tinyint reference out of range").
-- [ ] 1.5 Run the backend gate.
+- [x] 1.5 Run the backend gate.
 
 ## 2. Schema reader, SchemaDialect lookup, fixtures
 
@@ -137,14 +137,14 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~SchemaIntrospector" && dotnet test tests/Karu.Data.Tests --filter "FullyQualifiedName~SchemaDialect"`, then the backend gate.
 
-- [ ] 2.1 Add `SchemaColumn.IsGenerated` as a last positional parameter with default `false`. The SQLite and PostgreSQL
+- [x] 2.1 Add `SchemaColumn.IsGenerated` as a last positional parameter with default `false`. The SQLite and PostgreSQL
       readers stay unchanged (existing `SchemaIntrospectorTests` pass in both projects).
-- [ ] 2.2 `SchemaDialect` with the three rows of the D4 table, and `For(string)` that throws for an unknown name. The
+- [x] 2.2 `SchemaDialect` with the three rows of the D4 table, and `For(string)` that throws for an unknown name. The
       test pins every `sqlite` and `postgresql` value to today's literal values (the alias map and the timestamp text
       copied from `MappedSchemaCheck.cs`).
-- [ ] 2.3 Write `samples/legacy-orders/fixtures/sqlserver.sql` per D3, with `GO` around `CREATE VIEW`. Write the extras
+- [x] 2.3 Write `samples/legacy-orders/fixtures/sqlserver.sql` per D3, with `GO` around `CREATE VIEW`. Write the extras
       fixture per D3. Add the README sentence that names the new fixture.
-- [ ] 2.4 `SqlServerSchemaIntrospector` per D4, set on `SqlServerProvider`. Tests on SQL Server, mirroring the
+- [x] 2.4 `SqlServerSchemaIntrospector` per D4, set on `SqlServerProvider`. Tests on SQL Server, mirroring the
       PostgreSQL `SchemaIntrospectorTests.cs`:
       - "Tables and views on SQL Server";
       - "Name with a quote" (a table name with `'` and `]`);
@@ -155,7 +155,7 @@ Test: `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~
       - the trigger flag on `stock`;
       - `stock_seq` among the sequences;
       - reading writes nothing.
-- [ ] 2.5 Run the backend gate.
+- [x] 2.5 Run the backend gate.
 
 ## 3. Mapped schema check per dialect, generated columns
 
@@ -170,17 +170,17 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~MappedSchemaCheck|FullyQualifiedName~MappedKeyTypeCheck"`, then `dotnet test tests/Karu.Data.PostgreSql.Tests --filter "FullyQualifiedName~Mapped"` and `dotnet test tests/Karu.Data.Sqlite.Tests --filter "FullyQualifiedName~Mapped"` unchanged, then the backend gate.
 
-- [ ] 3.1 Replace every `postgres` branch with `SchemaDialect` (D5). The PostgreSQL and SQLite messages stay byte for
+- [x] 3.1 Replace every `postgres` branch with `SchemaDialect` (D5). The PostgreSQL and SQLite messages stay byte for
       byte; the existing check tests in both projects pass untouched.
-- [ ] 3.2 The SQL Server no-time-zone rule and its message. Tests:
+- [x] 3.2 The SQL Server no-time-zone rule and its message. Tests:
       - "Undeclared datetime2 column";
       - "Unchanged sample on SQL Server": exactly the three errors;
       - "Declared timestamp on SQL Server".
-- [ ] 3.3 Generated columns (D5). Tests over the extras fixture with code-built entities:
+- [x] 3.3 Generated columns (D5). Tests over the extras fixture with code-built entities:
       - "Writable field on a computed column";
       - "Read-only entity on a computed column" (check part);
       - "Unmapped rowversion column" (check part).
-- [ ] 3.4 SQL Server families, aliases, keys and sequences. Tests:
+- [x] 3.4 SQL Server families, aliases, keys and sequences. Tests:
       - "Fixture matches the sample" on SQL Server with the storage form;
       - "Declared type differs on SQL Server";
       - "SQL Server type families";
@@ -189,7 +189,7 @@ Test: `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~
       - a `uniqueidentifier` key accepted and a uuid key on `nvarchar` refused;
       - "Fixture with uuid and string keys";
       - `customers` mapped against table `Customers` (D9).
-- [ ] 3.5 Run the backend gate.
+- [x] 3.5 Run the backend gate.
 
 ## 4. Import per dialect
 
@@ -207,19 +207,19 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.Tests --filter "FullyQualifiedName~Import" && dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~DbImportCommand"`, then the backend gate.
 
-- [ ] 4.1 `ImportTypes` and `ModelImporter` take `SchemaDialect`; `sqlserver` is accepted. Every existing golden case
+- [x] 4.1 `ImportTypes` and `ModelImporter` take `SchemaDialect`; `sqlserver` is accepted. Every existing golden case
       (SQLite and PostgreSQL) passes unchanged.
-- [ ] 4.2 The SQL Server type mapping per D6. Add `ImportTypesTests` rows for every type in the D4 family table,
+- [x] 4.2 The SQL Server type mapping per D6. Add `ImportTypesTests` rows for every type in the D4 family table,
       including "SQL Server types" (spec model-import "Field types per dialect") and "Bigint column" on SQL Server.
-- [ ] 4.3 Generated columns are ignored with a note and never make an entity read-only (spec model-import "Rowversion
+- [x] 4.3 Generated columns are ignored with a note and never make an entity read-only (spec model-import "Rowversion
       and computed column"). A key default (`NEXT VALUE FOR`, `newid()`) gives `generate: default`.
-- [ ] 4.4 Add the golden cases `legacy-orders-sqlserver`, a hand-built `DatabaseSchema` with the native types of
+- [x] 4.4 Add the golden cases `legacy-orders-sqlserver`, a hand-built `DatabaseSchema` with the native types of
       `fixtures/sqlserver.sql`, and `sqlserver-types`. Check them: "Datetime2 without time zone", `char(8)` kept as
       `type: char(8)`, key types declared, and an output that is a formatter fixed point and builds.
-- [ ] 4.5 `DbImportCommand`: `--schema` accepted on SQL Server, and `platformSchema: karu_platform` added to a
+- [x] 4.5 `DbImportCommand`: `--schema` accepted on SQL Server, and `platformSchema: karu_platform` added to a
       `sqlserver` data source. Server-free CLI tests with a fake reader where they exist, mirroring the PostgreSQL ones
       ("Manifest and data source updated").
-- [ ] 4.6 Run the backend gate.
+- [x] 4.6 Run the backend gate.
 
 ## 5. Writes: row count member, values, sequences, mapped DDL, error mapper
 
@@ -242,9 +242,9 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~Mapped|FullyQualifiedName~TriggerRowCount|FullyQualifiedName~Ddl|FullyQualifiedName~ValueConverter|FullyQualifiedName~ErrorMapper"`, then the backend gate.
 
-- [ ] 5.1 Add `IDialectProvider.AffectedRows` with its default, and the four `SavePipeline` call sites (D7). Add the SQL
+- [x] 5.1 Add `IDialectProvider.AffectedRows` with its default, and the four `SavePipeline` call sites (D7). Add the SQL
       Server override. Prove that the SQLite and PostgreSQL goldens and suites are unchanged.
-- [ ] 5.2 `TriggerRowCountTests` over the extras `stock` table with its trigger, through `RecordService` and a
+- [x] 5.2 `TriggerRowCountTests` over the extras `stock` table with its trigger, through `RecordService` and a
       code-built mapped entity:
       - an update of an existing row succeeds;
       - an update of a missing row is not found and writes no `stock` row;
@@ -253,7 +253,7 @@ Test: `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~
       - an update that breaks a unique index is `unique`, not not-found (D7);
       - a create on `stock` succeeds although `Version` (rowversion) and `Total` (computed) are unmapped, and a
         read-only entity mapping `Total` reads the computed value (spec mapped-schema-check "Generated columns").
-- [ ] 5.3 The converter per D8. Tests:
+- [x] 5.3 The converter per D8. Tests:
       - `byte` reads;
       - `nchar`/`char` trimmed;
       - "UTC round trip on datetime2";
@@ -263,22 +263,22 @@ Test: `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~
       - "Timestamp soft delete";
       - `money` 12.3456 and `smallmoney` kept;
       - the raw column read with a plain query.
-- [ ] 5.4 Sequence keys (D8). Tests: "Insert with a sequence key" on `seq_items`/`stock_seq`, and "Sequence golden
+- [x] 5.4 Sequence keys (D8). Tests: "Insert with a sequence key" on `seq_items`/`stock_seq`, and "Sequence golden
       SQL". Names with `]` are escaped.
-- [ ] 5.5 Mapped DDL without `COLLATE` (D8). Replace `A_mapped_entity_cannot_be_created_until_a_later_release` in
+- [x] 5.5 Mapped DDL without `COLLATE` (D8). Replace `A_mapped_entity_cannot_be_created_until_a_later_release` in
       `DdlTests.cs` with golden DDL tests mirroring the PostgreSQL `MappedDdlTests.cs`, including "Mapped test table
       without collation". The Karu-table DDL goldens are unchanged.
-- [ ] 5.6 The error mapper's legacy primary-key lookup (D8). Tests: a duplicate assigned key on a table whose primary
+- [x] 5.6 The error mapper's legacy primary-key lookup (D8). Tests: a duplicate assigned key on a table whose primary
       key has a SQL Server-generated name answers `"<Label> <key> already exists."`, and an unrelated constraint is
       not mapped.
-- [ ] 5.7 `MappedTextComparisonTests` on the CI `cities` table:
+- [x] 5.7 `MappedTextComparisonTests` on the CI `cities` table:
       - "Case-insensitive column in a list filter";
       - "Unique check on a case-insensitive column";
       - a key read of `na-east` returning `NA-EAST` ("Key lookup on a case-insensitive SQL Server column");
       - the trailing-space duplicate;
       - the in-memory condition (an evaluated `eq` condition on the record) not matching `berlin`, which pins
         ADR-0048 point 1.
-- [ ] 5.8 Run the backend gate.
+- [x] 5.8 Run the backend gate.
 
 ## 6. Shared mapped and key tests enabled on SQL Server
 
@@ -296,20 +296,20 @@ Files:
 
 Test: `dotnet test tests/Karu.Data.SqlServer.Tests && dotnet test tests/Karu.Data.PostgreSql.Tests && dotnet test tests/Karu.Data.Sqlite.Tests`, then the backend gate.
 
-- [ ] 6.1 Before editing, record `dotnet test --list-tests` for the PostgreSQL and SQLite projects with
+- [x] 6.1 Before editing, record `dotnet test --list-tests` for the PostgreSQL and SQLite projects with
       `KARU_TEST_POSTGRES` set. After the group, both lists are unchanged.
-- [ ] 6.2 `MappedBehaviourScenarios`: batches through `Provider.MigrationSession.Batches`, and the optional storage
+- [x] 6.2 `MappedBehaviourScenarios`: batches through `Provider.MigrationSession.Batches`, and the optional storage
       edit (D2, D12). The SQLite and PostgreSQL wrappers do not change.
-- [ ] 6.3 Delete the 13 `S4` `Compile Remove` lines. Add `Dialect.Mapped.cs` and the wrappers, and generate and review
+- [x] 6.3 Delete the 13 `S4` `Compile Remove` lines. Add `Dialect.Mapped.cs` and the wrappers, and generate and review
       the `mapped_*.sqlserver.sql` goldens (no `COLLATE`). This covers the scenarios "Legacy orders on SQL Server",
       "Legacy orders on both providers", "Same value on both providers", "Uuid key with a database default", "String
       key with a slash and a comma" and "Sort by string key" on SQL Server.
-- [ ] 6.4 Every shared mapped, record-key and composite-key test passes on SQL Server. Any test that fails only through
+- [x] 6.4 Every shared mapped, record-key and composite-key test passes on SQL Server. Any test that fails only through
       an ADR-0047 or ADR-0048 difference goes into a `*Specific` class with its documented assertion, and is listed in
       the report (D12). Any other failure is fixed in product code.
-- [ ] 6.5 Check that the remaining `Compile Remove` lines all give a reason and none names a later change (spec
+- [x] 6.5 Check that the remaining `Compile Remove` lines all give a reason and none names a later change (spec
       postgresql-dialect "Left-out tests are named").
-- [ ] 6.6 Run the backend gate.
+- [x] 6.6 Run the backend gate.
 
 ## 7. CLI and runtime on SQL Server, karu test, README, ADR-0042 amendment
 
@@ -328,16 +328,16 @@ Files:
 
 Test: `dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~DbVerify|FullyQualifiedName~DbImportFixture|FullyQualifiedName~LegacyOrders" && dotnet test tests/Karu.Runtime.Tests --filter "FullyQualifiedName~LegacyOrders|FullyQualifiedName~MappedStartup"`, then the backend gate.
 
-- [ ] 7.1 `karu db verify` on SQL Server. Tests: "Verify a SQL Server data source" exits 0 on a copy with the storage
+- [x] 7.1 `karu db verify` on SQL Server. Tests: "Verify a SQL Server data source" exits 0 on a copy with the storage
       form, and the unchanged sample exits 1 with the three date-time errors. Neither prints the connection string.
-- [ ] 7.2 `karu db import` on SQL Server, mirroring the PostgreSQL fixture test. Test: "SQL Server fixture round trip",
+- [x] 7.2 `karu db import` on SQL Server, mirroring the PostgreSQL fixture test. Test: "SQL Server fixture round trip",
       with the generated files equal to `golden/db-import/sqlserver/` once the test schema name is replaced, then
       verify and validate on the result.
-- [ ] 7.3 `karu test` on a copy with the storage form and a `sqlserver` data source (spec scenario-tests "Storage file
+- [x] 7.3 `karu test` on a copy with the storage form and a `sqlserver` data source (spec scenario-tests "Storage file
       for SQL Server", D11). It passes without a SQL Server connection, with `KARU_TEST_SQLSERVER` unset in the child
       process. Also test "Migrations leave mapped tables alone" in `tests/Karu.Cli.Tests/SqlServerMigrationsAddTests.cs`:
       `karu migrations add` on a copy with a managed entity added writes a `sqlserver` script that names no mapped table.
-- [ ] 7.4 Runtime on SQL Server. On the legacy-orders fixture with the storage form, add the triggers of the spec's
+- [x] 7.4 Runtime on SQL Server. On the legacy-orders fixture with the storage form, add the triggers of the spec's
       "Update on a table with a trigger" through the fixture edit. Tests:
       - "Update on a table with a trigger";
       - "Missing row with a trigger";
@@ -348,7 +348,7 @@ Test: `dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~DbVerify|Fu
       - a `PUT` of order 1 with its details.
 
       Also add a startup test: the unchanged sample refuses to start (exit 3) naming the three columns.
-- [ ] 7.5 `src/Karu.Runtime/README.md`, SQL Server section:
+- [x] 7.5 `src/Karu.Runtime/README.md`, SQL Server section:
       - remove the mapped-entities bullet from "Refused until later" and reword that heading for the bullet that
         stays;
       - add "Existing tables": the storage keys, the date-time declaration rule with an example, generated columns,
@@ -357,7 +357,7 @@ Test: `dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~DbVerify|Fu
         other databases' results.
 
       Then add a dated amendment to ADR-0042, saying `schema` and sequences also work on SQL Server (ADR-0048).
-- [ ] 7.6 Run the backend gate.
+- [x] 7.6 Run the backend gate.
 
 ## 8. Integration only
 
@@ -366,12 +366,12 @@ Dependencies: after every group. Wave 4.
 Test: the full gate of `docs/karu-sqlserver.md` with both `KARU_TEST_*` variables set, the frontend gate and
 `dotnet run tools/licence-check.cs`.
 
-- [ ] 8.1 Run `openspec validate add-sqlserver-existing-databases`, then the backend gate with both variables set. No
+- [x] 8.1 Run `openspec validate add-sqlserver-existing-databases`, then the backend gate with both variables set. No
       PostgreSQL or SQL Server test may be skipped; list the skip counts per project to prove it.
-- [ ] 8.2 Frontend gate: `cd web && npm ci && npm run build && npx playwright test` (no web change is expected; it
+- [x] 8.2 Frontend gate: `cd web && npm ci && npm run build && npx playwright test` (no web change is expected; it
       must stay green). Then run `dotnet run tools/licence-check.cs`.
-- [ ] 8.3 The Q8 check from the shared rules prints nothing, and `git diff --stat origin/main -- README.md docs/guide`
+- [x] 8.3 The Q8 check from the shared rules prints nothing, and `git diff --stat origin/main -- README.md docs/guide`
       prints nothing.
-- [ ] 8.4 Do the manual run from the plan: load `fixtures/sqlserver.sql` into an empty schema, run `karu db import`
+- [x] 8.4 Do the manual run from the plan: load `fixtures/sqlserver.sql` into an empty schema, run `karu db import`
       into a temporary folder, run `karu db verify` on the result, start the runtime on it, and edit an order on a
       table that has a trigger. Record the commands and their output in the report.

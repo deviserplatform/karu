@@ -14,9 +14,15 @@ public class MappedReadTests
 {
     private static readonly AppModel Mapped = MappedReadModelG5.Model(Dialect.Name);
 
-    private static void Seed(DbConnection c) => TestSupport.Exec(c, Dialect.MappedReadTablesDdl + $"""
+    // CREATE VIEW must start its own batch on SQL Server: three statements.
+    private static void Seed(DbConnection c)
+    {
+        TestSupport.Exec(c, Dialect.MappedReadTablesDdl);
+        TestSupport.Exec(c, "CREATE VIEW product_sales AS SELECT product_id, product_name, 3 AS total_sold FROM products;");
+        TestSupport.Exec(c, Rows);
+    }
 
-        CREATE VIEW product_sales AS SELECT product_id, product_name, 3 AS total_sold FROM products;
+    private static readonly string Rows = $"""
         INSERT INTO categories VALUES (10, 'Books'), (11, 'Games'), (12, 'Music');
         INSERT INTO "Customers" VALUES (1, 'Zeta Ltd'), (2, 'acme');
         INSERT INTO products (product_id, product_name, category_id, unit_price, is_deleted) VALUES
@@ -25,7 +31,7 @@ public class MappedReadTests
             (101, 1, '2026-01-02 10:00:00', 'Berlin', NULL),
             (102, 1, '2026-01-03 10:00:00', 'Paris', '2026-01-04 10:00:00'),
             (103, 2, '2026-01-05 10:00:00', 'Bern', NULL);
-        """);
+        """;
 
     private static List<IDictionary<string, object?>> Run(DbConnection c, CompiledSql sql) =>
         c.Query(sql.Sql, new DynamicParameters(sql.Parameters)).Cast<IDictionary<string, object>>()

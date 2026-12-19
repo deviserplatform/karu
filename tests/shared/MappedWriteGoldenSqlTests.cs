@@ -32,6 +32,7 @@ public class MappedWriteGoldenSqlTests
     private static string Render(object? value) => value switch
     {
         null => "NULL",
+        _ when Dialect.MappedParameterText(value) is { } text => text,
         DateTime d => $"{d:yyyy-MM-dd HH:mm:ss} ({d.Kind})",
         _ => $"{Convert.ToString(value, CultureInfo.InvariantCulture)} ({value.GetType().Name})",
     };

@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text.RegularExpressions;
+using Dapper;
 using Karu.Data.Dialect;
 using Karu.Metamodel;
 using Microsoft.Data.SqlClient;
@@ -13,9 +15,16 @@ namespace Karu.Data.SqlServer;
 /// <para>The driver's 547 messages say "The INSERT statement conflicted with the FOREIGN KEY constraint ..." for a write of an unknown
 /// reference and "The DELETE statement conflicted with the REFERENCE constraint ..." for a delete of a referenced row (each also with
 /// "SAME TABLE" and "COLUMN" variants), so both kinds count. The messages are English; the number alone cannot tell a foreign key from a
-/// CHECK.</para></summary>
-public sealed partial class SqlServerErrorMapper : IDbErrorMapper
+/// CHECK.</para>
+/// <para>A duplicate key of an entity with an assigned key on a constraint that is not <c>pk_&lt;table&gt;</c> (a legacy table whose
+/// primary key SQL Server named, <c>PK__t__...</c>) is mapped to the <c>id</c> field when the catalog says that the constraint is the
+/// primary key of the key column (add-sqlserver-existing-databases D8).</para></summary>
+/// <param name="connections">Opens the connection of that catalog lookup, once per constraint, after the failed statement, on a
+/// connection of its own. Null skips the lookup.</param>
+public sealed partial class SqlServerErrorMapper(IConnectionFactory? connections = null) : IDbErrorMapper
 {
+    private readonly ConcurrentDictionary<(string? Schema, string Table, string Constraint, string Column), bool> _primaryKeys = new();
+
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
     private const int ConstraintConflict = 547;
@@ -32,7 +41,49 @@ public sealed partial class SqlServerErrorMapper : IDbErrorMapper
             var column = name[prefix.Length..];
             return entity.Fields.FirstOrDefault(f => f.Column == column)?.Name;
         }
-        return entity.Key.Assigned && string.Equals(name, "pk_" + entity.Table, StringComparison.Ordinal) ? entity.Id.Name : null;
+        if (!entity.Key.Assigned) return null;
+        return string.Equals(name, "pk_" + entity.Table, StringComparison.Ordinal) || IsPrimaryKey(message, entity, name) ? entity.Id.Name : null;
+    }
+
+    /// <summary>Whether the catalog says that constraint <paramref name="name"/> on the table of the message is the primary key of the
+    /// entity's key column.</summary>
+    private bool IsPrimaryKey(string message, EntityDef entity, string name)
+    {
+        if (connections is null || entity.Key.Parts.Count != 1) return false;
+        var qualified = ParseQualifiedTable(message);
+        var schema = qualified?.Schema ?? (string.IsNullOrEmpty(entity.Schema) ? null : entity.Schema);
+        return _primaryKeys.GetOrAdd((schema, entity.Table, name, entity.Id.Column), key => IsPrimaryKeyOf(key.Schema, key.Table, key.Constraint, key.Column));
+    }
+
+    private bool IsPrimaryKeyOf(string? schema, string table, string constraint, string column)
+    {
+        try
+        {
+            using var connection = connections!.Open();
+            var columns = connection.Query<string>(
+                "SELECT col.name FROM sys.key_constraints kc " +
+                "JOIN sys.tables t ON t.object_id = kc.parent_object_id " +
+                "JOIN sys.schemas s ON s.schema_id = t.schema_id " +
+                "JOIN sys.index_columns ic ON ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id " +
+                "JOIN sys.columns col ON col.object_id = ic.object_id AND col.column_id = ic.column_id " +
+                "WHERE kc.type = 'PK' AND kc.name = @constraint AND t.name = @table AND s.name = COALESCE(@schema, SCHEMA_NAME())",
+                new { constraint, table, schema }).ToList();
+            return columns.Count == 1 && string.Equals(columns[0], column, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (DbException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The schema and table of "in object 'schema.table'"; the schema is null when the message names none.</summary>
+    private static (string? Schema, string Table)? ParseQualifiedTable(string message)
+    {
+        var match = ObjectPattern().Match(message);
+        if (!match.Success) return null;
+        var qualified = match.Groups["name"].Value;
+        var dot = qualified.LastIndexOf('.');
+        return dot < 0 ? (null, qualified) : (qualified[..dot], qualified[(dot + 1)..]);
     }
 
     public bool TryMapForeignKey(DbException exception) =>

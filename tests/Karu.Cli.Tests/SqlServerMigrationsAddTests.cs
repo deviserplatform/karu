@@ -109,4 +109,34 @@ public sealed class SqlServerMigrationsAddTests : IDisposable
         Assert.Contains("CREATE TABLE \"customers_customer_note\"", script);
         Assert.Contains("nvarchar(200)", script);
     }
+
+    /// <summary>sqlserver-dialect "Migrations leave mapped tables alone" (add-sqlserver-existing-databases 7.3): a copy of the legacy-orders
+    /// sample with a managed entity added and a <c>sqlserver</c> data source gets a <c>sqlserver</c> script that creates the managed table
+    /// and names no mapped table.</summary>
+    [Fact]
+    public void Migrations_add_on_the_mapped_sample_with_a_managed_entity_writes_a_sqlserver_script_without_mapped_tables()
+    {
+        var sampleDir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (sampleDir != null && !File.Exists(Path.Combine(sampleDir.FullName, "Karu.slnx"))) sampleDir = sampleDir.Parent;
+        var copy = Path.Combine(_tmp, "legacy-orders");
+        CopyDir(Path.Combine(sampleDir!.FullName, "samples", "legacy-orders"), copy);
+        SqlServerCliSample.ApplyForm(copy);
+        SqlServerCliSample.AddSqlServer(copy, "sqlserver", "KARU_SQLSERVER_CONNECTION");
+        var yaml = Path.Combine(copy, "features", "sales", "sales.app.yaml");
+        var text = File.ReadAllText(yaml);
+        Assert.Contains("\nentities:\n", text);
+        File.WriteAllText(yaml, text.Replace("\nentities:\n", "\nentities:\n  Note:\n    fields:\n      text: { type: string, max: 100 }\n", StringComparison.Ordinal));
+        Assert.Equal(0, Run("validate", copy).Code);
+
+        var r = Run("migrations", "add", copy);
+        Assert.True(r.Code == 0, r.Out + r.Err);
+        var script = Path.Combine(copy, "migrations", "sqlserver");
+        var file = Assert.Single(Directory.GetFiles(script));
+        var sql = File.ReadAllText(file);
+        Assert.Contains("CREATE TABLE \"sales_note\"", sql);
+        Assert.Contains("nvarchar(100)", sql);
+        foreach (var mapped in new[] { "Customers", "Orders", "categories", "employees", "products", "order_items", "order_details", "shippers", "territories", "product_sales" })
+            Assert.DoesNotContain(mapped, sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Directory.GetFiles(Path.Combine(copy, "migrations", "sqlite")).Select(Path.GetFileName), Directory.GetFiles(script).Select(Path.GetFileName));
+    }
 }

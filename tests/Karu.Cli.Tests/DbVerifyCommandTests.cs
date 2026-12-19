@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Karu.Data.PostgreSql;
 using Karu.Data.Sqlite;
 
@@ -10,10 +11,12 @@ namespace Karu.Cli.Tests;
 public sealed class DbVerifyCommandTests : IDisposable
 {
     private const string Variable = "KARU_POSTGRES_CONNECTION";
+    private const string SqlServerVariable = "KARU_CLI_VERIFY_SQLSERVER";
 
     private readonly string _tmp = Path.Combine(Path.GetTempPath(), "karu-cli-dbverify-" + Guid.NewGuid().ToString("N"));
     private readonly string? _selection = Environment.GetEnvironmentVariable("KARU_DATASOURCE");
     private readonly string? _connection = Environment.GetEnvironmentVariable(Variable);
+    private readonly string? _sqlServerConnection = Environment.GetEnvironmentVariable(SqlServerVariable);
 
     public DbVerifyCommandTests()
     {
@@ -26,6 +29,7 @@ public sealed class DbVerifyCommandTests : IDisposable
     {
         Environment.SetEnvironmentVariable("KARU_DATASOURCE", _selection);
         Environment.SetEnvironmentVariable(Variable, _connection);
+        Environment.SetEnvironmentVariable(SqlServerVariable, _sqlServerConnection);
         try { Directory.Delete(_tmp, true); } catch (IOException) { }
     }
 
@@ -207,5 +211,71 @@ public sealed class DbVerifyCommandTests : IDisposable
         Assert.True(r.Code == 0, r.Out + r.Err);
         Assert.Contains("mapped tables match the model", r.Out);
         Assert.DoesNotContain(schema.ConnectionString, r.Out + r.Err);
+    }
+
+    // ---- SQL Server (add-sqlserver-existing-databases 7.1) ----
+
+    private static string PasswordOf(string connectionString) =>
+        new DbConnectionStringBuilder { ConnectionString = connectionString }["Password"].ToString()!;
+
+    private static void AssertNoSecret(string connectionString, string text)
+    {
+        Assert.DoesNotContain(connectionString, text);
+        Assert.DoesNotContain(PasswordOf(connectionString), text);
+    }
+
+    /// <summary>A copy of the sample with a <c>sql</c> SQL Server data source reading <see cref="SqlServerVariable"/>, over a
+    /// login that holds <c>fixtures/sqlserver.sql</c>.</summary>
+    private string SqlServerCopy(SqlServerCliLogin login, bool storageForm)
+    {
+        var root = CopySample();
+        if (storageForm) SqlServerCliSample.ApplyForm(root);
+        SqlServerCliSample.AddSqlServer(root, "sql", SqlServerVariable);
+        login.Load(File.ReadAllText(Path.Combine(root, "fixtures", "sqlserver.sql")));
+        Environment.SetEnvironmentVariable(SqlServerVariable, login.ConnectionString);
+        return root;
+    }
+
+    [Fact]
+    public void The_sql_server_form_of_the_storage_file_is_the_sample_with_exactly_two_replacements()
+    {
+        var text = File.ReadAllText(Path.Combine(SamplePath(), "infra", "storage", "sales.yaml"));
+        var form = SqlServerCliSample.Form(text);   // throws unless the sample holds 1 + 3 occurrences
+        Assert.Contains("dialect: sqlserver", form);
+        Assert.DoesNotContain("dialect: postgresql", form);
+        Assert.DoesNotContain("type: timestamp", form);
+        Assert.Equal(3, form.Split("type: datetime2").Length - 1);
+        Assert.Equal(text.Length - ("postgresql".Length - "sqlserver".Length) + 3 * ("datetime2".Length - "timestamp".Length), form.Length);
+    }
+
+    [SqlServerCliFact]
+    public void Verify_a_sqlserver_data_source()
+    {
+        using var login = new SqlServerCliLogin();
+        var root = SqlServerCopy(login, storageForm: true);
+        var r = Run("db", "verify", root, "--datasource", "sql");
+        Assert.True(r.Code == 0, r.Out + r.Err);
+        Assert.Contains("mapped tables match the model", r.Out);
+        Assert.DoesNotContain(r.Out.Replace("\r\n", "\n").Split('\n'), l => l.StartsWith("error ", StringComparison.Ordinal));
+        AssertNoSecret(login.ConnectionString, r.Out + r.Err);
+    }
+
+    [SqlServerCliFact]
+    public void Verify_the_unchanged_sample_on_sqlserver_reports_the_three_date_time_errors()
+    {
+        using var login = new SqlServerCliLogin();
+        var root = SqlServerCopy(login, storageForm: false);
+        var r = Run("db", "verify", root, "--datasource", "sql");
+        Assert.Equal(1, r.Code);
+        var errors = r.Out.Replace("\r\n", "\n").Split('\n').Where(l => l.StartsWith("error ", StringComparison.Ordinal)).ToList();
+        const string tail = " and has no time zone; the mapping must declare `type: datetime2` in a storage file with `dialect: sqlserver`";
+        Assert.Equal(new[]
+        {
+            "error Sales.Order Orders.OrderDate: Sales.Order: OrderDate of Orders is datetime2(3)" + tail,
+            "error Sales.Order Orders.CancelledAt: Sales.Order: CancelledAt of Orders is datetime2(3)" + tail,
+            "error Sales.OrderDetail order_details.removed_at: Sales.OrderDetail: removed_at of order_details is datetime2(3)" + tail,
+        }.Order(StringComparer.Ordinal), errors.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain("mapped tables match the model", r.Out);
+        AssertNoSecret(login.ConnectionString, r.Out + r.Err);
     }
 }

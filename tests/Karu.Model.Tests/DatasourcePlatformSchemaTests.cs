@@ -60,6 +60,17 @@ public class DatasourcePlatformSchemaTests
     }
 
     [Fact]
+    public void Mapped_model_on_sqlserver_without_a_platform_schema_warns_KARU726_at_the_data_source_and_exits_clean()
+    {
+        var loaded = ModelLoader.Load(Fixture("sqlserver-mapped-entity"));
+        var d = Assert.Single(loaded.Diagnostics);
+        Assert.Equal((Codes.PlatformSchemaMissing, Severity.Warning, "infra/datasources.yaml", 3, 1), (d.Code, d.Severity, d.File, d.Line, d.Col));
+        Assert.Equal("platform tables will be created in the connection's current schema, next to the mapped tables; " +
+            "set platformSchema, e.g. platformSchema: karu", d.Message);
+        Assert.False(loaded.HasErrors);
+    }
+
+    [Fact]
     public void Mapped_model_with_a_platform_schema_has_no_diagnostics()
     {
         Assert.Empty(ModelLoader.Load(Fixture("datasource-platform-schema-mapped-set")).Diagnostics);

@@ -306,11 +306,10 @@ public static class Codes
     /// the database file), a name starting with <c>pg_</c>, which PostgreSQL reserves, or a name SQL Server reserves
     /// (<c>sys</c>, <c>guest</c>, <c>information_schema</c>, a <c>db_</c> prefix).</summary>
     public const string PlatformSchema = "KARU725";
-    /// <summary>Warning: a postgresql data source without <c>platformSchema</c> in a model with a mapped entity, so the platform
+    /// <summary>Warning: a postgresql or sqlserver data source without <c>platformSchema</c> in a model with a mapped entity, so the platform
     /// tables would be created next to the mapped tables.</summary>
     public const string PlatformSchemaMissing = "KARU726";
-    /// <summary>A feature a dialect does not run yet: a mapped entity while a sqlserver data source is declared (sql queries run on SQL Server).</summary>
-    public const string NotYetOnDialect = "KARU727";
+    // KARU727 (... on sqlserver yet) is retired. Do not reuse it.
     /// <summary>A unique string, string id, composite key or unique enum whose index or key would exceed what a declared dialect
     /// stores (SQL Server: 1,700 bytes per index key, 900 per primary key).</summary>
     public const string KeySizeAboveDialect = "KARU728";

@@ -74,7 +74,8 @@ KARU727's only use, so the constant `Codes.NotYetOnDialect` is deleted. A commen
 retired. Do not reuse it.", as `Codes.cs:219` does for KARU605.
 
 **KARU726.** It applies to `postgresql` and `sqlserver` data sources. The condition changes, and the comment at
-`DatasourceRules.cs:111` is removed. The message still says "data source '<name>'". The doc comment in `Codes.cs` names
+`DatasourceRules.cs:111` is removed. The message text is unchanged; it names no data source, and the warning is located
+at the data source's key (amended during apply, approved by the decision-maker). The doc comment in `Codes.cs` names
 both dialects.
 
 **Fixture.** `tests/Karu.Model.Tests/fixtures/sqlserver-mapped-entity-refused/` is renamed to
@@ -183,7 +184,8 @@ ALWAYS AS` columns stay unflagged, which is today's behaviour (Non-Goals).
   `sys.check_constraints`, and sequences from `sys.sequences`.
 - **Schema:** with no schema named, the reader uses `SCHEMA_NAME()`.
 - **Binding:** SQL Server has no array parameters. Each requested schema is bound as its own parameter. Table names in
-  `SchemaFilter.Tables` are matched in C#, ordinally, after reading, so no name is ever concatenated into SQL.
+  `SchemaFilter.Tables` are matched in C#, case-insensitively (ordinal ignore-case, as D9 compares catalog names; amended
+  during apply, approved by the decision-maker), after reading, so no name is ever concatenated into SQL.
 
 **Type families:**
 
@@ -421,6 +423,11 @@ members, in a new partial file per project, never `#if`.
 ADR-0048 documents is not weakened. Its SQL Server form goes into a `*Specific` class, with the documented assertion,
 and the group's report names it. The project file's remaining `Compile Remove` lines all give a reason; none names a
 later change.
+
+**Decided during apply (approved by the decision-maker).** One SQL Server form in `RecordKeyTestsSpecific` has no
+ADR-0047/0048 basis: a managed `nvarchar(n)` column counts UTF-16 units while Karu counts characters, so a string key or
+field near its max that holds supplementary characters passes validation and the database refuses it (a 500). This has been
+so since S2. The test pins today's behaviour; the fix (DDL or validation) is a follow-up for a later change.
 
 ## Risks / Trade-offs
 

@@ -1,0 +1,1 @@
+default: { dialect: sqlserver, connectionEnv: KARU_IMPORT_SS, platformSchema: karu_platform }

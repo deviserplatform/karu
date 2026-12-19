@@ -59,7 +59,7 @@ public static class StorageRules
                     CheckManaged(entry, diags);
                     continue;
                 }
-                CheckMapped(entry, symbols, dialect != null, declared, DatasourceRules.NamesOf(model.Datasources, "sqlserver"), tables, diags);
+                CheckMapped(entry, symbols, dialect != null, declared, tables, diags);
             }
             CheckAggregates(inFile, diags);
         }
@@ -97,12 +97,8 @@ public static class StorageRules
     sealed record ColumnUse(string Owner, YScalar At);
 
     static void CheckMapped(StorageEntry entry, SymbolTable symbols, bool hasDialect, IReadOnlyList<string> declared,
-        IReadOnlyList<string> sqlServerSources, Dictionary<(string, string), StorageEntry> tables, List<Diagnostic> diags)
+        Dictionary<(string, string), StorageEntry> tables, List<Diagnostic> diags)
     {
-        foreach (var source in sqlServerSources)
-            diags.Add(Diagnostic.Error(entry.Key, Codes.NotYetOnDialect,
-                $"mapped entity '{entry.Entity!.QualifiedName}' cannot run on sqlserver data source '{source}' yet: mapped entities on SQL Server come in a later Karu release"));
-
         var body = entry.Body;
         var name = entry.Name;
         var uses = new List<ColumnUse>();
@@ -120,7 +116,7 @@ public static class StorageRules
         if (body["schema"] is YScalar schema)
         {
             Name(schema);
-            if (hasSqlite) diags.Add(Diagnostic.Error(schema, Codes.StorageDialect, "SQLite has no schemas; 'schema' needs PostgreSQL data sources only"));
+            if (hasSqlite) diags.Add(Diagnostic.Error(schema, Codes.StorageDialect, "SQLite has no schemas; 'schema' needs PostgreSQL or SQL Server data sources only"));
         }
         if (body["table"] is YScalar table) Name(table);
         else if (body.KeyOf("table") == null)
@@ -144,7 +140,7 @@ public static class StorageRules
             if (id["generate"] is YMap { } generate && generate["sequence"] is YScalar sequence)
             {
                 Name(sequence);
-                if (hasSqlite) diags.Add(Diagnostic.Error(sequence, Codes.StorageDialect, "sequences need PostgreSQL; a SQLite data source is declared"));
+                if (hasSqlite) diags.Add(Diagnostic.Error(sequence, Codes.StorageDialect, "sequences need PostgreSQL or SQL Server; a SQLite data source is declared"));
             }
         }
 

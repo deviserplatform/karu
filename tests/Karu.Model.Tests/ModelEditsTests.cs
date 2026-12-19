@@ -103,6 +103,27 @@ public sealed class ModelEditsTests
     }
 
     [Fact]
+    public void AddPlatformSchema_on_a_sqlserver_flow_entry_with_a_comment_above_it() =>
+        AssertSchema(
+            Sources("default: { dialect: sqlite, file: data/app.db }", "# the legacy database", "mssql: { dialect: sqlserver, connectionEnv: LEGACY_DB }"),
+            "mssql",
+            Sources("default: { dialect: sqlite, file: data/app.db }", "# the legacy database", "mssql: { dialect: sqlserver, connectionEnv: LEGACY_DB, platformSchema: karu_platform }"));
+
+    [Fact]
+    public void AddPlatformSchema_on_a_sqlserver_block_entry() =>
+        AssertSchema(
+            Sources("mssql:", "  dialect: sqlserver", "  connectionEnv: LEGACY_DB # variable", "other: { dialect: sqlite }"),
+            "mssql",
+            Sources("mssql:", "  dialect: sqlserver", "  connectionEnv: LEGACY_DB # variable", "  platformSchema: karu_platform", "other: { dialect: sqlite }"));
+
+    [Fact]
+    public void AddPlatformSchema_leaves_a_sqlserver_entry_that_has_one_alone()
+    {
+        var flow = Sources("mssql: { dialect: sqlserver, connectionEnv: DB, platformSchema: mine }");
+        Assert.Equal(flow, ModelEdits.AddPlatformSchema(flow, "mssql", "karu_platform"));
+    }
+
+    [Fact]
     public void AddPlatformSchema_leaves_an_entry_that_has_one_alone()
     {
         var flow = Sources("postgres: { dialect: postgresql, connectionEnv: DB, platformSchema: mine }");

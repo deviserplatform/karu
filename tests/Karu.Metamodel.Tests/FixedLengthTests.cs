@@ -14,11 +14,15 @@ public class FixedLengthTests
     [InlineData("CHARACTER(8)")]
     [InlineData(" character ( 8 ) ")]
     [InlineData("Char(10)")]
+    [InlineData("nchar(4)")]
+    [InlineData(" NCHAR ( 4 ) ")]
     public void Fixed_length_types_are_detected(string type) => Assert.True(Text(type).FixedLength);
 
     [Theory]
     [InlineData("character varying(8)")]
     [InlineData("varchar(8)")]
+    [InlineData("nvarchar(8)")]
+    [InlineData("nchar")]
     [InlineData("char")]
     [InlineData("bpchar")]
     [InlineData("text")]

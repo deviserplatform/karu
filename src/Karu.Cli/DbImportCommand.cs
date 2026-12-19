@@ -134,7 +134,7 @@ public static class DbImportCommand
         var storageText = ModelFormatter.Format(result.StorageText, ModelFileKind.Storage);
         var files = new List<(string Path, string Text)> { (appPath, appText), (storagePath, storageText) };
         AddEdit(files, root, "app.yaml", text => ModelEdits.AddFeature(text, feature));
-        if (active.Dialect == ImportTypes.PostgreSql)
+        if (active.Dialect is ImportTypes.PostgreSql or ImportTypes.SqlServer)
             AddEdit(files, root, "infra/datasources.yaml", text => ModelEdits.AddPlatformSchema(text, active.Name, ModelEdits.PlatformSchemaName));
 
         // Step 9: build the result on a temporary copy before anything is written.

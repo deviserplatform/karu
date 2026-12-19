@@ -109,3 +109,4 @@ snapshot, scripts and goldens stays byte-identical.
   schema reader exists) and ADR-0022 (soft-delete strategies for mapped entities).
 * Related, planned: ADR-0043 platform schema, ADR-0044 `karu db import`, ADR-0045 record keys, ADR-0046 composite keys,
   ADR-0047 legacy values, ADR-0048 entity adoption.
+* Amended 2026-12-18 (change add-sqlserver-existing-databases, [ADR-0048](0048-mapped-sqlserver-text-and-time.md)): `schema` and sequences also work on SQL Server, so the "PostgreSQL only" in the Engines decision (B3) now reads "PostgreSQL and SQL Server". Mapped entities run on SQLite, PostgreSQL and SQL Server alike.
