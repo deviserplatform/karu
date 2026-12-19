@@ -1,3 +1,4 @@
+using Dapper;
 using Karu.Data.Migrations;
 using Karu.Metamodel;
 using Karu.Model;
@@ -7,9 +8,10 @@ namespace Karu.Data.SqlServer.Tests.Migrations;
 
 /// <summary>
 /// The first script `karu migrations add` renders for the catalogue of samples/backoffice on SQL Server equals the golden
-/// byte for byte (there is no committed SQL Server script in the sample yet) and applies to a fresh schema. The script is the
-/// create of Brand, Category and Product, the three tables of the sample's first PostgreSQL script, rendered with today's
-/// model (so Product also holds the stored <c>premium</c> column).
+/// byte for byte and applies to a fresh schema. The script is the create of Brand, Category and Product, the three tables
+/// of the sample's first PostgreSQL script, rendered with today's model (so Product also holds the stored <c>premium</c>
+/// column). The sample commits five SQL Server scripts, one per script of the other dialects: their names match, they
+/// migrate to the schema a fresh application gets from the model, and the sample's BrandSummary query runs on it.
 /// </summary>
 public class SampleMigrationTests
 {
@@ -73,5 +75,107 @@ public class SampleMigrationTests
         Assert.Equal("nvarchar", Scalar(c, "SELECT TYPE_NAME(user_type_id) FROM sys.columns WHERE object_id = OBJECT_ID('catalogue_product') AND name = 'status'"));
         Assert.Equal(-1, Convert.ToInt32(Scalar(c, "SELECT max_length FROM sys.columns WHERE object_id = OBJECT_ID('catalogue_product') AND name = 'status'")));
         Assert.Equal(1, Scalar(c, "SELECT COUNT(*) FROM sys.indexes WHERE name = 'ux_catalogue_product_sku' AND has_filter = 1"));
+    }
+
+    private static string SampleSqlServerDir => Path.Combine(RepoRoot(), "samples", "backoffice", "migrations", SqlServerProvider.DialectName);
+
+    private static string[] ScriptNames(string dialect) =>
+        Directory.GetFiles(Path.Combine(RepoRoot(), "samples", "backoffice", "migrations", dialect)).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
+
+    [Fact]
+    public void Sample_sqlserver_folder_holds_the_scripts_of_the_other_dialects()
+    {
+        var names = ScriptNames(SqlServerProvider.DialectName);
+        Assert.Equal(["0001_create_catalogue.sql", "0002_add_premium.sql", "0003_add_price_change.sql", "0004_add_customers.sql", "0005_add_tax_number.sql"], names);
+        Assert.Equal(ScriptNames("sqlite"), names);
+        Assert.Equal(ScriptNames("postgresql"), names);
+    }
+
+    /// <summary>Every managed entity of the sample: what `karu migrations add` writes for a new application.</summary>
+    private static ModelSnapshot WholeModelSnapshot()
+    {
+        var build = MetamodelBuilder.Build(Path.Combine(RepoRoot(), "samples", "backoffice"));
+        var model = build.Model ?? throw new InvalidOperationException("samples/backoffice does not load: " + string.Join("; ", build.Diagnostics.Select(d => d.Message)));
+        return ModelSnapshot.From(model.Entities.Where(e => !e.Storage.IsMapped));
+    }
+
+    /// <summary>One catalogue description of the test schema: a sorted list of lines. It leaves out object ids and
+    /// <c>column_id</c>, because an added column comes last in a migrated schema and in declaration order in a fresh one.</summary>
+    private static List<string> DescribeSchema(TestDb db)
+    {
+        // Every table of the test schema except the journal and the other platform tables (karu_*), so a table of a new feature is compared too.
+        const string tables = "(SELECT t.object_id, t.name FROM sys.tables t WHERE t.schema_id = SCHEMA_ID() AND t.name NOT LIKE 'karu[_]%')";
+        (string Kind, string Select)[] queries =
+        [
+            ("column", $"SELECT t.name, c.name, TYPE_NAME(c.user_type_id), c.max_length, c.precision, c.scale, c.is_nullable, c.collation_name, c.is_identity FROM {tables} t JOIN sys.columns c ON c.object_id = t.object_id"),
+            ("index", $"SELECT t.name, i.name, i.is_unique, i.is_primary_key, i.type_desc, i.filter_definition, (SELECT STRING_AGG(CONCAT(kc.name, IIF(ic.is_descending_key = 1, ' desc', ''), IIF(ic.is_included_column = 1, ' included', '')), ',') WITHIN GROUP (ORDER BY ic.key_ordinal, kc.name) FROM sys.index_columns ic JOIN sys.columns kc ON kc.object_id = ic.object_id AND kc.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id) FROM {tables} t JOIN sys.indexes i ON i.object_id = t.object_id WHERE i.type > 0"),
+            ("foreign key", $"SELECT t.name, f.name, pc.name, OBJECT_NAME(f.referenced_object_id), rc.name, f.delete_referential_action_desc FROM {tables} t JOIN sys.foreign_keys f ON f.parent_object_id = t.object_id JOIN sys.foreign_key_columns fc ON fc.constraint_object_id = f.object_id JOIN sys.columns pc ON pc.object_id = fc.parent_object_id AND pc.column_id = fc.parent_column_id JOIN sys.columns rc ON rc.object_id = fc.referenced_object_id AND rc.column_id = fc.referenced_column_id"),
+            ("check", $"SELECT t.name, k.name, k.definition FROM {tables} t JOIN sys.check_constraints k ON k.parent_object_id = t.object_id"),
+            ("default", $"SELECT t.name, d.name, c.name, d.definition FROM {tables} t JOIN sys.default_constraints d ON d.parent_object_id = t.object_id JOIN sys.columns c ON c.object_id = d.parent_object_id AND c.column_id = d.parent_column_id"),
+        ];
+        using var c = db.Open();
+        return queries
+            .SelectMany(q => c.Query(q.Select).Cast<IDictionary<string, object?>>().Select(row => q.Kind + "|" + string.Join("|", row.Values.Select(v => Convert.ToString(v)))))
+            .Order(StringComparer.Ordinal).ToList();
+    }
+
+    [DbFact]
+    public void Sample_sqlserver_scripts_build_the_schema_of_the_model()
+    {
+        var names = ScriptNames(SqlServerProvider.DialectName);
+        var fresh = Path.Combine(Path.GetTempPath(), $"karu-ssfresh-{Guid.NewGuid():N}");
+        try
+        {
+            using var migrated = new TestDb();
+            var runner = new MigrationRunner(migrated.Provider);
+            var applied = runner.Migrate(SampleSqlServerDir);
+            Assert.True(applied.Succeeded, applied.Failure?.Message);
+            Assert.Equal(names, applied.Applied);
+            using (var c = migrated.Open())
+            {
+                var rows = c.Query<AppliedMigration>(migrated.Provider.Journal.SelectApplied).ToList();
+                Assert.Equal(names, rows.Select(r => r.Name));
+                for (var i = 0; i < names.Length; i++)
+                    Assert.Equal(Checksum.OfFile(Path.Combine(SampleSqlServerDir, names[i])), rows[i].Checksum);
+            }
+            Assert.Empty(runner.Migrate(SampleSqlServerDir).Applied);
+
+            using var created = new TestDb();
+            var folder = Path.Combine(fresh, SqlServerProvider.DialectName);
+            var plan = ScriptWriter.Plan(created.Provider, folder, ModelSnapshot.Empty, WholeModelSnapshot(), "fresh");
+            Assert.Empty(plan.Unsupported);
+            Directory.CreateDirectory(folder);
+            ScriptWriter.Write(folder, Assert.IsType<GeneratedScript>(plan.Script));
+            var freshRun = new MigrationRunner(created.Provider).Migrate(folder); // batches run through the migration session, so GO is honoured
+            Assert.True(freshRun.Succeeded, freshRun.Failure?.Message);
+
+            var migratedLines = DescribeSchema(migrated);
+            Assert.Contains(migratedLines, l => l.StartsWith("column|customers_customer|tax_number|nvarchar|"));
+            Assert.Contains(migratedLines, l => l.StartsWith("column|catalogue_product|premium|bit|"));
+            Assert.Equal(DescribeSchema(created), migratedLines);
+        }
+        finally { try { Directory.Delete(fresh, true); } catch (IOException) { } }
+    }
+
+    [DbFact]
+    public void Sample_brand_summary_runs_on_the_migrated_schema()
+    {
+        using var db = new TestDb();
+        var applied = new MigrationRunner(db.Provider).Migrate(SampleSqlServerDir);
+        Assert.True(applied.Succeeded, applied.Failure?.Message);
+        using var c = db.Open();
+        c.Execute(
+            "INSERT INTO catalogue_brand (name) VALUES ('Lumina'), ('Nordwave');\n" +
+            "INSERT INTO catalogue_category (name) VALUES ('Audio');\n" +
+            "INSERT INTO catalogue_product (deleted_at, sku, name, brand_id, category_id, price, warranty_months, status) VALUES " +
+            "(NULL, 'TV-1', 'Vision', 1, 1, 100.00, 24, 'Active'), " +
+            "(NULL, 'TV-2', 'Vision Plus', 1, 1, 200.00, 24, 'Active'), " +
+            "(NULL, 'SP-1', 'Sound', 2, 1, 300.00, 6, 'Active'), " +
+            "('2026-10-29 10:00:00+00:00', 'SP-2', 'Old sound', 2, 1, 900.00, 6, 'Discontinued');");
+        var sql = File.ReadAllText(Path.Combine(RepoRoot(), "samples", "backoffice", "features", "catalogue", "BrandSummary.sqlserver.sql"));
+        var rows = c.Query(sql, new { minPrice = 0m }).Cast<IDictionary<string, object>>().ToList();
+        Assert.Equal(["Lumina", "Nordwave"], rows.Select(r => (string)r["brand"]));
+        Assert.Equal([2, 1], rows.Select(r => Convert.ToInt32(r["products"])));
+        Assert.Equal([150.00m, 300.00m], rows.Select(r => Convert.ToDecimal(r["averagePrice"])));
     }
 }

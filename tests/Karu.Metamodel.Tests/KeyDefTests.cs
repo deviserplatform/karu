@@ -17,8 +17,10 @@ public class KeyDefTests
 
     // Hash of the JSON that JsonSerializer.Serialize gives the samples/backoffice metamodel before add-record-keys
     // (commit 5bb22e0). A change to this hash means the metamodel JSON of the greenfield sample is no longer identical.
-    const string BackofficeJsonSha256 = "5d71a167bb6bc92856e56a46b5787800410f3e00dea2eed10607a34a1c9c0707";
-    const int BackofficeJsonLength = 187820;
+    // add-sqlserver-sample-and-ci: the pinned value moved once, for the sample's third data source (the `sqlserver` entry
+    // and its BrandSummary.sqlserver.sql file); the rest of the JSON is byte-identical (187820 -> 189565 characters).
+    const string BackofficeJsonSha256 = "baa1d2818b09ce7e2f85b763691364f71da95502d7a45e5b9aa88ea78c5b4529";
+    const int BackofficeJsonLength = 189565;
 
     static readonly Label IdLabel = new("id", "Id");
 

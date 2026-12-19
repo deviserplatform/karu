@@ -70,7 +70,8 @@ public class PilotModelTests
         Assert.Equal("Back office", app.Label);
         Assert.Equal(new DataSourceDef("default", "sqlite", "data/backoffice.db"), app.DataSource);
         Assert.Equal(
-            [new DataSourceDef("default", "sqlite", "data/backoffice.db"), new DataSourceDef("postgres", "postgresql", null, "KARU_POSTGRES_CONNECTION")],
+            [new DataSourceDef("default", "sqlite", "data/backoffice.db"), new DataSourceDef("postgres", "postgresql", null, "KARU_POSTGRES_CONNECTION"),
+             new DataSourceDef("sqlserver", "sqlserver", null, "KARU_SQLSERVER_CONNECTION", ReadOnlyConnectionEnv: "KARU_SQLSERVER_READ")],
             app.DataSources);
 
         Assert.Equal(["Catalogue.Product", "Catalogue.Brand", "Catalogue.Category", "Catalogue.PriceChange",
@@ -428,18 +429,19 @@ public class PilotModelTests
 
     // model-loading "SQL files of the feature": both files named by the query, no KARU604, the text held by the query
     [Fact]
-    public void Pilot_sql_files_are_loaded_for_both_dialects_without_a_warning()
+    public void Pilot_sql_files_are_loaded_for_every_dialect_without_a_warning()
     {
         var loaded = ModelLoader.Load(Pilot);
         Assert.Empty(loaded.Diagnostics);
         var query = Assert.Single(MetamodelBuilder.Build(Pilot).Model!.SqlQueries);
-        Assert.Equal(["postgresql", "sqlite"], query.Files.Keys.Order());
+        Assert.Equal(["postgresql", "sqlite", "sqlserver"], query.Files.Keys.Order());
         foreach (var (dialect, file) in query.Files)
         {
             Assert.Equal($"features/catalogue/BrandSummary.{dialect}.sql", file.Path);
             Assert.Equal(File.ReadAllText(Path.Combine(Pilot, file.Path)).Replace("\r\n", "\n"), file.Text);
         }
         Assert.Equal(query.Files["sqlite"].Text, query.Files["postgresql"].Text);
+        Assert.Equal(query.Files["postgresql"].Text, query.Files["sqlserver"].Text);
         Assert.Contains("b.\"deleted_at\" IS NULL", query.Files["sqlite"].Text);
         Assert.Contains("p.\"deleted_at\" IS NULL", query.Files["sqlite"].Text);
         Assert.Contains("p.\"price\" >= @minPrice", query.Files["sqlite"].Text);

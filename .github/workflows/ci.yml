@@ -15,7 +15,7 @@ jobs:
   backend:
     name: backend
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:17
@@ -30,9 +30,26 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # ACCEPT_EULA accepts Microsoft's licence for this image, which Karu uses for development and CI only. The password is a
+      # throwaway for the service container, not a secret.
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2019-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Karu-ci-2019
+        ports:
+          - "1433:1433"
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Karu-ci-2019 -Q 'SELECT 1' -b"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
     env:
       # The password is a throwaway for the service container, not a secret.
       KARU_TEST_POSTGRES: Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu
+      KARU_TEST_SQLSERVER: Server=localhost,1433;User Id=sa;Password=Karu-ci-2019;Database=karu;TrustServerCertificate=true
+      KARU_TEST_SQLSERVER_REQUIRED: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,6 +73,10 @@ jobs:
           docker restart "$PG" &&
           for i in $(seq 1 30); do docker exec "$PG" pg_isready -U karu -d karu && break; sleep 2; done &&
           test "$(docker exec "$PG" psql -U karu -d karu -tAc 'show max_connections')" = 300
+      - name: Create SQL Server database
+        env:
+          MSSQL: ${{ job.services.sqlserver.id }}
+        run: docker exec "$MSSQL" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Karu-ci-2019 -b -Q "CREATE DATABASE karu"
       - name: Test solution
         run: dotnet test Karu.slnx --no-build
 

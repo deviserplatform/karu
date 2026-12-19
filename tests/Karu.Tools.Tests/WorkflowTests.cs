@@ -134,7 +134,7 @@ public sealed class WorkflowTests
         {
             Assert.True(int.TryParse(Str(Job(id), "timeout-minutes"), out var minutes) && minutes > 0, $"{id} timeout");
         }
-        Assert.Equal(new[] { "40", "20", "30", "15", "10" }, JobIds.Select(id => Str(Job(id), "timeout-minutes")).ToArray());
+        Assert.Equal(new[] { "60", "20", "30", "15", "10" }, JobIds.Select(id => Str(Job(id), "timeout-minutes")).ToArray());
         Assert.DoesNotContain("continue-on-error", AllKeys(root));
         Assert.DoesNotContain("shell", JobIds.SelectMany(id => Steps(id)).SelectMany(s => Keys(s)));
 
@@ -157,7 +157,7 @@ public sealed class WorkflowTests
     }
 
     [Fact]
-    public void Backend_job_runs_tests_against_a_postgres_service()
+    public void Backend_job_runs_tests_against_postgres_and_sqlserver_services()
     {
         var job = Job("backend");
         var postgres = Get(Get(job, "services")!, "postgres")!;
@@ -171,15 +171,39 @@ public sealed class WorkflowTests
         Assert.Equal("Host=localhost;Port=5432;Username=karu;Password=karu;Database=karu", Str(Get(job, "env")!, "KARU_TEST_POSTGRES"));
         Assert.Contains("throwaway for the service container, not a secret", CiText);
 
+        const string password = "Karu-ci-2019";
+        var sqlserver = Get(Get(job, "services")!, "sqlserver")!;
+        Assert.Equal(new[] { "postgres", "sqlserver" }, Keys(Get(job, "services")!).ToArray());
+        Assert.Equal("mcr.microsoft.com/mssql/server:2019-latest", Str(sqlserver, "image"));
+        Assert.Equal(new[] { "1433:1433" }, ((YamlSequenceNode)Get(sqlserver, "ports")!).Children.Select(c => ((YamlScalarNode)c).Value!).ToArray());
+        var sqlEnv = Get(sqlserver, "env")!;
+        Assert.Equal(new[] { "ACCEPT_EULA", "MSSQL_PID", "MSSQL_SA_PASSWORD" }, Keys(sqlEnv).ToArray());
+        Assert.Equal("Y", Str(sqlEnv, "ACCEPT_EULA"));
+        Assert.Equal("Developer", Str(sqlEnv, "MSSQL_PID"));
+        Assert.Equal(password, Str(sqlEnv, "MSSQL_SA_PASSWORD"));
+        var sqlOptions = Regex.Replace(Str(sqlserver, "options")!, @"\s+", " ").Trim();
+        Assert.Equal(
+            "--health-cmd \"/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P " + password + " -Q 'SELECT 1' -b\" --health-interval 10s --health-timeout 5s --health-retries 30",
+            sqlOptions);
+
+        var jobEnv = Get(job, "env")!;
+        Assert.Equal("Server=localhost,1433;User Id=sa;Password=" + password + ";Database=karu;TrustServerCertificate=true", Str(jobEnv, "KARU_TEST_SQLSERVER"));
+        Assert.Equal("true", Str(jobEnv, "KARU_TEST_SQLSERVER_REQUIRED"));
+        // The same throwaway password in the service, the health command, the job env and the database step.
+        Assert.Equal(4, CiText.Split(password).Length - 1);
+        Assert.Contains(
+            "# ACCEPT_EULA accepts Microsoft's licence for this image, which Karu uses for development and CI only. The password is a\n      # throwaway for the service container, not a secret.\n      sqlserver:",
+            CiText);
+
         var steps = Steps("backend");
         Assert.Equal(
             new[]
             {
                 "actions/checkout", "actions/setup-dotnet", "dotnet restore Karu.slnx", "dotnet build-server shutdown",
                 "dotnet build Karu.slnx --no-restore -p:UseSharedCompilation=false", "Raise PostgreSQL max_connections",
-                "dotnet test Karu.slnx --no-build",
+                "Create SQL Server database", "dotnet test Karu.slnx --no-build",
             },
-            steps.Select(s => Str(s, "name") == "Raise PostgreSQL max_connections" ? Str(s, "name")! : Action(s)).ToArray());
+            steps.Select(s => Str(s, "name") is "Raise PostgreSQL max_connections" or "Create SQL Server database" ? Str(s, "name")! : Action(s)).ToArray());
 
         // A stock postgres:17 allows 100 connections; the suite needs the dev container's 300 (first CI run: 53300).
         var raise = steps[5];
@@ -188,6 +212,14 @@ public sealed class WorkflowTests
         Assert.StartsWith("docker exec \"$PG\" psql -U karu -d karu -c \"ALTER SYSTEM SET max_connections = 300\" && docker restart \"$PG\" && ", run);
         Assert.Contains("pg_isready -U karu -d karu", run);
         Assert.EndsWith("&& test \"$(docker exec \"$PG\" psql -U karu -d karu -tAc 'show max_connections')\" = 300", run);
+
+        // -b makes sqlcmd exit non-zero on a SQL error, so a failure stops the job.
+        var database = steps[6];
+        Assert.Equal("Create SQL Server database", Str(database, "name"));
+        Assert.Equal(new[] { "MSSQL" }, Keys(Get(database, "env")!).ToArray());
+        Assert.Equal("${{ job.services.sqlserver.id }}", Str(Get(database, "env")!, "MSSQL"));
+        Assert.Equal("docker exec \"$MSSQL\" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P " + password + " -b -Q \"CREATE DATABASE karu\"", Str(database, "run"));
+        Assert.Equal("dotnet test Karu.slnx --no-build", Str(steps[7], "run"));
     }
 
     [Fact]

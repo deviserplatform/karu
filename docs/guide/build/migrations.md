@@ -13,9 +13,12 @@ migrations/
   postgresql/
     0001_create_catalogue.sql
     0002_add_premium.sql
+  sqlserver/
+    0001_create_catalogue.sql
+    0002_add_premium.sql
 ```
 
-- **One script set per dialect.** Karu writes a script for every dialect declared in `infra/datasources.yaml`, with the same number and name in each folder. SQLite and PostgreSQL scripts differ: SQLite rebuilds a changed table and copies every row, PostgreSQL uses `ALTER TABLE`. See [ADR 0021](../../adr/0021-database-dialect-provider.md) and [Databases](../host/databases.md).
+- **One script set per dialect.** Karu writes a script for every dialect declared in `infra/datasources.yaml`, with the same number and name in each folder. SQLite, PostgreSQL and SQL Server scripts differ: SQLite rebuilds a changed table and copies every row, PostgreSQL uses `ALTER TABLE`, and SQL Server uses `ALTER TABLE` with `GO` batches and recreates the indexes on a changed column. See [ADR 0021](../../adr/0021-database-dialect-provider.md) and [Databases](../host/databases.md).
 - **The snapshot** records tables, columns, types, required and unique flags and references. It is shared by all dialects.
 - **Never hand-edit a generated script or the snapshot**, except to replace `karu_review(...)` placeholders (below). Change the model and run `karu migrations add` again instead.
 
@@ -25,6 +28,7 @@ The dialects come from the data sources:
 # infra/datasources.yaml
 default: { dialect: sqlite, file: data/backoffice.db }
 postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }
+sqlserver: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION, readOnlyConnectionEnv: KARU_SQLSERVER_READ }
 ```
 
 Keep a `sqlite` data source even if production runs on PostgreSQL: [scenario tests](scenario-tests.md) run on SQLite.

@@ -134,7 +134,8 @@ public sealed class ComputedMigrationTests : IDisposable
         Assert.DoesNotContain("review", r.Out);
         Assert.Equal(
             ["model-snapshot.json", "postgresql/0001_create_catalogue.sql", "postgresql/0002_alter_product.sql",
-             "sqlite/0001_create_catalogue.sql", "sqlite/0002_alter_product.sql"],
+             "sqlite/0001_create_catalogue.sql", "sqlite/0002_alter_product.sql",
+             "sqlserver/0001_create_catalogue.sql", "sqlserver/0002_alter_product.sql"],
             Files());
         Assert.Equal(first, File.ReadAllBytes(Path.Combine(Migrations, "sqlite", "0001_create_catalogue.sql")));
 
@@ -144,7 +145,7 @@ public sealed class ComputedMigrationTests : IDisposable
         Assert.DoesNotContain("UPDATE", pg);
 
         // The same change as the sample's committed 0002_add_premium scripts (only the file name differs).
-        foreach (var dialect in new[] { "sqlite", "postgresql" })
+        foreach (var dialect in new[] { "sqlite", "postgresql", "sqlserver" })
             Assert.Equal(File.ReadAllText(Path.Combine(PilotPath(), "migrations", dialect, "0002_add_premium.sql")), Script(dialect));
 
         var sqlite = Script("sqlite");

@@ -1,2 +1,3 @@
 default: { dialect: sqlite, file: data/backoffice.db }
 postgres: { dialect: postgresql, connectionEnv: KARU_POSTGRES_CONNECTION }
+sqlserver: { dialect: sqlserver, connectionEnv: KARU_SQLSERVER_CONNECTION, readOnlyConnectionEnv: KARU_SQLSERVER_READ }

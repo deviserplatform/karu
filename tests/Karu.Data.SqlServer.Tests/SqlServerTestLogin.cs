@@ -17,6 +17,16 @@ public sealed class SqlServerTestLogin : IDisposable
     public const string Variable = "KARU_TEST_SQLSERVER";
     public const string SkipReason = Variable + " is not set; SQL Server tests skipped";
 
+    public const string RequiredVariable = "KARU_TEST_SQLSERVER_REQUIRED";
+
+    /// <summary>The skip reason of a SQL Server test: null when a connection is named, or when <paramref name="required"/> is exactly
+    /// <c>true</c> (the test then fails in its login, which names the variable); otherwise <see cref="SkipReason"/>.</summary>
+    public static string? SkipReasonFor(string? connection, string? required) =>
+        connection is { Length: > 0 } || string.Equals(required, "true", StringComparison.Ordinal) ? null : SkipReason;
+
+    /// <summary>The skip reason for the current process environment.</summary>
+    public static string? CurrentSkipReason => SkipReasonFor(ServerConnectionString, Environment.GetEnvironmentVariable(RequiredVariable));
+
     // Never disposed: the pool of the admin connection serves every test of the process.
     private static readonly Lazy<SqlServerConnectionFactory> AdminFactory = new(() =>
         new SqlServerConnectionFactory(ServerConnectionString ?? throw new InvalidOperationException(SkipReason)));

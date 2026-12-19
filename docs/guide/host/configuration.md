@@ -18,7 +18,7 @@ Options take their value as the next argument (`--model /srv/backoffice`) or aft
 |---|---|---|---|
 | `--model <folder>` | `KARU_MODEL` | required | The model folder, the one that holds `app.yaml`. A relative path is resolved against the current directory. |
 | `--datasource <name>` | `KARU_DATASOURCE` | `default` | Which data source of `infra/datasources.yaml` to use (see [Databases](databases.md)). |
-| `--database <file>` | `KARU_DATABASE` | the data source's `file` | Overrides the SQLite file. Refused for a PostgreSQL data source. A relative path is resolved against the current directory. |
+| `--database <file>` | `KARU_DATABASE` | the data source's `file` | Overrides the SQLite file. Refused for a PostgreSQL or SQL Server data source. A relative path is resolved against the current directory. |
 | `--web-root <folder>` | `KARU_WEB_ROOT` | the bundle's `web/` | The folder of the built web app. The folder must exist. Without it, and without a `web/index.html` next to the bundle's `bin/`, the runtime serves only the API. |
 | `--identity dev\|oidc` | `KARU_IDENTITY` | see [Identity](identity.md) | Which identity runs when `infra/identity.yaml` declares both. `dev` runs in Development only. |
 | `--version` | | | Prints the version (the release version, followed by `+` and the Karu source commit) and exits with 0. It must be the only argument. |

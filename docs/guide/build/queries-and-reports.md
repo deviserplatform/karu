@@ -110,8 +110,8 @@ to SQL queries only (KARU326).
 ### The SQL files
 
 Write one file per database dialect that `infra/datasources.yaml` declares, named `<sql>.<dialect>.sql`, next to the
-feature file. The sample declares SQLite and PostgreSQL, so it has `BrandSummary.sqlite.sql` and
-`BrandSummary.postgresql.sql`:
+feature file. The sample declares SQLite, PostgreSQL and SQL Server, so it has `BrandSummary.sqlite.sql`,
+`BrandSummary.postgresql.sql` and `BrandSummary.sqlserver.sql`:
 
 ```sql
 -- Products and average price per brand, counting products priced at least the minPrice parameter.

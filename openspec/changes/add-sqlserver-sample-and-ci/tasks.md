@@ -83,13 +83,13 @@ Files:
 Test: `dotnet test tests/Karu.Cli.Tests && dotnet test tests/Karu.Model.Tests && dotnet test tests/Karu.Data.SqlServer.Tests`,
 then the backend gate.
 
-- [ ] 1.1 Add the third line of D1 to `samples/backoffice/infra/datasources.yaml`, in model style (`karu fmt --check
+- [x] 1.1 Add the third line of D1 to `samples/backoffice/infra/datasources.yaml`, in model style (`karu fmt --check
       samples/backoffice` prints nothing). Copy `BrandSummary.postgresql.sql` byte for byte to
       `BrandSummary.sqlserver.sql` (D3). Update `PilotModelTests` so that the data source list holds the three
       `DataSourceDef`s, with `readOnlyConnectionEnv` `KARU_SQLSERVER_READ` on the third, and so that `DataSource` stays
       `default`. Covers spec sqlserver-dialect "Sample declares three data sources". Verify:
       `dotnet test tests/Karu.Model.Tests`.
-- [ ] 1.2 In `CliTests.cs`:
+- [x] 1.2 In `CliTests.cs`:
       - `DeclareSqliteOnly` also deletes `BrandSummary.sqlserver.sql`.
       - `DeclarePostgres` keeps writing two data sources and deletes `BrandSummary.sqlserver.sql`, so the copy has no
         KARU604 file.
@@ -99,7 +99,7 @@ then the backend gate.
 
       Make the same deletion in the `MigrationsAlterTests` and `MigrateReviewTests` constructors. Verify:
       `dotnet test tests/Karu.Cli.Tests` passes with no new warnings in the asserted outputs.
-- [ ] 1.3 Add `Migrations_add_replays_the_sample_history_for_all_three_dialects` to `CliTests.cs` (D2). It uses
+- [x] 1.3 Add `Migrations_add_replays_the_sample_history_for_all_three_dialects` to `CliTests.cs` (D2). It uses
       `DeclareAllDialects`, `RewindCatalogueTo0001` and `SampleCustomers.Restore` with the five step names. After each
       step it asserts the printed paths (sqlite, postgresql, sqlserver, snapshot) and that every written script equals
       the committed one byte for byte; at the end it asserts the snapshot. With `KARU_UPDATE_GOLDEN=1` it first copies
@@ -111,7 +111,7 @@ then the backend gate.
       Covers "Scripts replay the sample's history" and "Same script names in every folder". Verify:
       `dotnet test tests/Karu.Cli.Tests --filter "FullyQualifiedName~replays_the_sample_history"` passes twice in a
       row, and `git status --short samples/backoffice/migrations` shows only the new `sqlserver/` folder.
-- [ ] 1.4 Extend `tests/Karu.Data.SqlServer.Tests/Migrations/SampleMigrationTests.cs` (D4):
+- [x] 1.4 Extend `tests/Karu.Data.SqlServer.Tests/Migrations/SampleMigrationTests.cs` (D4):
       - `Sample_sqlserver_folder_holds_the_scripts_of_the_other_dialects`, a fact without a server;
       - `Sample_sqlserver_scripts_build_the_schema_of_the_model`, a `[DbFact]` with two `TestDb`s and the catalogue
         description query;
@@ -122,7 +122,7 @@ then the backend gate.
       `dotnet test tests/Karu.Data.SqlServer.Tests --filter "FullyQualifiedName~SampleMigrationTests"` with
       `KARU_TEST_SQLSERVER` set: 0 skipped. Then the same with the variable unset: the two `[DbFact]`s skip, the rest
       pass. If the schemas differ, report the differing lines and stop.
-- [ ] 1.5 Run the backend gate. Fix every sample-based test the third data source breaks, in the test, not in the
+- [x] 1.5 Run the backend gate. Fix every sample-based test the third data source breaks, in the test, not in the
       sample. Covers "Sample still validates and checks" and "Other dialects untouched". Verify: the gate passes, the
       Q8 check prints nothing, and `git diff --stat origin/main -- samples/backoffice` lists only the data source file,
       the new BrandSummary file and the five new scripts.
@@ -145,7 +145,7 @@ Files:
 Test: `dotnet test tests/Karu.Tools.Tests && dotnet test tests/Karu.Data.SqlServer.Tests && dotnet test tests/Karu.Cli.Tests && dotnet test tests/Karu.Runtime.Tests`,
 then the backend gate.
 
-- [ ] 2.1 At each of the three skip points, route the skip through
+- [x] 2.1 At each of the three skip points, route the skip through
       `public static string? SkipReasonFor(string? connection, string? required)` (D5). The attribute passes
       `KARU_TEST_SQLSERVER` and `KARU_TEST_SQLSERVER_REQUIRED`. Keep the `SkipReason` constants and the existing
       `TestDbTests` assertion. Each project's new `SqlServerRequiredTests.cs` covers the four D5 cases. Covers spec
@@ -153,14 +153,14 @@ then the backend gate.
       `KARU_TEST_SQLSERVER_REQUIRED=true dotnet test tests/Karu.Data.SqlServer.Tests` with `KARU_TEST_SQLSERVER` unset
       reports 0 skipped and fails with messages naming `KARU_TEST_SQLSERVER`. Record the counts in the report; this run
       is expected to fail.
-- [ ] 2.2 Edit the `backend` job of `ci.yml` exactly as D6 says: the `sqlserver` service with its comment, the two job
+- [x] 2.2 Edit the `backend` job of `ci.yml` exactly as D6 says: the `sqlserver` service with its comment, the two job
       env entries, the `Create SQL Server database` step between "Raise PostgreSQL max_connections" and "Test
       solution", and `timeout-minutes: 60` (D7). Touch no other job and no `uses:` line. Covers spec
       continuous-integration "SQL Server tests run in CI" and "No secret in the workflow". Verify:
       `python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/ci.yml'))"` exits 0 (PyYAML is on the host;
       otherwise rely on `WorkflowTests`), and `git diff origin/main -- .github/workflows/sdk-consumers.yml` prints
       nothing.
-- [ ] 2.3 Update `WorkflowTests` (D6):
+- [x] 2.3 Update `WorkflowTests` (D6):
       - rename and extend the backend test to assert the image, ports, env, health options, the four equal password
         literals, `KARU_TEST_SQLSERVER`, `KARU_TEST_SQLSERVER_REQUIRED: true`, the database step's env and exact `run`,
         and the step list with `Create SQL Server database` at index 6;
@@ -169,7 +169,7 @@ then the backend gate.
 
       Covers "PostgreSQL tests run in CI" (kept) and "Skipped SQL Server tests fail the job" (wiring). Verify:
       `dotnet test tests/Karu.Tools.Tests` passes.
-- [ ] 2.4 Simulate the CI job locally:
+- [x] 2.4 Simulate the CI job locally:
       - start a throwaway container with the workflow's password on another port:
         `podman run -d --name karu-sqlserver-ci -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD=Karu-ci-2019 -p 14330:1433 mcr.microsoft.com/mssql/server:2019-latest`;
       - wait until the workflow's health command succeeds inside it;
@@ -197,32 +197,32 @@ Files:
 Test: the full gate of `docs/karu-sqlserver.md` with both `KARU_TEST_*` variables set, the frontend gate and
 `dotnet run tools/licence-check.cs`.
 
-- [ ] 3.1 Write the SQL Server parts of `docs/guide/host/databases.md` as D8 lists them: the intro, the key table, the
+- [x] 3.1 Write the SQL Server parts of `docs/guide/host/databases.md` as D8 lists them: the intro, the key table, the
       sample block, the migrate example, the backups sentence and the new `## SQL Server` section with its six parts.
       Use `src/Karu.Runtime/README.md` "Run on SQL Server" as the source of facts and messages, and copy messages
       verbatim. Use `karu ...` commands. Covers spec sqlserver-dialect "Guide section complete". Verify: every item of
       that scenario's THEN is in the section (`grep -n` each phrase), and the section's links resolve
       (`grep -o '](.*)' docs/guide/host/databases.md`, then check each relative file exists).
-- [ ] 3.2 Edit `README.md` lines 24, 48 and 209 and `docs/guide/README.md` lines 36 and 55 (D8). Edit the
+- [x] 3.2 Edit `README.md` lines 24, 48 and 209 and `docs/guide/README.md` lines 36 and 55 (D8). Edit the
       sample-derived statements of D9 in `app-repository.md`, `concepts.md`, `migrations.md` and
       `queries-and-reports.md`. Covers "No longer considered" and "README lists SQL Server". Verify:
       `grep -rn "being considered" README.md docs/guide` prints only the MySQL sentence, which does not name SQL
       Server. `grep -rn "MySQL" README.md docs/guide` shows the MySQL wording unchanged apart from the removed "SQL
       Server and". `dotnet test tests/Karu.Tools.Tests` still passes, because the README branch-protection section is
       untouched.
-- [ ] 3.3 Add "Run it on SQL Server" to `samples/legacy-orders/README.md` (D10), and update "Tests that use this
+- [x] 3.3 Add "Run it on SQL Server" to `samples/legacy-orders/README.md` (D10), and update "Tests that use this
       sample". Run every command of the section as written, from the repository root, against `karu-sqlserver`
       starting with no `legacy` database. `db verify` must print `mapped tables match the model`, and the order list
       must show three live orders. Then clean up with the section's own clean-up line. Covers "README steps work as
       written" and "Sample files unchanged". Verify: paste the commands and their output into the report;
       `git diff --stat origin/main -- samples/legacy-orders` lists only the README.
-- [ ] 3.4 Follow the new guide section from an empty database: create the database, the application login and the
+- [x] 3.4 Follow the new guide section from an empty database: create the database, the application login and the
       reader. Migrate the backoffice sample with `--datasource sqlserver`, start the runtime, sign in as `manager.dev`,
       create a brand and a product, and run `/api/query/catalogue/BrandSummary?p.minPrice=0`. Then do one approval from
       start to finish, as the sample's approval scenario does, and drop the database and logins. Verify: paste the
       commands and their output into the report. A step that does not work as written is fixed in the guide, not
       worked around.
-- [ ] 3.5 Integration:
+- [x] 3.5 Integration:
       - run `openspec validate add-sqlserver-sample-and-ci`;
       - run the backend gate with both variables set, plus `KARU_TEST_SQLSERVER_REQUIRED=true`. No PostgreSQL or SQL
         Server test may be skipped; list the skip counts per project;

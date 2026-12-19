@@ -60,9 +60,11 @@ Facts this design builds on (checked on this branch):
 - No CI job that runs the backoffice runtime on SQL Server; the sample job stays server-free. The manual verify step of
   `docs/karu-sqlserver.md` covers the runtime.
 - No change to PostgreSQL skipping in CI. See open question 2 in the final reply.
-- No other guide pages. Text such as "PostgreSQL only" for `schema` and `sequence` in `existing-databases.md`,
-  `model-files.md` and `cli.md`, and "Refused for a PostgreSQL data source" for `--database`, is left alone. See open
-  question 1.
+- Guide pages beyond those D8 and D9 name were first left alone (open question 1). Decided during review, approved by the
+  decision-maker: the stale "PostgreSQL only" lines for `schema`, `sequence` and `--schema` (`existing-databases.md`,
+  `model-files.md`, `cli.md`), "Refused for a PostgreSQL data source" for `--database` (`configuration.md`), the
+  connection sentence of `cli.md` and the id sort order in `entities-and-fields.md` now name SQL Server too. The guide's
+  read-only login step became a runnable command with a generated password, and the section shows the runtime start.
 - `src/Karu.Runtime/README.md` is not rewritten.
 
 ## Decisions

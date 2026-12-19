@@ -17,6 +17,7 @@ my-app/
       catalogue.scenarios.yaml      optional scenario tests
       BrandSummary.sqlite.sql       optional SQL query files, one per database dialect
       BrandSummary.postgresql.sql
+      BrandSummary.sqlserver.sql
     customers/
       customers.app.yaml
       customers.ui.yaml
@@ -35,6 +36,7 @@ my-app/
     model-snapshot.json             generated; never edit by hand
     sqlite/0001_create_catalogue.sql
     postgresql/0001_create_catalogue.sql
+    sqlserver/0001_create_catalogue.sql
   data/                             local databases; keep it out of Git
   .vscode/                          editor settings (see below)
 ```
